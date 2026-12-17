@@ -81,6 +81,7 @@
 2. **高频读缓存绝不回源 DB（Fail-Fast）**：药品规格/可售目录读链路与会话状态依托 Redis 实时维护；**Redis 崩溃、超时或重启空库未预热时，读路径直接快速失败拒绝（`50301`），绝不退回 MySQL**，防止瞬时洪峰打垮数据库。
 3. **轻量实时缴费，拒绝过度复杂**：缴费服务仅做“建单 → 实时调三方渠道当场结算 → 幂等通知药房扣库存发取药码”，**不引入 `pay-system` 的双分片复式记账、TCC 与对账体系**。
 4. **契约先行，零阻塞并行**：架构组（你）先冻结 IDL、公共 `pkg/` 与高并发读/网关底座，业务团队按服务边界 Day 1 并行研发。
+5. **双核交付，其余从简**：紧扣**高并发微服务韧性（技术性）**与**AI 无人诊疗全链路运行（创意性）**两大核心交付目标，非核心边缘流程（如药品模糊别名库、空主诉欢迎分支、后台异步退款对账等）一律从简。
 
 ---
 
@@ -162,7 +163,7 @@ unmanned-hospital/
 │   ├── pharmacy/           # [架构组+业务B] 无人药房服务入口
 │   ├── billing/            # [业务B] 轻量实时缴费服务入口
 │   ├── record/             # [业务C/B] 电子病历与报告归档服务入口
-│   ├── pay-mock/           # [架构组/业务B] 极简模拟三方支付渠道（可选独立进程）
+│   ├── pay-mock/           # [业务B] 极简模拟三方支付渠道（独立进程 :9080，编入 Docker Compose 支撑压测与故障演练）
 │   ├── seed/               # [业务B/C] 幂等初始化药品库与测试患者病历
 │   └── consultcli/         # [联调演示] 命令行完整看病演示端（参考 paycli / medAgent consult）
 ├── idl/                    # [架构组冻结] base.thrift / consult.thrift / pharmacy.thrift / billing.thrift / record.thrift
@@ -286,17 +287,17 @@ flowchart TD
    - `HALF-OPEN`：放行最多 3 个探针请求，全部成功恢复 `CLOSED`，任一失败立刻重回 `OPEN`。
 4. **L4 防“Redis 重启空库假正常”冷启动保护**：
    - Redis 重启后网络连通但内存为空，若直接放行会误返回“全院无药”。
-   - 首个 Pipeline 必查 `GET hospital:pharmacy:cache_ready`。一旦缺失**立刻拒绝该请求**，同时向后台预热协程发非阻塞信号；预热协程通过 `SET lock:pharmacy:warmup 1 NX EX 60` 确保全集群仅 1 个实例工作，按**分页限流（200 条/批，每批间隔 50ms）**将 MySQL 药品目录刷入 Redis，全部完成后最后执行 `SET hospital:pharmacy:cache_ready 1`，自动无损恢复服务。
+   - 首个 Pipeline 必查 `GET hospital:pharmacy:cache_ready`。一旦缺失**立刻拒绝该请求**，同时向后台预热协程发非阻塞信号；预热协程通过 `SET lock:pharmacy:warmup 1 NX EX 60` 确保全集群仅 1 个实例工作，按**分页限流（200 条/批，每批间隔 50ms）**调用上述**同一版本号校验 Lua 脚本**将 MySQL 药品目录刷入 Redis（防止预热期间并发补货/扣减的新版本被旧快照覆盖），全部完成后最后执行 `SET hospital:pharmacy:cache_ready 1`，自动无损恢复服务。
 
 ### 3.4 会话无状态化、并发防重与轻量实时缴费一致性
 - **无状态会话快照（改造 `medAgent` 内存会话）**：
-  - 将 `fsm_state`、`transcript`、`patient_record_summary`、`exam_results`、`verified_drugs`、`turn_count` 序列化为 `SessionSnapshot` 存入 Redis（Key：`hospital:session:{session_id}`，TTL `30m`）。仅当本轮 FSM 执行成功时写回新快照（天然具备 `medAgent` 原生 Checkpoint 语义）。
+  - 将 `fsm_state`、`transcript`、`patient_record_summary`、`exam_results`、`verified_drugs`、`turn_count` 序列化为 `SessionSnapshot` 存入 Redis（Key：`hospital:session:{session_id}`，TTL `30m`）。**仅当本轮 FSM 完整执行成功（含开方时的 `CreateOrder` 成功）才调用 `SessionStore.Save` 写回新快照**；若遇药房 `50301` 返 `S_BUSY` 或 `CreateOrder` 失败，不覆写原 `S1_CONSULTING` 快照，恢复后患者重发上一句即可无缝续诊。
   - **跨小时检查复诊恢复与 Fail-Fast 严格区分**：当患者处于 `S_WAIT_EXAM` 线下检查数小时后回传报告、Redis 正常返回 Key 不存在（`ErrSessionNotFound`）时，`consult` 调 `record.GetSessionSnapshot` 恢复 `EXAM_ADVISED` 事件归档的快照；**但若 Redis 宕机/超时/熔断返回 `50301`，直接快速失败拒绝，严禁调用 `record` 回源打穿 DB**。
 - **分布式会话锁（替代 `sess.mu.Lock()`）**：
   - `consult` 入口通过 `pkg/redislock` 抢占 `lock:session:{session_id}`（非阻塞 `TryLock`，TTL `25s`，严格大于网关 `15s` 超时，且业务逻辑严格绑定 RPC `ctx` 超时退出），连点并发直接返回 `40901`。
 - **轻量实时缴费与发药幂等闭环（无复杂记账）**：
   - `billing.CreateOrder` 以 `prescription_id` 为唯一键防重复建单。
-  - `billing.PayOrder` 先在 DB 原子条件抢占为 `PAYING` 防并发双扣，随后实时同步调用三方支付渠道当场结算（携带 `order_no` 幂等号），收到成功回执后同步调用 `pharmacy.DispenseDrugs(order_no, items)`（`order_no` 唯一幂等键）执行 DB 原子扣库存并生成**自动化取药码**（如 `PICK-8A9K2M`），更新为 `PAID` 并投递 `SESSION_CLOSED (S5_PAID_DISPENSED)` 归档事件。
+  - `billing.PayOrder` 先在 DB 原子条件抢占为 `PAYING`（含 `PAYING` 超 5 秒租约过期自动可重入，防进程崩溃变僵尸单；若调三方 `/charge` 失败或超时立即回退为 `FAILED`），随后实时同步调用三方支付渠道当场结算（携带 `order_no` 幂等号），收到成功回执后同步调用 `pharmacy.DispenseDrugs(order_no, items)`（`order_no` 唯一幂等键）执行 DB 原子扣库存并生成**自动化取药码**（如 `PICK-8A9K2M`），更新为 `PAID` 并投递 `SESSION_CLOSED (S5_PAID_DISPENSED)` 归档事件。
   - 若支付已成功但调用 `pharmacy` 短暂网络抖动/超时，记录 `DISPENSE_PENDING` 状态，用户重试支付（或后台任务）跳过扣款按同一 `order_no` 幂等补发取药码；若遇到确定性业务拒绝（`40902` 库存不足或 `40001` 药品停售），立即触发三方渠道原路退款并标记 `REFUNDED`。
 
 ---
@@ -318,7 +319,7 @@ stateDiagram-v2
     S1_CONSULTING --> S2_QUERY_DRUG: 调用 ready_to_prescribe (信息足够且需开药)
     S1_CONSULTING --> S4_COMPLETED: 调用 finish_advice_only (仅需医嘱完结)
     S2_QUERY_DRUG --> S3_PRESCRIBE: 调 pharmacy(纯Redis) 查回真实药品规格与余量
-    S2_QUERY_DRUG --> S_BUSY: pharmacy 返回 50301 (Redis熔断)
+    S2_QUERY_DRUG --> S_BUSY: pharmacy 返回 50301 (当轮返 S_BUSY, 不覆写 Redis 原 S1 快照)
     S3_PRESCRIBE --> S4_WAIT_PAY: 调用 prescribe_and_finish + 调 billing 建缴费单
     S3_PRESCRIBE --> S4_COMPLETED: 目标药缺货且无需替代药 调用 finish_advice_only
     S4_WAIT_PAY --> S5_PAID_DISPENSED: 患者调用 billing 实时三方结算 + pharmacy 出取药码
@@ -334,8 +335,8 @@ stateDiagram-v2
 | 状态 | 注入给 LLM 的合法 Tools（`tool_choice="required"`） | Guard 强校验规则 | 异常与边界处理 |
 |---|---|---|---|
 | `S0_LOAD_RECORD` | **无需调 LLM（后端确定性执行）** | 强制调 `record.GetPatientMedicalRecord(patient_id)` 拉取过敏史、慢病史、历史诊断与已有检查报告注入上下文 | 100% 必读病历，零模型遗漏 |
-| `S1_CONSULTING` | `ask_patient(question)`<br>`advise_exam(preliminary_judgment, exam_items, advice)`<br>`ready_to_prescribe(diagnosis, basis, candidate_drug_names)`<br>`finish_advice_only(diagnosis, basis, advice)` | `ask_patient` 一次仅问 1 个问题（累计 ≤ 8 轮）；患者中途上传检查结果时立即可读；**物理禁止在此状态直接写处方** | 参数非法走 `SchemaRetryMax` 自纠；达 8 轮裁剪掉 `ask_patient` 强制收敛进入处置分支 |
-| `S2_QUERY_DRUG` | **无需调 LLM（后端确定性用 S1 的 `candidate_drug_names` 直调 `pharmacy` RPC，省去一轮 LLM 往返）** | 校验 `candidate_drug_names` 非空；调用 `pharmacy.QueryDrugSpecs` 获取每盒规格、单价与当前可售状态 | **若 `pharmacy` 返回 `50301`（Redis 熔断），禁止模型编造药品规格，FSM 直接强切 `S_BUSY`** |
+| `S1_CONSULTING` | `ask_patient(question)`<br>`advise_exam(preliminary_judgment, exam_items, advice)`<br>`ready_to_prescribe(diagnosis, basis, candidate_drug_names)`<br>`finish_advice_only(diagnosis, basis, advice)` | `ask_patient` 一次仅问 1 个问题（累计 ≤ 8 轮）；System Prompt 注入院内常备药标准通用名白名单约束 `candidate_drug_names`；患者中途上传检查结果时立即可读；**物理禁止在此状态直接写处方** | 参数非法走 `SchemaRetryMax` 自纠；达 8 轮裁剪掉 `ask_patient` 强制收敛进入处置分支 |
+| `S2_QUERY_DRUG` | **无需调 LLM（后端确定性用 S1 的 `candidate_drug_names` 直调 `pharmacy` RPC，省去一轮 LLM 往返）** | 校验 `candidate_drug_names` 非空；调用 `pharmacy.QueryDrugSpecs` 获取每盒规格、单价与当前可售状态 | **若 `pharmacy` 返回 `50301`（Redis 熔断），禁止模型编造药品规格，当轮直接返回 `code=50301` + `S_BUSY`（不保存快照，保留原 `S1` 进度）** |
 | `S3_PRESCRIBE` | `prescribe_and_finish(diagnosis, basis, items[drug_id, boxes, dosage, frequency, duration], advice)`<br>`query_drug_spec(drug_names)`（可选补查替代药）<br>`finish_advice_only(diagnosis, basis, advice)` | **强校验**：1. 每个 `drug_id` 必须存在于已查回的真实可售药品中且不重复；2. 购买盒数 `boxes >= 1` 且 `<= stock`；3. 过敏史基础拦截；校验通过后汇总 `total_amount_cents` 调用 `billing.CreateOrder` 生成缴费单转 `S4_WAIT_PAY` | 药品不存在或盒数越界触发包内自纠（≤ 2 次）；若目标药缺货允许模型调 `query_drug_spec` 换替代药或调 `finish_advice_only` 转 `S4_COMPLETED` |
 
 ### 4.2 核心接口契约概览（SSOT 详见 `cross-service-interface-spec.md`）
@@ -347,7 +348,7 @@ stateDiagram-v2
 
 | 端口 | 方法与路径 | 说明 | 下游 RPC |
 |---|---|---|---|
-| `:8080` | `POST /v1/consult/sessions` | 开启无人就诊会话（自动预读病历，可附带首句主诉/已有检查结果） | `consult.StartSession` |
+| `:8080` | `POST /v1/consult/sessions` | 开启无人就诊会话（必填首句主诉，自动预读病历并推进首轮问诊/诊断，可附带已有检查结果） | `consult.StartSession` |
 | `:8080` | `POST /v1/consult/sessions/:id/chat` | 发送患者回复，推进一轮问诊/诊断 | `consult.Chat` |
 | `:8080` | `POST /v1/consult/sessions/:id/exam-results` | 上传外部检查结果（诊中补充或唤醒 `S_WAIT_EXAM` 续诊） | `consult.SubmitExamResult` |
 | `:8080` | `POST /v1/billing/orders/:order_no/pay` | 实时调用三方支付当场结算，成功后直接返回**自动化取药码** | `billing.PayOrder` |
@@ -431,8 +432,8 @@ stateDiagram-v2
 - **代码目录**：`service/consult/{openaicompat,engine,fsm,biz,handler}`、`cmd/consult/`
 - **业务职责**：
   1. 复用 [medAgent](https://github.com/neu-software-practice/medAgent) 的 `openaicompat`、`compact`、`llm_fake`、`agent_loop`。
-  2. 编写无人医院 System Prompt 与 6 个诊疗 Tool（`ask_patient`、`advise_exam`、`ready_to_prescribe`、`query_drug_spec`、`prescribe_and_finish`、`finish_advice_only`）。
-  3. 实现 FSM 状态机与 Guard 校验：按状态动态裁剪传给 LLM 的 Tools（S2 由后端确定性直调 `pharmacy.QueryDrugSpecs`）；校验处方药品必须来自 `pharmacy` 查回的真实结果且无重复 `drug_id`、盒数合法、过敏史不冲突；支持诊中/挂起态上传检查报告后继续诊断（当 Redis `TTL 30m` 正常过期返回 `ErrSessionNotFound` 时调 `record.GetSessionSnapshot` 恢复 `S_WAIT_EXAM` 快照；遇 `50301` 则直接拒绝不回源）。
+  2. 编写无人医院 System Prompt（内嵌院内 30~50 种常备药标准通用名白名单，与药房精确索引对齐）与 6 个诊疗 Tool（`ask_patient`、`advise_exam`、`ready_to_prescribe`、`query_drug_spec`、`prescribe_and_finish`、`finish_advice_only`）。
+  3. 实现 FSM 状态机与 Guard 校验：`StartSession` 强制校验 `chief_complaint` 非空；按状态动态裁剪传给 LLM 的 Tools（S2 由后端确定性直调 `pharmacy.QueryDrugSpecs`）；校验处方药品必须来自 `pharmacy` 查回的真实结果且无重复 `drug_id`、盒数合法、过敏史不冲突；支持诊中/挂起态上传检查报告后继续诊断（当 Redis `TTL 30m` 正常过期返回 `ErrSessionNotFound` 时调 `record.GetSessionSnapshot` 恢复 `S_WAIT_EXAM` 快照；遇药房 `50301` 返回 `code=50301` + `S_BUSY` 且不覆写原 `S1` 快照；遇 `CreateOrder` 失败同样不保存快照以便重试）。
   4. 通过注入的 `SessionStore` 接口读写会话快照（禁止在内存建全局 `map` 存会话），通过 `EventPublisher` 抛出每轮对话、检查上传/建议、处方与仅医嘱完结事件。
 - **需交付的 RPC 接口**（`idl/consult.thrift`）：`StartSession`、`Chat`、`SubmitExamResult`
 - **依赖的下游接口（前期 Mock）**：`record.GetPatientMedicalRecord`、`record.GetSessionSnapshot`、`pharmacy.QueryDrugSpecs`、`billing.CreateOrder`
@@ -453,8 +454,8 @@ stateDiagram-v2
 - **代码目录**：`service/billing/*`、`cmd/billing/`、`cmd/pay-mock/`、`migrations/billing/`
 - **业务职责**：
   1. 落地 `hospital_billing` 库表（`pay_orders`），实现 `CreateOrder`（以 `prescription_id` 为唯一键幂等建单，校验金额 `> 0` 与明细非空无重）。
-  2. 编写极简模拟三方支付渠道 `cmd/pay-mock`（支持配置返回：当场成功 / 余额不足失败 / 慢响应超时，以及原路退款接口；仅对 `SUCCESS` 记录按 `order_no` 幂等锁定，允许 `FAILED` 订单重试扣款）。
-  3. 实现 `PayOrder`：幂等检查订单状态（`PAID` 直返取药码；`DISPENSE_PENDING` 跳过扣款直接重调 `pharmacy.DispenseDrugs` 补发；`UNPAID`/`FAILED` 先 DB 条件抢占为 `PAYING` 防并发双扣）→ 同步 HTTP（`2s` 超时）调三方支付渠道当场结算 → 成功后同步调用 `pharmacy.DispenseDrugs` 拿到取药码、更新为 `PAID` 并通过注入的 `EventPublisher` 发送 `SESSION_CLOSED (S5_PAID_DISPENSED)` 归档事件；若药房返回确定性拒绝（`40902` 缺货或 `40001` 停售），立即调三方渠道退款并将订单置为 `REFUNDED`。
+  2. 编写极简模拟三方支付渠道 `cmd/pay-mock`（作为独立进程 `:9080` 编入 Docker Compose，支持通过环境变量或管理开关返回：当场成功 / 余额不足失败 / 慢响应超时，以及高可用无状态原路退款接口；仅对 `SUCCESS` 记录按 `order_no` 幂等锁定，允许 `FAILED` 订单重试扣款）。
+  3. 实现 `PayOrder`：幂等检查订单状态（`PAID` 直返取药码；`DISPENSE_PENDING` 跳过扣款直接重调 `pharmacy.DispenseDrugs` 补发；`UNPAID`/`FAILED` 或超 5 秒的过期 `PAYING` 先在 DB 条件抢占为 `PAYING` 防并发双扣，扣款失败/超时立即置回 `FAILED`）→ 同步 HTTP（`2s` 超时）调三方支付渠道当场结算 → 成功后同步调用 `pharmacy.DispenseDrugs` 拿到取药码、更新为 `PAID` 并通过注入的 `EventPublisher` 发送 `SESSION_CLOSED (S5_PAID_DISPENSED)` 归档事件；若药房返回确定性拒绝（`40902` 缺货或 `40001` 停售），立即调三方渠道退款并将订单置为 `REFUNDED`。
   4. 实现 `GetOrder`：查询缴费状态与取药码。
   5. **明确不做**：不做复式记账、不做分账抽佣、不做 T+1 对账。
 - **需交付的 RPC 接口**（`idl/billing.thrift`）：`CreateOrder`、`PayOrder`、`GetOrder`
@@ -467,7 +468,7 @@ stateDiagram-v2
   1. 落地 `hospital_record` 库表（`processed_events`、`patient_profiles`、`consult_sessions`、`consult_messages`、`exam_reports`、`prescriptions`），编写典型测试患者病历 Seed（如青霉素过敏史、糖尿病史、已有血常规报告等）。
   2. 实现 `GetPatientMedicalRecord`：按 `patient_id` 聚合查询基础档案、过敏史、历史诊断与近期检查报告（供 `consult` 开诊预读）。
   3. 实现 `GetSessionDetail`、`ListPatientRecords` 与 `GetSessionSnapshot`：查询单次就诊完整对话/处方/检查建议、分页历史记录列表，以及供 `S_WAIT_EXAM` 跨小时复诊恢复的会话快照。
-  4. 实现纯业务逻辑函数 `HandleConsultEvent(ctx, evt)`：在事务入口通过 `processed_events(event_id PK)` 统一判重幂等，落库多行对话记录、外部检查报告、检查建议与快照、电子处方及终态诊断（Kafka 消费壳子由架构组套好，业务只管写库）。
+  4. 实现纯业务逻辑函数 `HandleConsultEvent(ctx, evt)`：在事务入口通过 `processed_events(event_id PK)` 统一判重幂等，落库多行对话记录、外部检查报告、检查建议与快照、电子处方及终态诊断，并保证 `consult_sessions.fsm_state` 终态单调不倒退（Kafka 消费壳子由架构组套好，业务只管写库）。
 - **需交付的 RPC 接口**（`idl/record.thrift`）：`GetPatientMedicalRecord`、`GetSessionDetail`、`ListPatientRecords`、`GetSessionSnapshot` + `HandleConsultEvent` 回调
 - **依赖的下游接口**：无（完全独立，仅依赖 MySQL `hospital_record`）
 - **验收标准**：重复消费同一事件不产生脏数据；开完处方落库后，再次调用 `GetPatientMedicalRecord` 能立刻读出新沉淀的病历。
