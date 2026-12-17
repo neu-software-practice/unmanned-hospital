@@ -2,7 +2,8 @@
 
 > **文档定位**：全项目**唯一跨服务接口真相源（Single Source of Truth）**，供各业务组及各自 Coding Agent 直接对照实现与 Mock 联调。
 > **适用范围**：`gateway`、`consult`、`pharmacy`、`billing`、`record` 之间的同步 Kitex RPC、异步 Kafka 事件、Go 内部注入接口、对外 HTTP API 与模拟三方支付接口。
-> **关联总稿**：[architecture.md](./architecture.md)
+> **关联总纲**：[全局架构与分工总纲](./architecture.md) · **架构底座分册**：[网关治理](./infra/gateway-and-resilience.md) / [药房 Redis 缓存一致性](./infra/pharmacy-redis-cache.md) / [压测混沌](./infra/loadtest-and-chaos.md)
+> **业务模块手册**：[1. consult](./modules/consult.md) · [2. pharmacy](./modules/pharmacy.md) · [3. billing](./modules/billing.md) · [4. record](./modules/record.md) · [5. client](./modules/client.md)
 
 ---
 
@@ -353,7 +354,8 @@ service RecordService {
 | Topic | Producer | Consumer | Partition Key | 用途 |
 |---|---|---|---|---|
 | `consult.events` | `consult`、`billing` | `record` | `session_id` | 异步归档问答轮次、检查报告、检查建议、电子处方、缴费取药完成态 |
-| `pharmacy.cache.sync` | `pharmacy`（Outbox） | `pharmacy`（架构组缓存消费者） | `drug_id` | 写库后 Lua 同步失败时的异步补偿重试 |
+
+*(注：药房写库后的 Redis 缓存最终一致补偿由 `pharmacy` 进程内后台协程直接每 `1s` 轮询同库 `outbox_events` 重放版本号 Lua 脚本完成，无需额外绕行 Kafka Topic，详见 [`infra/pharmacy-redis-cache.md`](./infra/pharmacy-redis-cache.md)。)*
 
 ### 4.2 `consult.events` 统一消息信封
 
