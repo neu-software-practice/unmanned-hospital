@@ -73,7 +73,7 @@ struct QueryDrugSpecsReq {
 
 struct QueryDrugSpecsResp {
     1: base.BaseResp base           // Redis不可用/未预热必须返回 code=50301
-    2: list<DrugSpecInfo> drugs     // 仅返回命中记录，未命中药名不包含在列表中
+    2: list<DrugSpecInfo> drugs     // 凡命中 name_idx 的记录（含 stock==0 缺货或 status==0 停售）均原样返回，供 consult 引导 LLM 换药或转仅医嘱；仅药名完全不存在时不包含在列表中
 }
 
 struct DispenseItem {
@@ -378,14 +378,104 @@ service RecordService {
 | `SESSION_TURN` | `consult` | `{"turn_no": 1, "fsm_state": "S1_CONSULTING", "user_msg": "...", "assistant_reply": "...", "tool_calls": [...]}`（`StartSession` 首轮固定为 `turn_no=1`） | 按角色拆分写入多行 `consult_messages`；首次自动 `UPSERT consult_sessions` |
 | `EXAM_UPLOADED` | `consult` | `{"exams": [{"exam_name": "血常规", "summary": "WBC 13.2 偏高", "reported_at": "2026-12-17"}]}`（注：`StartSession` 携带 `initial_exams` 时同步发送） | 写入 `exam_reports` 表（供以后就诊自动预读）+ 记一条 `exam_upload` 消息 |
 | `EXAM_ADVISED` | `consult` | `{"exam_advice": {...}, "snapshot_json": "..."}` | 更新 `consult_sessions.fsm_state = "S_WAIT_EXAM"`、`exam_advice_json` 并持久化 `snapshot_json`（供挂起后跨小时调 `GetSessionSnapshot` 恢复） |
-| `PRESCRIPTION_ISSUED` | `consult` | `{"prescription": {...}}` | 写入 `prescriptions` 表（`session_id UNIQUE`），写入 `consult_sessions` 的 `diagnosis`/`advice`，若当前非终态则更新 `fsm_state = "S4_WAIT_PAY"` |
-| `SESSION_CLOSED` | `consult` 或 `billing` | · `consult`（仅医嘱或急症完结）：`{"final_state": "S4_COMPLETED" 或 "S_EMERGENCY", "diagnosis": "...", "advice": "..."}`<br>· `billing`（缴费出药完结）：`{"final_state": "S5_PAID_DISPENSED", "order_no": "ORD_...", "prescription_id": "RX_...", "pickup_code": "PICK-8A9K2M"}` | 更新 `consult_sessions` 为终态（`S4_COMPLETED`/`S_EMERGENCY` 写入 `diagnosis`/`advice`；`S5_PAID_DISPENSED` 写入 `pickup_code`，若 `prescriptions` 已到则同步关联 `diagnosis`），沉淀为该患者历史诊断（下次开诊自动预读） |
+| `PRESCRIPTION_ISSUED` | `consult` | `PrescriptionIssuedPayload`（见 §4.4） | 写入 `prescriptions` 表（`session_id UNIQUE`），写入 `consult_sessions` 的 `diagnosis`/`advice`，若当前非终态则更新 `fsm_state = "S4_WAIT_PAY"` |
+| `SESSION_CLOSED` | `consult` 或 `billing` | `SessionClosedPayload`（见 §4.4，区分 `S4_COMPLETED` / `S_EMERGENCY` 与 `S5_PAID_DISPENSED`） | 更新 `consult_sessions` 为终态（`S4_COMPLETED`/`S_EMERGENCY` 写入 `diagnosis`/`advice`；`S5_PAID_DISPENSED` 写入 `pickup_code`，若 `prescriptions` 已到则同步关联 `diagnosis`），沉淀为该患者历史诊断（下次开诊自动预读） |
+
+### 4.4 `consult.events` 强类型 Go Payload 定义（`pkg/contract/events.go`）
+
+> **强类型序列化铁律**：`consult`、`billing` 生产事件与 `record` 消费事件必须直接引用 `pkg/contract` 中的以下结构体进行 JSON 编解码，**严禁各组手写 `map[string]any` 拼装导致字段名漂移**。
+
+```go
+package contract
+
+// 1. SESSION_TURN (consult -> record)
+type ToolCallAudit struct {
+    ToolName      string `json:"tool_name"`
+    ArgumentsJSON string `json:"arguments_json"`
+    ResultJSON    string `json:"result_json,omitempty"`
+}
+
+type SessionTurnPayload struct {
+    TurnNo         int32           `json:"turn_no"`         // StartSession 固定从 1 开始递增
+    FSMState       string          `json:"fsm_state"`       // 本轮结束时的状态
+    ActionKind     string          `json:"action_kind"`     // ASK / ADVISE_EXAM / PRESCRIBE / ADVICE_ONLY / EMERGENCY
+    UserMsg        string          `json:"user_msg"`        // 患者输入文本（纯传报告触发时可为空）
+    AssistantReply string          `json:"assistant_reply"` // 展示给患者的自然语言回复
+    ToolCalls      []ToolCallAudit `json:"tool_calls,omitempty"`
+}
+// record 拆行写入 consult_messages 的固定顺序：
+// ① UserMsg != "" -> 记 1 行 role="patient", content=UserMsg
+// ② 遍历 ToolCalls -> 每项记 1 行 role="tool", content=tc.ToolName, tool_call_json=marshal(tc)
+// ③ AssistantReply != "" -> 记 1 行 role="assistant", content=AssistantReply
+
+// 2. EXAM_UPLOADED (consult -> record)
+type ExamItemPayload struct {
+    ExamName   string `json:"exam_name"`
+    Summary    string `json:"summary"`
+    ReportedAt string `json:"reported_at"` // YYYY-MM-DD
+}
+
+type ExamUploadedPayload struct {
+    TurnNo int32             `json:"turn_no"`
+    Exams  []ExamItemPayload `json:"exams"`
+}
+
+// 3. EXAM_ADVISED (consult -> record，字段名与 consult.thrift ExamAdviceDTO 严格一致)
+type ExamAdvicePayload struct {
+    PreliminaryJudgment string   `json:"preliminary_judgment"`
+    SuggestedExams      []string `json:"suggested_exams"`
+    Advice              string   `json:"advice"`
+}
+
+type ExamAdvisedPayload struct {
+    ExamAdvice   ExamAdvicePayload `json:"exam_advice"`
+    SnapshotJSON string            `json:"snapshot_json"` // SessionSnapshot JSON，供 GetSessionSnapshot 原样返回
+}
+
+// 4. PRESCRIPTION_ISSUED (consult -> record，字段名与 consult.thrift PrescriptionDTO 严格一致)
+type PrescriptionItemPayload struct {
+    DrugID         int64  `json:"drug_id"`
+    DrugName       string `json:"drug_name"`
+    Spec           string `json:"spec"`
+    Boxes          int32  `json:"boxes"`
+    UnitPriceCents int64  `json:"unit_price_cents"`
+    Dosage         string `json:"dosage"`
+    Frequency      string `json:"frequency"`
+    Duration       string `json:"duration"`
+}
+
+type PrescriptionPayload struct {
+    PrescriptionID   string                    `json:"prescription_id"`
+    Diagnosis        string                    `json:"diagnosis"`
+    Basis            string                    `json:"basis"`
+    Items            []PrescriptionItemPayload `json:"items"`
+    Advice           string                    `json:"advice"`
+    PayOrderNo       string                    `json:"pay_order_no"`
+    TotalAmountCents int64                     `json:"total_amount_cents"`
+}
+
+type PrescriptionIssuedPayload struct {
+    Prescription PrescriptionPayload `json:"prescription"`
+}
+
+// 5. SESSION_CLOSED (consult 或 billing -> record 共用)
+type SessionClosedPayload struct {
+    FinalState     string `json:"final_state"`               // S4_COMPLETED / S_EMERGENCY / S5_PAID_DISPENSED
+    Diagnosis      string `json:"diagnosis,omitempty"`       // consult 发送时必填
+    Advice         string `json:"advice,omitempty"`          // consult 发送时必填
+    OrderNo        string `json:"order_no,omitempty"`        // billing 发送时必填
+    PrescriptionID string `json:"prescription_id,omitempty"` // billing 发送时必填
+    PickupCode     string `json:"pickup_code,omitempty"`     // billing 发送时必填
+}
+```
 
 ---
 
-## 5. 架构组注入给业务组的 Go 内部接口（屏蔽高并发底层）
+## 5. 架构组注入接口、同源药典与业务包构造边界
 
-业务组**禁止直接操作 `go-redis` 或 `franz-go`**，在各自的 `NewService(...)` 构造函数中接收以下标准 Go 接口（单测直接注入内存 Mock）：
+### 5.1 架构组注入给业务组的 Go 内部接口（`pkg/contract/infra.go`）
+
+业务组**禁止直接操作 `go-redis` 或 `franz-go`**，统一依赖 `pkg/contract` 包中的以下标准 Go 接口（单测直接注入内存 Mock）：
 
 ```go
 // 公共领域模型与错误哨兵（定义于公共契约包，供各业务包与单测 Mock 直接引用）
@@ -454,6 +544,32 @@ type ConsultEventHandler interface {
     HandleConsultEvent(ctx context.Context, evt ConsultEventEnvelope) error
 }
 ```
+
+### 5.2 同源标准药名与过敏禁忌静态表（`pkg/drugcatalog`）
+
+为保证 **业务包 1（Prompt 药名白名单 + 处方过敏史拦截）**、**业务包 2（药房 MySQL 种子数据）** 与 **业务包 4（测试患者过敏史种子数据）** 零沟通严格对齐，在 `pkg/drugcatalog` 中维护唯一静态药品清单：
+
+```go
+package drugcatalog
+
+type CatalogItem struct {
+    DrugID                   int64
+    Name                     string   // 标准通用名（包1注入Prompt白名单；包2写入drugs表与Redis name_idx）
+    Spec                     string   // 每盒规格，如 "0.25g*24粒/盒"
+    UnitPriceCents           int64    // 单盒价格（分）
+    InitialStock             int32    // 初始库存盒数
+    ContraindicatedAllergens []string // 禁忌过敏原标准词，如 ["青霉素"]、["头孢"]、["磺胺"]（解决如“青霉素过敏禁开阿莫西林胶囊”的确定性拦截）
+}
+```
+
+### 5.3 四个后端业务包“闭门开发”标准构造函数边界
+
+各业务组员仅需实现本包 Handler/Biz，所有跨服务依赖均通过构造函数注入接口（本地 `go test` 直接传 Mock，无需启动外部微服务或中间件容器）：
+
+- **业务包 1（`service/consult`）**：注入 `RecordClient`（`GetPatientMedicalRecord`、`GetSessionSnapshot`）、`PharmacyClient`（`QueryDrugSpecs`）、`BillingClient`（`CreateOrder`）、`contract.SessionStore`、`contract.SessionLocker`、`contract.EventPublisher`、`LLMClient` → 交付 `ConsultService` 3 个 RPC。
+- **业务包 2（`service/pharmacy` 写侧）**：注入 `*sqlx.DB`、`contract.DrugCacheSyncer` → 交付 `DispenseDrugs`、`UpdateDrugStock` 2 个写 RPC + `cmd/seed/seed_drugs.go`。
+- **业务包 3（`service/billing`）**：注入 `*sqlx.DB`、`PharmacyClient`（`DispenseDrugs`）、`payMockBaseURL`、`contract.EventPublisher` → 交付 `BillingService` 3 个 RPC + 独立进程 `cmd/pay-mock`。
+- **业务包 4（`service/record`）**：注入 `*sqlx.DB` → 交付 `RecordService` 4 个读 RPC + `contract.ConsultEventHandler` 落库实现 + `cmd/seed/seed_records.go`。
 
 ---
 
@@ -525,3 +641,6 @@ type ConsultEventHandler interface {
 2. **缺货/停售原路退款**：`POST /mockpay/refund`
    - Request：`{"order_no": "ORD_xxx", "channel_trade_no": "MOCK_9928172", "amount_cents": 3500, "reason": "药房库存不足"}`
    - Response：`{"status": "REFUNDED", "refund_trade_no": "MOCK_RF_110293"}`（按 `order_no` 幂等）
+3. **压测与单测故障注入控制口**（供架构组 M2 压测切换渠道表现，不侵入业务参数）：`POST /admin/mockpay/mode`
+   - Request：`{"mode": "SUCCESS", "delay_ms": 0}`（`mode` 支持 `"SUCCESS"` 正常成功 / `"FAIL"` 模拟余额不足失败 / `"TIMEOUT"` 模拟超慢响应；默认 `"SUCCESS", 0`）
+   - Response：`{"ok": true, "mode": "SUCCESS", "delay_ms": 0}`
