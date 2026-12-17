@@ -32,9 +32,10 @@
 | `gateway -> record` | `GetSessionDetail` / `ListPatientRecords` | `500ms` | 1 次 | 天然幂等 | 常规透传 |
 | `gateway(:8090) -> pharmacy` | `UpdateDrugStock` / `TriggerWarmup` | `2s` / `30s` | 0 次 | — | 管理口需校验 `X-Admin-Token` |
 | **`consult -> record`** | `GetPatientMedicalRecord` | `500ms` | 1 次 | 天然幂等 | 仅在 `StartSession` (`S0_LOAD_RECORD`) 调用；新患者无档案返回空 `MedicalRecordSummary` + `code=0`（**不报错**） |
+| **`consult -> record`** | `GetSessionSnapshot` | `500ms` | 1 次 | 天然幂等 | **仅当 `SessionStore.Load` 返回 `ErrSessionNotFound`（Redis 正常但 30m TTL 已过期，如 `S_WAIT_EXAM` 跨小时复诊）时调用**以恢复快照；**若 Redis 故障返回 `50301`，严禁调用本接口回源 DB** |
 | **`consult -> pharmacy`** | `QueryDrugSpecs` | `200ms` | **0 次** | 天然幂等 | **红线：收到 `50301`（Redis 熔断/未预热）必须立刻中断并切入 `S_BUSY`，严禁重试或让 LLM 编造药品规格** |
 | **`consult -> billing`** | `CreateOrder` | `1s` | 1 次 | `prescription_id` | 同一处方重复调用返回已建 `order_no`；失败时本轮不切入 `S4_WAIT_PAY` |
-| **`billing -> pharmacy`** | `DispenseDrugs` | `1s` | 1 次（仅超时） | `order_no` | 1. 返回 `40902`（库存不足）→ **立即调三方退款并置 `REFUNDED`**<br>2. 网络超时/未知结果 → **置单 `DISPENSE_PENDING`**，后续按同 `order_no` 幂等补发，严禁直接退款 |
+| **`billing -> pharmacy`** | `DispenseDrugs` | `1s` | 1 次（仅超时） | `order_no` | 1. 返回确定性业务拒绝（`40902` 库存不足，或 `40001` 药品停售/不存在）→ **立即调三方退款并置 `REFUNDED`**<br>2. 网络超时 / `50001` 等结果未知 → **置单 `DISPENSE_PENDING`**，后续按同 `order_no` 幂等补发，严禁直接退款 |
 
 ---
 
@@ -83,11 +84,11 @@ struct DispenseItem {
 struct DispenseDrugsReq {
     1: string order_no              // 幂等键（同 order_no 重入返回同一个 pickup_code）
     2: string prescription_id       // 关联处方号
-    3: list<DispenseItem> items
+    3: list<DispenseItem> items     // 非空且禁止重复 drug_id（违者返 40001）；写库前必须按 drug_id ASC 排序防死锁
 }
 
 struct DispenseDrugsResp {
-    1: base.BaseResp base           // 库存不足返回 40902；药品停售/不存在返回 40001
+    1: base.BaseResp base           // 库存不足返回 40902；药品停售/不存在/参数非法返回 40001
     2: string pickup_code           // 线下自动化取药码，如 "PICK-8A9K2M"
 }
 
@@ -132,19 +133,19 @@ struct CreateOrderReq {
     2: string session_id
     3: string patient_id
     4: list<pharmacy.DispenseItem> items
-    5: i64 total_amount_cents       // 必须 > 0，且与药房单价汇总一致
+    5: i64 total_amount_cents       // 由 consult 按药房实时单价汇总传入；billing 校验 > 0、items 非空且无重复 drug_id
 }
 
 struct CreateOrderResp {
     1: base.BaseResp base
     2: string order_no              // ORD_xxx
     3: i64 total_amount_cents
-    4: string status                // UNPAID / PAID / DISPENSE_PENDING / REFUNDED / FAILED
+    4: string status                // UNPAID / PAYING / PAID / DISPENSE_PENDING / REFUNDED / FAILED
 }
 
 struct PayOrderReq {
     1: string order_no              // 幂等键
-    2: string patient_id            // 校验归属权，防越权支付他人订单
+    2: string patient_id            // 校验归属权，防越权支付他人订单（不匹配返 40101）
     3: string channel               // 枚举: "mockpay" / "alipay" / "wxpay"
 }
 
@@ -153,7 +154,7 @@ struct OrderResp {
     2: string order_no
     3: string prescription_id
     4: i64 total_amount_cents
-    5: string status                // UNPAID / PAID / DISPENSE_PENDING / REFUNDED / FAILED
+    5: string status                // UNPAID / PAYING / PAID / DISPENSE_PENDING / REFUNDED / FAILED
     6: string channel
     7: string channel_trade_no      // 三方渠道流水号
     8: string pickup_code           // 仅 status == "PAID" 时非空
@@ -162,11 +163,16 @@ struct OrderResp {
 
 struct GetOrderReq {
     1: string order_no
-    2: string patient_id            // 校验归属权
+    2: string patient_id            // 校验归属权（不匹配返 40101）
 }
 
 service BillingService {
     CreateOrderResp CreateOrder(1: CreateOrderReq req)
+    // 状态机重入约定：
+    // - UNPAID / FAILED：先在 DB 原子条件更新为 PAYING（并发抢占失败返 40901），再调三方扣款；
+    // - PAID：直接幂等返回 code=0 与已有 pickup_code；
+    // - DISPENSE_PENDING：跳过三方扣款，直接按同 order_no 幂等重调 pharmacy.DispenseDrugs 补发取药码；
+    // - REFUNDED：幂等返回原退款前业务错误码（如 40902）及 status="REFUNDED"。
     OrderResp PayOrder(1: PayOrderReq req)
     OrderResp GetOrder(1: GetOrderReq req)
 }
@@ -311,10 +317,23 @@ struct ListPatientRecordsResp {
     2: list<SessionBrief> sessions
 }
 
+struct GetSessionSnapshotReq {
+    1: string session_id
+    2: string patient_id            // 校验归属权（不匹配返 40101）
+}
+
+struct GetSessionSnapshotResp {
+    1: base.BaseResp base           // 不存在或无快照返回 40401
+    2: string session_id
+    3: string fsm_state             // 如 "S_WAIT_EXAM"
+    4: string snapshot_json         // EXAM_ADVISED 持久化的完整 SessionSnapshot JSON
+}
+
 service RecordService {
     GetPatientMedicalRecordResp GetPatientMedicalRecord(1: GetPatientMedicalRecordReq req)
     GetSessionDetailResp GetSessionDetail(1: GetSessionDetailReq req)
     ListPatientRecordsResp ListPatientRecords(1: ListPatientRecordsReq req)
+    GetSessionSnapshotResp GetSessionSnapshot(1: GetSessionSnapshotReq req)
 }
 ```
 
@@ -343,17 +362,17 @@ service RecordService {
 }
 ```
 
-> **消费幂等硬规则**：`record` 服务消费 `consult.events` 时，必须以 `event_id` 做数据库唯一键幂等（`INSERT IGNORE` 或捕获 `Duplicate entry` 返回 `nil`），禁止重复入库。
+> **消费幂等硬规则**：由于单条 `SESSION_TURN` 或 `EXAM_UPLOADED` 事件包含多行明细，**严禁在 `consult_messages.event_id` 上建单列唯一索引**（会导致同轮 AI 回复/工具调用在 `INSERT IGNORE` 时被静默丢弃）。`record` 服务消费 `consult.events` 时，必须在同一 MySQL 事务入口写入幂等表 `processed_events (event_id PK, event_type, created_at)` 判重（若 `Duplicate entry` 直接跳过并返回 `nil`），同事务落库业务明细表。
 
 ### 4.3 五类 `event_type` 的 `payload` 定义
 
 | `event_type` | 发送方 | `payload` 必填字段 | `record` 消费落库动作 |
 |---|---|---|---|
-| `SESSION_TURN` | `consult` | `{"turn_no": 1, "fsm_state": "S1_CONSULTING", "user_msg": "...", "assistant_reply": "...", "tool_calls": [...]}` | 写入 `consult_messages`（按 `event_id` 幂等）；首次自动 `UPSERT consult_sessions` |
-| `EXAM_UPLOADED` | `consult` | `{"exams": [{"exam_name": "血常规", "summary": "WBC 13.2 偏高", "reported_at": "2026-12-17"}]}` | 写入 `exam_reports` 表（供以后就诊自动预读）+ 记一条 `exam_upload` 消息 |
-| `EXAM_ADVISED` | `consult` | `{"exam_advice": {...}, "snapshot_json": "..."}` | 更新 `consult_sessions.fsm_state = "S_WAIT_EXAM"` 并持久化 `snapshot_json`（供挂起后跨小时恢复） |
-| `PRESCRIPTION_ISSUED` | `consult` | `{"prescription": {...}}` | 写入 `prescriptions` 表（`session_id UNIQUE`），更新 `consult_sessions.fsm_state = "S4_WAIT_PAY"` |
-| `SESSION_CLOSED` | `consult` 或 `billing` | `{"final_state": "S5_PAID_DISPENSED", "diagnosis": "急性上呼吸道感染", "advice": "...", "pickup_code": "PICK-8A9K2M"}` | 更新 `consult_sessions` 为终态，并将 `diagnosis` 沉淀为该患者历史诊断（下次开诊自动预读） |
+| `SESSION_TURN` | `consult` | `{"turn_no": 1, "fsm_state": "S1_CONSULTING", "user_msg": "...", "assistant_reply": "...", "tool_calls": [...]}`（注：`StartSession` 首句为空返回开场问候时也必须发 `turn_no=0` 事件建档） | 按角色拆分写入多行 `consult_messages`；首次自动 `UPSERT consult_sessions` |
+| `EXAM_UPLOADED` | `consult` | `{"exams": [{"exam_name": "血常规", "summary": "WBC 13.2 偏高", "reported_at": "2026-12-17"}]}`（注：`StartSession` 携带 `initial_exams` 时同步发送） | 写入 `exam_reports` 表（供以后就诊自动预读）+ 记一条 `exam_upload` 消息 |
+| `EXAM_ADVISED` | `consult` | `{"exam_advice": {...}, "snapshot_json": "..."}` | 更新 `consult_sessions.fsm_state = "S_WAIT_EXAM"`、`exam_advice_json` 并持久化 `snapshot_json`（供挂起后跨小时调 `GetSessionSnapshot` 恢复） |
+| `PRESCRIPTION_ISSUED` | `consult` | `{"prescription": {...}}` | 写入 `prescriptions` 表（`session_id UNIQUE`），更新 `consult_sessions.fsm_state = "S4_WAIT_PAY"` 与 `diagnosis`/`advice` |
+| `SESSION_CLOSED` | `consult` 或 `billing` | · `consult`（仅医嘱完结）：`{"final_state": "S4_COMPLETED", "diagnosis": "急性上呼吸道感染", "advice": "..."}`<br>· `billing`（缴费出药完结）：`{"final_state": "S5_PAID_DISPENSED", "order_no": "ORD_...", "prescription_id": "RX_...", "pickup_code": "PICK-8A9K2M"}` | 更新 `consult_sessions` 为终态（`S4_COMPLETED` 写入 `diagnosis`/`advice`；`S5_PAID_DISPENSED` 写入 `pickup_code` 并关联已落库 `prescriptions.diagnosis`），沉淀为该患者历史诊断（下次开诊自动预读） |
 
 ---
 
@@ -362,30 +381,68 @@ service RecordService {
 业务组**禁止直接操作 `go-redis` 或 `franz-go`**，在各自的 `NewService(...)` 构造函数中接收以下标准 Go 接口（单测直接注入内存 Mock）：
 
 ```go
+// 公共领域模型与错误哨兵（定义于公共契约包，供各业务包与单测 Mock 直接引用）
+var ErrSessionNotFound = errors.New("session not found in cache")
+
+type SessionSnapshot struct {
+    SessionID            string          `json:"session_id"`
+    PatientID            string          `json:"patient_id"`
+    FSMState             string          `json:"fsm_state"`
+    TurnCount            int32           `json:"turn_count"`
+    PatientRecordSummary json.RawMessage `json:"patient_record_summary"`
+    ExamResults          json.RawMessage `json:"exam_results,omitempty"`
+    VerifiedDrugs        json.RawMessage `json:"verified_drugs,omitempty"`
+    Transcript           json.RawMessage `json:"transcript"`
+    UpdatedAtMs          int64           `json:"updated_at_ms"`
+}
+
+type ConsultEventEnvelope struct {
+    EventID      string          `json:"event_id"`
+    EventType    string          `json:"event_type"`
+    SessionID    string          `json:"session_id"`
+    PatientID    string          `json:"patient_id"`
+    OccurredAtMs int64           `json:"occurred_at_ms"`
+    TraceID      string          `json:"trace_id"`
+    Payload      json.RawMessage `json:"payload"`
+}
+
+// 注意：Lua 脚本会全量刷新 Redis Hash 的 7 个字段，因此写库事务内必须查询完整药品行填充全部字段，严禁留空！
+type DrugSnapshot struct {
+    DrugID         int64  `json:"drug_id"`
+    Name           string `json:"name"`
+    Spec           string `json:"spec"`
+    UnitPriceCents int64  `json:"unit_price_cents"`
+    Stock          int32  `json:"stock"`
+    Status         int32  `json:"status"`
+    DataVersion    int64  `json:"data_version"`
+}
+
 // 1. 注入给业务包 1 (service/consult) —— 屏蔽 Redis 序列化、TTL、熔断与分布式锁
 type SessionStore interface {
-    Load(ctx context.Context, sessionID string) (*SessionSnapshot, error) // 不存在返回 ErrSessionNotFound；Redis故障返回 ErrCacheUnavailable(50301)
+    Load(ctx context.Context, sessionID string) (*SessionSnapshot, error) // Redis中不存在返回 ErrSessionNotFound；Redis故障熔断返回 ErrCacheUnavailable(50301)
     Save(ctx context.Context, snap *SessionSnapshot) error                // Redis故障返回 50301
 }
 
 type SessionLocker interface {
-    // 非阻塞加锁；抢锁失败返回 ErrSessionBusy(40901)；Redis故障返回 50301
+    // 非阻塞加锁（TTL >= 25s，严格大于网关 15s 超时）；抢锁失败返回 ErrSessionBusy(40901)；Redis故障返回 50301
     TryLock(ctx context.Context, sessionID string) (unlock func(), err error)
 }
 
+// 2. 同时注入给业务包 1 (service/consult) 与业务包 3 (service/billing) —— 异步投递归档事件
+// 注：发送失败由底层记录错误日志/补偿，业务层不应因归档事件投递抖动回滚患者主流程响应。
 type EventPublisher interface {
     PublishConsultEvent(ctx context.Context, evt ConsultEventEnvelope) error
 }
 
-// 2. 注入给业务包 2 (service/pharmacy 写路径) —— 屏蔽 Redis Lua 与 Outbox 细节
+// 3. 注入给业务包 2 (service/pharmacy 写路径) —— 屏蔽 Redis Lua 与 Outbox 细节
 type DrugCacheSyncer interface {
-    // 事务内调用：在同一个 sqlx.Tx 中写入 outbox_events 保证最终一致
+    // 事务内调用：在同一个 sqlx.Tx 中以 biz_key = "{drug_id}:{data_version}" 写入 outbox_events 保证最终一致
     RecordOutboxInTx(ctx context.Context, tx *sqlx.Tx, d DrugSnapshot) error
     // 事务提交后调用：立即尝试执行 Lua 版本号同步（失败仅记日志，由 Outbox 后台兜底，不阻断主响应）
     SyncAfterCommit(ctx context.Context, d DrugSnapshot)
 }
 
-// 3. 业务包 4 (service/record) 只需实现此接口，由架构组挂接到 Kafka Consumer
+// 4. 业务包 4 (service/record) 只需实现此接口，由架构组挂接到 Kafka Consumer
 type ConsultEventHandler interface {
     HandleConsultEvent(ctx context.Context, evt ConsultEventEnvelope) error
 }
@@ -399,10 +456,10 @@ type ConsultEventHandler interface {
 |---:|---|---:|---|---|
 | `0` | `OK` | `200` | 全部 | 成功 |
 | `40001` | `ErrInvalidParam` | `400` | 全部 | 参数缺失/越界/状态不允许操作，直接透传前端 |
-| `40101` | `ErrUnauthorized` | `401` | `gateway` | Token 无效或越权访问他人会话/订单 |
+| `40101` | `ErrUnauthorized` | `401` | `gateway`/`consult`/`billing`/`record` | Token 无效，或下游校验会话/订单 `patient_id` 归属权不匹配 |
 | `40401` | `ErrNotFound` | `404` | `consult`/`billing`/`record` | 会话、订单或记录不存在（注：查新患者病历不报 404，返回空病历） |
-| `40901` | `ErrSessionBusy` | `409` | `consult` | 同一会话分布式锁冲突，直接透传前端提示“请勿重复提交” |
-| `40902` | `ErrInsufficientStock` | `409` | `pharmacy` | `billing` 收到后**必须自动触发三方退款**，并将订单改为 `REFUNDED` 后返回给前端 |
+| `40901` | `ErrSessionBusy` | `409` | `consult`/`billing` | 同一会话分布式锁冲突或同一订单并发支付冲突，直接透传前端提示“请勿重复提交” |
+| `40902` | `ErrInsufficientStock` | `409` | `pharmacy` | `billing` 收到 `40902`（或 `40001` 药品停售）后**必须自动触发三方退款**，并将订单改为 `REFUNDED` 后连同错误码与 `OrderResp` 返回给前端 |
 | `42901` | `ErrRateLimited` | `429` | `gateway` | 令牌桶限流或慢接口舱壁打满，附带 `Retry-After` 头 |
 | `50001` | `ErrInternal` | `500` | 全部 | 未预期内部错误，记录完整日志，前端只返回脱敏提示 |
 | `50301` | `ErrCacheUnavailable` | `503` | `pharmacy`/`consult` | **Redis 崩溃熔断或重启未预热（Fail-Fast）**；`consult` 收到后立即切至 `S_BUSY`，**严禁回源 DB 或让 LLM 编造结果** |
@@ -414,7 +471,7 @@ type ConsultEventHandler interface {
 
 - **`fsm_state`**：`S0_LOAD_RECORD`、`S1_CONSULTING`、`S_WAIT_EXAM`、`S2_QUERY_DRUG`、`S3_PRESCRIBE`、`S4_WAIT_PAY`、`S4_COMPLETED`、`S5_PAID_DISPENSED`、`S_BUSY`、`S_EMERGENCY`
 - **`action_kind`**：`ASK`、`ADVISE_EXAM`、`PRESCRIBE`、`ADVICE_ONLY`、`BUSY`、`EMERGENCY`
-- **`billing.status`**：`UNPAID`、`PAID`、`DISPENSE_PENDING`、`REFUNDED`、`FAILED`
+- **`billing.status`**：`UNPAID`、`PAYING`、`PAID`、`DISPENSE_PENDING`、`REFUNDED`、`FAILED`
 - **`billing.channel`**：`mockpay`、`alipay`、`wxpay`
 - **`record.role`**：`patient`、`assistant`、`tool`、`exam_upload`
 
@@ -433,8 +490,9 @@ type ConsultEventHandler interface {
 }
 ```
 
-- **患者口鉴权头（`:8080`）**：`X-Patient-Id: P10001`（或 `Authorization: Bearer <token>`，由网关解析后统一透传 `x-patient-id` 给下游 RPC）。
+- **患者口鉴权头（`:8080`）**：`X-Patient-Id: P10001`（或 `Authorization: Bearer <token>`，由网关解析后统一透传 `x-patient-id` 给下游 RPC，并**强制覆盖下游 RPC Req 中的 `patient_id` 字段**，严禁信任客户端 JSON Body 传入的 `patient_id`）。
 - **管理口鉴权头（`:8090`）**：`Authorization: Bearer <ADMIN_TOKEN>`。
+- **`data` 序列化约定**：统一使用 `snake_case` JSON 字段，网关组装响应时**剥离 Thrift `*Resp` 内部的 `base` 字段**（避免与顶层 `code`/`msg` 重复）；当 `code != 0` 且下游返回了有效业务状态（如 `40902` 自动退款后的 `OrderResp`）时 `data` 原样保留，其余纯错误场景 `data` 为 `null`。
 
 ### 8.2 网关对外 HTTP 端点清单
 
@@ -445,16 +503,18 @@ type ConsultEventHandler interface {
 | `:8080` | `POST /v1/consult/sessions/:id/exam-results` | `{"exam_results":[{"exam_name":"血常规","summary":"WBC 13.5","reported_at":"2026-12-17"}]}` | `consult.ConsultStepResp` |
 | `:8080` | `POST /v1/billing/orders/:order_no/pay` | `{"channel":"mockpay"}` | `billing.OrderResp`（含 `pickup_code`） |
 | `:8080` | `GET /v1/billing/orders/:order_no` | — | `billing.OrderResp` |
-| `:8080` | `GET /v1/consult/sessions/:id` | — | `record.GetSessionDetailResp` |
+| `:8080` | `GET /v1/consult/sessions/:id` | — | `record.GetSessionDetailResp`（异步归档最终一致） |
 | `:8080` | `GET /v1/records/me?limit=20&offset=0` | — | `record.ListPatientRecordsResp` |
 | `:8090` | `PUT /admin/drugs/:drug_id/stock` | `{"stock":100,"status":1}` | `pharmacy.UpdateDrugStockResp` |
 | `:8090` | `POST /admin/cache/warmup` | `{}` | `pharmacy.TriggerWarmupResp` |
 
 ### 8.3 `billing -> pay-mock` 三方模拟支付 HTTP 契约（`:9080`）
 
+> **客户端超时预算**：`billing` 调用 `pay-mock` 的 HTTP Client 超时统一设为 **`2s`（0 次重试）**，确保叠加 `pharmacy.DispenseDrugs` 后整体耗时严格处于网关 `PayOrder` 的 `5s` 超时预算内。
+
 1. **实时扣款**：`POST /mockpay/charge`
    - Request：`{"order_no": "ORD_xxx", "amount_cents": 3500, "subject": "无人医院处方缴费"}`
-   - Response：`{"status": "SUCCESS", "channel_trade_no": "MOCK_9928172", "fail_reason": ""}`（`status` 为 `SUCCESS` / `FAILED`；同 `order_no` 幂等返回相同结果）
-2. **缺货原路退款**：`POST /mockpay/refund`
+   - Response：`{"status": "SUCCESS", "channel_trade_no": "MOCK_9928172", "fail_reason": ""}`（`status` 为 `SUCCESS` / `FAILED`；**仅对已 `SUCCESS` 的 `order_no` 幂等返回原成功流水**，前次为 `FAILED` 时允许患者重试支付重新扣款）
+2. **缺货/停售原路退款**：`POST /mockpay/refund`
    - Request：`{"order_no": "ORD_xxx", "channel_trade_no": "MOCK_9928172", "amount_cents": 3500, "reason": "药房库存不足"}`
-   - Response：`{"status": "REFUNDED", "refund_trade_no": "MOCK_RF_110293"}`（幂等）
+   - Response：`{"status": "REFUNDED", "refund_trade_no": "MOCK_RF_110293"}`（按 `order_no` 幂等）

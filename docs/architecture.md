@@ -52,13 +52,13 @@
 
 认领完任务后，让你的 Agent 直接读本文件对应章节，并限定它只修改你的归属目录：
 
-| 你认领的业务包 | 让你的 Agent 必读本文件章节 | 你的工作目录边界 |
+| 你认领的业务包 | 让你的 Agent 必读文档与章节 | 你的工作目录边界 |
 |---|---|---|
-| **业务包 1：AI 无人诊疗 FSM** | `§2.3.2` + `§4.1` + `§4.2(consult.thrift)` + `§5.1` + `§5.2(包1)` | `service/consult/`、`cmd/consult/` |
-| **业务包 2：无人药房与取药** | `§4.2(pharmacy.thrift)` + `§4.3(pharmacy表)` + `§5.1` + `§5.2(包2)` | `service/pharmacy/{dal,biz/dispense.go,biz/admin_writer.go}`、`migrations/pharmacy/` |
-| **业务包 3：轻量实时缴费** | `§4.2(billing.thrift)` + `§4.3(billing表)` + `§5.1` + `§5.2(包3)` | `service/billing/`、`cmd/billing/`、`cmd/pay-mock/`、`migrations/billing/` |
-| **业务包 4：电子病历与归档** | `§4.2(record.thrift)` + `§4.3(record表)` + `§5.1` + `§5.2(包4)` | `service/record/`、`cmd/record/`、`migrations/record/`、`cmd/seed/` |
-| **业务包 5：演示 CLI / 前端** | `§4.2(对外 HTTP API & 错误码)` + `§5.2(包5)` | `cmd/consultcli/`（或前端目录） |
+| **业务包 1：AI 无人诊疗 FSM** | `cross-service-interface-spec.md`（`§1~§5`、`consult.thrift`）+ 本文件 `§2.3.2`、`§4.1`、`§5.1`、`§5.2(包1)` | `service/consult/`、`cmd/consult/` |
+| **业务包 2：无人药房与取药** | `cross-service-interface-spec.md`（`§1~§3.2`、`§5 DrugCacheSyncer`）+ 本文件 `§4.3(pharmacy表)`、`§5.1`、`§5.2(包2)` | `service/pharmacy/{dal,biz/dispense.go,biz/admin_writer.go}`、`migrations/pharmacy/` |
+| **业务包 3：轻量实时缴费** | `cross-service-interface-spec.md`（`§1~§3.3`、`§4~§5 EventPublisher`、`§8.3`）+ 本文件 `§4.3(billing表)`、`§5.1`、`§5.2(包3)` | `service/billing/`、`cmd/billing/`、`cmd/pay-mock/`、`migrations/billing/` |
+| **业务包 4：电子病历与归档** | `cross-service-interface-spec.md`（`§1~§2`、`§3.5`、`§4~§5`）+ 本文件 `§4.3(record表)`、`§5.1`、`§5.2(包4)` | `service/record/`、`cmd/record/`、`migrations/record/`、`cmd/seed/` |
+| **业务包 5：演示 CLI / 前端** | `cross-service-interface-spec.md`（`§6~§8` 对外 HTTP API 与错误码）+ 本文件 `§5.2(包5)` | `cmd/consultcli/`（或前端目录） |
 
 ---
 
@@ -205,7 +205,7 @@ unmanned-hospital/
 2. **双层限流与快慢舱壁隔离（Bulkhead）**：
    - **单用户/IP 令牌桶**：复用 `pay-system/service/gateway/ratelimit.go`（`golang.org/x/time/rate` + `sync.Map`），限制单患者高频刷诊疗接口（默认 `5 req/s, burst 10`）。
    - **慢接口独立信号量**：`consult` 路由组含 LLM 网络等待（1~8s），配置独立最大在途并发信号量（如单实例 `maxInFlight = 200`）与 `15s` Kitex 超时（禁用重试）；打满时直接返回 `42901`，**绝不拖垮缴费、取药、病历查询等快接口**。
-   - **快接口独立连接池**：`pharmacy`、`billing`、`record` 路由组使用独立 Kitex Client 连接池，常规超时 `500ms`（`billing.Pay` 因实时调三方渠道单独设 `5s` 超时）。
+   - **快接口独立连接池**：`pharmacy`、`billing`、`record` 路由组使用独立 Kitex Client 连接池，常规超时 `500ms`（`billing.PayOrder` 因实时调三方渠道单独设 `5s` 超时；`:8090` 管理口的 `UpdateDrugStock` 设 `2s`、`TriggerWarmup` 设 `30s`）。
 3. **管理口（`:8090`）**：
    - 沿用 `AdminToken` 鉴权，暴露药品上下架/补货接口（`/admin/drugs/:id/stock`）与缓存预热管理接口（`/admin/cache/warmup`）。
 
@@ -291,13 +291,13 @@ flowchart TD
 ### 3.4 会话无状态化、并发防重与轻量实时缴费一致性
 - **无状态会话快照（改造 `medAgent` 内存会话）**：
   - 将 `fsm_state`、`transcript`、`patient_record_summary`、`exam_results`、`verified_drugs`、`turn_count` 序列化为 `SessionSnapshot` 存入 Redis（Key：`hospital:session:{session_id}`，TTL `30m`）。仅当本轮 FSM 执行成功时写回新快照（天然具备 `medAgent` 原生 Checkpoint 语义）。
-  - **Redis 崩溃同样 Fail-Fast**：`consult` 读写会话锁与快照遇 Redis 不可用时直接返回 `50301`，不打穿 `record` DB。
+  - **跨小时检查复诊恢复与 Fail-Fast 严格区分**：当患者处于 `S_WAIT_EXAM` 线下检查数小时后回传报告、Redis 正常返回 Key 不存在（`ErrSessionNotFound`）时，`consult` 调 `record.GetSessionSnapshot` 恢复 `EXAM_ADVISED` 事件归档的快照；**但若 Redis 宕机/超时/熔断返回 `50301`，直接快速失败拒绝，严禁调用 `record` 回源打穿 DB**。
 - **分布式会话锁（替代 `sess.mu.Lock()`）**：
-  - `consult` 入口通过 `pkg/redislock` 抢占 `lock:session:{session_id}`（非阻塞 `TryLock`，TTL `20s`），连点并发直接返回 `40901`。
+  - `consult` 入口通过 `pkg/redislock` 抢占 `lock:session:{session_id}`（非阻塞 `TryLock`，TTL `25s`，严格大于网关 `15s` 超时，且业务逻辑严格绑定 RPC `ctx` 超时退出），连点并发直接返回 `40901`。
 - **轻量实时缴费与发药幂等闭环（无复杂记账）**：
   - `billing.CreateOrder` 以 `prescription_id` 为唯一键防重复建单。
-  - `billing.Pay` 实时同步调用三方支付渠道当场结算（携带 `order_no` 幂等号），收到成功回执后更新缴费单为 `PAID`，并同步调用 `pharmacy.DispenseDrugs(order_no, items)`（`order_no` 唯一幂等键）执行 DB 原子扣库存并生成**自动化取药码**（如 `PICK-884210`）。
-  - 若支付已成功但调用 `pharmacy` 短暂网络抖动，记录 `DISPENSE_PENDING` 状态由轻量后台任务（或用户重试查单）按同一 `order_no` 幂等补发取药码；若遇到极端并发库存不足（`ErrInsufficientStock`），直接触发三方渠道原路退款并标记 `REFUNDED`。
+  - `billing.PayOrder` 先在 DB 原子条件抢占为 `PAYING` 防并发双扣，随后实时同步调用三方支付渠道当场结算（携带 `order_no` 幂等号），收到成功回执后同步调用 `pharmacy.DispenseDrugs(order_no, items)`（`order_no` 唯一幂等键）执行 DB 原子扣库存并生成**自动化取药码**（如 `PICK-8A9K2M`），更新为 `PAID` 并投递 `SESSION_CLOSED (S5_PAID_DISPENSED)` 归档事件。
+  - 若支付已成功但调用 `pharmacy` 短暂网络抖动/超时，记录 `DISPENSE_PENDING` 状态，用户重试支付（或后台任务）跳过扣款按同一 `order_no` 幂等补发取药码；若遇到确定性业务拒绝（`40902` 库存不足或 `40001` 药品停售），立即触发三方渠道原路退款并标记 `REFUNDED`。
 
 ---
 
@@ -320,6 +320,7 @@ stateDiagram-v2
     S2_QUERY_DRUG --> S3_PRESCRIBE: 调 pharmacy(纯Redis) 查回真实药品规格与余量
     S2_QUERY_DRUG --> S_BUSY: pharmacy 返回 50301 (Redis熔断)
     S3_PRESCRIBE --> S4_WAIT_PAY: 调用 prescribe_and_finish + 调 billing 建缴费单
+    S3_PRESCRIBE --> S4_COMPLETED: 目标药缺货且无需替代药 调用 finish_advice_only
     S4_WAIT_PAY --> S5_PAID_DISPENSED: 患者调用 billing 实时三方结算 + pharmacy 出取药码
     S1_CONSULTING --> S_EMERGENCY: 并发 Guardian 命中急症 (可配置开关)
     S_BUSY --> [*]
@@ -334,261 +335,37 @@ stateDiagram-v2
 |---|---|---|---|
 | `S0_LOAD_RECORD` | **无需调 LLM（后端确定性执行）** | 强制调 `record.GetPatientMedicalRecord(patient_id)` 拉取过敏史、慢病史、历史诊断与已有检查报告注入上下文 | 100% 必读病历，零模型遗漏 |
 | `S1_CONSULTING` | `ask_patient(question)`<br>`advise_exam(preliminary_judgment, exam_items, advice)`<br>`ready_to_prescribe(diagnosis, basis, candidate_drug_names)`<br>`finish_advice_only(diagnosis, basis, advice)` | `ask_patient` 一次仅问 1 个问题（累计 ≤ 8 轮）；患者中途上传检查结果时立即可读；**物理禁止在此状态直接写处方** | 参数非法走 `SchemaRetryMax` 自纠；达 8 轮裁剪掉 `ask_patient` 强制收敛进入处置分支 |
-| `S2_QUERY_DRUG` | `query_drug_spec(drug_names)`（或后端直接用 S1 的 `candidate_drug_names` 调 `pharmacy` RPC） | 校验 `drug_names` 非空；调用 `pharmacy.QueryDrugSpecs` 获取每盒规格、单价与当前可售状态 | **若 `pharmacy` 返回 `50301`（Redis 熔断），禁止模型编造药品规格，FSM 直接强切 `S_BUSY`** |
-| `S3_PRESCRIBE` | `prescribe_and_finish(diagnosis, basis, items[drug_id, boxes, dosage, frequency, duration], advice)` | **强校验**：1. 每个 `drug_id` 必须存在于 S2 返回的真实可售药品中；2. 购买盒数 `boxes >= 1` 且 `<= stock`；3. 过敏史基础拦截；校验通过后调用 `billing.CreateOrder` 生成缴费单转 `S4_WAIT_PAY` | 药品不存在或盒数越界触发包内自纠（≤ 2 次）；若目标药缺货允许模型调整替代药或转 `finish_advice_only` |
+| `S2_QUERY_DRUG` | **无需调 LLM（后端确定性用 S1 的 `candidate_drug_names` 直调 `pharmacy` RPC，省去一轮 LLM 往返）** | 校验 `candidate_drug_names` 非空；调用 `pharmacy.QueryDrugSpecs` 获取每盒规格、单价与当前可售状态 | **若 `pharmacy` 返回 `50301`（Redis 熔断），禁止模型编造药品规格，FSM 直接强切 `S_BUSY`** |
+| `S3_PRESCRIBE` | `prescribe_and_finish(diagnosis, basis, items[drug_id, boxes, dosage, frequency, duration], advice)`<br>`query_drug_spec(drug_names)`（可选补查替代药）<br>`finish_advice_only(diagnosis, basis, advice)` | **强校验**：1. 每个 `drug_id` 必须存在于已查回的真实可售药品中且不重复；2. 购买盒数 `boxes >= 1` 且 `<= stock`；3. 过敏史基础拦截；校验通过后汇总 `total_amount_cents` 调用 `billing.CreateOrder` 生成缴费单转 `S4_WAIT_PAY` | 药品不存在或盒数越界触发包内自纠（≤ 2 次）；若目标药缺货允许模型调 `query_drug_spec` 换替代药或调 `finish_advice_only` 转 `S4_COMPLETED` |
 
-### 4.2 核心接口契约（冻结后即可并行开发）
+### 4.2 核心接口契约概览（SSOT 详见 `cross-service-interface-spec.md`）
+
+> [!IMPORTANT]
+> **唯一接口真相源（SSOT）**：全量冻结版 Thrift IDL、Kafka 事件 JSON 信封、Go 注入结构体签名及三方支付 HTTP 协议均以 **[cross-service-interface-spec.md](./cross-service-interface-spec.md)** 为唯一准绳，本节仅保留路由与错误码速览，严禁维护双份不同步的 IDL 副本。
 
 #### (1) 对外 HTTP API（`gateway`）
 
 | 端口 | 方法与路径 | 说明 | 下游 RPC |
 |---|---|---|---|
 | `:8080` | `POST /v1/consult/sessions` | 开启无人就诊会话（自动预读病历，可附带首句主诉/已有检查结果） | `consult.StartSession` |
-| `:8080` | `POST /v1/consult/sessions/:session_id/chat` | 发送患者回复，推进一轮问诊/诊断 | `consult.Chat` |
-| `:8080` | `POST /v1/consult/sessions/:session_id/exam-results` | 上传外部检查结果（诊中补充或唤醒 `S_WAIT_EXAM` 续诊） | `consult.SubmitExamResult` |
+| `:8080` | `POST /v1/consult/sessions/:id/chat` | 发送患者回复，推进一轮问诊/诊断 | `consult.Chat` |
+| `:8080` | `POST /v1/consult/sessions/:id/exam-results` | 上传外部检查结果（诊中补充或唤醒 `S_WAIT_EXAM` 续诊） | `consult.SubmitExamResult` |
 | `:8080` | `POST /v1/billing/orders/:order_no/pay` | 实时调用三方支付当场结算，成功后直接返回**自动化取药码** | `billing.PayOrder` |
 | `:8080` | `GET /v1/billing/orders/:order_no` | 查询缴费状态与取药码 | `billing.GetOrder` |
-| `:8080` | `GET /v1/consult/sessions/:session_id` | 查询单次就诊详情、处方与检查建议单 | `record.GetSessionDetail` |
+| `:8080` | `GET /v1/consult/sessions/:id` | 查询单次就诊详情、处方与检查建议单（异步归档最终一致） | `record.GetSessionDetail` |
+| `:8080` | `GET /v1/records/me` | 分页查询当前患者历史就诊记录摘要列表 | `record.ListPatientRecords` |
 | `:8090` | `PUT /admin/drugs/:drug_id/stock` | 药房补货 / 上下架（实时同步 Redis） | `pharmacy.UpdateDrugStock` |
 | `:8090` | `POST /admin/cache/warmup` | 手动触发一次受限流的药品缓存全量预热 | `pharmacy.TriggerWarmup` |
 
-#### (2) 核心 Thrift IDL 草案（`idl/`）
+#### (2) Kitex RPC 服务清单（冻结版 IDL 见 [`cross-service-interface-spec.md §3`](./cross-service-interface-spec.md#3-冻结版-thrift-idlidl-全量契约)）
 
-```thrift
-// idl/base.thrift
-namespace go base
-
-struct BaseResp {
-    1: i32 code     // 0=成功，非0见 pkg/errno
-    2: string msg
-}
-```
-
-```thrift
-// idl/pharmacy.thrift
-include "base.thrift"
-namespace go pharmacy
-
-struct DrugSpecInfo {
-    1: i64 drug_id
-    2: string name
-    3: string spec              // 如 "0.25g*24粒/盒"
-    4: i64 unit_price_cents     // 单盒价格（分）
-    5: i32 stock                // 当前可售盒数
-    6: i32 status               // 1=可售, 0=停售
-}
-
-struct QueryDrugSpecsReq {
-    1: list<string> drug_names
-}
-
-struct QueryDrugSpecsResp {
-    1: base.BaseResp base       // Redis不可用/未预热直接返回 code=50301
-    2: list<DrugSpecInfo> drugs
-}
-
-struct DispenseItem {
-    1: i64 drug_id
-    2: i32 boxes                // 购买盒数 >= 1
-}
-
-struct DispenseDrugsReq {
-    1: string order_no          // 幂等键（同 order_no 重复调用返回同一个取药码）
-    2: string prescription_id
-    3: list<DispenseItem> items
-}
-
-struct DispenseDrugsResp {
-    1: base.BaseResp base       // 库存不足返回 40902
-    2: string pickup_code       // 线下自动化取药机取药码，如 "PICK-884210"
-}
-
-struct UpdateDrugStockReq {
-    1: i64 drug_id
-    2: i32 stock
-    3: i32 status
-}
-
-struct UpdateDrugStockResp {
-    1: base.BaseResp base
-    2: i64 data_version
-}
-
-struct TriggerWarmupReq {}
-struct TriggerWarmupResp {
-    1: base.BaseResp base
-    2: i32 loaded_count
-}
-
-service PharmacyService {
-    QueryDrugSpecsResp QueryDrugSpecs(1: QueryDrugSpecsReq req)
-    DispenseDrugsResp DispenseDrugs(1: DispenseDrugsReq req)
-    UpdateDrugStockResp UpdateDrugStock(1: UpdateDrugStockReq req)
-    TriggerWarmupResp TriggerWarmup(1: TriggerWarmupReq req)
-}
-```
-
-```thrift
-// idl/billing.thrift
-include "base.thrift"
-include "pharmacy.thrift"
-namespace go billing
-
-struct CreateOrderReq {
-    1: string prescription_id   // 幂等键
-    2: string session_id
-    3: string patient_id
-    4: list<pharmacy.DispenseItem> items
-    5: i64 total_amount_cents
-}
-
-struct CreateOrderResp {
-    1: base.BaseResp base
-    2: string order_no
-    3: i64 total_amount_cents
-    4: string status            // UNPAID / PAID / DISPENSE_PENDING / REFUNDED
-}
-
-struct PayOrderReq {
-    1: string order_no
-    2: string patient_id
-    3: string channel           // 如 "mockpay" / "alipay" / "wxpay"
-}
-
-struct PayOrderResp {
-    1: base.BaseResp base
-    2: string order_no
-    3: string status            // PAID / DISPENSE_PENDING / FAILED / REFUNDED
-    4: string channel_trade_no
-    5: string pickup_code       // 结算并扣库存成功后直接返回取药码
-}
-
-struct GetOrderReq {
-    1: string order_no
-    2: string patient_id
-}
-
-service BillingService {
-    CreateOrderResp CreateOrder(1: CreateOrderReq req)
-    PayOrderResp PayOrder(1: PayOrderReq req)
-    PayOrderResp GetOrder(1: GetOrderReq req)
-}
-```
-
-```thrift
-// idl/consult.thrift
-include "base.thrift"
-namespace go consult
-
-struct ExamItemResult {
-    1: string exam_name
-    2: string summary
-    3: string reported_at
-}
-
-struct PrescriptionItemDTO {
-    1: i64 drug_id
-    2: string drug_name
-    3: string spec
-    4: i32 boxes
-    5: string dosage
-    6: string frequency
-    7: string duration
-}
-
-struct PrescriptionDTO {
-    1: string prescription_id
-    2: string diagnosis
-    3: string basis
-    4: list<PrescriptionItemDTO> items
-    5: string advice
-    6: string pay_order_no      // 已联动 billing 生成的缴费单号
-    7: i64 total_amount_cents
-}
-
-struct ExamAdviceDTO {
-    1: string preliminary_judgment
-    2: list<string> suggested_exams
-    3: string advice
-}
-
-struct StartSessionReq {
-    1: string patient_id
-    2: string chief_complaint
-    3: list<ExamItemResult> initial_exams
-}
-
-struct ChatReq {
-    1: string session_id
-    2: string patient_id
-    3: string message
-}
-
-struct SubmitExamResultReq {
-    1: string session_id
-    2: string patient_id
-    3: list<ExamItemResult> exam_results
-}
-
-struct ConsultStepResp {
-    1: base.BaseResp base
-    2: string session_id
-    3: string fsm_state         // S1_CONSULTING / S_WAIT_EXAM / S4_WAIT_PAY / S4_COMPLETED / S_BUSY / S_EMERGENCY
-    4: string action_kind       // ASK / ADVISE_EXAM / PRESCRIBE / ADVICE_ONLY / BUSY / EMERGENCY
-    5: string reply_text
-    6: optional PrescriptionDTO prescription
-    7: optional ExamAdviceDTO exam_advice
-}
-
-service ConsultService {
-    ConsultStepResp StartSession(1: StartSessionReq req)
-    ConsultStepResp Chat(1: ChatReq req)
-    ConsultStepResp SubmitExamResult(1: SubmitExamResultReq req)
-}
-```
-
-```thrift
-// idl/record.thrift
-include "base.thrift"
-include "consult.thrift"
-namespace go record
-
-struct MedicalRecordSummary {
-    1: string patient_id
-    2: i32 age
-    3: string gender
-    4: list<string> allergies
-    5: list<string> chronic_diseases
-    6: list<string> past_diagnoses
-    7: list<consult.ExamItemResult> recent_exams
-}
-
-struct GetPatientMedicalRecordReq {
-    1: string patient_id
-}
-
-struct GetPatientMedicalRecordResp {
-    1: base.BaseResp base
-    2: MedicalRecordSummary record
-}
-
-struct GetSessionDetailReq {
-    1: string session_id
-    2: string patient_id
-}
-
-struct GetSessionDetailResp {
-    1: base.BaseResp base
-    2: string session_id
-    3: string final_state
-    4: string detail_json
-}
-
-service RecordService {
-    GetPatientMedicalRecordResp GetPatientMedicalRecord(1: GetPatientMedicalRecordReq req)
-    GetSessionDetailResp GetSessionDetail(1: GetSessionDetailReq req)
-}
-```
+| IDL 文件 | Kitex Service | RPC 方法清单 | 实现归属 |
+|---|---|---|---|
+| `idl/base.thrift` | — | `BaseResp { 1: required i32 code, 2: required string msg }` | 架构组冻结 |
+| `idl/consult.thrift` | `ConsultService` | `StartSession`、`Chat`、`SubmitExamResult` | 业务包 1 |
+| `idl/pharmacy.thrift` | `PharmacyService` | `QueryDrugSpecs`、`TriggerWarmup`（架构组）；`DispenseDrugs`、`UpdateDrugStock`（业务包 2） | 架构组 + 业务包 2 |
+| `idl/billing.thrift` | `BillingService` | `CreateOrder`、`PayOrder`、`GetOrder`（统一返回 9 字段 `OrderResp`） | 业务包 3 |
+| `idl/record.thrift` | `RecordService` | `GetPatientMedicalRecord`、`GetSessionDetail`、`ListPatientRecords`、`GetSessionSnapshot` | 业务包 4 |
 
 #### (3) 统一错误码表（`pkg/errno`）
 
@@ -596,10 +373,12 @@ service RecordService {
 |---:|---|---:|---|
 | `0` | `OK` | `200` | 成功 |
 | `40001` | `ErrInvalidParam` | `400` | 参数非法或当前状态不允许该操作 |
-| `40101` | `ErrUnauthorized` | `401` | 患者身份或管理 Token 无效 |
-| `40901` | `ErrSessionBusy` | `409` | 同一会话并发冲突（分布式锁未抢到） |
+| `40101` | `ErrUnauthorized` | `401` | 患者身份/管理 Token 无效，或越权访问他人会话/订单 |
+| `40401` | `ErrNotFound` | `404` | 会话、订单或记录不存在（注：查新患者病历不报 404，返回空病历） |
+| `40901` | `ErrSessionBusy` | `409` | 同一会话分布式锁冲突或同一订单并发支付冲突 |
 | `40902` | `ErrInsufficientStock` | `409` | 缴费结算时药房实时库存不足（已触发原路退款） |
 | `42901` | `ErrRateLimited` | `429` | 触发网关令牌桶限流或慢接口舱壁上限 |
+| `50001` | `ErrInternal` | `500` | 未预期内部错误（前端仅返回脱敏提示） |
 | `50301` | `ErrCacheUnavailable` | `503` | **Redis 故障熔断或重启未预热（Fail-Fast 拒绝，绝不回源 DB）** |
 | `50401` | `ErrUpstreamTimeout` | `504` | 大模型或三方支付渠道调用超时 |
 
@@ -608,13 +387,14 @@ service RecordService {
 - **`hospital_pharmacy` 库**：
   - `drugs (drug_id PK, name UNIQUE, spec, unit_price_cents, stock, status, data_version BIGINT, updated_at)`
   - `dispense_orders (id PK, order_no UNIQUE, prescription_id UNIQUE, items_json JSON, pickup_code UNIQUE, status, created_at)`
-  - `outbox_events (id PK, biz_key UNIQUE, topic, payload JSON, status, retry_count, next_retry_at, created_at)`（复用 `pkg/outbox`）
+  - `outbox_events (id PK, biz_key UNIQUE, topic, payload JSON, status, retry_count, next_retry_at, created_at)`（复用 `pkg/outbox`，`biz_key` 统一为 `"{drug_id}:{data_version}"`）
 - **`hospital_billing` 库**：
-  - `pay_orders (order_no PK, prescription_id UNIQUE, session_id IDX, patient_id IDX, items_json JSON, total_amount_cents, status, channel, channel_trade_no, pickup_code, created_at, updated_at)`
+  - `pay_orders (order_no PK, prescription_id UNIQUE, session_id IDX, patient_id IDX, items_json JSON, total_amount_cents, status, channel, channel_trade_no, pickup_code, paid_at_ms BIGINT, created_at, updated_at)`
 - **`hospital_record` 库**：
+  - `processed_events (event_id PK, event_type, created_at)`（**Kafka 消费事务入口统一幂等表**，支持单事件拆写多行消息/检查报告）
   - `patient_profiles (patient_id PK, age, gender, allergies JSON, chronic_diseases JSON, updated_at)`
-  - `consult_sessions (session_id PK, patient_id IDX, fsm_state, snapshot_json MEDIUMTEXT, final_disposition, created_at, updated_at)`
-  - `consult_messages (id PK, event_id UNIQUE, session_id IDX, turn_no, role, fsm_state, content TEXT, tool_call_json JSON, created_at)`（`event_id UNIQUE` 保证 Kafka 消费幂等）
+  - `consult_sessions (session_id PK, patient_id IDX, fsm_state, snapshot_json MEDIUMTEXT, diagnosis, advice TEXT, exam_advice_json JSON, pickup_code, final_disposition, created_at, updated_at)`
+  - `consult_messages (id PK, event_id IDX, session_id IDX, turn_no, role, fsm_state, content TEXT, tool_call_json JSON, created_at)`（注意 `event_id` 为普通索引，不可建单列 UNIQUE）
   - `exam_reports (report_id PK, patient_id IDX, session_id IDX, exam_name, summary TEXT, reported_at, created_at)`
   - `prescriptions (prescription_id PK, session_id UNIQUE, patient_id IDX, diagnosis, basis TEXT, items_json JSON, advice TEXT, pay_order_no, created_at)`
 
@@ -630,7 +410,7 @@ service RecordService {
 1. **严格按冻结 IDL 交付接口**：请求/响应结构体直接使用 `kitex_gen/` 生成代码，所有业务异常通过 `BaseResp{Code, Msg}` 返回（使用 `pkg/errno` 预定义错误码），**禁止业务错误直接 panic 或吞掉错误码**。
 2. **依赖全走接口注入，不碰底层中间件**：
    - 调用其他服务时，直接调架构组注入的 Kitex Client 接口（单测时传 Mock）。
-   - 不需要自己写 Redis 锁/熔断/Kafka 消费者框架——架构组通过 `NewService(deps)` 把现成的 `SessionStore`、`CacheSyncHook`、`EventPublisher` 传给你，直接调用一行方法即可。
+   - 不需要自己写 Redis 锁/熔断/Kafka 消费者框架——架构组通过 `NewService(deps)` 把现成的 `SessionStore`、`SessionLocker`、`DrugCacheSyncer`、`EventPublisher` 传给你，直接调用一行方法即可。
    - **唯一需要配合的降级约定**：当调用下游 RPC 收到 `code == 50301`（缓存/服务熔断）时，直接透传或结束当前步骤，不要死循环重试，也不要自己直连别人的数据库。
 3. **一包一库，严禁跨库直连**：每个业务包只读写自己名下的 MySQL 库（使用 `pkg/dbx`），需要别的业务数据一律走 RPC。
 
@@ -652,19 +432,19 @@ service RecordService {
 - **业务职责**：
   1. 复用 [medAgent](https://github.com/neu-software-practice/medAgent) 的 `openaicompat`、`compact`、`llm_fake`、`agent_loop`。
   2. 编写无人医院 System Prompt 与 6 个诊疗 Tool（`ask_patient`、`advise_exam`、`ready_to_prescribe`、`query_drug_spec`、`prescribe_and_finish`、`finish_advice_only`）。
-  3. 实现 FSM 状态机与 Guard 校验：按状态动态裁剪传给 LLM 的 Tools；校验处方药品必须来自 `pharmacy` 查回的真实结果、盒数合法、过敏史不冲突；支持诊中/挂起态上传检查报告后继续诊断。
-  4. 通过注入的 `SessionStore` 接口读写会话快照（禁止在内存建全局 `map` 存会话），通过 `EventPublisher` 抛出每轮对话与处方事件。
+  3. 实现 FSM 状态机与 Guard 校验：按状态动态裁剪传给 LLM 的 Tools（S2 由后端确定性直调 `pharmacy.QueryDrugSpecs`）；校验处方药品必须来自 `pharmacy` 查回的真实结果且无重复 `drug_id`、盒数合法、过敏史不冲突；支持诊中/挂起态上传检查报告后继续诊断（当 Redis `TTL 30m` 正常过期返回 `ErrSessionNotFound` 时调 `record.GetSessionSnapshot` 恢复 `S_WAIT_EXAM` 快照；遇 `50301` 则直接拒绝不回源）。
+  4. 通过注入的 `SessionStore` 接口读写会话快照（禁止在内存建全局 `map` 存会话），通过 `EventPublisher` 抛出每轮对话、检查上传/建议、处方与仅医嘱完结事件。
 - **需交付的 RPC 接口**（`idl/consult.thrift`）：`StartSession`、`Chat`、`SubmitExamResult`
-- **依赖的下游接口（前期 Mock）**：`record.GetPatientMedicalRecord`、`pharmacy.QueryDrugSpecs`、`billing.CreateOrder`
+- **依赖的下游接口（前期 Mock）**：`record.GetPatientMedicalRecord`、`record.GetSessionSnapshot`、`pharmacy.QueryDrugSpecs`、`billing.CreateOrder`
 - **验收标准**：离线 `llm_fake` 单测覆盖“预读病历 → 问诊 → 建议检查挂起 → 传检查报告续诊 → 开处方建缴费单 / 仅医嘱 / 收到 `50301` 直切 `S_BUSY`”，真实大模型端到端跑通。
 
 #### 业务包 2：无人药房与自动化取药（偏 CRUD + 事务，工作量中偏轻）
 - **代码目录**：`service/pharmacy/{dal,biz/dispense.go,biz/admin_writer.go}`、`migrations/pharmacy/`
 - **业务职责**：
   1. 设计并落地 `hospital_pharmacy` 库表（`drugs`、`dispense_orders`）迁移 SQL，编写 30~50 种常见药品（含规格、单价、库存）的 Seed 脚本。
-  2. 实现 `DispenseDrugs`：按 `order_no` 幂等查重；事务内条件扣减库存（`WHERE drug_id=? AND stock>=? AND status=1` 防超卖，同时 `data_version+1`）；库存不足返回 `40902`；扣减成功生成唯一线下自动化取药码（如 `PICK-884210`）。
+  2. 实现 `DispenseDrugs`：按 `order_no` 幂等查重；校验无重复 `drug_id` 并按 **`drug_id ASC` 排序**防死锁；事务内条件扣减库存（`WHERE drug_id=? AND stock>=? AND status=1` 防超卖，同时 `data_version+1`）；库存不足返回 `40902`、停售/不存在返回 `40001`；扣减成功生成唯一线下自动化取药码（如 `PICK-8A9K2M`）。
   3. 实现 `UpdateDrugStock`：管理端补货与上下架。
-  4. 每次写库提交后，调用架构组提供的 `cacheSync.SyncDrug(ctx, drug)` 钩子（**无需手写任何 Redis 读缓存或熔断逻辑**，`QueryDrugSpecs` 与 `TriggerWarmup` 由架构组直接接管）。
+  4. 每次写库变更药品时，在事务内查出完整药品行构造 7 字段 `DrugSnapshot`，调用注入的 `DrugCacheSyncer.RecordOutboxInTx(ctx, tx, snap)`，并在事务提交后调用 `DrugCacheSyncer.SyncAfterCommit(ctx, snap)`（**无需手写任何 Redis 读缓存或熔断逻辑**，`QueryDrugSpecs` 与 `TriggerWarmup` 由架构组直接接管）。
 - **需交付的 RPC 接口**（`idl/pharmacy.thrift`）：`DispenseDrugs`、`UpdateDrugStock`
 - **依赖的下游接口**：无（完全独立，仅依赖 MySQL `hospital_pharmacy`）
 - **验收标准**：并发扣减最后几盒库存绝不超卖；同 `order_no` 重复调用返回同一个取药码不重复扣库存。
@@ -672,9 +452,9 @@ service RecordService {
 #### 业务包 3：轻量实时缴费与三方渠道对接（轻量订单状态机，工作量轻）
 - **代码目录**：`service/billing/*`、`cmd/billing/`、`cmd/pay-mock/`、`migrations/billing/`
 - **业务职责**：
-  1. 落地 `hospital_billing` 库表（`pay_orders`），实现 `CreateOrder`（以 `prescription_id` 为唯一键幂等建单，汇总金额）。
-  2. 编写极简模拟三方支付渠道 `cmd/pay-mock`（支持配置返回：当场成功 / 余额不足失败 / 慢响应超时，以及原路退款接口）。
-  3. 实现 `PayOrder`：幂等检查订单状态 → 同步 HTTP 调三方支付渠道当场结算 → 成功后更新为 `PAID` 并同步调用 `pharmacy.DispenseDrugs` 拿到取药码返回患者；若药房返回 `40902`（缺货），立即调三方渠道退款并将订单置为 `REFUNDED`。
+  1. 落地 `hospital_billing` 库表（`pay_orders`），实现 `CreateOrder`（以 `prescription_id` 为唯一键幂等建单，校验金额 `> 0` 与明细非空无重）。
+  2. 编写极简模拟三方支付渠道 `cmd/pay-mock`（支持配置返回：当场成功 / 余额不足失败 / 慢响应超时，以及原路退款接口；仅对 `SUCCESS` 记录按 `order_no` 幂等锁定，允许 `FAILED` 订单重试扣款）。
+  3. 实现 `PayOrder`：幂等检查订单状态（`PAID` 直返取药码；`DISPENSE_PENDING` 跳过扣款直接重调 `pharmacy.DispenseDrugs` 补发；`UNPAID`/`FAILED` 先 DB 条件抢占为 `PAYING` 防并发双扣）→ 同步 HTTP（`2s` 超时）调三方支付渠道当场结算 → 成功后同步调用 `pharmacy.DispenseDrugs` 拿到取药码、更新为 `PAID` 并通过注入的 `EventPublisher` 发送 `SESSION_CLOSED (S5_PAID_DISPENSED)` 归档事件；若药房返回确定性拒绝（`40902` 缺货或 `40001` 停售），立即调三方渠道退款并将订单置为 `REFUNDED`。
   4. 实现 `GetOrder`：查询缴费状态与取药码。
   5. **明确不做**：不做复式记账、不做分账抽佣、不做 T+1 对账。
 - **需交付的 RPC 接口**（`idl/billing.thrift`）：`CreateOrder`、`PayOrder`、`GetOrder`
@@ -684,17 +464,17 @@ service RecordService {
 #### 业务包 4：电子病历、检查报告与归档中心（纯数据服务，边界最独立）
 - **代码目录**：`service/record/*`、`cmd/record/`、`migrations/record/`、`cmd/seed/`
 - **业务职责**：
-  1. 落地 `hospital_record` 库表（`patient_profiles`、`consult_sessions`、`consult_messages`、`exam_reports`、`prescriptions`），编写典型测试患者病历 Seed（如青霉素过敏史、糖尿病史、已有血常规报告等）。
+  1. 落地 `hospital_record` 库表（`processed_events`、`patient_profiles`、`consult_sessions`、`consult_messages`、`exam_reports`、`prescriptions`），编写典型测试患者病历 Seed（如青霉素过敏史、糖尿病史、已有血常规报告等）。
   2. 实现 `GetPatientMedicalRecord`：按 `patient_id` 聚合查询基础档案、过敏史、历史诊断与近期检查报告（供 `consult` 开诊预读）。
-  3. 实现 `GetSessionDetail`：查询某次就诊完整对话、处方或检查建议单。
-  4. 实现纯业务逻辑函数 `HandleConsultEvent(ctx, evt)`：按 `event_id` 唯一键幂等落库对话记录、外部检查报告、电子处方与新诊断（Kafka 消费壳子由架构组套好，业务只管写库）。
-- **需交付的 RPC 接口**（`idl/record.thrift`）：`GetPatientMedicalRecord`、`GetSessionDetail` + `HandleConsultEvent` 回调
+  3. 实现 `GetSessionDetail`、`ListPatientRecords` 与 `GetSessionSnapshot`：查询单次就诊完整对话/处方/检查建议、分页历史记录列表，以及供 `S_WAIT_EXAM` 跨小时复诊恢复的会话快照。
+  4. 实现纯业务逻辑函数 `HandleConsultEvent(ctx, evt)`：在事务入口通过 `processed_events(event_id PK)` 统一判重幂等，落库多行对话记录、外部检查报告、检查建议与快照、电子处方及终态诊断（Kafka 消费壳子由架构组套好，业务只管写库）。
+- **需交付的 RPC 接口**（`idl/record.thrift`）：`GetPatientMedicalRecord`、`GetSessionDetail`、`ListPatientRecords`、`GetSessionSnapshot` + `HandleConsultEvent` 回调
 - **依赖的下游接口**：无（完全独立，仅依赖 MySQL `hospital_record`）
 - **验收标准**：重复消费同一事件不产生脏数据；开完处方落库后，再次调用 `GetPatientMedicalRecord` 能立刻读出新沉淀的病历。
 
 #### 业务包 5（可选）：演示 CLI / 简易 Web 前端
 - **代码目录**：`cmd/consultcli/`（或独立前端仓库）
-- **业务职责**：仅对接网关 `:8080` 的 6 个 HTTP 接口，串起“开诊预读病历 → 问诊 → 收到检查建议 → 上传检查报告续诊 → 拿到处方 → 一键缴费拿自动化取药码”完整可视化演示。
+- **业务职责**：仅对接网关 `:8080` 的 7 个患者侧 HTTP 接口，串起“开诊预读病历 → 问诊 → 收到检查建议 → 上传检查报告续诊 → 拿到处方 → 一键缴费拿自动化取药码 → 查历史病历”完整可视化演示。
 
 ---
 
