@@ -9,6 +9,8 @@
 
 ## 文档体系导航（按架构结构分册 · v3.6）
 
+> **汇报展示首推入口**：**[📊 项目结构与核心流程展示简报（3 分钟图文汇报版）](./docs/project-showcase.md)**
+
 ### 1. 全局总纲、唯一接口契约（SSOT）与双端交互全流程
 - **[全局架构与分工总纲](./docs/architecture.md)**：3 分钟全局速览、微服务拓扑、架构红线、Monorepo 目录树与 **组员/Coding Agent 认领索引表**。
 - **[跨业务接口规范（SSOT 唯一契约）](./docs/cross-service-interface-spec.md)**：RPC 调用矩阵、5 份冻结版 Thrift IDL、Kafka `consult.events` 6 类强类型 Payload、公共 `pkg` Go 签名、双角色 JWT 鉴权与对外 HTTP 契约。
