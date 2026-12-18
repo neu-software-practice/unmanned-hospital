@@ -1,6 +1,6 @@
 # 无人医院 AI 诊疗系统 — 全局架构与分工总纲
 
-> **文档状态**：契约已冻结（v3.4 模块化分册版）
+> **文档状态**：契约已冻结（v3.5 多模态看诊与预存账目版）
 > **技术生态**：Go 1.27 + CloudWeGo（Hertz / Kitex + Thrift）+ MySQL 8.4（`sqlx` + `golang-migrate`）+ Redis 8（`go-redis/v9`）+ Kafka 4.3（KRaft / `franz-go`）+ OpenTelemetry / Jaeger + Prometheus
 > **双底座参考**：高并发微服务与单体网关参考 [pay-system](https://github.com/yym108/pay-system)；AI 决策与工具循环参考 [medAgent](https://github.com/neu-software-practice/medAgent)
 
@@ -10,13 +10,13 @@
 
 ### 0.1 一句话说清我们在做什么
 构建一个**全程无真人医生、无真人药师介入的 AI 无人医院高并发后端**：
-1. **开诊必预读病历**：患者发首句主诉开诊，系统先自动拉取其历史病历、过敏史与已有检查报告注入 AI；
-2. **FSM 管住 AI 多轮问诊**：用有限状态机按阶段锁死大模型可调用的工具，严禁跳步乱开方；
-3. **三条标准化处置出口**：
-   - **出口 A（建议线下检查）**：医院不执行实体检查，仅出检查建议单并挂起会话；患者几小时后回传检查指标，系统跨小时恢复记忆继续诊断；
-   - **出口 B（开方 + 实时缴费 + 自动化取药码）**：AI 查药房真实规格与余量 → 开具精确到盒数的处方并建待缴账单 → 患者点击支付实时调三方渠道结算 → 数据库防超卖原子扣库存、当场吐出**线下发药机取药码**（若刚售罄则自动原路退款）；
+1. **首次建档引导与开诊必预读病历**：未建档新患者首次使用仅提示 1 次完善过敏史/慢病（显式点保存才上传服务器）；开诊时后端自动拉取已存档案、过敏史与历史诊断注入 AI；
+2. **多模态图文问诊 + FSM 强约束**：患者可上传患处照片或纸质化验单图片（Docker 本地共享卷隔离大文件，RPC/Redis/Kafka 仅流转轻量 `IMG_xxx`），由有限状态机按阶段锁死大模型工具调用；
+3. **三条标准化处置出口与自由预存账目**：
+   - **出口 A（建议线下检查）**：出检查建议单挂起；患者跨小时拍照传化验单或填指标即可恢复记忆续诊；
+   - **出口 B（开方 + 预存自动扣款 / 自由补差价 + 模拟取药与双退）**：AI 查药房真实规格开方 → 若钱包开启**自动扣款**且预存够，**当轮自动扣款直出取药码 `PICK-xxxxxx`**；否则支持自由选“余额抵扣+补差价 / 直接全额付 / 先充值”；支持前端**模拟发药机刷码取药**（取药后锁死退单），以及**手动退预存余额**与**未取药订单原路拆分退药退钱**；
    - **出口 C（仅需医嘱）**：无需用药时直接输出诊断结论与居家护理医嘱完结；
-4. **病历自动沉淀闭环**：全过程与最终诊断通过 Kafka 异步归档回病历库，下次就诊自动预读。
+4. **图文病历自动沉淀闭环**：全过程图文对话与最终诊断通过 Kafka 异步归档回病历库，下次就诊自动预读。
 
 ### 0.2 一张图看懂系统结构（1 个网关大门 + 4 个核心房间）
 
@@ -45,9 +45,9 @@
 | **架构组（队长）** | [`infra/gateway-and-resilience.md`](./infra/gateway-and-resilience.md)<br>[`infra/pharmacy-redis-cache.md`](./infra/pharmacy-redis-cache.md)<br>[`infra/loadtest-and-chaos.md`](./infra/loadtest-and-chaos.md) | [`cross-service-interface-spec.md`](./cross-service-interface-spec.md) 全文 | `cmd/{gateway,pharmacy}/`、`service/gateway/`、`service/pharmacy/{cache,biz/reader.go,handler}/`、`service/consult/store/`、`migrations/pharmacy/000001_*`、`pkg/`、`idl/`、`deploy/`、`test/` |
 | **业务模块 1：AI 诊疗大脑** | **[`modules/consult.md`](./modules/consult.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.4`、`§4.3~§7`） | `service/consult/{openaicompat,engine,fsm,biz,handler}/`、`cmd/consult/` |
 | **业务模块 2：无人药房写侧** | **[`modules/pharmacy.md`](./modules/pharmacy.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.2`、`§5~§7`） | `service/pharmacy/{dal,biz/dispense.go,biz/admin_writer.go}/`、`migrations/pharmacy/000002_*`、`cmd/seed-drugs/` |
-| **业务模块 3：轻量实时缴费** | **[`modules/billing.md`](./modules/billing.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.3`、`§4.3~§7`、`§8.3`） | `service/billing/`、`cmd/billing/`、`cmd/pay-mock/`、`migrations/billing/` |
+| **业务模块 3：预存账目与缴费** | **[`modules/billing.md`](./modules/billing.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.3`、`§4.3~§7`、`§8.2~§8.3`） | `service/billing/`、`cmd/billing/`、`cmd/pay-mock/`、`cmd/seed-billing/`、`migrations/billing/` |
 | **业务模块 4：电子病历归档** | **[`modules/record.md`](./modules/record.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.4~§3.5`、`§4~§7`） | `service/record/`、`cmd/record/`、`migrations/record/`、`cmd/seed-records/` |
-| **业务模块 5：交互演示终端** | **[`modules/client.md`](./modules/client.md)** | `cross-service-interface-spec.md`（`§5.2`、`§6~§8`） | `cmd/consultcli/`（或独立前端目录） |
+| **业务模块 5：交互前端/终端** | **[`modules/client.md`](./modules/client.md)**<br>[`frontend-user-flow.md`](./frontend-user-flow.md) | `cross-service-interface-spec.md`（`§5.2`、`§6~§8`） | 前端目录（或 `cmd/consultcli/`） |
 
 ---
 
@@ -115,8 +115,9 @@ unmanned-hospital/
 │   ├── record/             # [模块4] 电子病历与归档服务入口
 │   ├── pay-mock/           # [模块3] 独立模拟三方支付渠道 (:9080)
 │   ├── seed-drugs/         # [模块2] 幂等初始化 hospital_pharmacy 标准药品库
+│   ├── seed-billing/       # [模块3] 幂等初始化 hospital_billing 测试患者预存钱包 (P10001 ¥500 / P10002 ¥10)
 │   ├── seed-records/       # [模块4] 幂等初始化 hospital_record 测试患者档案 (P10001/P10002)
-│   └── consultcli/         # [模块5] 命令行全流程看病演示终端
+│   └── consultcli/         # [模块5] 命令行/前端看病演示终端
 ├── idl/                    # [架构组冻结] base / consult / pharmacy / billing / record.thrift
 ├── kitex_gen/              # [自动生成] Kitex RPC 代码
 ├── migrations/
@@ -139,8 +140,9 @@ unmanned-hospital/
 
 ## 3. 按架构拆分的文档地图
 
-- **唯一跨服务契约（全员必读准绳）**：
-  - [跨业务接口规范（SSOT 契约）](./cross-service-interface-spec.md)
+- **唯一跨服务契约与前端全流程（全员准绳）**：
+  - [跨业务接口规范（SSOT 契约 · v3.5）](./cross-service-interface-spec.md)
+  - [前端视角全功能使用流程与 AI 状态机映射规范](./frontend-user-flow.md)
 - **架构底座分册（`docs/infra/` · 架构组核心域）**：
   - [单体网关、流量治理与公共底座规范](./infra/gateway-and-resilience.md)
   - [药房 Redis 缓存与高并发一致性堡垒设计](./infra/pharmacy-redis-cache.md)

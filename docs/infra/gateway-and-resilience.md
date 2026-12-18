@@ -11,7 +11,7 @@
 
 | 监听端口 | 面向调用方 | 鉴权方式 | 下游路由范围 |
 |---:|---|---|---|
-| `:8080` | 患者端 / `consultcli` | `X-Patient-Id: <patient_id>`（缺失或空直接返 `40101`） | `consult`、`billing`、`record` 7 个患者侧接口 |
+| `:8080` | 患者端 / Web 前端 / `consultcli` | `X-Patient-Id: <patient_id>`（缺失或空直接返 `40101`） | 媒体上传读图（2 个）+ `consult`（3 个）+ `billing` 钱包与订单（8 个）+ `record` 档案与病历（4 个），共 17 个患者侧接口 |
 | `:8090` | 药房运维管理端 | `Authorization: Bearer <ADMIN_TOKEN>`（不符返 `40101`） | `pharmacy` 补货/上下架与缓存全量预热 2 个管理接口 |
 | `:6060` | Prometheus / K8s / Docker | 内网探针免鉴权 | `/livez`、`/readyz`、`/metrics`（各微服务统一暴露 `:6060~:6064`） |
 
@@ -21,18 +21,20 @@
 
 ## 2. 患者口中间件链与快慢舱壁隔离（Bulkhead）
 
-### 2.1 中间件执行顺序（`:8080`）
-`bodyLimit(64KB)` → `recovery` → `requestID` → `trace` → `accessLog` → `patientAuth` → `rateLimit` → `bulkhead` → `handler`
+### 2.1 中间件执行顺序与媒体共享卷隔离（`:8080`）
+- **常规 JSON 路由组**：`bodyLimit(64KB)` → `recovery` → `requestID` → `trace` → `accessLog` → `patientAuth` → `rateLimit` → `bulkhead` → `handler`
+- **多模态图片路由组（`/v1/media/images*`）**：独立 `bodyLimit(6MB)`，校验 MIME 白名单（`image/jpeg`、`image/png`、`image/webp`，单张 `<= 5MB`），生成 `idgen.NewMediaID()`（`IMG_xxx`）落盘至 Docker 共享卷 `/data/hospital-media`（`gateway` 读写挂载，`consult` 只读挂载），并记录上传者 `patient_id` 防越权访问；业务 RPC 链路仅流转 `IMG_xxx` ID。
 
 ### 2.2 双层限流与快慢连接池物理隔离
 1. **单患者 / IP 令牌桶限流**：
    - 复用 `golang.org/x/time/rate` + `sync.Map`，默认限制单患者 `5 req/s, burst 10`，超限直接返回 HTTP `429`（`code = 42901`）并附带 `Retry-After` 响应头。
 2. **慢接口独立信号量舱壁（`consult` 专属慢池）**：
-   - `consult` 的 3 个 RPC 涉及外部大模型多轮推理（常规耗时 `1~8s`），配置独立在途并发信号量（如单实例 `maxInFlight = 200`）与 **`15s` Kitex 超时（0 次重试）**。
-   - 当外部 LLM 响应变慢打满 `200` 并发配额时，后续诊疗请求在网关内存微秒级拒绝返回 `42901`，**绝不占用 Goroutine/连接池拖垮缴费、取药、查病历等快接口**（对应混沌验收 `C-05`）。
+   - `consult` 的 3 个 RPC 涉及外部多模态大模型推理（常规耗时 `1~8s`），配置独立在途并发信号量（如单实例 `maxInFlight = 200`）与 **`15s` Kitex 超时（0 次重试）**。
+   - 当外部 LLM 响应变慢打满 `200` 并发配额时，后续诊疗请求在网关内存微秒级拒绝返回 `42901`，**绝不占用 Goroutine/连接池拖垮缴费、钱包、取药、查病历等快接口**（对应混沌验收 `C-05`）。
 3. **快接口独立连接池与分级超时**：
-   - `billing.GetOrder`、`record.GetSessionDetail`、`record.ListPatientRecords`：独立连接池，超时 **`500ms`（重试 1 次）**；
-   - `billing.PayOrder`：独立超时 **`8s`（0 次重试）**，严格覆盖下游最坏串行耗时 `6s`（`/charge 2s` + `DispenseDrugs 1s×2` + `/refund 2s`）；
+   - `billing.GetOrder / GetAccount`、`record.GetSessionDetail / ListPatientRecords / GetPatientProfile`：独立连接池，超时 **`500ms`（重试 1 次）**；
+   - `billing.PickupOrder / UpdateAccountSettings`、`record.UpsertPatientProfile`：超时 **`1~2s`**；
+   - `billing.PayOrder / RechargeAccount / WithdrawAccount / RefundOrder`：独立超时 **`8s`（0 次重试）**，严格覆盖下游最坏串行耗时 `6s`；
    - `:8090` 管理口：`pharmacy.UpdateDrugStock` 超时 **`2s`（0 次重试）**，`pharmacy.TriggerWarmup` 超时 **`30s`（0 次重试）**。
 
 ---
