@@ -1,54 +1,51 @@
-# 业务模块 5：患者全链路交互前端 / 演示终端（Web 前端 / `cmd/consultcli`）
+# 业务模块 5：双路由独立登录前端（`/patient` 患者端 + `/doctor` 医生多会话工作台）
 
-> **一句话职责**：面向最终用户的无人医院自助就诊界面——完整呈现“首次过敏/慢病引导与纯手动保存 → 图文问诊与拍化验单续诊 → 钱包自动扣款直出取药码 / 补差价自由结算 → 模拟发药机刷码领药 → 未取药退单 & 钱包余额手动退钱 → 病历沉淀回看”全流程。
-> **必读交互动线设计**：**[frontend-user-flow.md](../frontend-user-flow.md)**（页面布局、流程图、AI 状态机 ↔ UI 控件 1:1 对照表）
-> **必读接口契约（SSOT）**：[cross-service-interface-spec.md](../cross-service-interface-spec.md)（重点阅读 `§5.2 测试账号` 与 `§6 ~ §8 HTTP 端点全集`）
-
----
-
-## 1. 职责边界与核心交互铁律
-
-- **代码目录**：独立前端目录（或 `cmd/consultcli/`），仅通过网关 `:8080` 通信，完全不碰后端 RPC 与数据库。
-- **三条前端硬性交互规则**：
-  1. **过敏史/慢病首次仅提醒 1 次 + 纯手动保存**：切入某 `patient_id` 时调 `GET /v1/records/profile`，仅当 `is_initialized == false` 且本地 `localStorage` 未标记过该 ID 时主动弹窗提示 1 次（之后绝不主动弹窗）；表单编辑只改本地草稿，**必须显式点击 `[保存档案]` 按钮才调 `PUT /v1/records/profile` 上传服务器**，未点保存绝不发请求。
-  2. **图片先上传拿 `IMG_xxx` 再随消息发**：选图（`jpg/png/webp <= 5MB`，单轮最多 3 张）先调 `POST /v1/media/images` 拿到 `media_id`，再把 `media_ids: ["IMG_xxx"]` 放入开诊/聊天/传检查单 JSON。
-  3. **模拟取药与手动退单按钮严格互斥**：订单 `status == "PAID"` 时并排可点 `[🤖 模拟发药机取药]` 与 `[↩ 申请退药退钱]`；一旦点过模拟取药变成 `"PICKED_UP"`，立即将 `[申请退药退钱]` 置灰禁用。
+> **一句话职责**：在**同一个前端 Web 工程**中通过两个独立路由视图交付完整的医患双端闭环——**`/patient` 患者端**（独立注册登录、首次过敏/慢病提醒与手动保存、先输症状 AI 智能分诊推荐医生、图文问诊、预存钱包自动扣款/补差价、模拟取药与双重手动退钱）与 **`/doctor` 医生三栏并发工作台**（独立医生账号登录、1 对 N 多病人实时切换聊天、穿透查阅患者过往就诊记录、4 大功能按钮直替 AI 引擎开方/医嘱）。
+> **必读完整交互设计**：**[frontend-user-flow.md](../frontend-user-flow.md)**
+> **必读唯一接口契约（SSOT）**：[cross-service-interface-spec.md](../cross-service-interface-spec.md)（重点阅读 `§5.2 预置账号密码` 与 `§8 HTTP 端点全集`）
 
 ---
 
-## 2. 对接网关 `:8080` 的 17 个患者侧 HTTP 接口速查
+## 1. 双路由与双套独立登录鉴权铁律
 
-所有请求统一带请求头 `X-Patient-Id: <patient_id>`（顶栏可一键切换 `P10001` / `P10002` / 自定义新 ID 如 `P99999`）：
-
-### (1) 多模态图片与个人档案（4 个）
-- `POST /v1/media/images`（`multipart/form-data` 上传患处图/化验单图 → 返回 `media_id`）
-- `GET /v1/media/images/:media_id`（聊天记录与档案回放加载原图）
-- `GET /v1/records/profile`（获取过敏史/慢病及 `is_initialized` 标记）
-- `PUT /v1/records/profile`（点击 `[保存档案]` 按钮时提交 `{age, gender, allergies, chronic_diseases}`）
-
-### (2) AI 图文问诊与检查续诊（3 个）
-- `POST /v1/consult/sessions`（`{chief_complaint, initial_exams, media_ids}` 开诊）
-- `POST /v1/consult/sessions/:id/chat`（`{message, media_ids}` 多轮图文问答）
-- `POST /v1/consult/sessions/:id/exam-results`（`{exam_results, media_ids}` 传检查结果唤醒 `S_WAIT_EXAM`，支持纯传化验单照片免手敲文字）
-
-### (3) 预存钱包、自动扣款开关、自由支付、模拟取药与双退（8 个）
-- `GET /v1/billing/account`（查实时预存余额、`auto_deduct` 开关与资金流水）
-- `PUT /v1/billing/account/settings`（`{"auto_deduct": true/false}` 顶栏切换 `⚡自动扣款` 开关）
-- `POST /v1/billing/account/recharge`（`{request_id, amount_cents, channel}` 预存充值）
-- `POST /v1/billing/account/withdraw`（`{request_id, amount_cents}` **前端手动退预存余额**，`0` 为一键全退）
-- `POST /v1/billing/orders/:order_no/pay`（`{channel, use_balance: true/false}`：`true` 为**余额抵扣+补差价**，`false` 为**不动预存直接全额付款**）
-- `POST /v1/billing/orders/:order_no/pickup`（`{pickup_code}` **前端模拟发药机刷码取药** → 状态变 `PICKED_UP`）
-- `POST /v1/billing/orders/:order_no/refund`（`{reason}` **前端手动退未取药订单** → 回库并按原支付构成退钱）
-- `GET /v1/billing/orders/:order_no`（查订单详情与取药码）
-
-### (4) 历史病历沉淀回看（2 个）
-- `GET /v1/consult/sessions/:id`（查单次完整图文聊天、处方、取药码与最新 `order_status`）
-- `GET /v1/records/me?limit=20&offset=0`（查历史就诊时间轴列表）
+1. **路由与 Token 物理隔离（支持同浏览器左右分屏双开联调，绝不串号）**：
+   - **患者端（`/patient/login` -> `/patient`）**：支持新患者注册与密码登录，JWT 存入 `localStorage["patient_token"]`，调用患者侧接口带 `Authorization: Bearer <patient_token>`；
+   - **医生工作台（`/doctor/login` -> `/doctor`）**：仅内部医生账号密码登录（无公开注册），JWT 存入 `localStorage["doctor_token"]`，调用 `/v1/doctor/*` 接口带 `Authorization: Bearer <doctor_token>`。
+2. **五条核心交互硬约束**：
+   - **首次档案提醒仅 1 次 + 纯手动保存**：新注册患者首次进入 `/patient`（`is_initialized == false`）主动弹窗提示 1 次（之后永不主动弹窗）；编辑过敏史/慢病纯走前端草稿，**必须显式点击 `[保存档案]` 才调 `PUT /v1/records/profile` 上传服务器**；
+   - **先输哪里不舒服再分诊**：患者输入初步主诉（可附患处图）后，可点 `[🤖 AI 极速无人诊]` 或点 `[👨‍⚕️ 智能匹配真人医生]`（调 `POST /v1/consult/triage` 展示按“主攻领域 × 空闲度”排序的推荐医生卡，确认接入时原主诉与图片免重输直接带入会话）；
+   - **真人会话不中途转 AI，随时可开新会话**：真人医生接手后不提供转 AI 按钮；患者若不想等可直接点 `[+ 开启新问诊会话]`（过往已提主诉与历史记录自动带入新会话）；
+   - **单医生 1 对 N 多病人并发聊天**：`/doctor` 左栏列出所有在诊病人，将 🔴`待我回复 (S_WAIT_DOCTOR)` 置顶、💬`等病人回复 (S1_CONSULTING)` 次席，医生可随时切换不同病人窗口并发处理；
+   - **模拟取药与手动退单互斥**：点过 `[🤖 模拟发药机取药]`（变 `PICKED_UP`）后，`[↩ 申请退药退钱]` 立即永久置灰禁用。
 
 ---
 
-## 3. 答辩黄金演示三幕剧（开箱即用）
+## 2. 双端对接网关 `:8080` 接口清单
 
-1. **第一幕（新客首次引导 + 图文看诊）**：输入新 ID `P99999` → 自动弹出 1 次健康档案提示框 → 勾选 `青霉素` 过敏并点 **`[保存档案]`**（再刷新不再弹窗）→ 传一张红疹照片 + 主诉开诊。
-2. **第二幕（老病号无感自动扣款 + 模拟取药锁死退单）**：切 `P10001`（预存 `¥500`，`⚡自动扣款=开`）→ 看病/传化验单图续诊 → AI 避开青霉素开方，卡片**零点击直接亮出 `✅ 已自动扣预存 + 🎫 取药码 PICK-xxxxxx`** → 点 **`[🤖 模拟发药机取药]`** 弹出出药清单，`[退药退钱]` 按钮当场置灰锁定。
-3. **第三幕（余额不足补差价 + 双重手动退钱）**：切 `P10002`（预存仅 `¥10`）→ 开出 `¥35` 处方 → 点 **`[预存抵扣 ¥10 + 补差价 ¥25]`** 拿码 → 未取药点 **`[↩ 申请退药退钱]`**（验证 `¥25` 退三方、`¥10` 回到钱包）→ 再去钱包页点 **`[手动退还余额]`** 把 `¥10` 一键退清归零，流水表全程分毫不差。
+### A. 双端独立认证（3 个，免 Token）
+- `POST /v1/auth/patient/register`、`POST /v1/auth/patient/login`（预置 `patient_zhang / 123456`、`patient_li / 123456`）
+- `POST /v1/auth/doctor/login`（预置 `doc_zhang`、`doc_li`、`doc_zhao`、`doc_wang`，密码统一 `123456`）
+
+### B. `/patient` 患者端接口（需 `patient_token`）
+- **媒体与个人档案**：`POST /v1/media/images`、`GET /v1/media/images/:id`、`GET /v1/records/profile`、`PUT /v1/records/profile`
+- **智能分诊与问诊会话**：`GET /v1/doctors`、`POST /v1/consult/triage`、`POST /v1/consult/sessions`、`GET /v1/consult/sessions/:id/live`（`S_WAIT_DOCTOR` 时每 `2~3s` 轮询）、`POST /v1/consult/sessions/:id/chat`、`POST /v1/consult/sessions/:id/exam-results`
+- **预存钱包、补差价、取药与双退**：`GET /v1/billing/account`、`PUT /v1/billing/account/settings`、`POST /v1/billing/account/recharge`、`POST /v1/billing/account/withdraw`、`POST /v1/billing/orders/:no/pay`、`POST /v1/billing/orders/:no/pickup`、`POST /v1/billing/orders/:no/refund`、`GET /v1/billing/orders/:no`
+- **历史病历回放**：`GET /v1/consult/sessions/:id`、`GET /v1/records/me`
+
+### C. `/doctor` 医生三栏并发工作台接口（需 `doctor_token`）
+- `GET /v1/doctor/me` & `PUT /v1/doctor/me/status`（展示当前同时在诊人数，切换 `🟢在线接诊 / ⚪暂停接诊`）
+- `GET /v1/doctor/sessions`（拉取本医生多病人并发列表，每 `2~3s` 轮询刷新红点）
+- `GET /v1/doctor/sessions/:id`（点开某病人窗口：实时图文 + 顶部红底过敏史/慢病 + `past_visits` 过往就诊时间轴）
+- `GET /v1/doctor/patients/:pid/sessions/:sid`（医生点击过往记录穿透查阅该患者历史完整图文与化验单原图）
+- `GET /v1/doctor/drugs/specs?names=...`（开处方选药时实时查纯 Redis 规格、单价与剩余盒数）
+- `POST /v1/doctor/sessions/:id/decide`（右栏 4 大按钮提交 `ASK` / `ADVISE_EXAM` / `PRESCRIBE` / `ADVICE_ONLY`）
+
+---
+
+## 3. 答辩左右分屏王牌演示剧本
+
+1. **左屏打开 `/patient` 登录 `patient_zhang`（青霉素过敏 + `¥500` 预存），右屏打开 `/doctor` 登录皮肤科 `doc_li`**：
+   - 左屏输入“手背起红疹瘙痒”并传一张红疹照片 → 点 **`[👨‍⚕️ 智能匹配真人医生]`** → AI 分诊识别皮肤科，首推空闲的李舒雅医生（`🟢 在诊 0 人`）→ 点确认接入；
+   - 右屏李医生工作台左栏秒亮红点 🔴，点开直接看到患者**红底 `⚠️ 青霉素过敏`**、过往病历及高清红疹图 → 右栏点 **`[💊 选药签发处方]`**（故意试选阿莫西林被过敏防线当场拦下，改选氯雷他定片签发）；
+   - 左屏患者端自动刷出处方卡：**零点击已自动扣预存并亮出 `🎫 取药码 PICK-xxxxxx`** → 点 **`[🤖 模拟发药机取药]`** 完成核销并锁死退单。
+2. **演示多病人并发与空闲分流**：当李医生同时挂着 2~3 个在聊病人时，新窗口皮疹病人再次点智能分诊，AI 自动将首选推荐切换为同属皮肤科但当前 `0` 人在诊的赵明哲医生（`doc_zhao`）！

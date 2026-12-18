@@ -1,27 +1,30 @@
-# unmanned-hospital · 无人医院 AI 诊疗高并发微服务系统
+# unmanned-hospital · 无人医院 AI 诊疗与智能协同高并发微服务系统
 
-基于 Go 生态（CloudWeGo Hertz / Kitex + Thrift + MySQL + Redis + Kafka）构建的**全程无人工介入 AI 诊疗高并发微服务系统**：首次过敏/慢病引导与开诊自动预读病历 → AI 多轮**多模态图文问诊**（FSM 强约束 Tool Call，支持患处图与纸质化验单拍照直传）→ 查真实药房规格开具电子处方 → **预存钱包无感自动扣款直出取药码（或自由选择余额抵扣补差价 / 直接全额付款）** → 模拟发药机核销取药 / 未取药退单回库与钱包余额手动退钱 → 图文病历异步归档闭环。
+基于 Go 生态（CloudWeGo Hertz / Kitex + Thrift + MySQL + Redis + Kafka）构建的**双擎智能医疗高并发微服务系统**：
+- **双端独立登录与全景病历预读**：患者端（`/patient`）与医生工作台（`/doctor`）独立账号鉴权；新客首次引导完善过敏/慢病（纯手动保存）；开诊自动拉取过敏史与全部过往就诊记录（自动注入 AI 上下文或供医生穿透浏览）。
+- **AI 极速自诊 + AI“主攻领域 × 实时空闲度”智能分诊真人坐诊**：患者先说明哪里不舒服（支持上传患处图与化验单图），既可走 **AI 极速无人多轮问诊**，也可由 AI 按医生主攻领域与 Redis 实时在诊负载智能分配**真人医生 1 对 N 多会话并发坐诊**（医生工作台 4 大功能按钮无缝替换 AI 决策引擎，100% 共用后端护栏）。
+- **预存钱包无感结算 + 药房纯 Redis 缓存防击穿**：药房读链路纯查 Redis（4 层 Fail-Fast 零回源 DB + 版本号 Lua + Outbox 一致性）；开方支持**预存钱包自动扣款当场吐出取药码 `PICK-xxxxxx`**（或自由选余额抵扣补差价 / 直接全额付）、模拟发药机刷码取药，以及未取药退单回库与钱包余额手动退钱。
 
 ---
 
-## 文档体系导航（按架构结构分册 · v3.5）
+## 文档体系导航（按架构结构分册 · v3.6）
 
-### 1. 全局总纲、唯一接口契约（SSOT）与前端全流程
+### 1. 全局总纲、唯一接口契约（SSOT）与双端交互全流程
 - **[全局架构与分工总纲](./docs/architecture.md)**：3 分钟全局速览、微服务拓扑、架构红线、Monorepo 目录树与 **组员/Coding Agent 认领索引表**。
-- **[跨业务接口规范（SSOT 唯一契约）](./docs/cross-service-interface-spec.md)**：RPC 调用矩阵、5 份冻结版 Thrift IDL、Kafka `consult.events` 6 类强类型 Payload、公共 `pkg` Go 签名、统一错误码与 19 个对外 HTTP 契约。
-- **[前端视角全功能使用流程与 AI 状态机映射](./docs/frontend-user-flow.md)**：前端页面骨架、完整用户动线图、以及 **AI 决策状态机 ↔ 前端界面控件 1:1 对照表**。
+- **[跨业务接口规范（SSOT 唯一契约）](./docs/cross-service-interface-spec.md)**：RPC 调用矩阵、5 份冻结版 Thrift IDL、Kafka `consult.events` 6 类强类型 Payload、公共 `pkg` Go 签名、双角色 JWT 鉴权与对外 HTTP 契约。
+- **[双端独立登录前端全功能流程与状态机映射](./docs/frontend-user-flow.md)**：`/patient` 与 `/doctor` 界面骨架、智能分诊与多病人并发坐诊动线图、状态机 ↔ 双端 UI 1:1 对照表。
 
 ### 2. 高并发架构底座分册（`docs/infra/` · 架构组核心域）
-- **[单体网关、流量治理与公共底座规范](./docs/infra/gateway-and-resilience.md)**：`:8080`/`:8090` 隔离、Docker 共享媒体卷隔离、双层限流、快慢 RPC 舱壁隔离（Bulkhead）与全链路 Deadline/锁租约层级。
+- **[单体网关、流量治理与公共底座规范](./docs/infra/gateway-and-resilience.md)**：双角色无状态 JWT 鉴权、共享媒体卷隔离、双层限流、快慢 RPC 舱壁隔离（Bulkhead）与医生活跃并发队列底座。
 - **[药房 Redis 缓存与高并发一致性堡垒设计](./docs/infra/pharmacy-redis-cache.md)**：`volatile-lru` 防误淘汰、单调版本号 Lua CAS 覆盖、同事务 Outbox 快慢双通道同步、4 层 Fail-Fast 零回源 DB 与冷启动限流预热。
 - **[高并发压测与混沌演练验收规范](./docs/infra/loadtest-and-chaos.md)**：`C-01 ~ C-05` 压测与 Redis 强杀/空库冷启动/百人抢购防超卖量化验收标准。
 
 ### 3. 业务模块独立开发手册（`docs/modules/` · 组员一人一册闭门开发）
-- **[业务模块 1：AI 无人诊疗大脑与多模态 FSM 引擎（`consult`）](./docs/modules/consult.md)**
+- **[业务模块 1：AI 诊疗大脑、智能分诊与真人坐诊编排引擎（`consult`）](./docs/modules/consult.md)**
 - **[业务模块 2：无人药房写侧、防超卖扣库存、退药回库与核销（`pharmacy`）](./docs/modules/pharmacy.md)**
 - **[业务模块 3：预存钱包账目、自动扣款、补差价结算与模拟支付（`billing` + `pay-mock`）](./docs/modules/billing.md)**
-- **[业务模块 4：电子病历预读、个人档案手动保存与图文归档中心（`record`）](./docs/modules/record.md)**
-- **[业务模块 5：患者全链路交互前端 / 演示终端（Web 前端 / `consultcli`）](./docs/modules/client.md)**
+- **[业务模块 4：双端独立认证、医生信息库与图文病历归档中心（`record`）](./docs/modules/record.md)**
+- **[业务模块 5：双路由独立登录前端（`/patient` 患者端 + `/doctor` 医生工作台）](./docs/modules/client.md)**
 
 ---
 
