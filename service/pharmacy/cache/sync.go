@@ -1,0 +1,204 @@
+package cache
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"strconv"
+	"time"
+
+	"github.com/jmoiron/sqlx"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+	"github.com/redis/go-redis/v9"
+)
+
+type Syncer struct {
+	db *sqlx.DB
+	r  redis.UniversalClient
+}
+
+var _ contract.DrugCacheSyncer = (*Syncer)(nil)
+
+func NewSyncer(db *sqlx.DB, r redis.UniversalClient) *Syncer { return &Syncer{db, r} }
+
+// Compare decimal strings to avoid rounding int64 versions in Lua doubles.
+var cas = redis.NewScript(`
+local v=redis.call('HGET',KEYS[1],'data_version')
+local n=ARGV[1]
+if v and (#v>#n or (#v==#n and v>=n)) then return 0 end
+redis.call('HSET',KEYS[2],ARGV[3],ARGV[2])
+redis.call('HSET',KEYS[1],'data_version',n,'drug_id',ARGV[2],'name',ARGV[3],
+ 'spec',ARGV[4],'unit_price_cents',ARGV[5],'stock',ARGV[6],'status',ARGV[7])
+return 1`)
+
+func (s *Syncer) apply(ctx context.Context, d contract.DrugSnapshot) error {
+	if d.DrugID <= 0 || d.DataVersion < 0 || d.Name == "" {
+		return errno.ErrInvalidParam
+	}
+	return cas.Run(ctx, s.r, []string{prefix + strconv.FormatInt(d.DrugID, 10), index}, d.DataVersion, d.DrugID, d.Name, d.Spec, d.UnitPriceCents, d.Stock, d.Status).Err()
+}
+
+func key(d contract.DrugSnapshot) string { return fmt.Sprintf("%d:%d", d.DrugID, d.DataVersion) }
+
+func (s *Syncer) RecordOutboxInTx(ctx context.Context, tx *sqlx.Tx, d contract.DrugSnapshot) error {
+	payload, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO outbox_events (biz_key,payload,status) VALUES (?,?,'PENDING')", key(d), payload)
+	return err
+}
+
+func (s *Syncer) deliver(ctx context.Context, d contract.DrugSnapshot) error {
+	if err := s.apply(ctx, d); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, "UPDATE outbox_events SET status='SENT' WHERE biz_key=? AND status='PENDING'", key(d))
+	return err
+}
+
+func (s *Syncer) SyncAfterCommit(ctx context.Context, d contract.DrugSnapshot) {
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	if err := s.deliver(ctx, d); err != nil {
+		log.Printf("drug %s pending replay", key(d))
+	}
+}
+
+func (s *Syncer) Replay(ctx context.Context) error {
+	var events []struct {
+		BizKey  string `db:"biz_key"`
+		Payload []byte
+	}
+	if err := s.db.SelectContext(ctx, &events, "SELECT biz_key,payload FROM outbox_events WHERE status='PENDING' ORDER BY id LIMIT 200"); err != nil {
+		return err
+	}
+	var last error
+	for _, evt := range events {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var d contract.DrugSnapshot
+		if json.Unmarshal(evt.Payload, &d) != nil || evt.BizKey != key(d) {
+			last = errors.New("invalid drug outbox payload")
+			continue
+		}
+		if err := s.deliver(ctx, d); err != nil {
+			last = err
+		}
+	}
+	return last
+}
+
+const warmLock = "lock:pharmacy:warmup"
+
+var unlock = redis.NewScript(`if redis.call("GET",KEYS[1])==ARGV[1] then return redis.call("DEL",KEYS[1]) end return 0`)
+var publish = redis.NewScript(`if redis.call("GET",KEYS[1])~=ARGV[1] then return 0 end redis.call("SET",KEYS[2],"1") return 1`)
+
+func (s *Syncer) Warmup(ctx context.Context) (int32, error) {
+	ctx, cancel := context.WithTimeout(ctx, 55*time.Second)
+	defer cancel()
+	token := rand.Text()
+	locked, err := s.r.SetNX(ctx, warmLock, token, time.Minute).Result()
+	if err != nil {
+		return 0, err
+	}
+	if !locked {
+		return 0, errno.ErrSessionBusy
+	}
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer stop()
+		unlock.Run(cleanup, s.r, []string{warmLock}, token)
+	}()
+	var cursor int64
+	var count int32
+	for {
+		rows, err := s.db.QueryContext(ctx, "SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id > ? ORDER BY drug_id ASC LIMIT 200", cursor)
+		if err != nil {
+			return 0, err
+		}
+		var batch []contract.DrugSnapshot
+		for rows.Next() {
+			var d contract.DrugSnapshot
+			if err := rows.Scan(&d.DrugID, &d.Name, &d.Spec, &d.UnitPriceCents, &d.Stock, &d.Status, &d.DataVersion); err != nil {
+				rows.Close()
+				return 0, err
+			}
+			batch = append(batch, d)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
+		for _, d := range batch {
+			if err := s.apply(ctx, d); err != nil {
+				return 0, err
+			}
+			cursor = d.DrugID
+			count++
+		}
+		if len(batch) < 200 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-time.After(budget):
+		}
+	}
+	ok, err := publish.Run(ctx, s.r, []string{warmLock, ready}, token).Int()
+	if err != nil {
+		return 0, err
+	}
+	if ok != 1 {
+		return 0, errno.ErrCacheUnavailable
+	}
+	return count, nil
+}
+
+// Run separates outbox replay from potentially long warmups. A buffered wake
+// channel coalesces misses; checking the flag again avoids duplicate scans.
+func (s *Syncer) Run(ctx context.Context, wake <-chan struct{}) {
+	go func() {
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				attempt, stop := context.WithTimeout(ctx, time.Second)
+				if err := s.Replay(attempt); err != nil {
+					log.Printf("drug replay: %v", err)
+				}
+				stop()
+			}
+		}
+	}()
+	for {
+		flag, err := s.r.Get(ctx, ready).Result()
+		if errors.Is(err, redis.Nil) || (err == nil && flag != "1") {
+			if _, err = s.Warmup(ctx); err != nil {
+				log.Printf("drug warmup: %v", err)
+			}
+		}
+		if err != nil {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-wake:
+		}
+	}
+}

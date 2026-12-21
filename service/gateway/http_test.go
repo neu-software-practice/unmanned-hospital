@@ -1,0 +1,214 @@
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"mime/multipart"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bytedance/gopkg/cloud/metainfo"
+	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/cloudwego/hertz/pkg/common/ut"
+	"github.com/cloudwego/kitex/client/callopt"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing/billingservice"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult/consultservice"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy/pharmacyservice"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record/recordservice"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+	"github.com/neu-software-practice/unmanned-hospital/service/consult/store"
+)
+
+type records struct{ recordservice.Client }
+
+func (records) AuthPatient(context.Context, *record.AuthPatientReq, ...callopt.Option) (*record.AuthPatientResp, error) {
+	return &record.AuthPatientResp{Base: errno.OkBaseResp(), PatientId: "P1"}, nil
+}
+func (records) AuthDoctor(context.Context, *record.AuthDoctorReq, ...callopt.Option) (*record.AuthDoctorResp, error) {
+	return &record.AuthDoctorResp{Base: errno.OkBaseResp(), Doctor: &record.DoctorInfoDTO{DoctorId: "D1"}}, nil
+}
+
+type bills struct {
+	billingservice.Client
+	calls int
+}
+
+func (b *bills) GetAccount(context.Context, *billing.GetAccountReq, ...callopt.Option) (*billing.AccountResp, error) {
+	b.calls++
+	if b.calls == 1 {
+		return nil, context.DeadlineExceeded
+	}
+	return &billing.AccountResp{Base: errno.OkBaseResp()}, nil
+}
+func (b *bills) PayOrder(ctx context.Context, q *billing.PayOrderReq, _ ...callopt.Option) (*billing.OrderResp, error) {
+	if q.OrderNo != "O1" || q.PatientId != "P1" {
+		return nil, errno.ErrInvalidParam
+	}
+	return &billing.OrderResp{Base: errno.ToBaseResp(errno.ErrInsufficientStock), Status: "REFUNDED", TotalAmountCents: 9007199254740993}, nil
+}
+
+type consultations struct {
+	consultservice.Client
+	t *testing.T
+}
+
+func (m consultations) Chat(ctx context.Context, q *consult.ChatReq, _ ...callopt.Option) (*consult.ConsultStepResp, error) {
+	id, _ := metainfo.GetPersistentValue(ctx, "x-patient-id")
+	rid, _ := metainfo.GetPersistentValue(ctx, "x-request-id")
+	trace, _ := metainfo.GetPersistentValue(ctx, "traceparent")
+	end, _ := ctx.Deadline()
+	if id != "P1" || q.PatientId != id || q.SessionId != "S1" || rid != "req1" || trace == "" || time.Until(end) < 14*time.Second {
+		m.t.Errorf("metadata mismatch %v %s %s %s", q, id, rid, trace)
+	}
+	return &consult.ConsultStepResp{Base: errno.ToBaseResp(errno.ErrCacheUnavailable), FsmState: "S_BUSY"}, nil
+}
+func (m consultations) ListDoctorSessions(ctx context.Context, q *consult.ListDoctorSessionsReq, _ ...callopt.Option) (*consult.ListDoctorSessionsResp, error) {
+	id, _ := metainfo.GetPersistentValue(ctx, "x-doctor-id")
+	if id != "D1" || q.DoctorId != id {
+		m.t.Error(q)
+	}
+	return &consult.ListDoctorSessionsResp{Base: errno.OkBaseResp()}, nil
+}
+
+type drugs struct{ pharmacyservice.Client }
+
+func (drugs) TriggerWarmup(context.Context, *pharmacy.TriggerWarmupReq, ...callopt.Option) (*pharmacy.TriggerWarmupResp, error) {
+	return &pharmacy.TriggerWarmupResp{Base: errno.OkBaseResp(), LoadedCount: 10}, nil
+}
+
+func setup(t *testing.T) (*Gateway, *server.Hertz, *bills) {
+	c := consultations{t: t}
+	b := &bills{}
+	g := New(config.Config{MediaDir: t.TempDir(), JWTSecret: "testing", AdminToken: "ops"}, Clients{Consult: c, Slow: c, Billing: b, Payments: b, Record: records{}, Pharmacy: drugs{}, Admin: drugs{}})
+	return g, g.Public(":8080"), b
+}
+
+func send(h *server.Hertz, method, path, token, body string) *ut.ResponseRecorder {
+	return ut.PerformRequest(h.Engine, method, path, &ut.Body{Body: strings.NewReader(body), Len: len(body)}, ut.Header{Key: "Authorization", Value: "Bearer " + token}, ut.Header{Key: "X-Request-ID", Value: "req1"})
+}
+
+func field(t *testing.T, r *ut.ResponseRecorder, key string) string {
+	// Auth responses also contain nested objects and booleans.
+	var body struct{ Data map[string]json.RawMessage }
+	if err := json.Unmarshal(r.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	var v string
+	if err := json.Unmarshal(body.Data[key], &v); err != nil {
+		t.Fatal(r.Body.String(), err)
+	}
+	return v
+}
+
+func TestRolesRoutesAndBulkhead(t *testing.T) {
+	g, h, b := setup(t)
+	a := g.Admin(":8090")
+	p := field(t, send(h, "POST", "/v1/auth/patient/login", "", "{}"), "patient_token")
+	d := field(t, send(h, "POST", "/v1/auth/doctor/login", "", "{}"), "doctor_token")
+	for _, tc := range []struct {
+		h                   *server.Hertz
+		method, path, token string
+		want                int
+	}{
+		{h, "GET", "/v1/doctor/sessions", p, 401},
+		{h, "GET", "/v1/doctor/sessions", d, 200},
+		{h, "GET", "/v1/doctor/patients/P1/sessions/S1", d, 401},
+		{h, "GET", "/v1/billing/account", d, 401},
+		{h, "GET", "/v1/billing/account", p + "bad", 401},
+		{a, "POST", "/admin/cache/warmup", p, 401},
+		{a, "POST", "/admin/cache/warmup", "ops", 200},
+		{h, "POST", "/admin/cache/warmup", "ops", 404},
+		{a, "GET", "/v1/billing/account", p, 404},
+	} {
+		r := send(tc.h, tc.method, tc.path, tc.token, "")
+		if r.Code != tc.want {
+			t.Errorf("%s %d %s", tc.path, r.Code, r.Body)
+		}
+	}
+	const path = "/v1/consult/sessions/S1/chat"
+	r := send(h, "POST", path, p, `{"session_id":"S2","patient_id":"P2","message":"hi"}`)
+	if r.Code != 503 || !strings.Contains(r.Body.String(), "S_BUSY") || strings.Contains(r.Body.String(), `"base"`) {
+		t.Fatal(r.Body)
+	}
+	r = send(h, "POST", "/v1/billing/orders/O1/pay", p, `{"order_no":"bad","patient_id":"bad"}`)
+	if r.Code != 409 || !strings.Contains(r.Body.String(), "9007199254740993") {
+		t.Fatal(r.Body)
+	}
+	for range cap(g.slow) {
+		g.slow <- struct{}{}
+	}
+	r = send(h, "POST", path, p, "{}")
+	if r.Code != 429 || len(r.Header().Peek("Retry-After")) == 0 {
+		t.Fatal(r.Body)
+	}
+	if r = send(h, "GET", "/v1/billing/account", p, ""); r.Code != 200 || b.calls != 2 {
+		t.Fatal(r.Body, b.calls)
+	}
+	if r = send(h, "POST", path, p, strings.Repeat("x", 65537)); r.Code != 400 {
+		t.Fatal(r.Body)
+	}
+}
+
+func TestMediaOwnership(t *testing.T) {
+	g, h, _ := setup(t)
+	p, _ := g.sign(patient, "P1")
+	other, _ := g.sign(patient, "P2")
+	upload := func(content string) *ut.ResponseRecorder {
+		var b bytes.Buffer
+		w := multipart.NewWriter(&b)
+		f, _ := w.CreateFormFile("file", "scan.png")
+		f.Write([]byte(content))
+		w.Close()
+		return ut.PerformRequest(h.Engine, "POST", "/v1/media/images", &ut.Body{Body: &b, Len: b.Len()}, ut.Header{Key: "Authorization", Value: "Bearer " + p}, ut.Header{Key: "Content-Type", Value: w.FormDataContentType()})
+	}
+	if r := upload("fake"); r.Code != 400 {
+		t.Fatal(r.Body)
+	}
+	const png = "\x89PNG\r\n\x1a\nimage"
+	id := field(t, upload(png), "media_id")
+	path := "/v1/media/images/" + id
+	if r := send(h, "GET", path, p, ""); r.Body.String() != png {
+		t.Fatal(r.Body)
+	}
+	if r := send(h, "GET", path, other, ""); r.Code != 401 {
+		t.Fatal(r.Body)
+	}
+	if r := send(h, "POST", "/v1/consult/sessions/S1/chat", other, `{"media_ids":["`+id+`"]}`); r.Code != 401 {
+		t.Fatal(r.Body)
+	}
+	typ, data, err := (store.Media{Dir: g.dir}).LoadImage(t.Context(), id)
+	if err != nil || typ != "image/png" || string(data) != png {
+		t.Fatal(typ, err)
+	}
+}
+
+func TestExplicitZeroAndLimits(t *testing.T) {
+	for _, body := range []string{"{}", `{"amount_cents":null}`} {
+		if explicitFields(&billing.WithdrawAccountReq{}, []byte(body)) {
+			t.Fatal(body)
+		}
+	}
+	if !explicitFields(&billing.WithdrawAccountReq{}, []byte(`{"amount_cents":0}`)) {
+		t.Fatal("explicit zero rejected")
+	}
+	g, _, _ := setup(t)
+	for range 10 {
+		if !g.allow("P1") {
+			t.Fatal("early limit")
+		}
+	}
+	if g.allow("P1") || !g.allow("P2") {
+		t.Fatal("bucket isolation")
+	}
+	g.secret = nil
+	if _, err := g.sign(patient, "P"); err == nil {
+		t.Fatal("empty signing secret accepted")
+	}
+}

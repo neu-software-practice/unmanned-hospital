@@ -7,29 +7,61 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
-// Handler implements the frozen RPC surface. Replace each stub as its business logic lands.
-type Handler struct{}
-
-func (*Handler) QueryDrugSpecs(context.Context, *pharmacy.QueryDrugSpecsReq) (*pharmacy.QueryDrugSpecsResp, error) {
-	return &pharmacy.QueryDrugSpecsResp{Base: errno.ToBaseResp(errno.ErrInternal.WithMsg("not implemented"))}, nil
+type Writer interface {
+	DispenseDrugs(ctx context.Context, req *pharmacy.DispenseDrugsReq) (*pharmacy.DispenseDrugsResp, error)
+	CancelDispense(ctx context.Context, req *pharmacy.CancelDispenseReq) (*pharmacy.CancelDispenseResp, error)
+	ConfirmPickup(ctx context.Context, req *pharmacy.ConfirmPickupReq) (*pharmacy.ConfirmPickupResp, error)
+	UpdateDrugStock(ctx context.Context, req *pharmacy.UpdateDrugStockReq) (*pharmacy.UpdateDrugStockResp, error)
+}
+type Reader interface {
+	QueryDrugSpecs(ctx context.Context, req *pharmacy.QueryDrugSpecsReq) (*pharmacy.QueryDrugSpecsResp, error)
+}
+type Warmer interface {
+	Warmup(context.Context) (int32, error)
+}
+type Handler struct {
+	Reader Reader
+	Writer Writer
+	Warmer Warmer
 }
 
-func (*Handler) DispenseDrugs(context.Context, *pharmacy.DispenseDrugsReq) (*pharmacy.DispenseDrugsResp, error) {
-	return &pharmacy.DispenseDrugsResp{Base: errno.ToBaseResp(errno.ErrInternal.WithMsg("not implemented"))}, nil
+func (h *Handler) QueryDrugSpecs(ctx context.Context, req *pharmacy.QueryDrugSpecsReq) (*pharmacy.QueryDrugSpecsResp, error) {
+	if h.Reader == nil {
+		return &pharmacy.QueryDrugSpecsResp{Base: errno.ToBaseResp(errno.ErrInternal)}, nil
+	}
+	return h.Reader.QueryDrugSpecs(ctx, req)
 }
-
-func (*Handler) CancelDispense(context.Context, *pharmacy.CancelDispenseReq) (*pharmacy.CancelDispenseResp, error) {
-	return &pharmacy.CancelDispenseResp{Base: errno.ToBaseResp(errno.ErrInternal.WithMsg("not implemented"))}, nil
+func (h *Handler) DispenseDrugs(ctx context.Context, req *pharmacy.DispenseDrugsReq) (*pharmacy.DispenseDrugsResp, error) {
+	if h.Writer == nil {
+		return &pharmacy.DispenseDrugsResp{Base: errno.ToBaseResp(errno.ErrInternal)}, nil
+	}
+	return h.Writer.DispenseDrugs(ctx, req)
 }
-
-func (*Handler) ConfirmPickup(context.Context, *pharmacy.ConfirmPickupReq) (*pharmacy.ConfirmPickupResp, error) {
-	return &pharmacy.ConfirmPickupResp{Base: errno.ToBaseResp(errno.ErrInternal.WithMsg("not implemented"))}, nil
+func (h *Handler) CancelDispense(ctx context.Context, req *pharmacy.CancelDispenseReq) (*pharmacy.CancelDispenseResp, error) {
+	if h.Writer == nil {
+		return &pharmacy.CancelDispenseResp{Base: errno.ToBaseResp(errno.ErrInternal)}, nil
+	}
+	return h.Writer.CancelDispense(ctx, req)
 }
-
-func (*Handler) UpdateDrugStock(context.Context, *pharmacy.UpdateDrugStockReq) (*pharmacy.UpdateDrugStockResp, error) {
-	return &pharmacy.UpdateDrugStockResp{Base: errno.ToBaseResp(errno.ErrInternal.WithMsg("not implemented"))}, nil
+func (h *Handler) ConfirmPickup(ctx context.Context, req *pharmacy.ConfirmPickupReq) (*pharmacy.ConfirmPickupResp, error) {
+	if h.Writer == nil {
+		return &pharmacy.ConfirmPickupResp{Base: errno.ToBaseResp(errno.ErrInternal)}, nil
+	}
+	return h.Writer.ConfirmPickup(ctx, req)
 }
-
-func (*Handler) TriggerWarmup(context.Context, *pharmacy.TriggerWarmupReq) (*pharmacy.TriggerWarmupResp, error) {
-	return &pharmacy.TriggerWarmupResp{Base: errno.ToBaseResp(errno.ErrInternal.WithMsg("not implemented"))}, nil
+func (h *Handler) UpdateDrugStock(ctx context.Context, req *pharmacy.UpdateDrugStockReq) (*pharmacy.UpdateDrugStockResp, error) {
+	if h.Writer == nil {
+		return &pharmacy.UpdateDrugStockResp{Base: errno.ToBaseResp(errno.ErrInternal)}, nil
+	}
+	return h.Writer.UpdateDrugStock(ctx, req)
+}
+func (h *Handler) TriggerWarmup(ctx context.Context, _ *pharmacy.TriggerWarmupReq) (*pharmacy.TriggerWarmupResp, error) {
+	if h.Warmer == nil {
+		return &pharmacy.TriggerWarmupResp{Base: errno.ToBaseResp(errno.ErrCacheUnavailable)}, nil
+	}
+	n, err := h.Warmer.Warmup(ctx)
+	if err != nil && errno.CodeOf(err) == errno.ErrInternal.Code {
+		err = errno.ErrCacheUnavailable
+	}
+	return &pharmacy.TriggerWarmupResp{Base: errno.ToBaseResp(err), LoadedCount: n}, nil
 }

@@ -13,6 +13,7 @@ func main() {
 	public := cfg.HTTPAddr
 	admin := cfg.AdminAddr
 	bootstrap.Probes(cfg.OpsAddr, public, admin)
-	go func() { log.Fatal(gateway.New(admin).Run()) }()
-	log.Fatal(gateway.New(public).Run())
+	g := gateway.New(cfg, gateway.NewClients(cfg))
+	go func() { log.Fatal(g.Admin(admin).Run()) }()
+	log.Fatal(g.Public(public).Run())
 }
