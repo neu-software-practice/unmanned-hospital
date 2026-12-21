@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS dispense_orders;
+DROP TABLE IF EXISTS drugs;
