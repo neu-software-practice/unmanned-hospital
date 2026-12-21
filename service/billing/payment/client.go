@@ -24,7 +24,11 @@ type Result struct {
 type Client struct{ BaseURL string }
 
 func (c Client) Charge(ctx context.Context, r Request) (string, error) {
-	return c.call(ctx, "charge", r, "SUCCESS")
+	trade, err := c.call(ctx, "charge", r, "SUCCESS")
+	if err == nil && trade == "" {
+		return "", errno.ErrInternal
+	}
+	return trade, err
 }
 
 func (c Client) Refund(ctx context.Context, r Request) error {
@@ -56,7 +60,7 @@ func (c Client) call(ctx context.Context, path string, r Request, want string) (
 	if result.Status == "FAILED" {
 		return "", errno.ErrInvalidParam.WithMsg("payment failed")
 	}
-	if result.Status != want || (path == "charge" && result.Trade == "") {
+	if result.Status != want {
 		return "", errno.ErrInternal
 	}
 	return result.Trade, nil

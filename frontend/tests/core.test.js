@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { gateway, money, cents, queue } from '../src/core.js'
+import { gateway } from '../src/gateway.js'
+import { money, cents } from '../src/formats.js'
+import { queue } from '../src/consultation.js'
 import { hospital } from '../mock/server.js'
 test('整数分精确转换，拒绝负数与非法小数位', () => {
   assert.equal(cents('19.90'), 1990)
@@ -33,8 +35,21 @@ test('登录无令牌，按角色隔离请求，50301 提示重试', async () =>
     [undefined, 'Bearer P', 'Bearer D', 'Bearer P'],
   )
 })
-async function client(handle, username) {
-  const role = username.startsWith('doc_') ? 'doctor' : 'patient'
+test('会话写入返回维护状态时，患者和医生都收到同一网关错误码', async () => {
+  const send = async () =>
+    Response.json(
+      { code: 50301, msg: 'cache unavailable', data: { fsm_state: 'S_BUSY' } },
+      { status: 503 },
+    )
+  for (const [role, path] of [
+    ['patient', '/consult/sessions'],
+    ['doctor', '/doctor/sessions/SES_1/decide'],
+  ]) {
+    const api = gateway(role, 'token', send)
+    await assert.rejects(api(path, {}), { code: 50301, status: 503, message: /3 秒/ })
+  }
+})
+async function client(handle, role, username) {
   const data = await handle('POST', '/v1/auth/' + role + '/login', '', {
     username,
     password: '123456',
@@ -44,9 +59,9 @@ async function client(handle, username) {
 }
 test('同科室分流、多人切换、挂起释放负载、回传与历史穿透', async () => {
   const h = hospital(),
-    p = await client(h, 'patient_zhang'),
-    p2 = await client(h, 'patient_li'),
-    d = await client(h, 'doc_li')
+    p = await client(h, 'patient', 'patient_zhang'),
+    p2 = await client(h, 'patient', 'patient_li'),
+    d = await client(h, 'doctor', 'doc_li')
   const body = { chief_complaint: '手背红疹', media_ids: [] }
   const match = async () => (await p('/consult/triage', body)).doctors[0].doctor_id
   assert.equal(await match(), 'DOC_002')
@@ -74,7 +89,7 @@ test('同科室分流、多人切换、挂起释放负载、回传与历史穿�
   await assert.rejects(() => p('/doctor/me'))
 })
 test('直付不动余额，取药后拒绝退单，充值按 request_id 幂等', async () => {
-  const p = await client(hospital(), 'patient_li')
+  const p = await client(hospital(), 'patient', 'patient_li')
   const req = { amount_cents: 100, request_id: '1', channel: 'mockpay' }
   await p('/billing/account/recharge', req)
   await p('/billing/account/recharge', req)

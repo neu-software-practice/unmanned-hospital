@@ -1,12 +1,12 @@
 <script setup>
-import { onMounted, ref, onUnmounted } from 'vue'
+import { onMounted, ref, onBeforeUnmount } from 'vue'
 import { X } from '@lucide/vue'
-import { busy, error } from './app'
-defineProps(['title'])
+defineProps(['title', 'busy'])
+const error = defineModel('error')
 const emit = defineEmits(['close'])
 const modal = ref()
 onMounted(() => modal.value.showModal())
-onUnmounted(() => {
+onBeforeUnmount(() => {
   error.value = ''
 })
 </script>

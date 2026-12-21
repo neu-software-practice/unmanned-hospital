@@ -1,26 +1,9 @@
 import { ref, onMounted, onUnmounted } from 'vue'
-import { gateway } from './core'
-export const role = location.pathname.startsWith('/doctor') ? 'doctor' : 'patient'
-export const key = role + '_token'
-export const token = localStorage.getItem(key)
-export const login = location.pathname === '/' + role + '/login'
-if (!login && (!token || location.pathname !== '/' + role))
-  location.replace('/' + role + (token ? '' : '/login'))
-export const api = gateway(role, token)
+import { isLoginPage, role, logout } from './auth'
 export const busy = ref(false),
   error = ref('')
-export function logout() {
-  if (localStorage.getItem(key) === token) {
-    localStorage.removeItem(key)
-    localStorage.removeItem(role + '_name')
-  }
-  location.replace('/' + role + '/login')
-}
-window.addEventListener('storage', (e) => {
-  if (!e.key || e.key === key) location.reload()
-})
 export function report(e) {
-  if (!login && e.status === 401) return logout()
+  if (!isLoginPage && e.status === 401) return logout()
   error.value = e.message
   if (e.code === 50301 && role === 'doctor') alert(e.message)
 }

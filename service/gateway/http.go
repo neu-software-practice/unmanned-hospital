@@ -17,16 +17,18 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/golang-jwt/jwt/v5"
-	"golang.org/x/time/rate"
-
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+	"golang.org/x/time/rate"
 )
 
 const (
 	patient         = "PATIENT"
 	doctor          = "DOCTOR"
 	patientOrDoctor = "PATIENT|DOCTOR"
+	login           = "LOGIN"
+	jsonBodyLimit   = 64 << 10
+	mediaBodyLimit  = 6 << 20
 	admin           = "ADMIN"
 )
 
@@ -44,7 +46,7 @@ func New(cfg config.Config, clients Clients) *Gateway {
 }
 
 func engine(addr string) *server.Hertz {
-	h := server.New(server.WithHostPorts(addr), server.WithMaxRequestBodySize(6<<20), server.WithDisablePreParseMultipartForm(true))
+	h := server.New(server.WithHostPorts(addr), server.WithMaxRequestBodySize(mediaBodyLimit), server.WithDisablePreParseMultipartForm(true))
 	h.NoRoute(func(_ context.Context, c *app.RequestContext) { reply(c, errno.ErrNotFound, nil) })
 	return h
 }
@@ -79,20 +81,25 @@ func (g *Gateway) sign(role, id string) (string, error) {
 	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims{Role: role, RegisteredClaims: jwt.RegisteredClaims{Subject: id, ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour))}}).SignedString(g.secret)
 }
-func (g *Gateway) authenticate(header, role string) (string, bool) {
+
+func (g *Gateway) authenticate(header, access string) (claims, bool) {
 	token, ok := strings.CutPrefix(header, "Bearer ")
 	if !ok || token == "" {
-		return "", false
+		return claims{}, false
 	}
-	if role == admin {
-		return admin, g.adminToken != "" && hmac.Equal([]byte(g.adminToken), []byte(token))
+	if access == admin {
+		return claims{Role: admin}, g.adminToken != "" && hmac.Equal([]byte(g.adminToken), []byte(token))
 	}
 	if len(g.secret) == 0 {
-		return "", false
+		return claims{}, false
 	}
 	var cl claims
 	t, err := jwt.ParseWithClaims(token, &cl, func(*jwt.Token) (any, error) { return g.secret, nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
-	return cl.Subject, err == nil && t.Valid && cl.Role == role && cl.Subject != ""
+	allowed := cl.Role == access
+	if access == patientOrDoctor {
+		allowed = cl.Role == patient || cl.Role == doctor
+	}
+	return cl, err == nil && t.Valid && allowed && cl.Subject != ""
 }
 
 type bucket struct {
@@ -124,18 +131,16 @@ func (g *Gateway) allow(key string) bool {
 var requestID = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 var traceID = regexp.MustCompile(`^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$`)
 
-func (g *Gateway) guard(role string, slow, media bool, next app.HandlerFunc) app.HandlerFunc {
+func (g *Gateway) guard(access string, limit int) app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
-		limit := 64 << 10
-		if media {
-			limit = 6 << 20
-		}
 		if len(c.Request.Body()) > limit {
+			c.Abort()
 			reply(c, errno.ErrInvalidParam, nil)
 			return
 		}
 		defer func() {
 			if recover() != nil {
+				c.Abort()
 				reply(c, errno.ErrInternal, nil)
 			}
 		}()
@@ -160,50 +165,43 @@ func (g *Gateway) guard(role string, slow, media bool, next app.HandlerFunc) app
 		if host, _, err := net.SplitHostPort(c.RemoteAddr().String()); err == nil {
 			key = "ip:" + host
 		}
-		if role == patientOrDoctor {
-			auth := string(c.GetHeader("Authorization"))
-			var sub, matched string
-			if s, ok := g.authenticate(auth, patient); ok {
-				sub, matched = s, patient
-			} else if s, ok := g.authenticate(auth, doctor); ok {
-				sub, matched = s, doctor
-			} else {
-				reply(c, errno.ErrUnauthorized, nil)
+		if access == login {
+			if len(g.secret) == 0 {
+				c.Abort()
+				reply(c, errno.ErrInternal, nil)
 				return
 			}
-			key = matched + ":" + sub
-			c.Set("role", matched)
-			c.Set("sub", sub)
-			ctx = metainfo.WithPersistentValue(ctx, "x-"+strings.ToLower(matched)+"-id", sub)
-		} else if role != "" {
-			sub, ok := g.authenticate(string(c.GetHeader("Authorization")), role)
+		} else {
+			identity, ok := g.authenticate(string(c.GetHeader("Authorization")), access)
 			if !ok {
+				c.Abort()
 				reply(c, errno.ErrUnauthorized, nil)
 				return
 			}
-			if role != admin {
-				key = role + ":" + sub
-				c.Set("role", role)
-				c.Set("sub", sub)
-				ctx = metainfo.WithPersistentValue(ctx, "x-"+strings.ToLower(role)+"-id", sub)
+			if identity.Role != admin {
+				key = identity.Role + ":" + identity.Subject
+				c.Set("role", identity.Role)
+				c.Set("sub", identity.Subject)
+				ctx = metainfo.WithPersistentValue(ctx, "x-"+strings.ToLower(identity.Role)+"-id", identity.Subject)
 			}
-		} else if len(g.secret) == 0 {
-			reply(c, errno.ErrInternal, nil)
-			return
 		}
 		if !g.allow(key) {
+			c.Abort()
 			reply(c, errno.ErrRateLimited, nil)
 			return
 		}
-		if slow {
-			select {
-			case g.slow <- struct{}{}:
-				defer func() { <-g.slow }()
-			default:
-				reply(c, errno.ErrRateLimited, nil)
-				return
-			}
-		}
-		next(ctx, c)
+		c.Next(ctx)
+	}
+}
+
+// Only routes that can invoke the model consume a consultation slot.
+func (g *Gateway) limitConsult(ctx context.Context, c *app.RequestContext) {
+	select {
+	case g.slow <- struct{}{}:
+		defer func() { <-g.slow }()
+		c.Next(ctx)
+	default:
+		c.Abort()
+		reply(c, errno.ErrRateLimited, nil)
 	}
 }

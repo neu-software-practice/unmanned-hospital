@@ -10,8 +10,7 @@ const photo = {
     'base64',
   ),
 }
-async function login(page, name, register = false) {
-  const role = name.startsWith('doc_') ? 'doctor' : 'patient'
+async function login(page, role, name, register = false) {
   await page.goto('/' + role)
   if (register) await click(page, '注册新患者')
   await page.getByLabel('账号', { exact: true }).fill(name)
@@ -32,8 +31,8 @@ test('一浏览器双端，会话轮询、过敏拦截、自动出码与取药',
   const d = await context.newPage()
   const errors = []
   for (const page of [p, d]) page.on('pageerror', (e) => errors.push(e.message))
-  await login(p, 'patient_zhang')
-  await login(d, 'doc_li')
+  await login(p, 'patient', 'patient_zhang')
+  await login(d, 'doctor', 'doc_li')
   await human(p)
   await expect(d.getByText('待我回复', { exact: false })).toBeVisible()
   await d.locator('.patient').first().click()
@@ -87,7 +86,7 @@ test('移动端注册、提醒一次、手动保存与钱包', async ({ page: p 
   p.on('request', (r) => {
     if (r.method() === 'PUT' && r.url().endsWith('/records/profile')) writes++
   })
-  await login(p, 'new_patient', true)
+  await login(p, 'patient', 'doc_new_patient', true)
   await p.getByLabel('过敏史').fill('草稿')
   await click(p, '关闭')
   await p.reload()
@@ -108,7 +107,7 @@ test('移动端注册、提醒一次、手动保存与钱包', async ({ page: p 
   expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
 })
 test('AI 追问、差额支付与退单', async ({ page: p }) => {
-  await login(p, 'patient_li')
+  await login(p, 'patient', 'patient_li')
   await input(p, '描述症状', '模拟开方')
   await click(p, 'AI 极速无人诊')
   await input(p, '回复接诊方', '2 天')
@@ -124,9 +123,9 @@ test('AI 追问、差额支付与退单', async ({ page: p }) => {
 test('维护重试保留请求，回放原图，多会话各自保留草稿', async ({ page: p, browser, context }) => {
   const d = await context.newPage()
   const other = await browser.newPage({ baseURL: 'http://127.0.0.1:5191' })
-  await login(p, 'patient_zhang')
-  await login(d, 'doc_li')
-  await login(other, 'patient_li')
+  await login(p, 'patient', 'patient_zhang')
+  await login(d, 'doctor', 'doc_li')
+  await login(other, 'patient', 'patient_li')
   await input(p, '描述症状', '历史测试')
   await p.locator('input[type=file]').setInputFiles(photo)
   await expect(p.getByText('图片 1 ×')).toBeVisible()

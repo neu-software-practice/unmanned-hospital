@@ -1,4 +1,4 @@
-// Package bootstrap hosts process-level probes for the M0 service shells.
+// Package bootstrap configures RPC transport and process-level probes.
 package bootstrap
 
 import (

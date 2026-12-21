@@ -1,6 +1,7 @@
 // Development-only HTTP fixture. All state disappears when Vite restarts.
 import { randomUUID } from 'node:crypto'
-import { active, queue, split } from '../src/core.js'
+import { active, queue } from '../src/consultation.js'
+import { splitList } from '../src/formats.js'
 const id = (prefix) => prefix + '_' + randomUUID().slice(0, 12)
 const now = () => Date.now()
 function check(ok, msg = '参数有误', code = 40001) {
@@ -244,15 +245,15 @@ export function hospital() {
     ) {
       const { username, password } = body
       check(username && password)
-      const doctor = key.includes('/doctor/')
+      const doctor = key === 'POST /auth/doctor/login'
       let user = (doctor ? staff : users).find((u) => u.username === username)
-      if (key.endsWith('register')) {
+      if (key === 'POST /auth/patient/register') {
         check(!user, '账号已存在')
         user = register(username, password)
       }
       check(user && password === (doctor ? '123456' : user.password), '账号或密码错误', 40101)
       const token = randomUUID()
-      tokens.set('Bearer ' + token, user)
+      tokens.set('Bearer ' + token, { user, role: doctor ? 'doctor' : 'patient' })
       return doctor
         ? { doctor_token: token, doctor: user }
         : {
@@ -262,20 +263,21 @@ export function hospital() {
             is_initialized: user.profile.is_initialized,
           }
     }
-    const u = tokens.get(authorization)
-    check(u, '登录已失效', 40101)
+    const session = tokens.get(authorization)
+    check(session, '登录已失效', 40101)
+    const { user: u, role } = session
     if (key.startsWith('GET /media/images/')) {
       const img = images.get(pathname.split('/').at(-1))
       check(
         img &&
           (u.patient_id === img.patient_id ||
-            (u.doctor_id && assigned(u).some((s) => s.patient_id === img.patient_id))),
+            (role === 'doctor' && assigned(u).some((s) => s.patient_id === img.patient_id))),
         '图片不可用',
         40401,
       )
       return img.file
     }
-    check(!!u.doctor_id === pathname.startsWith('/v1/doctor/'), '身份不符', 40101)
+    check((role === 'doctor') === pathname.startsWith('/v1/doctor/'), '身份不符', 40101)
     if (key === 'POST /media/images') {
       const file = body.get('file')
       check(file?.type.startsWith('image/') && file.size <= 5 * 1024 * 1024)
@@ -300,7 +302,7 @@ export function hospital() {
       return { active_count: list.length, sessions: list }
     }
     if (key === 'GET /doctor/drugs/specs') {
-      const names = split(searchParams.get('names') || '')
+      const names = splitList(searchParams.get('names') || '')
       check(!names.includes('维护'), '维护', 50301)
       return { drugs: drugs.filter((d) => names.includes(d.name)) }
     }
@@ -445,7 +447,7 @@ export function hospital() {
       const { request_id, amount_cents } = body
       if (u.requests.has(request_id)) return u.account
       check(request_id && Number.isSafeInteger(amount_cents) && amount_cents >= 0)
-      const recharge = key.endsWith('recharge')
+      const recharge = key === 'POST /billing/account/recharge'
       check(
         recharge ? amount_cents > 0 : amount_cents <= u.account.balance_cents,
         '金额无效或余额不足',

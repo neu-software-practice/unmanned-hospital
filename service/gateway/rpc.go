@@ -35,17 +35,16 @@ func invoke[T any, R response](ctx context.Context, timeout time.Duration, retri
 	}
 }
 
-func route[T any, R response](g *Gateway, role string, timeout time.Duration, retries int, fn rpc[T, R]) app.HandlerFunc {
-	slow := role == patient && timeout >= 10*time.Second
-	return g.guard(role, slow, false, func(ctx context.Context, c *app.RequestContext) {
+func route[T any, R response](g *Gateway, timeout time.Duration, retries int, fn rpc[T, R]) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
 		req := new(T)
-		if err := g.bind(c, role, req); err != nil {
+		if err := g.bind(c, req); err != nil {
 			reply(c, *err, nil)
 			return
 		}
 		res, err := invoke(ctx, timeout, retries, fn, req)
 		g.respond(c, res, err)
-	})
+	}
 }
 
 // Zero is actionable (withdraw all, disable, clear stock). Never infer it
@@ -76,7 +75,7 @@ func explicitFields(req any, b []byte) bool {
 	return true
 }
 
-func (g *Gateway) bind(c *app.RequestContext, role string, req any) *errno.Errno {
+func (g *Gateway) bind(c *app.RequestContext, req any) *errno.Errno {
 	invalid := &errno.ErrInvalidParam
 	if !c.IsGet() {
 		b := bytes.TrimSpace(c.Request.Body())
@@ -90,7 +89,7 @@ func (g *Gateway) bind(c *app.RequestContext, role string, req any) *errno.Errno
 			return invalid
 		}
 	}
-	sub := c.GetString("sub")
+	role, sub := c.GetString("role"), c.GetString("sub")
 	if q, ok := req.(interface{ SetPatientId(string) }); ok && role == patient {
 		q.SetPatientId(sub)
 	}
@@ -172,21 +171,26 @@ func number(v string) (int32, error) {
 	return int32(n), err
 }
 
-func (g *Gateway) respond(c *app.RequestContext, res response, err error) {
+func rpcStatus(res response, err error) errno.Errno {
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || kerrors.IsTimeoutError(err) {
-			reply(c, errno.ErrUpstreamTimeout, nil)
-		} else {
-			reply(c, errno.ErrInternal, nil)
+			return errno.ErrUpstreamTimeout
 		}
-		return
+		return errno.ErrInternal
 	}
 	b := res.GetBase()
 	if b == nil {
-		reply(c, errno.ErrInternal, nil)
+		return errno.ErrInternal
+	}
+	return errno.Errno{Code: b.Code, Msg: b.Msg}
+}
+
+func (g *Gateway) respond(c *app.RequestContext, res response, err error) {
+	e := rpcStatus(res, err)
+	if err != nil || res.GetBase() == nil {
+		reply(c, e, nil)
 		return
 	}
-	e := errno.Errno{Code: b.Code, Msg: b.Msg}
 	if e.Code != 0 {
 		keep := false
 		switch r := res.(type) {

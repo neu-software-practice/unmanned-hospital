@@ -21,7 +21,6 @@ import (
 
 func (s *Service) infer(ctx context.Context, t *turn) error {
 	in := engine.Input{Record: t.PatientRecordSummary, Messages: t.Messages, Remaining: 8 + t.Bonus - t.Questions}
-	queried := false
 	for swaps := 0; ; {
 		step, err := s.Engine.Step(ctx, in)
 		if err != nil {
@@ -32,10 +31,10 @@ func (s *Service) infer(ctx context.Context, t *turn) error {
 		}
 		t.audit = append(t.audit, step.Audit)
 		if step.Action.ActionKind == "QUERY" {
-			if queried {
+			if in.DrugQueryUsed {
 				return errno.ErrInvalidParam
 			}
-			queried = true
+			in.DrugQueryUsed = true
 			in.Drugs, err = s.query(ctx, t, step.DrugNames)
 			if err != nil {
 				return err
@@ -50,7 +49,7 @@ func (s *Service) infer(ctx context.Context, t *turn) error {
 		swaps++
 		in.Feedback = "库存不足，请从已核实的其他药品中换药，或重新查询，失败处方：" + string(encode(step.Action.RxItems))
 		t.audit[len(t.audit)-1].ResultJSON = string(encode(errno.ToBaseResp(err)))
-		queried = false
+		in.DrugQueryUsed = false
 		t.FSMState = fsm.Prescribing
 	}
 }
@@ -85,7 +84,7 @@ func (s *Service) ApplyDecision(ctx context.Context, t *turn, d *c.DoctorDecideR
 		if t.ConsultMode == fsm.Human {
 			var names []string
 			for _, x := range d.RxItems {
-				names = append(names, catalog[x.DrugId].Name)
+				names = append(names, catalogByID[x.DrugId].Name)
 			}
 			var err error
 			drugs, err = s.query(ctx, t, names)
@@ -100,25 +99,23 @@ func (s *Service) ApplyDecision(ctx context.Context, t *turn, d *c.DoctorDecideR
 	return nil
 }
 
-var catalog = func() map[int64]drugcatalog.CatalogItem {
-	m := map[int64]drugcatalog.CatalogItem{}
-	for _, x := range drugcatalog.All() {
-		m[x.DrugID] = x
+var catalogByID, allowedNames = func() (map[int64]drugcatalog.CatalogItem, map[string]bool) {
+	byID := map[int64]drugcatalog.CatalogItem{}
+	names := map[string]bool{}
+	for _, d := range drugcatalog.All() {
+		byID[d.DrugID] = d
+		names[d.Name] = true
 	}
-	return m
+	return byID, names
 }()
 
 func (s *Service) query(ctx context.Context, t *turn, names []string) ([]*pharmacy.DrugSpecInfo, error) {
 	if len(names) == 0 || len(names) > 20 {
 		return nil, errno.ErrInvalidParam
 	}
-	allowed := map[string]bool{}
-	for _, x := range catalog {
-		allowed[x.Name] = true
-	}
 	requested := map[string]bool{}
 	for _, n := range names {
-		if !allowed[n] || requested[n] {
+		if !allowedNames[n] || requested[n] {
 			return nil, errno.ErrInvalidParam
 		}
 		requested[n] = true
@@ -138,7 +135,7 @@ func (s *Service) query(ctx context.Context, t *turn, names []string) ([]*pharma
 	}
 	drugs := []*pharmacy.DrugSpecInfo{}
 	for _, x := range r.Drugs {
-		if x == nil || !requested[x.Name] || catalog[x.DrugId].Name != x.Name || blank(x.Spec) || x.UnitPriceCents <= 0 {
+		if x == nil || !requested[x.Name] || catalogByID[x.DrugId].Name != x.Name || blank(x.Spec) || x.UnitPriceCents <= 0 {
 			return nil, errors.New("invalid pharmacy result")
 		}
 		drugs = append(drugs, x)
@@ -177,7 +174,7 @@ func (s *Service) prescribe(ctx context.Context, t *turn, d *c.DoctorDecideReq, 
 			return errno.ErrInsufficientStock
 		}
 		for _, a := range allergies {
-			for _, tag := range catalog[x.DrugId].ContraindicatedAllergens {
+			for _, tag := range catalogByID[x.DrugId].ContraindicatedAllergens {
 				if strings.Contains(strings.ToLower(a), strings.ToLower(tag)) {
 					return errno.ErrInvalidParam.WithMsg(x.Name + " 禁忌过敏原：" + tag)
 				}
@@ -206,8 +203,7 @@ func (s *Service) prescribe(ctx context.Context, t *turn, d *c.DoctorDecideReq, 
 		return err
 	}
 	prev.Settlement = &settlement{Fingerprint: t.fingerprint, Rx: rx, Audit: t.audit}
-	prev.Transcript = encode(prev.history)
-	if err = s.Sessions.Save(ctx, &prev.SessionSnapshot); err != nil {
+	if err = s.save(ctx, prev); err != nil {
 		return err
 	}
 	return s.settle(ctx, t, rx)
@@ -234,8 +230,7 @@ func (s *Service) settle(ctx context.Context, t *turn, rx *c.PrescriptionDTO) er
 				return e
 			}
 			prev.Settlement = nil
-			prev.Transcript = encode(prev.history)
-			if e = s.Sessions.Save(ctx, &prev.SessionSnapshot); e != nil {
+			if e = s.save(ctx, prev); e != nil {
 				return e
 			}
 			t.original = prev.SessionSnapshot

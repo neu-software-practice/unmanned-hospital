@@ -6,7 +6,6 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
-	"github.com/cloudwego/kitex/client/callopt"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
@@ -14,79 +13,90 @@ import (
 
 func (g *Gateway) Public(addr string) *server.Hertz {
 	h := engine(addr)
-	r, c, s, b, p := g.clients.Record, g.clients.Consult, g.clients.Slow, g.clients.Billing, g.clients.Payments
+	auth := g.guard(login, jsonBodyLimit)
+	patientAPI := g.guard(patient, jsonBodyLimit)
+	doctorAPI := g.guard(doctor, jsonBodyLimit)
+	clients := g.clients
 	const sec = time.Second
 	const read = 500 * time.Millisecond
 	const fast = 200 * time.Millisecond
-	h.POST("/v1/auth/patient/register", route(g, "", sec, 0, r.RegisterPatient))
-	h.POST("/v1/auth/patient/login", route(g, "", sec, 0, r.AuthPatient))
-	h.POST("/v1/auth/doctor/login", route(g, "", sec, 0, r.AuthDoctor))
-	h.POST("/v1/media/images", g.guard(patient, false, true, g.upload))
-	h.GET("/v1/media/images/:id", g.guard(patientOrDoctor, false, true, g.image))
-	h.GET("/v1/records/profile", route(g, patient, read, 1, r.GetPatientProfile))
-	h.PUT("/v1/records/profile", route(g, patient, sec, 1, r.UpsertPatientProfile))
-	h.GET("/v1/doctors", route(g, patient, read, 1, r.ListDoctors))
-	h.GET("/v1/records/me", route(g, patient, read, 1, r.ListPatientRecords))
-	h.GET("/v1/consult/sessions/:id", route(g, patient, read, 1, r.GetSessionDetail))
-	h.POST("/v1/consult/triage", route(g, patient, 10*sec, 0, s.TriageRecommend))
-	h.POST("/v1/consult/sessions", route(g, patient, 15*sec, 0, s.StartSession))
-	h.POST("/v1/consult/sessions/:id/chat", route(g, patient, 15*sec, 0, s.Chat))
-	h.POST("/v1/consult/sessions/:id/exam-results", route(g, patient, 15*sec, 0, s.SubmitExamResult_))
-	h.GET("/v1/consult/sessions/:id/live", route(g, patient, fast, 1, c.GetLiveSession))
-	h.GET("/v1/billing/account", route(g, patient, read, 1, b.GetAccount))
-	h.PUT("/v1/billing/account/settings", route(g, patient, 2*sec, 0, b.UpdateAccountSettings))
-	h.POST("/v1/billing/account/recharge", route(g, patient, 8*sec, 0, p.RechargeAccount))
-	h.POST("/v1/billing/account/withdraw", route(g, patient, 8*sec, 0, p.WithdrawAccount))
-	h.GET("/v1/billing/orders/:no", route(g, patient, read, 1, b.GetOrder))
-	h.POST("/v1/billing/orders/:no/pay", route(g, patient, 8*sec, 0, p.PayOrder))
-	h.POST("/v1/billing/orders/:no/refund", route(g, patient, 8*sec, 0, p.RefundOrder))
-	h.POST("/v1/billing/orders/:no/pickup", route(g, patient, 2*sec, 0, b.PickupOrder))
-	h.GET("/v1/doctor/me", route(g, doctor, read, 1, g.me))
-	h.PUT("/v1/doctor/me/status", route(g, doctor, sec, 1, r.UpdateDoctorStatus))
-	h.GET("/v1/doctor/sessions", route(g, doctor, read, 1, c.ListDoctorSessions))
-	h.GET("/v1/doctor/sessions/:id", route(g, doctor, read, 1, c.GetDoctorSessionView))
-	h.GET("/v1/doctor/patients/:pid/sessions/:id", g.guard(doctor, false, false, g.history))
-	h.GET("/v1/doctor/drugs/specs", route(g, doctor, fast, 0, g.clients.Pharmacy.QueryDrugSpecs))
-	h.POST("/v1/doctor/sessions/:id/decide", route(g, doctor, 5*sec, 0, c.DoctorDecide))
+	h.POST("/v1/auth/patient/register", auth, route(g, sec, 0, clients.Record.RegisterPatient))
+	h.POST("/v1/auth/patient/login", auth, route(g, sec, 0, clients.Record.AuthPatient))
+	h.POST("/v1/auth/doctor/login", auth, route(g, sec, 0, clients.Record.AuthDoctor))
+	h.POST("/v1/media/images", g.guard(patient, mediaBodyLimit), g.upload)
+	h.GET("/v1/media/images/:id", g.guard(patientOrDoctor, mediaBodyLimit), g.image)
+	h.GET("/v1/records/profile", patientAPI, route(g, read, 1, clients.Record.GetPatientProfile))
+	h.PUT("/v1/records/profile", patientAPI, route(g, sec, 1, clients.Record.UpsertPatientProfile))
+	h.GET("/v1/doctors", patientAPI, route(g, read, 1, clients.Record.ListDoctors))
+	h.GET("/v1/records/me", patientAPI, route(g, read, 1, clients.Record.ListPatientRecords))
+	h.GET("/v1/consult/sessions/:id", patientAPI, route(g, read, 1, clients.Record.GetSessionDetail))
+	h.POST("/v1/consult/triage", patientAPI, g.limitConsult, route(g, 10*sec, 0, clients.Slow.TriageRecommend))
+	h.POST("/v1/consult/sessions", patientAPI, g.limitConsult, route(g, 15*sec, 0, clients.Slow.StartSession))
+	h.POST("/v1/consult/sessions/:id/chat", patientAPI, g.limitConsult, route(g, 15*sec, 0, clients.Slow.Chat))
+	h.POST("/v1/consult/sessions/:id/exam-results", patientAPI, g.limitConsult, route(g, 15*sec, 0, clients.Slow.SubmitExamResult_))
+	h.GET("/v1/consult/sessions/:id/live", patientAPI, route(g, fast, 1, clients.Consult.GetLiveSession))
+	h.GET("/v1/billing/account", patientAPI, route(g, read, 1, clients.Billing.GetAccount))
+	h.PUT("/v1/billing/account/settings", patientAPI, route(g, 2*sec, 0, clients.Billing.UpdateAccountSettings))
+	h.POST("/v1/billing/account/recharge", patientAPI, route(g, 8*sec, 0, clients.Payments.RechargeAccount))
+	h.POST("/v1/billing/account/withdraw", patientAPI, route(g, 8*sec, 0, clients.Payments.WithdrawAccount))
+	h.GET("/v1/billing/orders/:no", patientAPI, route(g, read, 1, clients.Billing.GetOrder))
+	h.POST("/v1/billing/orders/:no/pay", patientAPI, route(g, 8*sec, 0, clients.Payments.PayOrder))
+	h.POST("/v1/billing/orders/:no/refund", patientAPI, route(g, 8*sec, 0, clients.Payments.RefundOrder))
+	h.POST("/v1/billing/orders/:no/pickup", patientAPI, route(g, 2*sec, 0, clients.Billing.PickupOrder))
+	h.GET("/v1/doctor/me", doctorAPI, g.me)
+	h.PUT("/v1/doctor/me/status", doctorAPI, route(g, sec, 1, clients.Record.UpdateDoctorStatus))
+	h.GET("/v1/doctor/sessions", doctorAPI, route(g, read, 1, clients.Consult.ListDoctorSessions))
+	h.GET("/v1/doctor/sessions/:id", doctorAPI, route(g, read, 1, clients.Consult.GetDoctorSessionView))
+	h.GET("/v1/doctor/patients/:pid/sessions/:id", doctorAPI, g.history)
+	h.GET("/v1/doctor/drugs/specs", doctorAPI, route(g, fast, 0, clients.Pharmacy.QueryDrugSpecs))
+	h.POST("/v1/doctor/sessions/:id/decide", doctorAPI, route(g, 5*sec, 0, clients.Consult.DoctorDecide))
 	return h
 }
+
 func (g *Gateway) Admin(addr string) *server.Hertz {
+	adminAPI := g.guard(admin, jsonBodyLimit)
 	h := engine(addr)
-	h.PUT("/admin/drugs/:drug_id/stock", route(g, admin, 2*time.Second, 0, g.clients.Admin.UpdateDrugStock))
-	h.POST("/admin/cache/warmup", route(g, admin, 30*time.Second, 0, g.clients.Admin.TriggerWarmup))
+	h.PUT("/admin/drugs/:drug_id/stock", adminAPI, route(g, 2*time.Second, 0, g.clients.Admin.UpdateDrugStock))
+	h.POST("/admin/cache/warmup", adminAPI, route(g, 30*time.Second, 0, g.clients.Admin.TriggerWarmup))
 	return h
 }
 
-// The frozen IDL has no GetDoctor RPC. Reading /me must never mutate status.
-func (g *Gateway) me(ctx context.Context, req *record.UpdateDoctorStatusReq, opts ...callopt.Option) (*record.UpdateDoctorStatusResp, error) {
-	list, err := g.clients.Record.ListDoctors(ctx, &record.ListDoctorsReq{}, opts...)
-	if err != nil {
-		return nil, err
-	}
-	if list.Base == nil || list.Base.Code != 0 {
-		return &record.UpdateDoctorStatusResp{Base: list.Base}, nil
-	}
-	for _, d := range list.Doctors {
-		if d != nil && d.DoctorId == req.DoctorId {
-			return &record.UpdateDoctorStatusResp{Base: list.Base, Doctor: d}, nil
-		}
-	}
-	return &record.UpdateDoctorStatusResp{Base: errno.ToBaseResp(errno.ErrNotFound)}, nil
-}
-
-func (g *Gateway) history(ctx context.Context, c *app.RequestContext) {
-	const timeout = 500 * time.Millisecond
-	list, err := invoke(ctx, timeout, 1, g.clients.Consult.ListDoctorSessions, &consult.ListDoctorSessionsReq{DoctorId: c.GetString("sub")})
-	if err != nil || list.Base == nil || list.Base.Code != 0 {
-		g.respond(c, list, err)
+// The record service exposes ListDoctors but no dedicated profile lookup.
+func (g *Gateway) me(ctx context.Context, c *app.RequestContext) {
+	list, err := invoke(ctx, 500*time.Millisecond, 1, g.clients.Record.ListDoctors, &record.ListDoctorsReq{})
+	if status := rpcStatus(list, err); status.Code != 0 {
+		reply(c, status, nil)
 		return
 	}
-	for _, s := range list.Sessions {
-		if s != nil && s.PatientId == c.Param("pid") {
-			res, err := invoke(ctx, timeout, 1, g.clients.Record.GetSessionDetail, &record.GetSessionDetailReq{PatientId: s.PatientId, SessionId: c.Param("id"), ByDoctor: true})
-			g.respond(c, res, err)
+	for _, d := range list.Doctors {
+		if d != nil && d.DoctorId == c.GetString("sub") {
+			reply(c, errno.OK, map[string]*record.DoctorInfoDTO{"doctor": d})
 			return
 		}
 	}
-	reply(c, errno.ErrUnauthorized, nil)
+	reply(c, errno.ErrNotFound, nil)
+}
+
+// Medical history and images use the same active-care relationship.
+func (g *Gateway) doctorAccess(ctx context.Context, doctorID, patientID string) errno.Errno {
+	list, err := invoke(ctx, 500*time.Millisecond, 1, g.clients.Consult.ListDoctorSessions, &consult.ListDoctorSessionsReq{DoctorId: doctorID})
+	if status := rpcStatus(list, err); status.Code != 0 {
+		return status
+	}
+	for _, session := range list.Sessions {
+		if session != nil && session.PatientId == patientID {
+			return errno.OK
+		}
+	}
+	return errno.ErrUnauthorized
+}
+
+func (g *Gateway) history(ctx context.Context, c *app.RequestContext) {
+	patientID := c.Param("pid")
+	if status := g.doctorAccess(ctx, c.GetString("sub"), patientID); status.Code != 0 {
+		reply(c, status, nil)
+		return
+	}
+	res, err := invoke(ctx, 500*time.Millisecond, 1, g.clients.Record.GetSessionDetail, &record.GetSessionDetailReq{PatientId: patientID, SessionId: c.Param("id"), ByDoctor: true})
+	g.respond(c, res, err)
 }

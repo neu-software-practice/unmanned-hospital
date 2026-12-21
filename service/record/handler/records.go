@@ -12,14 +12,19 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
-func (h *Handler) profile(ctx context.Context, id string) (*record.PatientProfileDTO, error) {
-	p := &record.PatientProfileDTO{PatientId: id, Gender: "UNKNOWN", Allergies: []string{}, ChronicDiseases: []string{}}
+func (h *Handler) profileOrDefault(ctx context.Context, id string) (*record.PatientProfileDTO, error) {
+	p, err := h.lookupProfile(ctx, id)
+	if err == sql.ErrNoRows {
+		return &record.PatientProfileDTO{PatientId: id, Gender: "UNKNOWN", Allergies: []string{}, ChronicDiseases: []string{}}, nil
+	}
+	return p, err
+}
+
+func (h *Handler) lookupProfile(ctx context.Context, id string) (*record.PatientProfileDTO, error) {
+	p := &record.PatientProfileDTO{PatientId: id}
 	var allergies, chronic []byte
 	err := h.db.QueryRowContext(ctx, `SELECT is_profile_initialized=1,age,gender,allergies,chronic_diseases,updated_at_ms
  FROM patient_profiles WHERE patient_id=?`, id).Scan(&p.IsInitialized, &p.Age, &p.Gender, &allergies, &chronic, &p.UpdatedAtMs)
-	if err == sql.ErrNoRows {
-		return p, nil
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -33,7 +38,7 @@ func (h *Handler) GetPatientProfile(ctx context.Context, r *record.GetPatientPro
 	if r == nil || !valid(r.PatientId, 64) {
 		return &record.GetPatientProfileResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
 	}
-	p, err := h.profile(ctx, r.PatientId)
+	p, err := h.profileOrDefault(ctx, r.PatientId)
 	return &record.GetPatientProfileResp{Base: errno.OkBaseResp(), Profile: p}, err
 }
 
@@ -51,12 +56,12 @@ func (h *Handler) UpsertPatientProfile(ctx context.Context, r *record.UpsertPati
 	if err != nil {
 		return nil, err
 	}
-	p, err := h.profile(ctx, r.PatientId)
+	p, err := h.lookupProfile(ctx, r.PatientId)
+	if err == sql.ErrNoRows {
+		return &record.UpsertPatientProfileResp{Base: errno.ToBaseResp(errno.ErrNotFound)}, nil
+	}
 	if err != nil {
 		return nil, err
-	}
-	if !p.IsInitialized {
-		return &record.UpsertPatientProfileResp{Base: errno.ToBaseResp(errno.ErrNotFound)}, nil
 	}
 	return &record.UpsertPatientProfileResp{Base: errno.OkBaseResp(), Profile: p}, nil
 }
@@ -85,7 +90,7 @@ func (h *Handler) GetPatientMedicalRecord(ctx context.Context, r *record.GetPati
 	if r == nil || !valid(r.PatientId, 64) {
 		return &record.GetPatientMedicalRecordResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
 	}
-	p, err := h.profile(ctx, r.PatientId)
+	p, err := h.profileOrDefault(ctx, r.PatientId)
 	if err != nil {
 		return nil, err
 	}

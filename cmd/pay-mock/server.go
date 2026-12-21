@@ -39,8 +39,8 @@ func newMux() *http.ServeMux {
 		m.Unlock()
 		reply(w, v)
 	})
-	mux.HandleFunc("POST /mockpay/charge", m.handle)
-	mux.HandleFunc("POST /mockpay/refund", m.handle)
+	mux.HandleFunc("POST /mockpay/charge", m.charge)
+	mux.HandleFunc("POST /mockpay/refund", m.refund)
 	return mux
 }
 
@@ -49,22 +49,26 @@ func reply(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-func (m *mock) handle(w http.ResponseWriter, r *http.Request) {
+func (m *mock) refund(w http.ResponseWriter, r *http.Request) {
 	var q payment.Request
-	refund := r.URL.Path == "/mockpay/refund"
-	if json.NewDecoder(r.Body).Decode(&q) != nil || q.OrderNo == "" || (!refund && q.Amount <= 0) {
+	if json.NewDecoder(r.Body).Decode(&q) != nil || q.OrderNo == "" {
 		http.Error(w, "invalid payment", 400)
 		return
 	}
-	records, status := m.charges, "SUCCESS"
-	if refund {
-		records, status = m.refunds, "REFUNDED"
+	reply(w, m.record(m.refunds, q, "REFUNDED").Result)
+}
+
+func (m *mock) charge(w http.ResponseWriter, r *http.Request) {
+	var q payment.Request
+	if json.NewDecoder(r.Body).Decode(&q) != nil || q.OrderNo == "" || q.Amount <= 0 {
+		http.Error(w, "invalid payment", 400)
+		return
 	}
 	m.RLock()
 	v := m.mode
-	_, done := records[q.OrderNo]
+	_, done := m.charges[q.OrderNo]
 	m.RUnlock()
-	if !refund && !done {
+	if !done {
 		delay := time.Duration(v.Delay) * time.Millisecond
 		if v.Mode == "TIMEOUT" {
 			delay = max(delay, 3*time.Second)
@@ -79,6 +83,15 @@ func (m *mock) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	t := m.record(m.charges, q, "SUCCESS")
+	if q.Amount != t.Amount || q.Patient != t.Patient {
+		http.Error(w, "payment conflict", 409)
+		return
+	}
+	reply(w, t.Result)
+}
+
+func (m *mock) record(records map[string]transaction, q payment.Request, status string) transaction {
 	m.Lock()
 	t, exists := records[q.OrderNo]
 	if !exists {
@@ -86,9 +99,5 @@ func (m *mock) handle(w http.ResponseWriter, r *http.Request) {
 		records[q.OrderNo] = t
 	}
 	m.Unlock()
-	if !refund && (q.Amount != t.Amount || q.Patient != t.Patient) {
-		http.Error(w, "payment conflict", 409)
-		return
-	}
-	reply(w, t.Result)
+	return t
 }

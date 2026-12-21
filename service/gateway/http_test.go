@@ -31,8 +31,25 @@ type records struct{ recordservice.Client }
 func (records) AuthPatient(context.Context, *record.AuthPatientReq, ...callopt.Option) (*record.AuthPatientResp, error) {
 	return &record.AuthPatientResp{Base: errno.OkBaseResp(), PatientId: "P1"}, nil
 }
+
 func (records) AuthDoctor(context.Context, *record.AuthDoctorReq, ...callopt.Option) (*record.AuthDoctorResp, error) {
 	return &record.AuthDoctorResp{Base: errno.OkBaseResp(), Doctor: &record.DoctorInfoDTO{DoctorId: "D1"}}, nil
+}
+
+func (records) ListDoctors(context.Context, *record.ListDoctorsReq, ...callopt.Option) (*record.ListDoctorsResp, error) {
+	return &record.ListDoctorsResp{Base: errno.OkBaseResp(), Doctors: []*record.DoctorInfoDTO{{DoctorId: "D2"}, {DoctorId: "D1"}}}, nil
+}
+
+func TestDoctorProfileReadsAuthenticatedIdentity(t *testing.T) {
+	g, h, _ := setup(t)
+	token, _ := g.sign(doctor, "D1")
+	r := send(h, "GET", "/v1/doctor/me?doctor_id=D2", token, "")
+	var result struct {
+		Data struct{ Doctor record.DoctorInfoDTO }
+	}
+	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &result) != nil || result.Data.Doctor.DoctorId != "D1" {
+		t.Fatal(r.Body)
+	}
 }
 
 type bills struct {
@@ -47,6 +64,7 @@ func (b *bills) GetAccount(context.Context, *billing.GetAccountReq, ...callopt.O
 	}
 	return &billing.AccountResp{Base: errno.OkBaseResp()}, nil
 }
+
 func (b *bills) PayOrder(ctx context.Context, q *billing.PayOrderReq, _ ...callopt.Option) (*billing.OrderResp, error) {
 	if q.OrderNo != "O1" || q.PatientId != "P1" {
 		return nil, errno.ErrInvalidParam
@@ -70,6 +88,7 @@ func (m consultations) Chat(ctx context.Context, q *consult.ChatReq, _ ...callop
 	}
 	return &consult.ConsultStepResp{Base: errno.ToBaseResp(errno.ErrCacheUnavailable), FsmState: "S_BUSY"}, nil
 }
+
 func (m consultations) ListDoctorSessions(ctx context.Context, q *consult.ListDoctorSessionsReq, _ ...callopt.Option) (*consult.ListDoctorSessionsResp, error) {
 	id, _ := metainfo.GetPersistentValue(ctx, "x-doctor-id")
 	if id != q.DoctorId || id == "" {
@@ -145,9 +164,11 @@ func TestRolesRoutesAndBulkhead(t *testing.T) {
 	for range cap(g.slow) {
 		g.slow <- struct{}{}
 	}
-	r = send(h, "POST", path, p, "{}")
-	if r.Code != 429 || len(r.Header().Peek("Retry-After")) == 0 {
-		t.Fatal(r.Body)
+	for _, endpoint := range []string{path, "/v1/consult/sessions", "/v1/consult/triage", "/v1/consult/sessions/S1/exam-results"} {
+		r = send(h, "POST", endpoint, p, "{}")
+		if r.Code != 429 || len(r.Header().Peek("Retry-After")) == 0 {
+			t.Fatalf("%s: %s", endpoint, r.Body)
+		}
 	}
 	if r = send(h, "GET", "/v1/billing/account", p, ""); r.Code != 200 || b.calls != 2 {
 		t.Fatal(r.Body, b.calls)

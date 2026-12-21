@@ -115,6 +115,16 @@ func TestDoctorStatus(t *testing.T) {
 	}
 }
 
+func TestMissingProfileOnWrite(t *testing.T) {
+	h, m := mockDB(t)
+	m.ExpectExec("UPDATE patient_profiles").WillReturnResult(sqlmock.NewResult(0, 0))
+	m.ExpectQuery("FROM patient_profiles WHERE patient_id=").WithArgs("missing").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	r, err := h.UpsertPatientProfile(t.Context(), &record.UpsertPatientProfileReq{PatientId: "missing"})
+	if err != nil || r.Base.Code != 40401 {
+		t.Fatal(r, err)
+	}
+}
+
 func TestProfileAndHistory(t *testing.T) {
 	h, m := mockDB(t)
 	ctx := t.Context()

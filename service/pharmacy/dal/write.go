@@ -94,7 +94,10 @@ func Restore(ctx context.Context, tx *sqlx.Tx, id int64, boxes int32) error {
 	return err
 }
 
-var ErrDuplicateOrderKey = errors.New("duplicate dispense order key")
+var (
+	ErrDuplicateOrderKey   = errors.New("duplicate dispense order key")
+	ErrPickupCodeCollision = errors.New("pickup code already in use")
+)
 
 func InsertOrder(ctx context.Context, tx *sqlx.Tx, no, rx string, items []byte, code string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO dispense_orders (order_no,prescription_id,items_json,pickup_code,status) VALUES (?,?,?,?,'READY')`, no, rx, items, code)
@@ -128,10 +131,13 @@ func ResolveDuplicate(ctx context.Context, db *sqlx.DB, no, rx string) (Order, e
 	}
 	var exists bool
 	err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM dispense_orders WHERE prescription_id=?)", rx).Scan(&exists)
-	if err == nil && exists {
+	if err != nil {
+		return o, err
+	}
+	if exists {
 		return o, errno.ErrInvalidParam.WithMsg("该处方已生成发药单")
 	}
-	return o, err
+	return o, ErrPickupCodeCollision
 }
 
 func Transition(ctx context.Context, tx *sqlx.Tx, no, status string) error {

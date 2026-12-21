@@ -20,7 +20,7 @@ func (w *DrugWriter) UpdateDrugStock(ctx context.Context, req *pharmacy.UpdateDr
 		}
 		return []int64{req.DrugId}, nil
 	})
-	b, err := result(err)
+	b, err := writeResult(err)
 	if err != nil {
 		return nil, err
 	}

@@ -1,8 +1,8 @@
 <script setup>
 import { ref, watch, nextTick } from 'vue'
 import Photo from './Photo.vue'
-import { role } from './app'
-import { date } from './core'
+import { role } from './auth'
+import { formatDate } from './formats'
 const props = defineProps(['view'])
 const stream = ref()
 watch(
@@ -28,7 +28,7 @@ watch(
             : m.role === 'exam_upload'
               ? '检查报告'
               : '患者'
-        }}　{{ m.created_at_ms ? date(m.created_at_ms) : '' }}</small
+        }}　{{ m.created_at_ms ? formatDate(m.created_at_ms) : '' }}</small
       >
       <div>{{ m.content }}<Photo v-for="id in m.media_ids" :key="id" :id /></div>
     </article>

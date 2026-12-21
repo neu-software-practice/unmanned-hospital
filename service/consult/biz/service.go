@@ -38,7 +38,6 @@ type Infrastructure struct {
 	Locks    contract.SessionLocker
 	Queue    contract.DoctorQueueStore
 	Events   contract.EventPublisher
-	Media    contract.MediaReader
 }
 
 type Service struct {

@@ -20,11 +20,6 @@ func dispatch[Q, T any, P interface {
 	*T
 	SetBase(*base.BaseResp)
 }](ctx context.Context, service *biz.Service, q Q, fn func(*biz.Service, context.Context, Q) (P, error)) (P, error) {
-	if service == nil {
-		var r P = new(T)
-		r.SetBase(errno.ToBaseResp(errno.ErrCacheUnavailable))
-		return r, nil
-	}
 	ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
 	defer cancel()
 	r, err := fn(service, ctx, q)

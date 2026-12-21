@@ -198,6 +198,20 @@ func TestDispenseRecovery(t *testing.T) {
 	}
 }
 
+func TestAutoDispenseRecovery(t *testing.T) {
+	h, m := setup(t, 5000)
+	m.dispErr = errno.ErrUpstreamTimeout
+	o := create(t, h)
+	if o.Status != pending || o.CurrentBalanceCents != 1500 || len(m.events) != 0 {
+		t.Fatal(o)
+	}
+	m.dispErr = nil
+	p := pay(t, h, o, false)
+	if p.Status != paid || p.CurrentBalanceCents != 1500 || len(m.charges) != 0 || len(m.events) != 1 {
+		t.Fatal(p)
+	}
+}
+
 func TestStockFailure(t *testing.T) {
 	h, m := setup(t, 5000)
 	m.dispErr = errno.ErrInsufficientStock
@@ -253,6 +267,9 @@ func TestWallet(t *testing.T) {
 		if a.Base.Code != 0 || a.BalanceCents != 0 || len(a.RecentLedgers) != 2 {
 			t.Fatal(a)
 		}
+	}
+	if len(m.refunds) != 1 || m.refunds[0] != 1000 {
+		t.Fatalf("replayed withdrawal: %v", m.refunds)
 	}
 	a, _ = h.WithdrawAccount(t.Context(), &b.WithdrawAccountReq{PatientId: "P", RequestId: "w2"})
 	if a.Base.Code != 40001 {

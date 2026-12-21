@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onUnmounted } from 'vue'
-import { api } from './app'
+import { api } from './auth'
+import { busy, error } from './requests'
 import Modal from './Modal.vue'
 const props = defineProps(['id'])
 const src = ref(''),
@@ -21,5 +22,7 @@ onUnmounted(() => {
   <img v-if="src" class="thumb" alt="查看原图" :src @click="zoom = true" /><small v-else>{{
     failed ? '图片不可用' : '加载中…'
   }}</small>
-  <Modal v-if="zoom" title="原图" @close="zoom = false"><img :src style="width: 100%" /></Modal>
+  <Modal :busy v-model:error="error" v-if="zoom" title="原图" @close="zoom = false"
+    ><img :src style="width: 100%"
+  /></Modal>
 </template>

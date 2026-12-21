@@ -1,7 +1,8 @@
 <script setup>
 import { ref } from 'vue'
 import { HeartPulse, ArrowRight, Stethoscope, UserRound } from '@lucide/vue'
-import { api, busy, error, key, login, role, run } from './app'
+import { authenticate, isLoginPage, role } from './auth'
+import { busy, error, run } from './requests'
 import Patient from './Patient.vue'
 import Doctor from './Doctor.vue'
 const doctor = role === 'doctor',
@@ -9,25 +10,15 @@ const doctor = role === 'doctor',
   username = ref(''),
   password = ref('')
 const demo = import.meta.env.MODE === 'demo'
-function authenticate() {
-  run(async () => {
-    const data = await api('/auth/' + role + (register.value ? '/register' : '/login'), {
-      username: username.value,
-      password: password.value,
-    })
-    const jwt = data[key] || data.token
-    if (!jwt) throw Error('未收到登录令牌')
-    localStorage.setItem(role + '_name', username.value)
-    localStorage.setItem(key, jwt)
-    location.replace('/' + role)
-  })
+function submit() {
+  run(() => authenticate(register.value ? 'register' : 'login', username.value, password.value))
 }
 </script>
 <template>
   <div v-if="busy" class="progress"></div>
   <div v-if="error" role="alert" @click="error = ''">{{ error }}　×</div>
-  <div v-if="login" class="login">
-    <form class="panel stack" @submit.prevent="authenticate">
+  <div v-if="isLoginPage" class="login">
+    <form class="panel stack" @submit.prevent="submit">
       <b class="brand"><HeartPulse /> 云诊室</b>
       <h1>{{ doctor ? '医生工作台' : register ? '创建患者账号' : '患者登录' }}</h1>
       <label

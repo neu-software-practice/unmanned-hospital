@@ -10,10 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
 )
@@ -102,19 +100,8 @@ func (g *Gateway) image(ctx context.Context, c *app.RequestContext) {
 			return
 		}
 	case doctor:
-		list, err := invoke(ctx, 500*time.Millisecond, 1, g.clients.Consult.ListDoctorSessions, &consult.ListDoctorSessionsReq{DoctorId: sub})
-		if err != nil || list.Base == nil || list.Base.Code != 0 {
-			reply(c, errno.ErrUnauthorized, nil)
-			return
-		}
-		allowed := false
-		for _, s := range list.Sessions {
-			if s != nil && s.PatientId == owner {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
+		// Do not disclose an image's existence or the underlying RPC failure.
+		if g.doctorAccess(ctx, sub, owner).Code != 0 {
 			reply(c, errno.ErrUnauthorized, nil)
 			return
 		}

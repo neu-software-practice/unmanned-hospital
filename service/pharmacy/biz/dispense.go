@@ -37,7 +37,7 @@ const (
 // Returning this from the transaction rolls back a read-only replay.
 var errReplay = errors.New("already completed")
 
-func result(err error) (*base.BaseResp, error) {
+func writeResult(err error) (*base.BaseResp, error) {
 	if err == nil || errors.Is(err, errReplay) {
 		return errno.OkBaseResp(), nil
 	}
@@ -87,7 +87,7 @@ func (w *DrugWriter) DispenseDrugs(ctx context.Context, req *pharmacy.DispenseDr
 		return nil, err
 	}
 	code, err := w.dispense(ctx, req, items)
-	b, err := result(err)
+	b, err := writeResult(err)
 	if err != nil {
 		return nil, err
 	}
@@ -110,6 +110,9 @@ func (w *DrugWriter) dispense(ctx context.Context, req *pharmacy.DispenseDrugsRe
 			return "", err
 		}
 		original, err := dal.ResolveDuplicate(ctx, w.db, req.OrderNo, req.PrescriptionId)
+		if errors.Is(err, dal.ErrPickupCodeCollision) {
+			continue
+		}
 		if err != nil {
 			return "", err
 		}
@@ -118,8 +121,6 @@ func (w *DrugWriter) dispense(ctx context.Context, req *pharmacy.DispenseDrugsRe
 			return original.Code, nil
 		case cancelled:
 			return "", errno.ErrInvalidParam.WithMsg("该发药单已取消")
-		case "":
-			continue
 		default:
 			return "", errors.New("invalid dispense status")
 		}
@@ -165,7 +166,7 @@ func (w *DrugWriter) CancelDispense(ctx context.Context, req *pharmacy.CancelDis
 		}
 		return changeStock(ctx, tx, items, dal.Restore)
 	})
-	b, err := result(err)
+	b, err := writeResult(err)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +202,7 @@ func (w *DrugWriter) ConfirmPickup(ctx context.Context, req *pharmacy.ConfirmPic
 			return nil, errors.New("invalid dispense status")
 		}
 	})
-	b, err := result(err)
+	b, err := writeResult(err)
 	if err != nil {
 		return nil, err
 	}

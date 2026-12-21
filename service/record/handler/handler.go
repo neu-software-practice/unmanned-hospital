@@ -35,9 +35,13 @@ func listJSON(list []string) string {
 	return string(b)
 }
 
+func validCredentials(username, password string) bool {
+	return valid(username, 64) && password != "" && len(password) <= 72
+}
+
 func (h *Handler) RegisterPatient(ctx context.Context, r *record.RegisterPatientReq) (*record.AuthPatientResp, error) {
 	out := &record.AuthPatientResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}
-	if r == nil || !valid(r.Username, 64) || r.Password == "" || len(r.Password) > 72 {
+	if r == nil || !validCredentials(r.Username, r.Password) {
 		return out, nil
 	}
 	name := strings.TrimSpace(r.Username)
@@ -61,7 +65,7 @@ func (h *Handler) RegisterPatient(ctx context.Context, r *record.RegisterPatient
 
 func (h *Handler) AuthPatient(ctx context.Context, r *record.AuthPatientReq) (*record.AuthPatientResp, error) {
 	denied := &record.AuthPatientResp{Base: errno.ToBaseResp(errno.ErrUnauthorized)}
-	if r == nil || !valid(r.Username, 64) || r.Password == "" || len(r.Password) > 72 {
+	if r == nil || !validCredentials(r.Username, r.Password) {
 		return denied, nil
 	}
 	out := &record.AuthPatientResp{Base: errno.OkBaseResp()}
@@ -95,7 +99,7 @@ func scanDoctor(row scanner, extra ...any) (*record.DoctorInfoDTO, error) {
 
 func (h *Handler) AuthDoctor(ctx context.Context, r *record.AuthDoctorReq) (*record.AuthDoctorResp, error) {
 	denied := &record.AuthDoctorResp{Base: errno.ToBaseResp(errno.ErrUnauthorized)}
-	if r == nil || !valid(r.Username, 64) || r.Password == "" || len(r.Password) > 72 {
+	if r == nil || !validCredentials(r.Username, r.Password) {
 		return denied, nil
 	}
 	var hash []byte

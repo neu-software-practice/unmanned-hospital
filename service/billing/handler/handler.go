@@ -181,34 +181,36 @@ func (h *Handler) UpdateAccountSettings(ctx context.Context, r *billing.UpdateAc
 }
 
 // A request ID identifies a single operation, including its owner and amount.
-func previous(ctx context.Context, db interface {
+type ledgerEntry struct {
+	delta   int64
+	tradeNo string
+	remark  string
+}
+
+func lookupLedger(ctx context.Context, db interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, owner, id, kind string, delta int64) (int64, string, error) {
-	var patient, op, trade string
-	var amount int64
-	var remark string
-	err := db.QueryRowContext(ctx, "SELECT patient_id,change_type,delta_cents,channel_trade_no,remark FROM account_ledgers WHERE biz_no=?", id).Scan(&patient, &op, &amount, &trade, &remark)
+}, owner, id, kind string, delta int64) (*ledgerEntry, error) {
+	var patient, op string
+	var entry ledgerEntry
+	err := db.QueryRowContext(ctx, "SELECT patient_id,change_type,delta_cents,channel_trade_no,remark FROM account_ledgers WHERE biz_no=?", id).Scan(&patient, &op, &entry.delta, &entry.tradeNo, &entry.remark)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return 0, "", err
+		return nil, err
 	}
-	if patient != owner || op != kind || (delta != 0 && amount != delta) {
-		return 0, "", errno.ErrInvalidParam
+	if patient != owner || op != kind || (delta != 0 && entry.delta != delta) {
+		return nil, errno.ErrInvalidParam
 	}
-	if kind == "BALANCE_WITHDRAW" && remark == "REFUNDED" {
-		trade = ""
-	}
-	return amount, trade, nil
+	return &entry, nil
 }
 
 func (h *Handler) RechargeAccount(ctx context.Context, r *billing.RechargeAccountReq) (*billing.AccountResp, error) {
 	if r == nil || !valid(r.PatientId) || !valid(r.RequestId) || r.AmountCents <= 0 || !channelOK(r.Channel) || strings.HasPrefix(r.RequestId, "ORD_") {
 		return accountError(errno.ErrInvalidParam)
 	}
-	amount, _, err := previous(ctx, h.db, r.PatientId, r.RequestId, "RECHARGE", r.AmountCents)
-	if err != nil || amount != 0 {
+	entry, err := lookupLedger(ctx, h.db, r.PatientId, r.RequestId, "RECHARGE", r.AmountCents)
+	if err != nil || entry != nil {
 		return h.accountResult(ctx, r.PatientId, err)
 	}
 	trade, err := h.payments.Charge(ctx, payment.Request{OrderNo: r.RequestId, Patient: r.PatientId, Amount: r.AmountCents, Channel: r.Channel})
@@ -218,8 +220,8 @@ func (h *Handler) RechargeAccount(ctx context.Context, r *billing.RechargeAccoun
 	// The channel deduplicates concurrent charges. Recheck under the account
 	// lock so only one caller commits the matching ledger entry.
 	err = h.transact(ctx, r.PatientId, func(a *wallet) error {
-		amount, _, err := previous(ctx, a, a.patient, r.RequestId, "RECHARGE", r.AmountCents)
-		if err != nil || amount != 0 {
+		entry, err := lookupLedger(ctx, a, a.patient, r.RequestId, "RECHARGE", r.AmountCents)
+		if err != nil || entry != nil {
 			return err
 		}
 		return a.change(r.AmountCents, "RECHARGE", r.RequestId, "", trade, "")
@@ -231,14 +233,16 @@ func (h *Handler) WithdrawAccount(ctx context.Context, r *billing.WithdrawAccoun
 	if r == nil || !valid(r.RequestId) || r.AmountCents < 0 {
 		return accountError(errno.ErrInvalidParam)
 	}
-	var refund payment.Request
+	var refund *payment.Request
 	err := h.transact(ctx, r.PatientId, func(a *wallet) error {
-		amount, no, err := previous(ctx, a, a.patient, r.RequestId, "BALANCE_WITHDRAW", -r.AmountCents)
+		entry, err := lookupLedger(ctx, a, a.patient, r.RequestId, "BALANCE_WITHDRAW", -r.AmountCents)
 		if err != nil {
 			return err
 		}
-		if amount != 0 {
-			refund = payment.Request{OrderNo: no, Amount: -amount, Patient: a.patient}
+		if entry != nil {
+			if entry.remark != "REFUNDED" && entry.tradeNo != "" {
+				refund = &payment.Request{OrderNo: entry.tradeNo, Amount: -entry.delta, Patient: a.patient}
+			}
 			return nil
 		}
 		n := r.AmountCents
@@ -248,12 +252,12 @@ func (h *Handler) WithdrawAccount(ctx context.Context, r *billing.WithdrawAccoun
 		if n == 0 || n > a.balance {
 			return errno.ErrInvalidParam
 		}
-		refund = payment.Request{OrderNo: idgen.NewWithdrawID(), Amount: n, Patient: a.patient}
+		refund = &payment.Request{OrderNo: idgen.NewWithdrawID(), Amount: n, Patient: a.patient}
 		return a.change(-n, "BALANCE_WITHDRAW", r.RequestId, "", refund.OrderNo, "")
 	})
 	// Replaying a committed withdrawal also repairs a lost refund response.
-	if err == nil && refund.OrderNo != "" {
-		err = h.payments.Refund(ctx, refund)
+	if err == nil && refund != nil {
+		err = h.payments.Refund(ctx, *refund)
 		if err == nil {
 			_, err = h.db.ExecContext(ctx, "UPDATE account_ledgers SET remark='REFUNDED' WHERE biz_no=? AND channel_trade_no=?", r.RequestId, refund.OrderNo)
 		}

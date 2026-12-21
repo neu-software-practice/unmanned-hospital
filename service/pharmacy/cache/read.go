@@ -1,8 +1,4 @@
 // Package cache maintains a versioned, non-expiring Redis mirror of drugs.
-// Wave2 MySQL schema: drugs(drug_id PRIMARY KEY, name UNIQUE immutable, spec,
-// unit_price_cents, stock, status, data_version). outbox_events requires id
-// BIGINT AUTO_INCREMENT PRIMARY KEY, biz_key VARCHAR(64) UNIQUE, payload JSON,
-// status ('PENDING','SENT'), INDEX(status,id). Other columns must have defaults.
 package cache
 
 import (
@@ -22,6 +18,9 @@ const (
 	prefix = "hospital:drug:"
 	budget = 50 * time.Millisecond
 )
+
+// An incomplete mirror requires warmup, not a transport failure on the breaker.
+var errMirrorIncomplete = errors.New("drug mirror incomplete")
 
 type DrugCache interface {
 	Query(context.Context, []string) ([]contract.DrugSnapshot, error)
@@ -48,9 +47,10 @@ func (m *Mirror) Query(ctx context.Context, names []string) ([]contract.DrugSnap
 		return nil, errno.ErrCacheUnavailable
 	}
 	rows, err := m.read(ctx, names)
-	m.cb.record(gen, time.Now(), err != nil && !errors.Is(err, redis.Nil))
+	incomplete := errors.Is(err, errMirrorIncomplete)
+	m.cb.record(gen, time.Now(), err != nil && !incomplete)
 	if err != nil {
-		if errors.Is(err, redis.Nil) {
+		if incomplete {
 			select {
 			case m.wake <- struct{}{}:
 			default:
@@ -68,10 +68,13 @@ func (m *Mirror) read(ctx context.Context, names []string) ([]contract.DrugSnaps
 	flag := p.Get(first, ready)
 	ids := p.HMGet(first, index, names...)
 	if _, err := p.Exec(first); err != nil {
+		if errors.Is(err, redis.Nil) {
+			return nil, errMirrorIncomplete
+		}
 		return nil, err
 	}
 	if flag.Val() != "1" {
-		return nil, redis.Nil
+		return nil, errMirrorIncomplete
 	}
 	second, stop := context.WithTimeout(ctx, budget)
 	defer stop()
@@ -92,7 +95,7 @@ func (m *Mirror) read(ctx context.Context, names []string) ([]contract.DrugSnaps
 		row := cmds[i].Val()
 		d, ok := decode(row)
 		if !ok || d.Name != name || row["drug_id"] != ids.Val()[i] {
-			return nil, redis.Nil
+			return nil, errMirrorIncomplete
 		}
 		result = append(result, d)
 	}

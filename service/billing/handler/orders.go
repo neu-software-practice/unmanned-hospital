@@ -58,7 +58,7 @@ func orderError(err error) (*billing.OrderResp, error) {
 	return &billing.OrderResp{Base: errno.ToBaseResp(report(err))}, nil
 }
 
-func (h *Handler) result(ctx context.Context, o *order, err error) (*billing.OrderResp, error) {
+func (h *Handler) orderResult(ctx context.Context, o *order, err error) (*billing.OrderResp, error) {
 	var balance int64
 	e := h.db.QueryRowContext(ctx, "SELECT balance_cents FROM patient_accounts WHERE patient_id=?", o.patient).Scan(&balance)
 	if e != nil && !errors.Is(e, sql.ErrNoRows) {
@@ -81,7 +81,7 @@ func (h *Handler) GetOrder(ctx context.Context, r *billing.GetOrderReq) (*billin
 	if err != nil {
 		return orderError(err)
 	}
-	return h.result(ctx, o, nil)
+	return h.orderResult(ctx, o, nil)
 }
 
 func (h *Handler) withOrder(ctx context.Context, patient, no string, run func(*wallet, *order) error) (*order, error) {
@@ -143,9 +143,16 @@ func (h *Handler) CreateAndSettleOrder(ctx context.Context, r *billing.CreateAnd
 		return orderError(err)
 	}
 	if !auto {
-		return h.result(ctx, o, nil)
+		return h.orderResult(ctx, o, nil)
 	}
-	return h.settle(ctx, o, true)
+	work, cancel := settlementContext(ctx)
+	defer cancel()
+	updated, dispErr := h.dispense(work, o, rollbackReservation)
+	if updated == nil || dispenseRejected(dispErr) {
+		return orderError(dispErr)
+	}
+	// A transient failure leaves a funded order for a later pickup-code retry.
+	return h.orderResult(work, updated, nil)
 }
 
 func (h *Handler) PayOrder(ctx context.Context, r *billing.PayOrderReq) (*billing.OrderResp, error) {
@@ -186,7 +193,7 @@ func (h *Handler) PayOrder(ctx context.Context, r *billing.PayOrderReq) (*billin
 		return orderError(err)
 	}
 	if acquired {
-		return h.settle(ctx, o, false)
+		return h.settlePayment(ctx, o)
 	}
 	if o.Status == refunded {
 		err = errno.ErrInvalidParam.WithMsg("order refunded")
@@ -194,7 +201,7 @@ func (h *Handler) PayOrder(ctx context.Context, r *billing.PayOrderReq) (*billin
 			err = errno.Errno{Code: o.fail, Msg: "dispense rejected, order refunded"}
 		}
 	}
-	return h.result(ctx, o, err)
+	return h.orderResult(ctx, o, err)
 }
 
 // Fence late responses from expired owners using the timestamp of the lease.
@@ -207,9 +214,13 @@ func (h *Handler) finish(ctx context.Context, lease *order, run func(*wallet, *o
 	})
 }
 
-func (h *Handler) settle(ctx context.Context, o *order, auto bool) (*billing.OrderResp, error) {
-	// A cancelled caller must not cancel the compensation transaction.
-	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+// A cancelled caller must not cancel the compensation transaction.
+func settlementContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+}
+
+func (h *Handler) settlePayment(ctx context.Context, o *order) (*billing.OrderResp, error) {
+	work, cancel := settlementContext(ctx)
 	defer cancel()
 	if o.PaidAtMs == 0 {
 		diff := o.TotalAmountCents - o.BalancePaidCents
@@ -233,50 +244,62 @@ func (h *Handler) settle(ctx context.Context, o *order, auto bool) (*billing.Ord
 			return orderError(err)
 		}
 		if chargeErr != nil {
-			return h.result(work, updated, chargeErr)
+			return h.orderResult(work, updated, chargeErr)
 		}
 		o = updated
 	}
+	updated, dispErr := h.dispense(work, o, func(a *wallet, current *order, rejection error) error {
+		current.fail = errno.CodeOf(rejection)
+		return h.refund(work, a, current, "dispense rejected")
+	})
+	if updated == nil {
+		return orderError(dispErr)
+	}
+	if updated.Status == paid || updated.Status == refunded {
+		h.publish(work, updated)
+	}
+	return h.orderResult(work, updated, dispErr)
+}
+
+func rollbackReservation(a *wallet, current *order, _ error) error {
+	if err := a.change(current.BalancePaidCents, "ORDER_PAY_ROLLBACK", "", current.OrderNo, "", ""); err != nil {
+		return err
+	}
+	_, err := a.Exec("DELETE FROM pay_orders WHERE order_no=?", current.OrderNo)
+	return err
+}
+
+func dispenseRejected(err error) bool {
+	return errors.Is(err, errno.ErrInsufficientStock) || errors.Is(err, errno.ErrInvalidParam)
+}
+
+// A non-nil order means its transaction committed, even on a pharmacy error.
+// A rejected prescription releases a wallet reservation during order creation,
+// but a payment initiated later must be refunded through the original channels.
+func (h *Handler) dispense(ctx context.Context, o *order, reject func(*wallet, *order, error) error) (*order, error) {
 	req := &pharmacy.DispenseDrugsReq{OrderNo: o.OrderNo, PrescriptionId: o.PrescriptionId}
 	if err := json.Unmarshal(o.items, &req.Items); err != nil {
-		return orderError(err)
+		return nil, err
 	}
-	code, dispErr := h.pharmacy.Dispense(work, req)
+	code, dispErr := h.pharmacy.Dispense(ctx, req)
 	if dispErr == nil && code == "" {
 		dispErr = errno.ErrInternal
 	}
-	updated, err := h.finish(work, o, func(a *wallet, current *order) error {
+	updated, err := h.finish(ctx, o, func(a *wallet, current *order) error {
 		switch {
 		case dispErr == nil:
 			current.Status, current.PickupCode = paid, code
-		case errors.Is(dispErr, errno.ErrInsufficientStock), errors.Is(dispErr, errno.ErrInvalidParam):
-			if auto {
-				if err := a.change(current.BalancePaidCents, "ORDER_PAY_ROLLBACK", "", current.OrderNo, "", ""); err != nil {
-					return err
-				}
-				_, err := a.Exec("DELETE FROM pay_orders WHERE order_no=?", current.OrderNo)
-				return err
-			}
-			current.fail = errno.CodeOf(dispErr)
-			return h.refund(work, a, current, "dispense rejected")
+		case dispenseRejected(dispErr):
+			return reject(a, current, dispErr)
 		default:
 			current.Status = pending
 		}
 		return current.save(a)
 	})
 	if err != nil {
-		return orderError(err)
+		return nil, err
 	}
-	if auto && updated.Status == paying {
-		return orderError(dispErr)
-	}
-	if !auto && (updated.Status == paid || updated.Status == refunded) {
-		h.publish(work, updated)
-	}
-	if auto && updated.Status == pending {
-		dispErr = nil
-	}
-	return h.result(work, updated, dispErr)
+	return updated, dispErr
 }
 
 func (h *Handler) refund(ctx context.Context, a *wallet, o *order, reason string) error {
@@ -317,7 +340,7 @@ func (h *Handler) PickupOrder(ctx context.Context, r *billing.PickupOrderReq) (*
 	if changed {
 		h.publish(ctx, o)
 	}
-	return h.result(ctx, o, nil)
+	return h.orderResult(ctx, o, nil)
 }
 
 func (h *Handler) RefundOrder(ctx context.Context, r *billing.RefundOrderReq) (*billing.OrderResp, error) {
@@ -350,5 +373,5 @@ func (h *Handler) RefundOrder(ctx context.Context, r *billing.RefundOrderReq) (*
 	if changed {
 		h.publish(ctx, o)
 	}
-	return h.result(ctx, o, reject)
+	return h.orderResult(ctx, o, reject)
 }

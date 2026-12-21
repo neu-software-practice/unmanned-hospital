@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	c "github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/openaicompat"
 )
 
@@ -50,7 +51,7 @@ func TestModelToolsAndImages(t *testing.T) {
 	m := Model{Media: imageStore{}, Client: openaicompat.Client{HTTP: client, Key: "secret", Model: "mock", BaseURL: "https://offline.invalid/v1/"}}
 	ctx := t.Context()
 	ranks, e := m.Evaluate(ctx, "主诉", []string{"IMG_1"}, []Candidate{{ID: "D"}})
-	if e != nil || ranks.Matches[0].Score != 80 || !strings.Contains(requests[0], "data:image/png;base64,bW9jaw==") || strings.Contains(requests[0], "ask_patient") {
+	if e != nil || ranks.Matches[0].Score != 80 || !strings.Contains(requests[0], "data:image/png;base64,bW9jaw==") || hasTool(t, requests[0], "ask_patient") {
 		t.Fatal(ranks, e)
 	}
 	in := Input{Remaining: 1, Record: json.RawMessage(`{"past_visits":[{"diagnosis":"过往诊断"}]}`), Messages: []*c.DoctorSessionMessage{{Role: "patient", MediaIds: []string{"IMG_1"}}}}
@@ -60,10 +61,16 @@ func TestModelToolsAndImages(t *testing.T) {
 	}
 	in.Remaining = 0
 	d, e = m.Step(ctx, in)
-	if e != nil || d.DrugNames[0] != "氯雷他定片" || strings.Contains(requests[2], "ask_patient") {
+	if e != nil || d.DrugNames[0] != "氯雷他定片" || hasTool(t, requests[2], "ask_patient") || !hasTool(t, requests[2], "ready_to_prescribe") {
 		t.Fatal(d, e)
 	}
+	in.Feedback = "库存不足"
+	in.Drugs = []*pharmacy.DrugSpecInfo{{DrugId: 2}}
+	in.DrugQueryUsed = true
 	d, e = m.Step(ctx, in)
+	if hasTool(t, requests[3], "ready_to_prescribe") || !hasTool(t, requests[3], "prescribe") || strings.Contains(requests[3], "DrugQueryUsed") {
+		t.Fatal("stock feedback must not enable a second query or expose internal state")
+	}
 	if e != nil || d.Action.ExamAdvice.SuggestedExams[0] != "检查" {
 		t.Fatal(d, e)
 	}
@@ -72,4 +79,20 @@ func TestModelToolsAndImages(t *testing.T) {
 			t.Fatal("unexpected or absent tool accepted")
 		}
 	}
+}
+
+func hasTool(t *testing.T, request, name string) bool {
+	t.Helper()
+	var req struct {
+		Tools []struct{ Function struct{ Name string } }
+	}
+	if err := json.Unmarshal([]byte(request), &req); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range req.Tools {
+		if tool.Function.Name == name {
+			return true
+		}
+	}
+	return false
 }

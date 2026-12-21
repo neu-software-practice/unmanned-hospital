@@ -1,8 +1,10 @@
 <script setup>
 import { ref, computed, reactive } from 'vue'
 import { HeartPulse, LogOut, MessagesSquare, FlaskConical, Pill, ClipboardList } from '@lucide/vue'
-import { api, busy, error, initial, logout, poll, run } from './app'
-import { queue, date, money, split, states, busyMessage } from './core'
+import { api, logout } from './auth'
+import { busy, error, initial, poll, run } from './requests'
+import { queue, states } from './consultation'
+import { formatDate, money, splitList } from './formats'
 import Modal from './Modal.vue'
 import Thread from './Thread.vue'
 const me = ref({}),
@@ -40,7 +42,7 @@ async function sync() {
 }
 initial(async () => {
   const data = await api('/doctor/me')
-  me.value = data.doctor || data
+  me.value = data.doctor
   await sync()
 })
 poll(sync)
@@ -84,7 +86,7 @@ function inspect(r) {
 }
 function lookup() {
   run(async () => {
-    const names = split(draft.value.names)
+    const names = splitList(draft.value.names)
     if (!names.length || names.length > 20) throw Error('请输入 1 至 20 个药品通用名')
     draft.value.results =
       (await api('/doctor/drugs/specs?names=' + encodeURIComponent(names.join(',')))).drugs || []
@@ -99,7 +101,7 @@ function decide() {
       if (!d.question) throw Error('请填写追问内容')
       body.question = d.question
     } else if (d.kind === 'ADVISE_EXAM') {
-      const suggested_exams = split(d.exams)
+      const suggested_exams = splitList(d.exams)
       if (!suggested_exams.length) throw Error('请填写建议检查')
       body.exam_advice = { preliminary_judgment: d.judgment, suggested_exams, advice: d.advice }
     } else {
@@ -118,7 +120,6 @@ function decide() {
     }
     ++revision
     const result = await api(path + '/' + id + '/decide', body)
-    if (result.fsm_state === 'S_BUSY') throw Object.assign(Error(busyMessage), { code: 50301 })
     delete drafts[id]
     view.value = null
     notice.value = '已提交 · ' + (states[result.fsm_state] || '处理成功')
@@ -255,7 +256,13 @@ function decide() {
       </form>
     </aside>
   </div>
-  <Modal v-if="history && view" title="过往就诊记录" @close="history = false">
+  <Modal
+    :busy
+    v-model:error="error"
+    v-if="history && view"
+    title="过往就诊记录"
+    @close="history = false"
+  >
     <template v-if="past"
       ><button @click="past = null">返回时间轴</button><Thread :view="past"
     /></template>
@@ -264,7 +271,7 @@ function decide() {
         {{ e.reported_at }} · {{ e.exam_name }} · {{ e.summary }}
       </p>
       <button v-for="r in record.past_visits" :disabled="busy" @click="inspect(r)">
-        {{ date(r.created_at_ms) }} · {{ r.doctor_name }} · {{ r.chief_complaint }}
+        {{ formatDate(r.created_at_ms) }} · {{ r.doctor_name }} · {{ r.chief_complaint }}
         {{ r.diagnosis }}
       </button>
       <p v-if="!record.past_visits?.length">暂无过往问诊</p>

@@ -10,6 +10,14 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/fsm"
 )
 
+func examUpload(items []*c.ExamItemResult_, mediaIDs []string) *contract.ExamUploadedPayload {
+	upload := &contract.ExamUploadedPayload{MediaIDs: mediaIDs}
+	for _, x := range items {
+		upload.Exams = append(upload.Exams, contract.ExamItemPayload{ExamName: x.ExamName, ReportedAt: x.ReportedAt, Summary: x.Summary})
+	}
+	return upload
+}
+
 func (s *Service) commit(ctx context.Context, t *turn) error {
 	step := t.Last
 	payload := contract.SessionTurnPayload{
@@ -32,8 +40,6 @@ func (s *Service) commit(ctx context.Context, t *turn) error {
 		payload.AssistantReply = step.ReplyText
 		t.Messages = append(t.Messages, &c.DoctorSessionMessage{Role: "assistant", Content: step.ReplyText, CreatedAtMs: t.UpdatedAtMs})
 	}
-	// The recovery snapshot must never embed its own pending EXAM_ADVISED event.
-	t.Transcript = encode(t.history)
 	add := func(kind string, v any) {
 		t.Pending = append(t.Pending, contract.ConsultEventEnvelope{
 			EventID:      idgen.NewEventID(),
@@ -46,17 +52,19 @@ func (s *Service) commit(ctx context.Context, t *turn) error {
 		})
 	}
 	add(contract.EventSessionTurn, payload)
-	if len(t.exams) > 0 || t.input != nil && t.input.Role == "exam_upload" {
-		p := contract.ExamUploadedPayload{TurnNo: t.TurnCount, MediaIDs: t.input.MediaIds}
-		for _, x := range t.exams {
-			p.Exams = append(p.Exams, contract.ExamItemPayload{ExamName: x.ExamName, ReportedAt: x.ReportedAt, Summary: x.Summary})
-		}
-		add(contract.EventExamUploaded, p)
+	if t.upload != nil {
+		t.upload.TurnNo = t.TurnCount
+		add(contract.EventExamUploaded, t.upload)
 	}
 	if a := step.ExamAdvice; a != nil {
+		// A recovery snapshot contains the completed turn, not its own pending events.
+		snap := t.SessionSnapshot
+		h := t.history
+		h.Pending = nil
+		snap.Transcript = encode(h)
 		add(contract.EventExamAdvised, contract.ExamAdvisedPayload{
 			ExamAdvice:   contract.ExamAdvicePayload{PreliminaryJudgment: a.PreliminaryJudgment, SuggestedExams: a.SuggestedExams, Advice: a.Advice},
-			SnapshotJSON: string(encode(t.SessionSnapshot)),
+			SnapshotJSON: string(encode(snap)),
 		})
 	}
 	closePayload := contract.SessionClosedPayload{FinalState: t.FSMState, Diagnosis: t.diagnosis, Advice: t.advice}

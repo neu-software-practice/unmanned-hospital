@@ -1,7 +1,8 @@
 <script setup>
 import { ref, onMounted } from 'vue'
-import { api, busy, poll, report, run } from './app'
-import { money } from './core'
+import { api } from './auth'
+import { busy, error, poll, report, run } from './requests'
+import { money } from './formats'
 import Modal from './Modal.vue'
 const props = defineProps(['rx', 'balance'])
 const emit = defineEmits(['refresh', 'recharge'])
@@ -28,19 +29,14 @@ onMounted(() => sync().catch(report))
 poll(() => {
   if (['PAYING', 'DISPENSE_PENDING'].includes(order.value?.status)) return sync()
 })
-function act(action, use_balance) {
+function pay(use_balance) {
+  submit('pay', { channel: 'mockpay', use_balance })
+}
+function submit(action, body) {
   run(async () => {
     ++seq
-    const body =
-      action === 'pay'
-        ? { channel: 'mockpay', use_balance }
-        : action === 'pickup'
-          ? { pickup_code: order.value.pickup_code }
-          : { reason: '患者主动退药' }
-    const result = await api(path + '/' + action, body)
+    order.value = await api(path + '/' + action, body)
     confirm.value = false
-    order.value = result.status ? result : null
-    if (!order.value) await sync()
     picked.value = action === 'pickup' && order.value.status === 'PICKED_UP'
     emit('refresh')
   })
@@ -63,10 +59,10 @@ function act(action, use_balance) {
     </div>
     <template v-if="order">
       <div class="wrap" v-if="order.status === 'UNPAID'">
-        <button class="primary" :disabled="busy" @click="act('pay', true)">
+        <button class="primary" :disabled="busy" @click="pay(true)">
           余额抵扣 + 补差价 {{ money(Math.max(0, rx.total_amount_cents - balance)) }}
         </button>
-        <button :disabled="busy" @click="act('pay', false)">直接全额付</button>
+        <button :disabled="busy" @click="pay(false)">直接全额付</button>
         <button @click="emit('recharge')">先充值</button>
       </div>
       <template v-else-if="['PAID', 'PICKED_UP', 'REFUNDED'].includes(order.status)">
@@ -80,7 +76,7 @@ function act(action, use_balance) {
           <button
             class="primary"
             :disabled="busy || order.status !== 'PAID' || !order.pickup_code"
-            @click="act('pickup')"
+            @click="submit('pickup', { pickup_code: order.pickup_code })"
           >
             模拟发药机取药
           </button>
@@ -90,11 +86,13 @@ function act(action, use_balance) {
         </div>
       </template></template
     >
-    <Modal v-if="confirm" title="确认退药退钱" @close="confirm = false"
+    <Modal :busy v-model:error="error" v-if="confirm" title="确认退药退钱" @close="confirm = false"
       ><p>取药码将作废，款项将原路退回。</p>
-      <button :disabled="busy" @click="act('refund')">确认退单</button></Modal
+      <button :disabled="busy" @click="submit('refund', { reason: '患者主动退药' })">
+        确认退单
+      </button></Modal
     >
-    <Modal v-if="picked" title="出药清单" @close="picked = false"
+    <Modal :busy v-model:error="error" v-if="picked" title="出药清单" @close="picked = false"
       ><p v-for="d in rx.items">{{ d.drug_name }} {{ d.spec }} × {{ d.boxes }} 盒</p></Modal
     >
   </section>

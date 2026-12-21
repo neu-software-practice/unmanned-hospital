@@ -11,20 +11,33 @@ import {
   Bot,
   Stethoscope,
 } from '@lucide/vue'
-import { api, busy, error, initial, logout, poll, report, run } from './app'
-import { busyMessage, cents, date, money, polling, split, states } from './core'
+import { api, displayName, logout } from './auth'
+import { busy, error, initial, poll, report, run } from './requests'
+import { busyMessage } from './gateway'
+import { polling, states } from './consultation'
+import { cents, formatDate, money, splitList } from './formats'
 import Modal from './Modal.vue'
 import Thread from './Thread.vue'
 import Order from './Order.vue'
-const tabs = ['智能诊室', '处方与取药', '预存钱包', '电子病历']
-const icons = [MessagesSquare, Pill, Wallet, Files]
-const tab = ref(0),
+const tabs = {
+  consult: { label: '智能诊室', icon: MessagesSquare },
+  orders: { label: '处方与取药', icon: Pill },
+  wallet: { label: '预存钱包', icon: Wallet },
+  records: { label: '电子病历', icon: Files },
+}
+const dialogTitles = {
+  profile: '健康档案',
+  triage: '推荐医生',
+  directory: '在线医生',
+  recharge: '充值',
+  withdraw: '退余额',
+}
+const tab = ref('consult'),
   modal = ref(''),
   profile = ref({}),
   account = ref({}),
   draft = ref({}),
   amount = ref('')
-const name = localStorage.patient_name
 const billing = '/billing/account',
   consult = '/consult/sessions'
 const session = ref(null),
@@ -49,10 +62,6 @@ async function wallet() {
 function refresh() {
   wallet().catch(report)
 }
-async function loadProfile() {
-  const data = await api('/records/profile')
-  profile.value = data.profile ?? data
-}
 function edit() {
   const p = profile.value
   draft.value = {
@@ -61,10 +70,10 @@ function edit() {
     allergies: p.allergies?.join('，') || '',
     chronic_diseases: p.chronic_diseases?.join('，') || '',
   }
-  modal.value = '健康档案'
+  modal.value = 'profile'
 }
 initial(async () => {
-  await loadProfile()
+  profile.value = (await api('/records/profile')).profile
   const key = 'reminded:' + profile.value.patient_id
   if (profile.value.is_initialized === false && !localStorage.getItem(key)) {
     localStorage.setItem(key, '1')
@@ -77,19 +86,18 @@ function save() {
     const d = draft.value
     const data = await api(
       '/records/profile',
-      { ...d, allergies: split(d.allergies), chronic_diseases: split(d.chronic_diseases) },
+      { ...d, allergies: splitList(d.allergies), chronic_diseases: splitList(d.chronic_diseases) },
       'PUT',
     )
-    if (data.profile) profile.value = data.profile
-    else await loadProfile()
+    profile.value = data.profile
     modal.value = ''
   })
 }
-function cash(title = '充值') {
+function openTransfer(action) {
   amount.value = ''
   requestId = crypto.randomUUID()
   requestAmount = undefined
-  modal.value = title
+  modal.value = action
 }
 function transfer(all = false) {
   run(async () => {
@@ -97,11 +105,11 @@ function transfer(all = false) {
     if (requestAmount !== undefined && requestAmount !== amount_cents)
       requestId = crypto.randomUUID()
     requestAmount = amount_cents
-    const recharge = modal.value === '充值'
-    await api(billing + (recharge ? '/recharge' : '/withdraw'), {
+    const action = modal.value
+    await api(billing + '/' + action, {
       amount_cents,
       request_id: requestId,
-      ...(recharge ? { channel: 'mockpay' } : {}),
+      ...(action === 'recharge' ? { channel: 'mockpay' } : {}),
     })
     modal.value = ''
     await wallet()
@@ -113,14 +121,19 @@ function toggle() {
     await wallet()
   })
 }
+function clearDraft() {
+  text.value = ''
+  media.value = []
+  retry.value = null
+  examDate.value = ''
+  examName.value = ''
+}
 function reset() {
   ++revision
-  examName.value = ''
-  examDate.value = ''
+  clearDraft()
   text.value = session.value?.chief_complaint || ''
   media.value = [...(session.value?.messages?.find((m) => m.role === 'patient')?.media_ids || [])]
   session.value = null
-  retry.value = null
   error.value = ''
 }
 function upload(event) {
@@ -149,13 +162,13 @@ function match() {
   run(async () => {
     triage.value = await api('/consult/triage', complaint())
     choice.value = triage.value.doctors?.[0]?.doctor_id || ''
-    modal.value = '推荐医生'
+    modal.value = 'triage'
   })
 }
 function directory() {
   run(async () => {
     doctors.value = (await api('/doctors?online_only=true')).doctors
-    modal.value = '在线医生'
+    modal.value = 'directory'
   })
 }
 function append(data, old = session.value) {
@@ -165,70 +178,56 @@ function append(data, old = session.value) {
   session.value = { ...old, ...data, messages, exam_advice: data.exam_advice }
   if (data.prescription) refresh()
 }
-function send(mode) {
-  run(async () => {
-    const isExam = state.value === 'S_WAIT_EXAM'
-    const path = mode
-      ? consult
-      : consult + '/' + session.value.session_id + (isExam ? '/exam-results' : '/chat')
-    if (!mode && !media.value.length && !text.value.trim()) throw Error('请填写内容或上传图片')
-    if (isExam && text.value.trim() && (!examName.value.trim() || !examDate.value))
+function start(mode) {
+  run(() =>
+    submitTurn(
+      consult,
+      {
+        ...complaint(),
+        consult_mode: mode,
+        ...(mode === 'HUMAN' ? { doctor_id: choice.value } : {}),
+      },
+      'patient',
+    ),
+  )
+}
+function reply() {
+  run(() => {
+    const message = text.value.trim()
+    const media_ids = [...media.value]
+    if (!message && !media_ids.length) throw Error('请填写内容或上传图片')
+    const path = consult + '/' + session.value.session_id
+    if (state.value !== 'S_WAIT_EXAM')
+      return submitTurn(path + '/chat', { media_ids, message }, 'patient')
+    if (message && (!examName.value.trim() || !examDate.value))
       throw Error('请填写检查名称和报告日期')
-    const body = mode
-      ? {
-          ...complaint(),
-          consult_mode: mode,
-          ...(mode === 'HUMAN' ? { doctor_id: choice.value } : {}),
-        }
-      : {
-          media_ids: [...media.value],
-          ...(isExam
-            ? {
-                exam_results: text.value.trim()
-                  ? [
-                      {
-                        exam_name: examName.value.trim(),
-                        summary: text.value.trim(),
-                        reported_at: examDate.value,
-                      },
-                    ]
-                  : [],
-              }
-            : { message: text.value.trim() }),
-        }
-    const perform = async () => {
-      ++revision
-      let data
-      try {
-        data = await api(path, body)
-      } catch (e) {
-        if (e.code === 50301) {
-          retry.value = perform
-          modal.value = ''
-        }
-        throw e
-      }
-      modal.value = ''
-      if (data.fsm_state === 'S_BUSY') {
-        retry.value = perform
-        throw Error(busyMessage)
-      }
-      const old = session.value || { chief_complaint: body.chief_complaint, messages: [] }
-      old.messages.push({
-        role: isExam ? 'exam_upload' : 'patient',
-        content: text.value.trim(),
-        media_ids: body.media_ids,
-        created_at_ms: Date.now(),
-      })
-      append(data, old)
-      text.value = ''
-      media.value = []
-      retry.value = null
-      examDate.value = ''
-      examName.value = ''
-    }
-    await perform()
+    const exam_results = message
+      ? [{ exam_name: examName.value.trim(), summary: message, reported_at: examDate.value }]
+      : []
+    return submitTurn(path + '/exam-results', { media_ids, exam_results }, 'exam_upload')
   })
+}
+function submitTurn(path, body, role) {
+  const content = text.value.trim()
+  async function perform() {
+    ++revision
+    let data
+    try {
+      data = await api(path, body)
+    } catch (e) {
+      if (e.code === 50301) {
+        retry.value = perform
+        modal.value = ''
+      }
+      throw e
+    }
+    modal.value = ''
+    const old = session.value || { chief_complaint: body.chief_complaint, messages: [] }
+    old.messages.push({ role, content, media_ids: body.media_ids, created_at_ms: Date.now() })
+    append(data, old)
+    clearDraft()
+  }
+  return perform()
 }
 poll(async () => {
   if (!polling.includes(state.value)) return
@@ -245,7 +244,7 @@ async function list(extend = false) {
   const rows = (await api('/records/me?limit=20&offset=' + records.value.length)).sessions || []
   more.value = rows.length === 20
   records.value.push(...rows)
-  if (tab.value === 1) {
+  if (tab.value === 'orders') {
     for (const r of rows.filter((r) =>
       ['S4_WAIT_PAY', 'S5_PAID_DISPENSED'].includes(r.final_state),
     )) {
@@ -258,10 +257,10 @@ async function list(extend = false) {
       orders.value.unshift(rx)
   }
 }
-function navigate(i) {
-  tab.value = i
-  if (i === 2) run(wallet)
-  if (i === 1 || i === 3) run(() => list())
+function navigate(name) {
+  tab.value = name
+  if (name === 'wallet') run(wallet)
+  if (name === 'orders' || name === 'records') run(() => list())
 }
 function open(r) {
   run(async () => {
@@ -270,12 +269,8 @@ function open(r) {
     const data = await api(path)
     const fsm_state = data.final_state
     session.value = { ...r, ...data, messages: data.messages || [], fsm_state }
-    text.value = ''
-    media.value = []
-    retry.value = null
-    examDate.value = ''
-    examName.value = ''
-    tab.value = 0
+    clearDraft()
+    tab.value = 'consult'
     if ([...polling, 'S1_CONSULTING', 'S_WAIT_EXAM', 'S_BUSY'].includes(fsm_state)) {
       const live = await api(path + '/live')
       if (live.fsm_state !== fsm_state) append(live)
@@ -283,37 +278,38 @@ function open(r) {
   })
 }
 const ledgerNames = {
-  RECHARGE: '充值',
+  RECHARGE: 'recharge',
   ORDER_PAY: '订单支付',
   ORDER_PAY_ROLLBACK: '支付撤销',
   ORDER_REFUND: '订单退款',
-  BALANCE_WITHDRAW: '退余额',
+  BALANCE_WITHDRAW: 'withdraw',
 }
 </script>
 <template>
   <header>
-    <b class="brand"><HeartPulse /> 云诊室</b><b>{{ name }}</b>
+    <b class="brand"><HeartPulse /> 云诊室</b><b>{{ displayName }}</b>
     <button @click="edit" :disabled="busy">健康档案</button>
     <strong>预存 {{ money(account.balance_cents) }}</strong>
     <button @click="toggle" :disabled="busy">
       自动扣款 · {{ account.auto_deduct ? '开' : '关' }}
     </button>
-    <button @click="cash()" :disabled="busy">充值</button
-    ><button @click="cash('退余额')" :disabled="busy">退余额</button>
+    <button @click="openTransfer('recharge')" :disabled="busy">充值</button
+    ><button @click="openTransfer('withdraw')" :disabled="busy">退余额</button>
     <button aria-label="退出登录" @click="logout"><LogOut /></button>
   </header>
   <main>
     <nav>
       <button
-        v-for="(t, i) in tabs"
-        :class="{ selected: i === tab }"
+        v-for="(item, name) in tabs"
+        :key="name"
+        :class="{ selected: name === tab }"
         :disabled="busy"
-        @click="navigate(i)"
+        @click="navigate(name)"
       >
-        <component :is="icons[i]" />{{ t }}
+        <component :is="item.icon" />{{ item.label }}
       </button>
     </nav>
-    <template v-if="tab === 0">
+    <template v-if="tab === 'consult'">
       <div class="row" v-if="session">
         <h2>{{ session.doctor_name || 'AI 极速无人诊' }} · {{ states[state] }}</h2>
         <button :disabled="busy" @click="reset">＋ 开启新问诊会话</button>
@@ -340,7 +336,7 @@ const ledgerNames = {
         :rx="session.prescription"
         :balance="account.balance_cents"
         @refresh="refresh"
-        @recharge="cash()"
+        @recharge="openTransfer('recharge')"
       />
       <section v-if="retry || state === 'S_BUSY'" class="warning">
         {{ busyMessage }}
@@ -401,18 +397,20 @@ const ledgerNames = {
           </button>
         </div>
         <div class="wrap" v-if="!session">
-          <button class="primary" :disabled="busy" @click="send('AI')"><Bot />AI 极速无人诊</button>
+          <button class="primary" :disabled="busy" @click="start('AI')">
+            <Bot />AI 极速无人诊
+          </button>
           <button class="secondary" :disabled="busy" @click="match">
             <Stethoscope />智能匹配真人医生
           </button>
           <button :disabled="busy" @click="directory">在线医生</button>
         </div>
-        <button v-else class="primary" :disabled="busy" @click="send()">
+        <button v-else class="primary" :disabled="busy" @click="reply">
           {{ state === 'S_WAIT_EXAM' ? '提交报告继续诊断' : '发送' }}
         </button>
       </section>
     </template>
-    <template v-else-if="tab === 2">
+    <template v-else-if="tab === 'wallet'">
       <h2>预存钱包 · {{ money(account.balance_cents) }}</h2>
       <section class="panel">
         <h3>近期流水</h3>
@@ -420,7 +418,7 @@ const ledgerNames = {
         <div class="line row" v-for="l in account.recent_ledgers">
           <div>
             {{ ledgerNames[l.change_type] || l.change_type }} {{ l.related_order_no }}<br /><small
-              >{{ date(l.created_at_ms) }}　{{ l.remark }}</small
+              >{{ formatDate(l.created_at_ms) }}　{{ l.remark }}</small
             >
           </div>
           <div>
@@ -430,30 +428,30 @@ const ledgerNames = {
       </section>
     </template>
     <section v-else class="stack">
-      <h2>{{ tabs[tab] }}</h2>
-      <template v-if="tab === 1"
+      <h2>{{ tabs[tab].label }}</h2>
+      <template v-if="tab === 'orders'"
         ><Order
           v-for="rx in orders"
           :key="rx.pay_order_no"
           :rx
           :balance="account.balance_cents"
           @refresh="refresh"
-          @recharge="cash()"
+          @recharge="openTransfer('recharge')"
       /></template>
       <button v-else v-for="r in records" class="row" @click="open(r)" :disabled="busy">
         <div>
           {{ r.chief_complaint }} · {{ r.diagnosis_summary }}<br /><small
-            >{{ date(r.created_at_ms) }}　{{ r.doctor_name }}</small
+            >{{ formatDate(r.created_at_ms) }}　{{ r.doctor_name }}</small
           >
         </div>
         {{ states[r.final_state] }}
       </button>
-      <p v-if="!busy && !(tab === 1 ? orders : records).length">暂无记录</p>
+      <p v-if="!busy && !(tab === 'orders' ? orders : records).length">暂无记录</p>
       <button v-if="more" :disabled="busy" @click="run(() => list(true))">加载更多</button>
     </section>
   </main>
-  <Modal v-if="modal" :title="modal" @close="modal = ''">
-    <form v-if="modal === '健康档案'" class="stack" @submit.prevent="save">
+  <Modal :busy v-model:error="error" v-if="modal" :title="dialogTitles[modal]" @close="modal = ''">
+    <form v-if="modal === 'profile'" class="stack" @submit.prevent="save">
       <p>请完善过敏史和慢病信息。仅点击保存档案后上传。</p>
       <label
         >年龄<input type="number" min="0" max="150" required v-model.number="draft.age"
@@ -463,7 +461,7 @@ const ledgerNames = {
       <label>慢病<input v-model="draft.chronic_diseases" placeholder="多项以逗号分隔" /></label>
       <button class="primary" :disabled="busy">保存档案</button>
     </form>
-    <div v-else-if="modal === '推荐医生'" class="stack">
+    <div v-else-if="modal === 'triage'" class="stack">
       <p>{{ triage.triage_department }} · {{ triage.triage_summary }}</p>
       <label
         v-for="d in triage.doctors"
@@ -475,11 +473,11 @@ const ledgerNames = {
         <p>{{ d.specialties?.join(' / ') }}</p>
         <small>{{ d.match_reason }} · {{ d.final_score }} 分</small></label
       >
-      <button class="primary" :disabled="busy || !choice" @click="send('HUMAN')">
+      <button class="primary" :disabled="busy || !choice" @click="start('HUMAN')">
         {{ choice ? '确认接入' : '暂无在线医生' }}
       </button>
     </div>
-    <div v-else-if="modal === '在线医生'">
+    <div v-else-if="modal === 'directory'">
       <p v-for="d in doctors">
         {{ d.name }} · {{ d.department }} · {{ d.title }}<br /><small>{{
           d.specialties?.join(' / ')
@@ -487,11 +485,15 @@ const ledgerNames = {
       </p>
       <p v-if="!doctors?.length">暂无在线医生</p>
     </div>
-    <form class="stack" v-else @submit.prevent="transfer()">
+    <form
+      class="stack"
+      v-else-if="modal === 'recharge' || modal === 'withdraw'"
+      @submit.prevent="transfer()"
+    >
       <p>当前余额 {{ money(account.balance_cents) }}</p>
       <input placeholder="金额（元）" inputmode="decimal" v-model.trim="amount" required />
-      <button class="primary" :disabled="busy">确认{{ modal }}</button
-      ><button type="button" v-if="modal === '退余额'" :disabled="busy" @click="transfer(true)">
+      <button class="primary" :disabled="busy">确认{{ dialogTitles[modal] }}</button
+      ><button type="button" v-if="modal === 'withdraw'" :disabled="busy" @click="transfer(true)">
         退清全部余额
       </button>
     </form>

@@ -41,7 +41,7 @@ type turn struct {
 	history
 	original                                  contract.SessionSnapshot
 	input                                     *c.DoctorSessionMessage
-	exams                                     []*c.ExamItemResult_
+	upload                                    *contract.ExamUploadedPayload
 	audit                                     []contract.ToolCallAudit
 	diagnosis, advice, requestID, fingerprint string
 }
@@ -118,28 +118,30 @@ func (s *Service) StartSession(ctx context.Context, q *c.StartSessionReq) (*c.Co
 	if rid := metadata(ctx, "x-request-id"); rid != "" {
 		id = fmt.Sprintf("SES_%x", sha256.Sum256([]byte(q.PatientId+"\x00"+rid)))[:30]
 	}
-	return s.write(ctx, id, q.PatientId, "", q)
+	return s.write(ctx, id, q)
 }
 
 func (s *Service) Chat(ctx context.Context, q *c.ChatReq) (*c.ConsultStepResp, error) {
 	if q == nil || !validMedia(q.MediaIds) || (blank(q.Message) && len(q.MediaIds) == 0) || blank(q.PatientId) {
 		return nil, errno.ErrInvalidParam
 	}
-	return s.write(ctx, q.SessionId, q.PatientId, "", q)
+	return s.write(ctx, q.SessionId, q)
 }
 
 func (s *Service) SubmitExamResult_(ctx context.Context, q *c.SubmitExamResultReq) (*c.ConsultStepResp, error) {
 	if q == nil || !validMedia(q.MediaIds) || !validExams(q.ExamResults) || len(q.ExamResults)+len(q.MediaIds) == 0 || blank(q.PatientId) {
 		return nil, errno.ErrInvalidParam
 	}
-	return s.write(ctx, q.SessionId, q.PatientId, "", q)
+	return s.write(ctx, q.SessionId, q)
 }
 
 func (s *Service) DoctorDecide(ctx context.Context, q *c.DoctorDecideReq) (*c.ConsultStepResp, error) {
 	if q == nil || blank(q.DoctorId) {
 		return nil, errno.ErrInvalidParam
 	}
-	return s.write(ctx, q.SessionId, "", q.DoctorId, q)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return s.write(ctx, q.SessionId, q)
 }
 
 func (s *Service) start(ctx context.Context, id string, q *c.StartSessionReq) (*turn, error) {
@@ -172,14 +174,9 @@ func (s *Service) start(ctx context.Context, id string, q *c.StartSessionReq) (*
 	return t, nil
 }
 
-func (s *Service) write(ctx context.Context, id, patient, doctor string, req any) (*c.ConsultStepResp, error) {
+func (s *Service) write(ctx context.Context, id string, req any) (*c.ConsultStepResp, error) {
 	if blank(id) {
 		return nil, errno.ErrInvalidParam
-	}
-	if doctor != "" {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
 	}
 	unlock, err := s.Locks.TryLock(ctx, id)
 	if err != nil {
@@ -195,14 +192,25 @@ func (s *Service) write(ctx context.Context, id, patient, doctor string, req any
 		case *c.StartSessionReq:
 			t, err = s.start(ctx, id, q)
 		case *c.SubmitExamResultReq:
-			t, err = s.restore(ctx, id, patient)
+			t, err = s.restore(ctx, id, q.PatientId)
 		}
 	}
 	if err != nil {
 		return nil, err
 	}
-	if doctor != "" && (t.ConsultMode != fsm.Human || doctor != t.DoctorID) || patient != "" && patient != t.PatientID {
-		return nil, errno.ErrUnauthorized
+	var decision *c.DoctorDecideReq
+	switch q := req.(type) {
+	case *c.DoctorDecideReq:
+		if t.ConsultMode != fsm.Human || q.DoctorId != t.DoctorID {
+			return nil, errno.ErrUnauthorized
+		}
+		decision = q
+	case interface{ GetPatientId() string }:
+		if q.GetPatientId() != t.PatientID {
+			return nil, errno.ErrUnauthorized
+		}
+	default:
+		return nil, errno.ErrInvalidParam
 	}
 	if t.ConsultMode != fsm.Human && t.ConsultMode != fsm.AI {
 		return nil, errno.ErrInvalidParam
@@ -231,6 +239,9 @@ func (s *Service) write(ctx context.Context, id, patient, doctor string, req any
 		if t.FSMState != fsm.Load {
 			return nil, errno.ErrInvalidParam
 		}
+		if len(q.InitialExams) > 0 {
+			t.upload = examUpload(q.InitialExams, q.MediaIds)
+		}
 		t.add("patient", q.ChiefComplaint, q.MediaIds, q.InitialExams)
 	case *c.ChatReq:
 		if t.FSMState != fsm.Consulting {
@@ -241,6 +252,7 @@ func (s *Service) write(ctx context.Context, id, patient, doctor string, req any
 		if t.FSMState != fsm.Exam {
 			return nil, errno.ErrInvalidParam
 		}
+		t.upload = examUpload(q.ExamResults, q.MediaIds)
 		t.add("exam_upload", "", q.MediaIds, q.ExamResults)
 		t.Bonus += 2
 	case *c.DoctorDecideReq:
@@ -253,8 +265,8 @@ func (s *Service) write(ctx context.Context, id, patient, doctor string, req any
 	case t.Settlement != nil:
 		t.audit = t.Settlement.Audit
 		err = s.settle(ctx, t, t.Settlement.Rx)
-	case doctor != "":
-		err = s.ApplyDecision(ctx, t, req.(*c.DoctorDecideReq), nil)
+	case decision != nil:
+		err = s.ApplyDecision(ctx, t, decision, nil)
 	case t.ConsultMode == fsm.Human:
 		t.respond(fsm.Doctor, "WAIT_DOCTOR", "等待医生回复")
 	default:
@@ -281,7 +293,6 @@ func (s *Service) write(ctx context.Context, id, patient, doctor string, req any
 }
 
 func (t *turn) add(role, text string, ids []string, exams []*c.ExamItemResult_) {
-	t.exams = exams
 	if len(exams) > 0 {
 		var all []*c.ExamItemResult_
 		if len(t.ExamResults) > 0 {

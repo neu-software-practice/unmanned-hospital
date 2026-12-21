@@ -233,6 +233,11 @@ func TestHumanWorkflow(t *testing.T) {
 	if m.active[id] != "B" {
 		t.Fatal(m.active)
 	}
+	evt := m.events[len(m.events)-1]
+	var upload contract.ExamUploadedPayload
+	if evt.EventType != contract.EventExamUploaded || json.Unmarshal(evt.Payload, &upload) != nil || len(upload.MediaIDs) != 1 || upload.MediaIDs[0] != "IMG_3" || upload.TurnNo != 5 {
+		t.Fatalf("missing image-only exam upload: %+v", evt)
+	}
 	r, e = m.DoctorDecide(ctx, action(id, "ADVICE_ONLY"))
 	expect(t, r, e, fsm.Completed, 0)
 	if m.active[id] != "" || len(m.inputs) != 0 || m.reads != 2 || m.events[len(m.events)-1].EventType != contract.EventSessionClosed {
@@ -310,6 +315,11 @@ func TestAIStockReplacement(t *testing.T) {
 			m.steps = append(m.steps, step("QUERY"), d)
 		}
 		r, e := m.StartSession(t.Context(), start(""))
+		for i, in := range m.inputs {
+			if in.DrugQueryUsed != (i%2 == 1) {
+				t.Fatalf("query budget inconsistent at call %d", i)
+			}
+		}
 		if sold == 3 {
 			expect(t, r, e, "", 40902)
 			if len(m.orders) != 3 || len(m.events) != 0 {
