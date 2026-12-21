@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/base"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
@@ -24,6 +25,8 @@ func dispatch[Q, T any, P interface {
 		r.SetBase(errno.ToBaseResp(errno.ErrCacheUnavailable))
 		return r, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
+	defer cancel()
 	r, err := fn(service, ctx, q)
 	if err == nil {
 		return r, nil

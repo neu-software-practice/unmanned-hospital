@@ -176,12 +176,11 @@ func (s *Service) write(ctx context.Context, id, patient, doctor string, req any
 	if blank(id) {
 		return nil, errno.ErrInvalidParam
 	}
-	timeout := 15 * time.Second
 	if doctor != "" {
-		timeout = 5 * time.Second
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	unlock, err := s.Locks.TryLock(ctx, id)
 	if err != nil {
 		return nil, err

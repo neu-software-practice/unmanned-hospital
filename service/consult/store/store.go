@@ -7,12 +7,15 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/redis/go-redis/v9"
 )
+
+const humanTTL = 2 * time.Hour
 
 type Store struct{ r redis.UniversalClient }
 
@@ -61,7 +64,7 @@ func (s *Store) Save(ctx context.Context, snap *contract.SessionSnapshot) error 
 	switch snap.ConsultMode {
 	case "AI":
 	case "HUMAN":
-		ttl = 2 * time.Hour
+		ttl = humanTTL
 	default:
 		return errno.ErrInvalidParam
 	}
@@ -107,12 +110,27 @@ func (s *Store) RemoveActiveSession(ctx context.Context, doctor, id string) erro
 	return s.r.ZRem(ctx, queue(doctor), id).Err()
 }
 func (s *Store) ListActiveSessionIDs(ctx context.Context, doctor string) ([]string, error) {
-	return s.r.ZRevRange(ctx, queue(doctor), 0, -1).Result()
+	p := s.r.Pipeline()
+	pruneQueue(ctx, p, doctor, time.Now())
+	ids := p.ZRevRange(ctx, queue(doctor), 0, -1)
+	if _, err := p.Exec(ctx); err != nil {
+		return nil, err
+	}
+	return ids.Result()
 }
+
+// Snapshot TTLs do not expire individual sorted-set members. Use the same
+// activity timestamp as the snapshot so abandoned sessions stop affecting triage.
+func pruneQueue(ctx context.Context, p redis.Pipeliner, doctor string, now time.Time) {
+	p.ZRemRangeByScore(ctx, queue(doctor), "-inf", strconv.FormatInt(now.Add(-humanTTL).UnixMilli(), 10))
+}
+
 func (s *Store) CountActiveByDoctors(ctx context.Context, doctors []string) (map[string]int32, error) {
 	p := s.r.Pipeline()
 	cmds := make(map[string]*redis.IntCmd, len(doctors))
+	now := time.Now()
 	for _, id := range doctors {
+		pruneQueue(ctx, p, id, now)
 		cmds[id] = p.ZCard(ctx, queue(id))
 	}
 	if _, err := p.Exec(ctx); err != nil {

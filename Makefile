@@ -1,5 +1,4 @@
-COMPOSE := docker compose -f deploy/docker-compose.yml
-ADMIN_TOKEN ?= hospital-admin-local-dev
+COMPOSE = docker compose $(foreach file,$(wildcard deploy/.env.local deploy/.env),--env-file $(file)) -f deploy/docker-compose.yml
 
 .PHONY: generate build test migrate seed warmup up down smoke
 generate:
@@ -26,16 +25,22 @@ migrate:
 		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-record-local mysql mysql -urecord hospital_record < "$$f"; \
 	done
 
+seed: export GOOS := linux
 seed: build
-	bin/seed-drugs
-	bin/seed-billing
-	bin/seed-records
+	$(COMPOSE) run --rm -T --no-deps pharmacy /app/seed-drugs
+	$(COMPOSE) run --rm -T --no-deps billing /app/seed-billing
+	$(COMPOSE) run --rm -T --no-deps record /app/seed-records
 
 warmup:
-	curl -fsS -X POST -H "Authorization: Bearer $(ADMIN_TOKEN)" http://127.0.0.1:8090/admin/cache/warmup && echo
+	$(COMPOSE) exec -T gateway sh -ec 'wget -qO- --post-data="" --header="Authorization: Bearer $$ADMIN_TOKEN" http://127.0.0.1:8090/admin/cache/warmup'
 
-up: export GOOS := linux
-up: build
+# Generate development credentials once. Explicit values in deploy/.env take priority.
+deploy/.env.local:
+	@set -eu; tmp=$$(mktemp "$@.XXXXXX"); trap 'rm -f "$$tmp"' EXIT; \
+	jwt=$$(openssl rand -hex 32); admin=$$(openssl rand -hex 32); \
+	printf 'LOCAL_JWT_SECRET=%s\nLOCAL_ADMIN_TOKEN=%s\n' "$$jwt" "$$admin" > "$$tmp"; mv "$$tmp" "$@"
+
+up: deploy/.env.local
 	$(COMPOSE) up -d --wait mysql redis kafka prometheus jaeger
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events --partitions 3 --replication-factor 1
 	$(MAKE) migrate
@@ -47,4 +52,5 @@ down:
 	$(COMPOSE) down
 
 smoke:
-	go test -tags=integration -count=1 -v ./test
+	@set -e; address=$$($(COMPOSE) port gateway 8080); \
+	GATEWAY_PORT=$${address##*:} go test -tags=integration -count=1 -v ./test

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bytedance/gopkg/cloud/metainfo"
 	"github.com/cloudwego/kitex/client/callopt"
@@ -42,7 +43,10 @@ func setup() *mock {
 	return m
 }
 
-func (m *mock) TryLock(context.Context, string) (func(), error) {
+func (m *mock) TryLock(ctx context.Context, _ string) (func(), error) {
+	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 14*time.Second {
+		return nil, errors.New("missing consult deadline before session lock")
+	}
 	if m.locked {
 		return nil, errno.ErrSessionBusy
 	}

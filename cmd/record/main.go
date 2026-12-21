@@ -29,70 +29,70 @@ func consumeEvents(ctx context.Context, cfg config.Config, h contract.ConsultEve
 		kgo.SessionTimeout(10*time.Second),
 		kgo.HeartbeatInterval(3*time.Second),
 		kgo.DisableAutoCommit(),
+		kgo.BlockRebalanceOnPoll(),
 	)
 	if err != nil {
 		log.Fatalf("record kafka consumer init: %v", err)
 	}
-	defer cl.Close()
+	defer cl.CloseAllowingRebalance()
 
-	for {
-		fetches := cl.PollFetches(ctx)
+	for ctx.Err() == nil {
+		fetches := cl.PollRecords(ctx, 64)
 		if ctx.Err() != nil {
 			return
 		}
-		if errs := fetches.Errors(); len(errs) > 0 {
-			for _, fe := range errs {
-				log.Printf("record kafka fetch error topic=%s partition=%d: %v", fe.Topic, fe.Partition, fe.Err)
+		// A fetch can contain both errors and valid records from other partitions.
+		errs := fetches.Errors()
+		for _, fe := range errs {
+			log.Printf("record kafka fetch error topic=%s partition=%d: %v", fe.Topic, fe.Partition, fe.Err)
+		}
+		committed, retry := archiveBatch(ctx, h, fetches.Records())
+		if len(retry) > 0 {
+			cl.SetOffsets(map[string]map[int32]kgo.EpochOffset{contract.ConsultTopic: retry})
+		}
+		var commitErr error
+		if len(committed) > 0 {
+			commitErr = cl.CommitRecords(ctx, committed...)
+			if commitErr != nil {
+				log.Printf("record kafka commit error: %v", commitErr)
 			}
+		}
+		cl.AllowRebalance()
+		if len(errs) > 0 || len(retry) > 0 || commitErr != nil {
 			select {
 			case <-ctx.Done():
 				return
 			case <-time.After(time.Second):
 			}
-			continue
-		}
-		var failed bool
-		fetches.EachRecord(func(rec *kgo.Record) {
-			if failed || ctx.Err() != nil {
-				return
-			}
-			var evt contract.ConsultEventEnvelope
-			if err := json.Unmarshal(rec.Value, &evt); err != nil {
-				log.Printf("record kafka skip malformed event offset=%d: %v", rec.Offset, err)
-				return
-			}
-			for attempt := range 3 {
-				opCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-				err := h.HandleConsultEvent(opCtx, evt)
-				cancel()
-				if err == nil {
-					return
-				}
-				log.Printf("record handle event %s (%s) attempt %d: %v", evt.EventID, evt.EventType, attempt+1, err)
-				if attempt < 2 {
-					select {
-					case <-ctx.Done():
-						failed = true
-						return
-					case <-time.After(time.Duration(attempt+1) * 200 * time.Millisecond):
-					}
-				} else {
-					failed = true
-				}
-			}
-		})
-		if failed {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Second):
-			}
-			continue
-		}
-		if err := cl.CommitUncommittedOffsets(ctx); err != nil {
-			log.Printf("record kafka commit error: %v", err)
 		}
 	}
+}
+
+// PollRecords advances local positions before archival. Rewind each failed
+// partition to its first unprocessed record and commit only successful prefixes.
+// The consumer subscribes to a single topic. Duplicate delivery is safe by event_id.
+func archiveBatch(ctx context.Context, h contract.ConsultEventHandler, records []*kgo.Record) ([]*kgo.Record, map[int32]kgo.EpochOffset) {
+	var committed []*kgo.Record
+	retry := make(map[int32]kgo.EpochOffset)
+	for _, rec := range records {
+		if _, failed := retry[rec.Partition]; failed {
+			continue
+		}
+		var evt contract.ConsultEventEnvelope
+		err := json.Unmarshal(rec.Value, &evt)
+		if err == nil {
+			opCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			err = h.HandleConsultEvent(opCtx, evt)
+			cancel()
+		}
+		if err != nil {
+			log.Printf("record archive failed partition=%d offset=%d event=%s: %v", rec.Partition, rec.Offset, evt.EventID, err)
+			retry[rec.Partition] = kgo.EpochOffset{Epoch: rec.LeaderEpoch, Offset: rec.Offset}
+			continue
+		}
+		committed = append(committed, rec)
+	}
+	return committed, retry
 }
 
 func main() {

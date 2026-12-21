@@ -64,8 +64,8 @@ services:
     environment:
       HTTP_ADDR: ":8080"
       ADMIN_ADDR: ":8090"
-      JWT_SECRET: "${JWT_SECRET:-hospital-jwt-local-dev}"
-      ADMIN_TOKEN: "${ADMIN_TOKEN:-hospital-admin-local-dev}"
+      JWT_SECRET: "${JWT_SECRET:-${LOCAL_JWT_SECRET:-}}"
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-${LOCAL_ADMIN_TOKEN:-}}"
       OPS_ADDR: ":6060"
       MEDIA_DIR: "/data/hospital-media"
       CONSULT_ADDR: "${CONSULT_ADDR:-consult:8881}"

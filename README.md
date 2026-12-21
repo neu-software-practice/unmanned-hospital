@@ -11,7 +11,7 @@
 
 当前已完成全部六个微服务、数据库迁移、测试 Seed、Kafka 异步病历归档、药房纯 Redis 缓存一致性与双端 Web 前端的合流接线（链路追踪 OTel 接入与 M2 混沌压测脚本待后续收口）。
 
-需要 Go 1.27、Node.js 22.12+、Make、Docker Compose v2.20+ 和 Linux 容器。生成代码已纳入仓库，首次运行无需安装 Kitex CLI。
+需要 Go 1.27、Node.js 22.12+、Make、OpenSSL、Docker Compose v2.20+ 和 Linux 容器。生成代码已纳入仓库，首次运行无需安装 Kitex CLI。
 
 ```bash
 make test       # 全量 Go 离线单测 (-race) 与 IDL 契约比对
@@ -21,7 +21,7 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 ```
 
 - 前端联调：在 `frontend/` 执行 `npm ci && GATEWAY=http://127.0.0.1:${GATEWAY_PORT:-8080} npm run dev`，浏览器分别打开 `/patient`（患者端）与 `/doctor`（医生工作台）；也可执行 `npm test` 运行前端单测。
-- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，通过 `pkg/config.Load` 读取。Compose 内置本机开发默认值（含 `JWT_SECRET` / `ADMIN_TOKEN`），如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
+- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，通过 `pkg/config.Load` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
 - 8080 被占用时，先执行 `export GATEWAY_PORT=18080` 再运行上述命令。修改服务后重新运行 `make up` 即可重建六个应用容器。
 - [端口表](docs/architecture.md#22-服务端口规划)中的 6060～6064 提供 `/livez`、`/readyz`、`/metrics`。本地可查看 [Prometheus 目标](http://127.0.0.1:9090/targets) 和 [Jaeger](http://127.0.0.1:16686)。
 - MySQL 首次启动通过 [init.sql](deploy/init.sql) 建立三个独立业务库和同名模块账号。默认凭据仅限本机开发。Kafka 在宿主机使用 `127.0.0.1:9092`，容器内使用 `kafka:29092`，启动时幂等创建 `consult.events`。

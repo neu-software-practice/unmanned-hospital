@@ -8,6 +8,7 @@ coverage.txt
 # Environment & secrets
 .env
 deploy/.env
+deploy/.env.local*
 
 # Runtime logs
 logs/

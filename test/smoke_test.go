@@ -355,6 +355,9 @@ func TestEndToEndFlow(t *testing.T) {
 	if step.FSMState != "S5_PAID_DISPENSED" || step.Prescription == nil || !strings.HasPrefix(step.Prescription.PickupCode, "PICK-") {
 		t.Fatalf("expected auto-deduct pickup code: %s", string(resp.Data))
 	}
+	if st, _ := getImg(docLiToken); st != http.StatusUnauthorized {
+		t.Fatalf("doctor retained image access after session closed: %d", st)
+	}
 	orderNo := step.Prescription.PayOrderNo
 	pickupCode := step.Prescription.PickupCode
 

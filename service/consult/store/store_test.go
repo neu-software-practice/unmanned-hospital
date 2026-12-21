@@ -53,8 +53,14 @@ func TestSnapshotsLockAndQueue(t *testing.T) {
 	if m.Exists("lock:session:S") {
 		t.Fatal("not released")
 	}
+	now := time.Now()
+	for _, doctor := range []string{"D", "empty"} {
+		if err := s.AddActiveSession(ctx, doctor, "expired", now.Add(-humanTTL-time.Minute).UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for i, id := range []string{"A", "B", "A"} {
-		if err := s.AddActiveSession(ctx, "D", id, int64(i)); err != nil {
+		if err := s.AddActiveSession(ctx, "D", id, now.UnixMilli()+int64(i)); err != nil {
 			t.Fatal(err)
 		}
 	}
