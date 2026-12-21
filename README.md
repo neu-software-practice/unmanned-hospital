@@ -1,5 +1,7 @@
 # unmanned-hospital · 无人医院 AI 诊疗与智能协同高并发微服务系统
 
+> 正式前端从 [API 接入指南](docs/api/README.md) 和 [OpenAPI 3.1](docs/api/openapi.yaml) 开始。**仓库根目录的 `/frontend` 仅供冒烟测试，不是正式前端。**
+
 基于 Go 生态（CloudWeGo Hertz / Kitex + Thrift + MySQL + Redis + Kafka）构建的**双擎智能医疗高并发微服务系统**：
 - **双端独立登录与全景病历预读**：患者端（`/patient`）与医生工作台（`/doctor`）独立账号鉴权；新客首次引导完善过敏/慢病（纯手动保存）；开诊自动拉取过敏史与全部过往就诊记录（自动注入 AI 上下文或供医生穿透浏览）。
 - **AI 极速自诊 + AI“主攻领域 × 实时空闲度”智能分诊真人坐诊**：患者先说明哪里不舒服（支持上传患处图与化验单图），既可走 **AI 极速无人多轮问诊**，也可由 AI 按医生主攻领域与 Redis 实时在诊负载智能分配**真人医生 1 对 N 多会话并发坐诊**（医生工作台 4 大功能按钮无缝替换 AI 决策引擎，100% 共用后端护栏）。
@@ -9,7 +11,7 @@
 
 ## 本地开发（M1 集成版）
 
-当前已完成全部六个微服务、数据库迁移、测试 Seed、Kafka 异步病历归档、药房纯 Redis 缓存一致性与双端 Web 前端的合流接线（链路追踪 OTel 接入与 M2 混沌压测脚本待后续收口）。
+当前已完成全部六个微服务、数据库迁移、测试 Seed、Kafka 异步病历归档、药房纯 Redis 缓存一致性与双端冒烟测试页面的合流接线（链路追踪 OTel 接入与 M2 混沌压测脚本待后续收口）。
 
 需要 Go 1.27、Node.js 22.12+、Make、OpenSSL、Docker Compose v2.20+ 和 Linux 容器。生成代码已纳入仓库，首次运行无需安装 Kitex CLI。
 
@@ -20,7 +22,7 @@ make smoke      # 全链路集成冒烟（鉴权/传图/医生看图/过敏拦�
 make down       # 停止本项目容器，保留 MySQL 和媒体卷
 ```
 
-- 前端联调：在 `frontend/` 执行 `npm ci && GATEWAY=http://127.0.0.1:${GATEWAY_PORT:-8080} npm run dev`，浏览器分别打开 `/patient`（患者端）与 `/doctor`（医生工作台）；也可执行 `npm test` 运行前端单测。
+- 冒烟页面联调：在 `frontend/` 执行 `npm ci && GATEWAY=http://127.0.0.1:${GATEWAY_PORT:-8080} npm run dev`，浏览器分别打开 `/patient`（患者端）与 `/doctor`（医生工作台）；也可执行 `npm test` 运行前端单测。
 - 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，通过 `pkg/config.Load` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
 - 8080 被占用时，先执行 `export GATEWAY_PORT=18080` 再运行上述命令。修改服务后重新运行 `make up` 即可重建六个应用容器。
 - [端口表](docs/architecture.md#22-服务端口规划)中的 6060～6064 提供 `/livez`、`/readyz`、`/metrics`。本地可查看 [Prometheus 目标](http://127.0.0.1:9090/targets) 和 [Jaeger](http://127.0.0.1:16686)。

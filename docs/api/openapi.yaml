@@ -1,0 +1,698 @@
+openapi: 3.1.0
+info:
+  title: 无人医院 HTTP API
+  version: '3.6'
+  description: 正式前端以本契约为准。仓库 /frontend 仅供冒烟测试，不是正式前端。
+servers:
+  - url: http://127.0.0.1:8080
+security:
+  - Patient: []
+paths:
+  /v1/auth/patient/register:
+    post:
+      summary: "患者注册并登录"
+      operationId: "registerPatient"
+      tags: ["auth"]
+      security: []
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Credentials"}}}}
+      responses: {"200": {"$ref": "#/components/responses/AuthPatientResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/auth/patient/login:
+    post:
+      summary: "患者登录"
+      operationId: "loginPatient"
+      tags: ["auth"]
+      security: []
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Credentials"}}}}
+      responses: {"200": {"$ref": "#/components/responses/AuthPatientResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/auth/doctor/login:
+    post:
+      summary: "医生登录"
+      operationId: "loginDoctor"
+      tags: ["auth"]
+      security: []
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Credentials"}}}}
+      responses: {"200": {"$ref": "#/components/responses/AuthDoctorResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/media/images:
+    post:
+      summary: "上传单张图片（≤5 MiB）"
+      operationId: "uploadImage"
+      tags: ["media"]
+      requestBody: {"required": true, "content": {"multipart/form-data": {"schema": {"type": "object", "properties": {"file": {"type": "string", "format": "binary"}}, "required": ["file"]}}}}
+      responses: {"200": {"$ref": "#/components/responses/ImageID"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/media/images/{id}:
+    get:
+      summary: "图片原图（本人或当前接诊医生）"
+      operationId: "readImage"
+      tags: ["media"]
+      security: [{"Patient": []}, {"Doctor": []}]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/Image"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/records/profile:
+    get:
+      summary: "读取健康档案"
+      operationId: "getProfile"
+      tags: ["records"]
+      responses: {"200": {"$ref": "#/components/responses/GetPatientProfileResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    put:
+      summary: "整份保存，缺省字段会重置"
+      operationId: "saveProfile"
+      tags: ["records"]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProfileUpdate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/GetPatientProfileResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/doctors:
+    get:
+      summary: "医生目录"
+      operationId: "listDoctors"
+      tags: ["doctors"]
+      parameters: [{"name": "online_only", "in": "query", "required": false, "schema": {"type": "boolean", "default": false}}]
+      responses: {"200": {"$ref": "#/components/responses/ListDoctorsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/records/me:
+    get:
+      summary: "病历列表，最新优先"
+      operationId: "listRecords"
+      tags: ["records"]
+      parameters: [{"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 20}}, {"name": "offset", "in": "query", "required": false, "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 0}}]
+      responses: {"200": {"$ref": "#/components/responses/ListPatientRecordsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/consult/triage:
+    post:
+      summary: "智能分诊"
+      operationId: "triage"
+      tags: ["consult"]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Complaint"}}}}
+      responses: {"200": {"$ref": "#/components/responses/TriageRecommendResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/consult/sessions:
+    post:
+      summary: "开诊"
+      operationId: "startSession"
+      tags: ["consult"]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StartSession"}, "example": {"chief_complaint": "演示主诉", "consult_mode": "HUMAN", "doctor_id": "DOC_002"}}}}
+      responses: {"200": {"$ref": "#/components/responses/ConsultStepResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/consult/sessions/{id}:
+    get:
+      summary: "历史病历详情"
+      operationId: "getRecord"
+      tags: ["consult"]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/GetSessionDetailResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/consult/sessions/{id}/live:
+    get:
+      summary: "实时问诊步骤"
+      operationId: "liveSession"
+      tags: ["consult"]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/ConsultStepResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/consult/sessions/{id}/chat:
+    post:
+      summary: "回复文字或图片"
+      operationId: "chat"
+      tags: ["consult"]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Chat"}}}}
+      responses: {"200": {"$ref": "#/components/responses/ConsultStepResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/consult/sessions/{id}/exam-results:
+    post:
+      summary: "回传检查结果或图片"
+      operationId: "submitExam"
+      tags: ["consult"]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ExamUpload"}}}}
+      responses: {"200": {"$ref": "#/components/responses/ConsultStepResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/billing/account:
+    get:
+      summary: "余额及最近流水"
+      operationId: "getAccount"
+      tags: ["billing"]
+      parameters: [{"name": "ledger_limit", "in": "query", "required": false, "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 20}}]
+      responses: {"200": {"$ref": "#/components/responses/AccountResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/billing/account/settings:
+    put:
+      summary: "设置自动扣款"
+      operationId: "setAutoDeduct"
+      tags: ["billing"]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AutoDeduct"}}}}
+      responses: {"200": {"$ref": "#/components/responses/AccountResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/billing/account/recharge:
+    post:
+      summary: "充值"
+      operationId: "recharge"
+      tags: ["billing"]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Recharge"}}}}
+      responses: {"200": {"$ref": "#/components/responses/AccountResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/billing/account/withdraw:
+    post:
+      summary: "提现，0 表示退清余额"
+      operationId: "withdraw"
+      tags: ["billing"]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Withdraw"}}}}
+      responses: {"200": {"$ref": "#/components/responses/AccountResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/billing/orders/{no}:
+    get:
+      summary: "订单实时状态"
+      operationId: "getOrder"
+      tags: ["billing"]
+      parameters: [{"name": "no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/OrderResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/billing/orders/{no}/pay:
+    post:
+      summary: "支付或补差价"
+      operationId: "payOrder"
+      tags: ["billing"]
+      parameters: [{"name": "no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Pay"}}}}
+      responses: {"200": {"$ref": "#/components/responses/OrderResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/billing/orders/{no}/refund:
+    post:
+      summary: "未取药退款"
+      operationId: "refundOrder"
+      tags: ["billing"]
+      parameters: [{"name": "no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": false, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Refund"}}}}
+      responses: {"200": {"$ref": "#/components/responses/OrderResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/billing/orders/{no}/pickup:
+    post:
+      summary: "凭码取药"
+      operationId: "pickupOrder"
+      tags: ["billing"]
+      parameters: [{"name": "no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Pickup"}}}}
+      responses: {"200": {"$ref": "#/components/responses/OrderResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/doctor/me:
+    get:
+      summary: "本人资料"
+      operationId: "getDoctor"
+      tags: ["doctor"]
+      security: [{"Doctor": []}]
+      responses: {"200": {"$ref": "#/components/responses/UpdateDoctorStatusResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/doctor/me/status:
+    put:
+      summary: "上下线"
+      operationId: "setAvailability"
+      tags: ["doctor"]
+      security: [{"Doctor": []}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Availability"}}}}
+      responses: {"200": {"$ref": "#/components/responses/UpdateDoctorStatusResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/doctor/sessions:
+    get:
+      summary: "当前接诊列表"
+      operationId: "listDoctorSessions"
+      tags: ["doctor"]
+      security: [{"Doctor": []}]
+      responses: {"200": {"$ref": "#/components/responses/ListDoctorSessionsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/doctor/sessions/{id}:
+    get:
+      summary: "当前会话及档案"
+      operationId: "getDoctorSession"
+      tags: ["doctor"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/GetDoctorSessionViewResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/doctor/patients/{pid}/sessions/{id}:
+    get:
+      summary: "在诊患者的历史病历"
+      operationId: "getPatientHistory"
+      tags: ["doctor"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "pid", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/GetSessionDetailResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/doctor/drugs/specs:
+    get:
+      summary: "按通用名查询药品"
+      operationId: "lookupDrugs"
+      tags: ["doctor"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "names", "in": "query", "required": true, "schema": {"type": "string", "description": "英文逗号分隔，最多20项"}}]
+      responses: {"200": {"$ref": "#/components/responses/QueryDrugSpecsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/doctor/sessions/{id}/decide:
+    post:
+      summary: "提交医生决策"
+      operationId: "decide"
+      tags: ["doctor"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Decision"}}}}
+      responses: {"200": {"$ref": "#/components/responses/ConsultStepResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/drugs/{drug_id}/stock:
+    put:
+      summary: "调整库存和上下架"
+      operationId: "setStock"
+      tags: ["admin"]
+      security: [{"Admin": []}]
+      servers: [{"url": "http://127.0.0.1:8090"}]
+      parameters: [{"name": "drug_id", "in": "path", "required": true, "schema": {"type": "integer", "format": "int64"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Stock"}}}}
+      responses: {"200": {"$ref": "#/components/responses/UpdateDrugStockResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/cache/warmup:
+    post:
+      summary: "预热药房"
+      operationId: "warmup"
+      tags: ["admin"]
+      security: [{"Admin": []}]
+      servers: [{"url": "http://127.0.0.1:8090"}]
+      responses: {"200": {"$ref": "#/components/responses/TriggerWarmupResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+components:
+  securitySchemes:
+    Patient: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+    Doctor: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+    Admin: {"type": "http", "scheme": "bearer", "bearerFormat": "ADMIN_TOKEN"}
+  parameters:
+    RequestId: {"name": "X-Request-ID", "in": "header", "description": "每次新操作用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
+  responses:
+    Failure: {"description": "按 code 分支，见接入指南", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+    AuthPatientResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AuthPatientResp"}}, "required": ["data"]}]}}}}
+    AuthDoctorResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AuthDoctorResp"}}, "required": ["data"]}]}}}}
+    ImageID: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ImageID"}}, "required": ["data"]}]}}}}
+    Image: {"description": "图片二进制流", "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}, "image/png": {"schema": {"type": "string", "format": "binary"}}, "image/webp": {"schema": {"type": "string", "format": "binary"}}}}
+    GetPatientProfileResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/GetPatientProfileResp"}}, "required": ["data"]}]}}}}
+    ListDoctorsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ListDoctorsResp"}}, "required": ["data"]}]}}}}
+    ListPatientRecordsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ListPatientRecordsResp"}}, "required": ["data"]}]}}}}
+    TriageRecommendResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageRecommendResp"}}, "required": ["data"]}]}}}}
+    ConsultStepResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ConsultStepResp"}}, "required": ["data"]}]}}}}
+    GetSessionDetailResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/GetSessionDetailResp"}}, "required": ["data"]}]}}}}
+    AccountResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AccountResp"}}, "required": ["data"]}]}}}}
+    OrderResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/OrderResp"}}, "required": ["data"]}]}}}}
+    UpdateDoctorStatusResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/UpdateDoctorStatusResp"}}, "required": ["data"]}]}}}}
+    ListDoctorSessionsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ListDoctorSessionsResp"}}, "required": ["data"]}]}}}}
+    GetDoctorSessionViewResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/GetDoctorSessionViewResp"}}, "required": ["data"]}]}}}}
+    QueryDrugSpecsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QueryDrugSpecsResp"}}, "required": ["data"]}]}}}}
+    UpdateDrugStockResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/UpdateDrugStockResp"}}, "required": ["data"]}]}}}}
+    TriggerWarmupResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriggerWarmupResp"}}, "required": ["data"]}]}}}}
+  schemas:
+    AuthPatientResp:
+      type: "object"
+      properties:
+        patient_id: {"type": "string"}
+        username: {"type": "string"}
+        is_initialized: {"type": "boolean"}
+        patient_token: {"type": "string"}
+      required: ["patient_id", "username", "is_initialized", "patient_token"]
+    AuthDoctorResp:
+      type: "object"
+      properties:
+        doctor: {"$ref": "#/components/schemas/DoctorInfoDTO"}
+        doctor_token: {"type": "string"}
+      required: ["doctor", "doctor_token"]
+    DoctorInfoDTO:
+      type: "object"
+      properties:
+        doctor_id: {"type": "string"}
+        name: {"type": "string"}
+        department: {"type": "string"}
+        title: {"type": "string"}
+        specialties: {"type": ["array", "null"], "items": {"type": "string"}}
+        bio: {"type": "string"}
+        max_concurrent: {"type": "integer", "format": "int32"}
+        online_status: {"type": "integer", "enum": [0, 1]}
+      required: ["doctor_id", "name", "department", "title", "specialties", "bio", "max_concurrent", "online_status"]
+    ListDoctorsResp:
+      type: "object"
+      properties:
+        doctors: {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/DoctorInfoDTO"}}
+      required: ["doctors"]
+    UpdateDoctorStatusResp:
+      type: "object"
+      properties:
+        doctor: {"$ref": "#/components/schemas/DoctorInfoDTO"}
+      required: ["doctor"]
+    PatientProfileDTO:
+      type: "object"
+      properties:
+        patient_id: {"type": "string"}
+        is_initialized: {"type": "boolean"}
+        age: {"type": "integer", "format": "int32"}
+        gender: {"type": "string"}
+        allergies: {"type": ["array", "null"], "items": {"type": "string"}}
+        chronic_diseases: {"type": ["array", "null"], "items": {"type": "string"}}
+        updated_at_ms: {"type": "integer", "format": "int64"}
+      required: ["patient_id", "is_initialized", "age", "gender", "allergies", "chronic_diseases", "updated_at_ms"]
+    GetPatientProfileResp:
+      type: "object"
+      properties:
+        profile: {"$ref": "#/components/schemas/PatientProfileDTO"}
+      required: ["profile"]
+    ListPatientRecordsResp:
+      type: "object"
+      properties:
+        sessions: {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/SessionBrief"}}
+      required: ["sessions"]
+    SessionBrief:
+      type: "object"
+      properties:
+        session_id: {"type": "string"}
+        consult_mode: {"$ref": "#/components/schemas/ConsultMode"}
+        doctor_name: {"type": "string"}
+        chief_complaint: {"type": "string"}
+        final_state: {"$ref": "#/components/schemas/SessionState"}
+        diagnosis_summary: {"type": "string"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+      required: ["session_id", "consult_mode", "doctor_name", "chief_complaint", "final_state", "diagnosis_summary", "created_at_ms"]
+    GetSessionDetailResp:
+      type: "object"
+      properties:
+        session_id: {"type": "string"}
+        final_state: {"$ref": "#/components/schemas/SessionState"}
+        messages: {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/MessageItem"}}
+        prescription: {"$ref": "#/components/schemas/PrescriptionDTO"}
+        exam_advice: {"$ref": "#/components/schemas/ExamAdviceDTO"}
+        diagnosis: {"type": "string"}
+        advice: {"type": "string"}
+        pickup_code: {"type": "string"}
+        order_status: {"type": "string"}
+        consult_mode: {"$ref": "#/components/schemas/ConsultMode"}
+        doctor_name: {"type": "string"}
+      required: ["session_id", "final_state", "messages", "consult_mode", "doctor_name"]
+    MessageItem:
+      type: "object"
+      properties:
+        turn_no: {"type": "integer", "format": "int32"}
+        role: {"type": "string"}
+        fsm_state: {"$ref": "#/components/schemas/SessionState"}
+        content: {"type": "string"}
+        tool_call_json: {"type": "string"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+        media_ids: {"type": ["array", "null"], "items": {"type": "string"}}
+      required: ["turn_no", "role", "fsm_state", "content", "tool_call_json", "created_at_ms", "media_ids"]
+    ExamItemResult:
+      type: "object"
+      properties:
+        exam_name: {"type": "string"}
+        summary: {"type": "string"}
+        reported_at: {"type": "string", "format": "date"}
+      required: ["exam_name", "summary", "reported_at"]
+    PrescriptionItemDTO:
+      type: "object"
+      properties:
+        drug_id: {"type": "integer", "format": "int64"}
+        drug_name: {"type": "string"}
+        spec: {"type": "string"}
+        boxes: {"type": "integer", "format": "int32"}
+        unit_price_cents: {"type": "integer", "format": "int64"}
+        dosage: {"type": "string"}
+        frequency: {"type": "string"}
+        duration: {"type": "string"}
+      required: ["drug_id", "drug_name", "spec", "boxes", "unit_price_cents", "dosage", "frequency", "duration"]
+    PrescriptionDTO:
+      type: "object"
+      properties:
+        prescription_id: {"type": "string"}
+        diagnosis: {"type": "string"}
+        basis: {"type": "string"}
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/PrescriptionItemDTO"}}
+        advice: {"type": "string"}
+        pay_order_no: {"type": "string"}
+        total_amount_cents: {"type": "integer", "format": "int64"}
+        pay_status: {"$ref": "#/components/schemas/OrderState"}
+        balance_paid_cents: {"type": "integer", "format": "int64"}
+        current_balance_cents: {"type": "integer", "format": "int64"}
+        pickup_code: {"type": "string"}
+      required: ["prescription_id", "diagnosis", "basis", "items", "advice", "pay_order_no", "total_amount_cents", "pay_status", "balance_paid_cents", "current_balance_cents", "pickup_code"]
+    ExamAdviceDTO:
+      type: "object"
+      properties:
+        preliminary_judgment: {"type": "string"}
+        suggested_exams: {"type": "array", "items": {"type": "string"}, "minItems": 1}
+        advice: {"type": "string"}
+      required: ["preliminary_judgment", "suggested_exams", "advice"]
+    RecommendedDoctorDTO:
+      type: "object"
+      properties:
+        doctor_id: {"type": "string"}
+        name: {"type": "string"}
+        department: {"type": "string"}
+        title: {"type": "string"}
+        specialties: {"type": ["array", "null"], "items": {"type": "string"}}
+        active_count: {"type": "integer", "format": "int32"}
+        max_concurrent: {"type": "integer", "format": "int32"}
+        load_level: {"type": "string", "enum": ["IDLE", "NORMAL", "BUSY"]}
+        match_reason: {"type": "string"}
+        final_score: {"type": "integer", "format": "int32"}
+        recommended: {"type": "boolean"}
+      required: ["doctor_id", "name", "department", "title", "specialties", "active_count", "max_concurrent", "load_level", "match_reason", "final_score", "recommended"]
+    TriageRecommendResp:
+      type: "object"
+      properties:
+        triage_department: {"type": "string"}
+        triage_summary: {"type": "string"}
+        doctors: {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/RecommendedDoctorDTO"}}
+      required: ["triage_department", "triage_summary", "doctors"]
+    ConsultStepResp:
+      type: "object"
+      properties:
+        session_id: {"type": "string"}
+        fsm_state: {"$ref": "#/components/schemas/SessionState"}
+        action_kind: {"type": "string", "enum": ["ASK", "ADVISE_EXAM", "PRESCRIBE", "ADVICE_ONLY", "WAIT_DOCTOR", "BUSY", "EMERGENCY"]}
+        reply_text: {"type": "string"}
+        prescription: {"$ref": "#/components/schemas/PrescriptionDTO"}
+        exam_advice: {"$ref": "#/components/schemas/ExamAdviceDTO"}
+        consult_mode: {"$ref": "#/components/schemas/ConsultMode"}
+        doctor_id: {"type": "string"}
+        doctor_name: {"type": "string"}
+      required: ["session_id", "fsm_state", "action_kind", "reply_text", "consult_mode", "doctor_id", "doctor_name"]
+    DoctorSessionBrief:
+      type: "object"
+      properties:
+        session_id: {"type": "string"}
+        patient_id: {"type": "string"}
+        chief_complaint: {"type": "string"}
+        fsm_state: {"$ref": "#/components/schemas/SessionState"}
+        last_message: {"type": "string"}
+        has_images: {"type": "boolean"}
+        updated_at_ms: {"type": "integer", "format": "int64"}
+      required: ["session_id", "patient_id", "chief_complaint", "fsm_state", "last_message", "has_images", "updated_at_ms"]
+    ListDoctorSessionsResp:
+      type: "object"
+      properties:
+        active_count: {"type": "integer", "format": "int32"}
+        sessions: {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/DoctorSessionBrief"}}
+      required: ["active_count", "sessions"]
+    DoctorSessionMessage:
+      type: "object"
+      properties:
+        role: {"type": "string"}
+        content: {"type": "string"}
+        media_ids: {"type": ["array", "null"], "items": {"type": "string"}}
+        created_at_ms: {"type": "integer", "format": "int64"}
+      required: ["role", "content", "media_ids", "created_at_ms"]
+    GetDoctorSessionViewResp:
+      type: "object"
+      properties:
+        session_id: {"type": "string"}
+        patient_id: {"type": "string"}
+        fsm_state: {"$ref": "#/components/schemas/SessionState"}
+        chief_complaint: {"type": "string"}
+        messages: {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/DoctorSessionMessage"}}
+        patient_record_json: {"type": "string", "description": "JSON.parse 后为 MedicalRecordSummary", "contentMediaType": "application/json", "contentSchema": {"$ref": "#/components/schemas/MedicalRecordSummary"}}
+      required: ["session_id", "patient_id", "fsm_state", "chief_complaint", "messages", "patient_record_json"]
+    MedicalRecordSummary:
+      type: "object"
+      properties:
+        patient_id: {"type": "string"}
+        age: {"type": "integer", "format": "int32"}
+        gender: {"type": "string"}
+        allergies: {"type": ["array", "null"], "items": {"type": "string"}}
+        chronic_diseases: {"type": ["array", "null"], "items": {"type": "string"}}
+        past_diagnoses: {"type": ["array", "null"], "items": {"type": "string"}}
+        recent_exams: {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/ExamItemResult"}}
+        past_visits: {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/PastVisitSummary"}}
+      required: ["patient_id", "age", "gender", "allergies", "chronic_diseases", "past_diagnoses", "recent_exams", "past_visits"]
+    PastVisitSummary:
+      type: "object"
+      properties:
+        session_id: {"type": "string"}
+        consult_mode: {"$ref": "#/components/schemas/ConsultMode"}
+        doctor_name: {"type": "string"}
+        chief_complaint: {"type": "string"}
+        fsm_state: {"$ref": "#/components/schemas/SessionState"}
+        diagnosis: {"type": "string"}
+        advice: {"type": "string"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+      required: ["session_id", "consult_mode", "doctor_name", "chief_complaint", "fsm_state", "diagnosis", "advice", "created_at_ms"]
+    DoctorPrescribeItem:
+      type: "object"
+      properties:
+        drug_id: {"type": "integer", "format": "int64"}
+        boxes: {"type": "integer", "format": "int32", "minimum": 1}
+        dosage: {"type": "string"}
+        frequency: {"type": "string"}
+        duration: {"type": "string"}
+      required: ["drug_id", "boxes", "dosage", "frequency", "duration"]
+    DrugSpecInfo:
+      type: "object"
+      properties:
+        drug_id: {"type": "integer", "format": "int64"}
+        name: {"type": "string"}
+        spec: {"type": "string"}
+        unit_price_cents: {"type": "integer", "format": "int64"}
+        stock: {"type": "integer", "format": "int32"}
+        status: {"type": "integer", "enum": [0, 1]}
+      required: ["drug_id", "name", "spec", "unit_price_cents", "stock", "status"]
+    QueryDrugSpecsResp:
+      type: "object"
+      properties:
+        drugs: {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/DrugSpecInfo"}}
+      required: ["drugs"]
+    AccountResp:
+      type: "object"
+      properties:
+        patient_id: {"type": "string"}
+        balance_cents: {"type": "integer", "format": "int64"}
+        auto_deduct: {"type": "boolean"}
+        recent_ledgers: {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/LedgerItem"}}
+      required: ["patient_id", "balance_cents", "auto_deduct", "recent_ledgers"]
+    LedgerItem:
+      type: "object"
+      properties:
+        ledger_id: {"type": "string"}
+        change_type: {"type": "string"}
+        delta_cents: {"type": "integer", "format": "int64"}
+        balance_after_cents: {"type": "integer", "format": "int64"}
+        related_order_no: {"type": "string"}
+        remark: {"type": "string"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+      required: ["ledger_id", "change_type", "delta_cents", "balance_after_cents", "related_order_no", "remark", "created_at_ms"]
+    OrderResp:
+      type: "object"
+      properties:
+        order_no: {"type": "string"}
+        prescription_id: {"type": "string"}
+        session_id: {"type": "string"}
+        total_amount_cents: {"type": "integer", "format": "int64"}
+        balance_paid_cents: {"type": "integer", "format": "int64"}
+        channel_paid_cents: {"type": "integer", "format": "int64"}
+        current_balance_cents: {"type": "integer", "format": "int64"}
+        status: {"$ref": "#/components/schemas/OrderState"}
+        channel: {"type": "string"}
+        channel_trade_no: {"type": "string"}
+        pickup_code: {"type": "string"}
+        paid_at_ms: {"type": "integer", "format": "int64"}
+      required: ["order_no", "prescription_id", "session_id", "total_amount_cents", "balance_paid_cents", "channel_paid_cents", "current_balance_cents", "status", "channel", "channel_trade_no", "pickup_code", "paid_at_ms"]
+    UpdateDrugStockResp:
+      type: "object"
+      properties:
+        data_version: {"type": "integer", "format": "int64"}
+      required: ["data_version"]
+    TriggerWarmupResp:
+      type: "object"
+      properties:
+        loaded_count: {"type": "integer", "format": "int32"}
+      required: ["loaded_count"]
+    SessionState:
+      type: "string"
+      enum: ["S0_LOAD_RECORD", "S1_CONSULTING", "S_WAIT_DOCTOR", "S_WAIT_EXAM", "S2_QUERY_DRUG", "S3_PRESCRIBE", "S4_WAIT_PAY", "S4_COMPLETED", "S5_PAID_DISPENSED", "S_BUSY", "S_EMERGENCY"]
+    OrderState:
+      type: "string"
+      enum: ["UNPAID", "PAYING", "PAID", "PICKED_UP", "DISPENSE_PENDING", "REFUNDED", "FAILED"]
+    ConsultMode:
+      type: "string"
+      enum: ["AI", "HUMAN"]
+    ImageID:
+      type: "object"
+      properties:
+        media_id: {"type": "string"}
+      required: ["media_id"]
+    Credentials:
+      type: "object"
+      properties:
+        username: {"type": "string", "minLength": 1, "maxLength": 64}
+        password: {"type": "string", "minLength": 1, "description": "最多 72 字节"}
+      required: ["username", "password"]
+    ProfileUpdate:
+      type: "object"
+      properties:
+        age: {"type": "integer", "format": "int32", "minimum": 0}
+        gender: {"type": "string", "maxLength": 16}
+        allergies: {"type": "array", "items": {"type": "string"}}
+        chronic_diseases: {"type": "array", "items": {"type": "string"}}
+    Complaint:
+      type: "object"
+      properties:
+        chief_complaint: {"type": "string", "minLength": 1, "maxLength": 2000}
+        media_ids: {"type": "array", "items": {"type": "string"}, "maxItems": 3}
+      required: ["chief_complaint"]
+    StartSession:
+      type: "object"
+      properties:
+        chief_complaint: {"type": "string", "minLength": 1, "maxLength": 2000}
+        media_ids: {"type": "array", "items": {"type": "string"}, "maxItems": 3}
+        consult_mode: {"$ref": "#/components/schemas/ConsultMode", "default": "AI"}
+        doctor_id: {"type": "string", "description": "HUMAN 指定在线医生，省略则自动分诊"}
+        initial_exams: {"type": "array", "items": {"$ref": "#/components/schemas/ExamItemResult"}}
+      required: ["chief_complaint"]
+    Chat:
+      type: "object"
+      properties:
+        message: {"type": "string"}
+        media_ids: {"type": "array", "items": {"type": "string"}, "maxItems": 3}
+      anyOf: [{"required": ["message"], "properties": {"message": {"type": "string", "minLength": 1}}}, {"required": ["media_ids"], "properties": {"media_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 3, "minItems": 1}}}]
+    ExamUpload:
+      type: "object"
+      properties:
+        exam_results: {"type": "array", "items": {"$ref": "#/components/schemas/ExamItemResult"}}
+        media_ids: {"type": "array", "items": {"type": "string"}, "maxItems": 3}
+      anyOf: [{"required": ["exam_results"], "properties": {"exam_results": {"type": "array", "items": {"$ref": "#/components/schemas/ExamItemResult"}, "minItems": 1}}}, {"required": ["media_ids"], "properties": {"media_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 3, "minItems": 1}}}]
+    Decision:
+      oneOf:
+        - {"type": "object", "properties": {"action_kind": {"type": "string", "enum": ["ASK"]}, "question": {"type": "string"}}, "required": ["action_kind", "question"]}
+        - {"type": "object", "properties": {"action_kind": {"type": "string", "enum": ["ADVISE_EXAM"]}, "exam_advice": {"$ref": "#/components/schemas/ExamAdviceDTO"}}, "required": ["action_kind", "exam_advice"]}
+        - {"type": "object", "properties": {"action_kind": {"type": "string", "enum": ["ADVICE_ONLY"]}, "diagnosis": {"type": "string"}, "advice": {"type": "string"}, "basis": {"type": "string"}}, "required": ["action_kind", "diagnosis", "advice"]}
+        - {"type": "object", "properties": {"action_kind": {"type": "string", "enum": ["PRESCRIBE"]}, "diagnosis": {"type": "string"}, "basis": {"type": "string"}, "advice": {"type": "string"}, "rx_items": {"type": "array", "items": {"$ref": "#/components/schemas/DoctorPrescribeItem"}, "minItems": 1, "maxItems": 20, "description": "drug_id 不重复"}}, "required": ["action_kind", "diagnosis", "advice", "rx_items"]}
+    Recharge:
+      type: "object"
+      properties:
+        request_id: {"type": "string", "maxLength": 64, "minLength": 1, "description": "同笔重试复用。省略时必须提供 X-Request-ID。"}
+        amount_cents: {"type": "integer", "format": "int64", "minimum": 1}
+        channel: {"type": "string", "enum": ["mockpay", "wxpay", "alipay"]}
+      required: ["amount_cents"]
+    Withdraw:
+      type: "object"
+      properties:
+        request_id: {"type": "string", "maxLength": 64, "minLength": 1, "description": "同笔重试复用。省略时必须提供 X-Request-ID。"}
+        amount_cents: {"type": "integer", "format": "int64", "minimum": 0}
+      required: ["amount_cents"]
+    Pay:
+      type: "object"
+      properties:
+        channel: {"type": "string", "enum": ["mockpay", "wxpay", "alipay"]}
+        use_balance: {"type": "boolean", "default": false}
+    Refund:
+      type: "object"
+      properties:
+        reason: {"type": "string"}
+    Pickup:
+      type: "object"
+      properties:
+        pickup_code: {"type": "string"}
+      required: ["pickup_code"]
+    AutoDeduct:
+      type: "object"
+      properties:
+        auto_deduct: {"type": "boolean"}
+      required: ["auto_deduct"]
+    Availability:
+      type: "object"
+      properties:
+        online_status: {"type": "integer", "enum": [0, 1]}
+      required: ["online_status"]
+    Stock:
+      type: "object"
+      properties:
+        stock: {"type": "integer", "format": "int32", "minimum": 0}
+        status: {"type": "integer", "enum": [0, 1]}
+      required: ["stock", "status"]
+    Success:
+      type: "object"
+      properties:
+        code: {"type": "integer", "enum": [0]}
+        msg: {"type": "string"}
+        request_id: {"type": "string"}
+      required: ["code", "msg", "request_id"]
+    Error:
+      type: "object"
+      properties:
+        code: {"type": "integer", "enum": [40001, 40101, 40401, 40901, 40902, 42901, 50001, 50301, 50401]}
+        msg: {"type": "string"}
+        request_id: {"type": "string"}
+        data: {"type": ["object", "null"], "description": "部分失败保留问诊步骤或订单状态"}
+      required: ["code", "msg", "request_id", "data"]

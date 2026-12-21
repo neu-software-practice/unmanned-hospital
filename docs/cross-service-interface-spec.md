@@ -1,6 +1,6 @@
 # 无人医院 AI 诊疗系统 — 跨业务接口规范（SSOT 契约 · v3.6）
 
-> **文档定位**：全项目**唯一跨服务接口真相源（Single Source of Truth）**，供各业务组及各自 Coding Agent 直接对照实现与 Mock 联调。
+> **文档定位**：**服务间 RPC 与事件契约**（对外 HTTP 以 [OpenAPI](api/openapi.yaml) 为准），供各业务组及各自 Coding Agent 直接对照实现与 Mock 联调。
 > **适用范围**：`gateway`、`consult`、`pharmacy`、`billing`、`record`、`pay-mock` 之间的同步 Kitex RPC、异步 Kafka 事件、Go 内部注入接口、双端独立 JWT 鉴权与对外 HTTP API。
 > **关联总纲**：[全局架构与分工总纲](./architecture.md) · **双端交互动线**：[患者端与医生工作台全功能流程](./frontend-user-flow.md)
 > **架构底座分册**：[网关治理](./infra/gateway-and-resilience.md) / [药房 Redis 缓存一致性](./infra/pharmacy-redis-cache.md) / [压测混沌](./infra/loadtest-and-chaos.md)
@@ -859,6 +859,8 @@ type EventPublisher interface {
 
 ## 8. 外部 HTTP 契约（双端独立登录网关 `:8080` & 管理口 `:8090`）
 
+> 正式前端见 [API 接入指南](api/README.md)。以下为速查，字段和响应以 [OpenAPI](api/openapi.yaml) 为准。
+
 ### 8.1 三套物理隔离鉴权域
 1. **公开认证域（`/v1/auth/*`）**：免 Token，登录/注册成功后返回 JWT。
 2. **患者域（`/v1/media/*`、`/v1/consult/*`、`/v1/billing/*`、`/v1/records/*`、`/v1/doctors`）**：请求头 `Authorization: Bearer <patient_jwt>`（网关校验 `role == "PATIENT"`，前端存 `localStorage["patient_token"]`）。
@@ -872,7 +874,7 @@ type EventPublisher interface {
 | **公开认证** | `POST /v1/auth/patient/register` | `{"username":"...","password":"..."}` | `record.RegisterPatient` + 签发 `patient_token` |
 | **公开认证** | `POST /v1/auth/patient/login` | `{"username":"patient_zhang","password":"123456"}` | `record.AuthPatient` + 签发 `patient_token` |
 | **公开认证** | `POST /v1/auth/doctor/login` | `{"username":"doc_li","password":"123456"}` | `record.AuthDoctor` + 签发 `doctor_token` |
-| **患者端** | `POST /v1/media/images` / `GET /v1/media/images/:id` | `multipart/form-data` (<=5MB) / 读图 | 读写共享卷 `/data/hospital-media` |
+| **患者端** | `POST /v1/media/images` / `GET /v1/media/images/:id` | `multipart/form-data` (<=5MB) / 读图 | 患者上传；本人或当前接诊医生可凭各自令牌读取 |
 | **患者端** | `GET /v1/records/profile` / `PUT /v1/records/profile` | 查档案(`is_initialized`) / 点击手动保存按钮时上传 | `record.GetPatientProfile` / `UpsertPatientProfile` |
 | **患者端** | `GET /v1/doctors` | `?online_only=true` | `record.ListDoctors` |
 | **患者端** | `POST /v1/consult/triage` | `{"chief_complaint":"手背红疹很痒","media_ids":["IMG_1"]}` | `consult.TriageRecommend`（主攻领域+空闲度推荐列表） |
@@ -889,7 +891,7 @@ type EventPublisher interface {
 | **医生工作台** | `GET /v1/doctor/me` / `PUT /v1/doctor/me/status` | 查医生信息 / 切换 `{"online_status":1或0}` | `record.UpdateDoctorStatus` |
 | **医生工作台** | `GET /v1/doctor/sessions` | 拉取当前多病人并发在诊列表（🔴待回复置顶） | `consult.ListDoctorSessions`（纯读 Redis） |
 | **医生工作台** | `GET /v1/doctor/sessions/:id` | 点开某病人窗口（实时图文 + 过敏史 + 过往就诊摘要） | `consult.GetDoctorSessionView` |
-| **医生工作台** | `GET /v1/doctor/patients/:pid/sessions/:sid` | 穿透查阅当前接诊患者的某次历史就诊完整图文详情 | `record.GetSessionDetail(by_doctor=true)` |
+| **医生工作台** | `GET /v1/doctor/patients/:pid/sessions/:id` | 穿透查阅当前接诊患者的某次历史就诊完整图文详情 | `record.GetSessionDetail(by_doctor=true)` |
 | **医生工作台** | `GET /v1/doctor/drugs/specs` | `?names=阿莫西林胶囊,布洛芬缓释胶囊` | `pharmacy.QueryDrugSpecs`（纯读 Redis，0 DB QPS） |
 | **医生工作台** | `POST /v1/doctor/sessions/:id/decide` | 医生点击 4 大按钮提交 `ASK / ADVISE_EXAM / PRESCRIBE / ADVICE_ONLY` | `consult.DoctorDecide`（走同一 Guard + 自动扣预存出码） |
 | **药房管理口** | `:8090 PUT /admin/drugs/:drug_id/stock` / `POST /admin/cache/warmup` | 补货上下架 / 手动触发限流预热 | `pharmacy.UpdateDrugStock` / `TriggerWarmup` |
