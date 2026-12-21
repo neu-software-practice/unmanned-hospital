@@ -1,0 +1,22 @@
+{
+  "name": "med-client",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "demo": "vite --mode demo",
+    "build": "vite build",
+    "test": "node --test tests/*.test.js",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.94.0",
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "prettier": "^3.10.3",
+    "vite": "^7.3.8"
+  }
+}
