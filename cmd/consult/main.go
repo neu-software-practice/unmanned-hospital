@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"log"
 	"net"
 	"time"
@@ -15,14 +17,28 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy/pharmacyservice"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record/recordservice"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/biz"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/engine"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/handler"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/openaicompat"
+	"github.com/neu-software-practice/unmanned-hospital/service/consult/store"
+	"github.com/redis/go-redis/v9"
+	"github.com/twmb/franz-go/pkg/kgo"
 )
 
+type publisher struct{ client *kgo.Client }
+
+func (p publisher) PublishConsultEvent(ctx context.Context, e contract.ConsultEventEnvelope) error {
+	data, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	return p.client.ProduceSync(ctx, &kgo.Record{Topic: contract.ConsultTopic, Key: []byte(e.SessionID), Value: data}).FirstErr()
+}
+
 func options(addr string, timeout time.Duration) []client.Option {
-	return []client.Option{client.WithHostPorts(addr), client.WithRPCTimeout(timeout), client.WithTransportProtocol(transport.TTHeader), client.WithMetaHandler(transmeta.ClientTTHeaderHandler)}
+	return []client.Option{bootstrap.TCPHostPort(addr), client.WithRPCTimeout(timeout), client.WithTransportProtocol(transport.TTHeader), client.WithMetaHandler(transmeta.ClientTTHeaderHandler)}
 }
 
 func newHandler(cfg config.Config, infra biz.Infrastructure) *handler.Handler {
@@ -41,8 +57,21 @@ func newHandler(cfg config.Config, infra biz.Infrastructure) *handler.Handler {
 
 func main() {
 	cfg := config.Load("consult")
-	// Wave 2: supply the shared store, locker, queue, publisher and media reader here.
-	run(cfg, biz.Infrastructure{})
+	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, ContextTimeoutEnabled: true})
+	defer rdb.Close()
+	k, err := kgo.NewClient(kgo.SeedBrokers(cfg.KafkaBrokers...), kgo.RecordRetries(2))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer k.Close()
+	st := store.New(rdb)
+	run(cfg, biz.Infrastructure{
+		Sessions: st,
+		Locks:    st,
+		Queue:    st,
+		Events:   publisher{k},
+		Media:    store.Media{Dir: cfg.MediaDir},
+	})
 }
 
 func run(cfg config.Config, infra biz.Infrastructure) {
@@ -51,7 +80,7 @@ func run(cfg config.Config, infra biz.Infrastructure) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := consultservice.NewServer(h, server.WithListener(ln), server.WithMetaHandler(transmeta.ServerTTHeaderHandler))
+	srv := consultservice.NewServer(h, server.WithListener(ln), server.WithMetaHandler(transmeta.ServerTTHeaderHandler), server.WithEnableContextTimeout(true))
 	bootstrap.Probes(cfg.OpsAddr, cfg.RPCAddr)
 	if err := srv.Run(); err != nil {
 		log.Fatal(err)

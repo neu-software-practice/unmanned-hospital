@@ -56,7 +56,8 @@ func (b *bills) PayOrder(ctx context.Context, q *billing.PayOrderReq, _ ...callo
 
 type consultations struct {
 	consultservice.Client
-	t *testing.T
+	t        *testing.T
+	sessions []*consult.DoctorSessionBrief
 }
 
 func (m consultations) Chat(ctx context.Context, q *consult.ChatReq, _ ...callopt.Option) (*consult.ConsultStepResp, error) {
@@ -71,10 +72,10 @@ func (m consultations) Chat(ctx context.Context, q *consult.ChatReq, _ ...callop
 }
 func (m consultations) ListDoctorSessions(ctx context.Context, q *consult.ListDoctorSessionsReq, _ ...callopt.Option) (*consult.ListDoctorSessionsResp, error) {
 	id, _ := metainfo.GetPersistentValue(ctx, "x-doctor-id")
-	if id != "D1" || q.DoctorId != id {
+	if id != q.DoctorId || id == "" {
 		m.t.Error(q)
 	}
-	return &consult.ListDoctorSessionsResp{Base: errno.OkBaseResp()}, nil
+	return &consult.ListDoctorSessionsResp{Base: errno.OkBaseResp(), Sessions: m.sessions}, nil
 }
 
 type drugs struct{ pharmacyservice.Client }
@@ -179,6 +180,17 @@ func TestMediaOwnership(t *testing.T) {
 	}
 	if r := send(h, "GET", path, other, ""); r.Code != 401 {
 		t.Fatal(r.Body)
+	}
+	dOther, _ := g.sign(doctor, "D2")
+	if r := send(h, "GET", path, dOther, ""); r.Code != 401 {
+		t.Fatal(r.Body)
+	}
+	activeClients := g.clients
+	activeClients.Consult = consultations{t: t, sessions: []*consult.DoctorSessionBrief{{SessionId: "S1", PatientId: "P1"}}}
+	gActive := New(config.Config{MediaDir: g.dir, JWTSecret: "testing", AdminToken: "ops"}, activeClients)
+	dActive, _ := gActive.sign(doctor, "D1")
+	if r := send(gActive.Public(":8080"), "GET", path, dActive, ""); r.Code != 200 || r.Body.String() != png {
+		t.Fatal(r.Code, r.Body)
 	}
 	if r := send(h, "POST", "/v1/consult/sessions/S1/chat", other, `{"media_ids":["`+id+`"]}`); r.Code != 401 {
 		t.Fatal(r.Body)

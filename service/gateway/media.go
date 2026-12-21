@@ -10,20 +10,33 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
 )
 
 var mediaID = regexp.MustCompile(`^IMG_[A-Za-z0-9]+$`)
 
-func (g *Gateway) owns(sub, id string) bool {
-	if sub == "" || !mediaID.MatchString(id) {
-		return false
+func (g *Gateway) ownerOf(id string) (string, bool) {
+	if !mediaID.MatchString(id) {
+		return "", false
 	}
 	owner, err := os.ReadFile(filepath.Join(g.dir, id, "owner"))
-	return err == nil && string(owner) == sub
+	if err != nil || len(owner) == 0 {
+		return "", false
+	}
+	return string(owner), true
+}
+
+func (g *Gateway) owns(sub, id string) bool {
+	if sub == "" {
+		return false
+	}
+	owner, ok := g.ownerOf(id)
+	return ok && owner == sub
 }
 
 func readUpload(c *app.RequestContext) []byte {
@@ -74,9 +87,38 @@ func (g *Gateway) upload(_ context.Context, c *app.RequestContext) {
 	reply(c, errno.OK, map[string]string{"media_id": id})
 }
 
-func (g *Gateway) image(_ context.Context, c *app.RequestContext) {
+func (g *Gateway) image(ctx context.Context, c *app.RequestContext) {
 	id := c.Param("id")
-	if !g.owns(c.GetString("sub"), id) {
+	owner, ok := g.ownerOf(id)
+	if !ok {
+		reply(c, errno.ErrUnauthorized, nil)
+		return
+	}
+	sub := c.GetString("sub")
+	switch c.GetString("role") {
+	case patient:
+		if owner != sub {
+			reply(c, errno.ErrUnauthorized, nil)
+			return
+		}
+	case doctor:
+		list, err := invoke(ctx, 500*time.Millisecond, 1, g.clients.Consult.ListDoctorSessions, &consult.ListDoctorSessionsReq{DoctorId: sub})
+		if err != nil || list.Base == nil || list.Base.Code != 0 {
+			reply(c, errno.ErrUnauthorized, nil)
+			return
+		}
+		allowed := false
+		for _, s := range list.Sessions {
+			if s != nil && s.PatientId == owner {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			reply(c, errno.ErrUnauthorized, nil)
+			return
+		}
+	default:
 		reply(c, errno.ErrUnauthorized, nil)
 		return
 	}

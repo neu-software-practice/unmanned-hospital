@@ -1,4 +1,4 @@
-CREATE TABLE drugs (
+CREATE TABLE IF NOT EXISTS drugs (
     drug_id BIGINT PRIMARY KEY,
     name VARCHAR(128) NOT NULL UNIQUE,
     spec VARCHAR(128) NOT NULL,
@@ -11,7 +11,7 @@ CREATE TABLE drugs (
     CHECK (status IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE dispense_orders (
+CREATE TABLE IF NOT EXISTS dispense_orders (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     order_no VARCHAR(64) NOT NULL UNIQUE,
     prescription_id VARCHAR(64) NOT NULL UNIQUE,

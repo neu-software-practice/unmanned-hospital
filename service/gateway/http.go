@@ -24,9 +24,10 @@ import (
 )
 
 const (
-	patient = "PATIENT"
-	doctor  = "DOCTOR"
-	admin   = "ADMIN"
+	patient         = "PATIENT"
+	doctor          = "DOCTOR"
+	patientOrDoctor = "PATIENT|DOCTOR"
+	admin           = "ADMIN"
 )
 
 type Gateway struct {
@@ -159,7 +160,22 @@ func (g *Gateway) guard(role string, slow, media bool, next app.HandlerFunc) app
 		if host, _, err := net.SplitHostPort(c.RemoteAddr().String()); err == nil {
 			key = "ip:" + host
 		}
-		if role != "" {
+		if role == patientOrDoctor {
+			auth := string(c.GetHeader("Authorization"))
+			var sub, matched string
+			if s, ok := g.authenticate(auth, patient); ok {
+				sub, matched = s, patient
+			} else if s, ok := g.authenticate(auth, doctor); ok {
+				sub, matched = s, doctor
+			} else {
+				reply(c, errno.ErrUnauthorized, nil)
+				return
+			}
+			key = matched + ":" + sub
+			c.Set("role", matched)
+			c.Set("sub", sub)
+			ctx = metainfo.WithPersistentValue(ctx, "x-"+strings.ToLower(matched)+"-id", sub)
+		} else if role != "" {
 			sub, ok := g.authenticate(string(c.GetHeader("Authorization")), role)
 			if !ok {
 				reply(c, errno.ErrUnauthorized, nil)
@@ -167,6 +183,7 @@ func (g *Gateway) guard(role string, slow, media bool, next app.HandlerFunc) app
 			}
 			if role != admin {
 				key = role + ":" + sub
+				c.Set("role", role)
 				c.Set("sub", sub)
 				ctx = metainfo.WithPersistentValue(ctx, "x-"+strings.ToLower(role)+"-id", sub)
 			}

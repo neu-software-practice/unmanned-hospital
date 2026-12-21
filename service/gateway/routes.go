@@ -22,7 +22,7 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 	h.POST("/v1/auth/patient/login", route(g, "", sec, 0, r.AuthPatient))
 	h.POST("/v1/auth/doctor/login", route(g, "", sec, 0, r.AuthDoctor))
 	h.POST("/v1/media/images", g.guard(patient, false, true, g.upload))
-	h.GET("/v1/media/images/:id", g.guard(patient, false, true, g.image))
+	h.GET("/v1/media/images/:id", g.guard(patientOrDoctor, false, true, g.image))
 	h.GET("/v1/records/profile", route(g, patient, read, 1, r.GetPatientProfile))
 	h.PUT("/v1/records/profile", route(g, patient, sec, 1, r.UpsertPatientProfile))
 	h.GET("/v1/doctors", route(g, patient, read, 1, r.ListDoctors))

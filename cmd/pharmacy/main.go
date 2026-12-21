@@ -39,8 +39,8 @@ func main() {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	go syncer.Run(ctx, wake)
-	// Wave2: construct the writer with db and syncer, then inject Handler.Writer.
-	h := &handler.Handler{Reader: biz.DrugReader{Cache: cache.NewMirror(read, wake)}, Warmer: syncer}
+	writer := biz.NewDrugWriter(db, syncer)
+	h := &handler.Handler{Reader: biz.DrugReader{Cache: cache.NewMirror(read, wake)}, Writer: writer, Warmer: syncer}
 	srv := pharmacyservice.NewServer(h, server.WithListener(ln), server.WithMetaHandler(transmeta.ServerTTHeaderHandler), server.WithEnableContextTimeout(true))
 	bootstrap.Probes(cfg.OpsAddr, addr)
 	if err := srv.Run(); err != nil {

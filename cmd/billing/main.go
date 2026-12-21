@@ -27,7 +27,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	ph := pharmacyservice.MustNewClient("pharmacy", client.WithHostPorts(cfg.PharmacyAddr), client.WithTransportProtocol(transport.TTHeader), client.WithMetaHandler(transmeta.ClientTTHeaderHandler), client.WithRPCTimeout(time.Second))
+	ph := pharmacyservice.MustNewClient("pharmacy", bootstrap.TCPHostPort(cfg.PharmacyAddr), client.WithTransportProtocol(transport.TTHeader), client.WithMetaHandler(transmeta.ClientTTHeaderHandler), client.WithRPCTimeout(time.Second))
 	k, err := kgo.NewClient(kgo.SeedBrokers(cfg.KafkaBrokers...), kgo.RecordRetries(2))
 	if err != nil {
 		log.Fatal(err)
