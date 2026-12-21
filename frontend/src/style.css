@@ -1,0 +1,396 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  font:
+    15px/1.65 system-ui,
+    'Microsoft YaHei',
+    sans-serif;
+  color: #193646;
+  background: #f2f6f8;
+  --accent: #00796b;
+  --line: #d9e4e9;
+}
+body {
+  overflow-wrap: anywhere;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0.45em 0;
+}
+h1 {
+  font-size: clamp(26px, 4vw, 36px);
+}
+h2 {
+  font-size: 20px;
+}
+h3 {
+  font-size: 16px;
+}
+small {
+  color: #536e7f;
+  font-size: 13px;
+}
+b,
+strong {
+  font-weight: 650;
+}
+strong,
+a,
+.brand,
+.file {
+  color: var(--accent);
+}
+a,
+button,
+.brand,
+.file {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.brand {
+  font-size: 20px;
+  cursor: default;
+  margin-right: auto;
+  white-space: nowrap;
+}
+.brand svg {
+  width: 31px;
+  height: 31px;
+}
+svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+button,
+input,
+textarea,
+.choice {
+  font: inherit;
+  color: inherit;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: white;
+  padding: 9px 13px;
+  min-width: 0;
+}
+button {
+  font-weight: 550;
+  transition: 0.15s;
+}
+button:hover:enabled,
+.choice:hover {
+  border-color: var(--accent);
+  box-shadow: 0 3px 10px #18645813;
+}
+button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+input:not([type='radio']):not([hidden]),
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+input[type='radio'] {
+  accent-color: var(--accent);
+}
+:focus-visible {
+  outline: 2px solid #23ad9d;
+  outline-offset: 2px;
+}
+.primary {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+}
+.primary:hover:enabled {
+  background: #006258;
+}
+.secondary,
+.selected,
+nav button.selected {
+  background: #e4f7f3;
+  border-color: #87cfc3;
+  color: #006759;
+}
+.panel,
+dialog,
+nav {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 24px;
+  background: white;
+  box-shadow: 0 5px 20px #24485106;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.row,
+.wrap,
+header,
+nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.row {
+  justify-content: space-between;
+  text-align: left;
+}
+header {
+  background: white;
+  border-bottom: 1px solid var(--line);
+  padding: 16px 3vw;
+}
+header button {
+  padding: 6px 10px;
+  font-size: 14px;
+}
+main {
+  max-width: 890px;
+  margin: 32px auto;
+  padding: 0 18px 50px;
+}
+nav {
+  padding: 6px;
+  margin-bottom: 26px;
+  gap: 4px;
+}
+nav button {
+  flex: 1;
+  border-color: transparent;
+}
+.intro {
+  padding: 30px 10px;
+  color: #526e80;
+  margin-bottom: 14px;
+}
+.intro small {
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: 0.2em;
+}
+.intro h1 {
+  color: #183e4b;
+  margin-top: 4px;
+}
+.login {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background:
+    radial-gradient(ellipse at 25% 10%, #d0f4e9, transparent 60%),
+    linear-gradient(145deg, #eef4f7, #e0eff8);
+}
+.login form {
+  width: min(100%, 410px);
+  padding: 34px;
+  box-shadow: 0 18px 60px #19485912;
+}
+.login button {
+  padding: 12px;
+}
+dialog {
+  width: min(580px, 95%);
+  max-height: 90dvh;
+  color: inherit;
+}
+dialog::backdrop {
+  background: #0d2d3b70;
+}
+dialog > .row {
+  margin-bottom: 14px;
+}
+.choice {
+  cursor: pointer;
+}
+.line {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.info,
+.warning,
+.danger {
+  border-radius: 12px;
+  padding: 14px;
+  margin: 15px 0;
+  background: #dbf5e9;
+  color: #10634d;
+}
+.warning {
+  background: #fff2d0;
+  color: #8a5006;
+}
+.danger,
+.red {
+  color: #b22632;
+}
+.danger {
+  background: #ffe3e3;
+  font-weight: 600;
+}
+.thread article {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 5px;
+  margin: 18px 0;
+}
+article div {
+  white-space: pre-wrap;
+  background: #e4edf3;
+  max-width: 88%;
+  border-radius: 4px 16px 16px;
+  padding: 13px 17px;
+}
+.thread .mine {
+  align-items: flex-end;
+}
+.mine div {
+  background: #cef2e9;
+  border-radius: 16px 4px 16px 16px;
+}
+.thumb {
+  display: block;
+  width: min(160px, 100%);
+  max-height: 180px;
+  object-fit: contain;
+  cursor: zoom-in;
+  margin: 6px 0;
+}
+.desk {
+  display: grid;
+  grid-template-columns: minmax(180px, 23%) minmax(0, 1fr) minmax(220px, 27%);
+  padding: 20px;
+  gap: 16px;
+  align-items: start;
+  max-width: 1700px;
+  margin: auto;
+}
+.desk .panel {
+  padding: 18px;
+  min-width: 0;
+}
+.patient {
+  display: block;
+  text-align: left;
+}
+.patient div,
+.patient small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.empty {
+  text-align: center;
+  color: #567184;
+  padding: 12vh 0;
+}
+.empty svg {
+  width: 50px;
+  height: 50px;
+  color: #6ab8af;
+}
+[role='alert'] {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #972634;
+  padding: 12px 18px;
+  color: white;
+  border-radius: 12px;
+  z-index: 5;
+  cursor: pointer;
+}
+.progress {
+  height: 3px;
+  width: 100%;
+  position: fixed;
+  top: 0;
+  background: #20b39b;
+  z-index: 4;
+}
+@media (max-width: 1000px) {
+  .desk {
+    padding: 8px;
+    gap: 7px;
+    grid-template-columns: 165px minmax(0, 1fr) 205px;
+  }
+  .desk .panel {
+    padding: 10px;
+  }
+  header small {
+    display: none;
+  }
+}
+@media (max-width: 730px) {
+  .desk {
+    display: flex;
+    flex-direction: column;
+  }
+  .desk > * {
+    width: 100%;
+  }
+  nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  main {
+    padding: 0 10px;
+    margin-top: 12px;
+  }
+  .panel {
+    padding: 15px;
+  }
+  header {
+    gap: 6px;
+  }
+  .intro {
+    padding: 10px;
+  }
+  .empty {
+    padding: 30px 0;
+  }
+  .wrap button {
+    flex: auto;
+  }
+  .login form {
+    padding: 24px;
+  }
+}
+@media (min-width: 731px) {
+  .desk aside {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+  }
+}
+.thread {
+  max-height: 52dvh;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+dialog .thread {
+  max-height: none;
+  overflow: visible;
+}
