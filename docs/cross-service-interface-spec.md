@@ -25,6 +25,26 @@
 
 ---
 
+### 1.1 M1 应用环境变量契约
+
+六个入口统一调用 [`pkg/config.Load`](../pkg/config/config.go)，按服务名读取下表中的配置。模块通过构造函数接收所需字段。新增配置时同步更新本表、[Compose](../deploy/docker-compose.yml)、[覆盖示例](../deploy/.env.example) 和 [配置检查](../test/compose_test.go)。
+
+| 服务 | 监听地址 | 数据源及其他配置 | 下游地址 |
+|---|---|---|---|
+| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`MEDIA_DIR` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR` |
+| consult | `RPC_ADDR`、`OPS_ADDR` | `REDIS_ADDR`、`KAFKA_BROKERS`、`MEDIA_DIR`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` | `PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR` |
+| pharmacy | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`REDIS_ADDR` | — |
+| billing | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS` | `PHARMACY_ADDR`、`PAY_MOCK_BASE_URL` |
+| record | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS`、`KAFKA_GROUP_ID` | — |
+| pay-mock | `HTTP_ADDR` | — | — |
+
+- 监听端口遵循[架构端口表](architecture.md#22-服务端口规划)。下游 RPC 和 Redis 使用 `host:port`，HTTP 基址带协议。宿主机直跑默认连接回环地址，容器使用 Compose 服务名。媒体目录本地默认 `./data/hospital-media`，容器固定为 `/data/hospital-media`。
+- 三个需要数据库的服务分别使用自己的 MySQL 驱动 DSN。Compose 在插值时使用 `PHARMACY_MYSQL_DSN`、`BILLING_MYSQL_DSN`、`RECORD_MYSQL_DSN` 分开覆盖，进程内统一映射到 `MYSQL_DSN`。宿主机直跑时按进程单独设置该变量。
+- `KAFKA_BROKERS` 为逗号分隔的地址列表，宿主机默认 `127.0.0.1:9092`，容器默认 `kafka:29092`。消费组默认 `hospital-record`，主题固定为 `contract.ConsultTopic`（`consult.events`）。
+- M0 允许鉴权和模型配置留空。M1 启用对应功能前应检查必需配置，禁止使用空密钥签发或验证令牌。配置含凭据，避免整对象写日志。
+
+---
+
 ## 2. 同步 RPC 跨服务调用矩阵（超时 / 重试 / 幂等 / 降级）
 
 | 调用链路 | RPC 方法 | 超时 | 重试策略 | 幂等键 | 关键错误码与调用方必做处理 |

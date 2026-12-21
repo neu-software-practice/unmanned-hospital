@@ -7,6 +7,26 @@
 
 ---
 
+## 本地开发（M0）
+
+当前已交付六个服务的可运行骨架和公共契约。上面的诊疗流程是后续里程碑的目标。HTTP 业务路由暂返 501，四个 Kitex 服务的占位方法返回 `BaseResp{Code: 50001, Msg: "not implemented"}`。探针只检查进程及监听端口，业务逻辑、数据库迁移和链路追踪接入留给 M1。
+
+需要 Go 1.27、Make、Docker Compose v2.20+ 和 Linux 容器。生成代码已纳入仓库，首次运行无需安装 Kitex CLI。
+
+```bash
+make test       # 离线单测和 IDL 对照检查，首次需下载 Go 依赖
+make up         # 编译并启动本地环境，等待健康检查
+make smoke      # 四条 TTHeader 调用、HTTP 占位响应和探针
+make down       # 停止本项目容器，保留 MySQL 和媒体卷
+```
+
+- M1 并行开发统一遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，通过 `pkg/config.Load` 读取配置。Compose 默认值可直接启动，需要覆盖时复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。宿主机直跑 Go 进程只读取进程环境。
+- 8080 被占用时，先执行 `export GATEWAY_PORT=18080` 再运行上述命令。修改服务后重新运行 `make up` 即可重建六个应用容器。
+- [端口表](docs/architecture.md#22-服务端口规划)中的 6060～6064 提供 `/livez`、`/readyz`、`/metrics`。本地可查看 [Prometheus 目标](http://127.0.0.1:9090/targets) 和 [Jaeger](http://127.0.0.1:16686)。
+- MySQL 首次启动通过 [init.sql](deploy/init.sql) 建立三个独立业务库和同名模块账号。默认凭据仅限本机开发。Kafka 在宿主机使用 `127.0.0.1:9092`，容器内使用 `kafka:29092`，启动时幂等创建 `consult.events`。
+- 契约变更须同步更新 [接口规范](docs/cross-service-interface-spec.md) 与 `idl/`，执行 `make generate` 并一同提交 `kitex_gen/`。Kitex 为避免命名冲突将 Go 方法生成为 `SubmitExamResult_`，Thrift 方法名仍为 `SubmitExamResult`。
+- `pkg/drugcatalog.All()` 返回 30 条独立的联调样例。规格、价格、库存与过敏标签均为模拟数据，不能用于临床判断。
+
 ## 文档体系导航（按架构结构分册 · v3.6）
 
 > **汇报展示首推入口**：**[📊 项目结构与核心流程展示简报（3 分钟图文汇报版）](./docs/project-showcase.md)**

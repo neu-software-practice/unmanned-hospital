@@ -1,0 +1,6 @@
+global:
+  scrape_interval: 10s
+scrape_configs:
+  - job_name: hospital
+    static_configs:
+      - targets: ['gateway:6060', 'consult:6061', 'pharmacy:6062', 'billing:6063', 'record:6064']
