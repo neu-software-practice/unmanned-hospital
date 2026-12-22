@@ -1,0 +1,81 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cmd/**'
+      - 'internal/**'
+      - 'pkg/**'
+      - 'idl/**'
+      - 'kitex_gen/**'
+      - 'migrations/**'
+      - 'service/gateway/**'
+      - 'service/consult/**'
+      - 'service/pharmacy/**'
+      - 'service/billing/**'
+      - 'service/record/**'
+      - 'test/**'
+      - 'deploy/docker-compose*.yml'
+      - 'deploy/Dockerfile'
+      - 'go.mod'
+      - 'go.sum'
+      - '.golangci.yml'
+      - '.github/workflows/backend-ci.yml'
+  pull_request:
+    paths:
+      - 'cmd/**'
+      - 'internal/**'
+      - 'pkg/**'
+      - 'idl/**'
+      - 'kitex_gen/**'
+      - 'migrations/**'
+      - 'service/gateway/**'
+      - 'service/consult/**'
+      - 'service/pharmacy/**'
+      - 'service/billing/**'
+      - 'service/record/**'
+      - 'test/**'
+      - 'deploy/docker-compose*.yml'
+      - 'deploy/Dockerfile'
+      - 'go.mod'
+      - 'go.sum'
+      - '.golangci.yml'
+      - '.github/workflows/backend-ci.yml'
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Lint Go packages (default tags)
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.16.0
+          args: --timeout=3m ./...
+
+      - name: Lint integration test packages
+        run: golangci-lint run --build-tags=integration ./test ./service/pharmacy/biz ./service/billing/handler ./service/record/handler
+
+      - name: Run unit tests, frozen IDL & short-tx AST gates
+        run: go test -race -count=1 ./...
+
+      - name: Build static service binaries
+        run: |
+          mkdir -p /tmp/ci-bin
+          CGO_ENABLED=0 go build -tags timetzdata -o /tmp/ci-bin/ ./cmd/...
+
+      - name: Compile integration test binaries & check Compose config
+        run: |
+          go test -tags=integration -c -o /dev/null ./test
+          go test -tags=integration -c -o /dev/null ./service/pharmacy/biz
+          go test -tags=integration -c -o /dev/null ./service/billing/handler
+          go test -tags=integration -c -o /dev/null ./service/record/handler
+          docker compose -f deploy/docker-compose.yml config >/dev/null
+          docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.chaos.yml config >/dev/null
