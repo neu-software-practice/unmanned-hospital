@@ -17,9 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 class ScheduleController {
     private static final String ADMIN_ID = "X-Schedule-Admin-ID";
     private final ScheduleService schedules;
+    private final CombinedScheduleService combined;
 
-    ScheduleController(ScheduleService schedules) {
+    ScheduleController(ScheduleService schedules, CombinedScheduleService combined) {
         this.schedules = schedules;
+        this.combined = combined;
     }
 
     @GetMapping
@@ -69,5 +71,23 @@ class ScheduleController {
     @PostMapping("/publish")
     ScheduleService.Reply publish(@RequestHeader(ADMIN_ID) String adminId, @RequestBody ScheduleService.Publish request) {
         return schedules.publish(adminId, request);
+    }
+
+    @GetMapping("/combined")
+    CombinedScheduleService.Reply combined(@RequestParam("week_start")
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate weekStart) {
+        return combined.query(weekStart);
+    }
+
+    @PostMapping("/combined/draft")
+    CombinedScheduleService.Reply generateCombined(@RequestHeader(ADMIN_ID) String adminId,
+            @RequestBody CombinedScheduleService.Generate request) {
+        return combined.generate(adminId, request);
+    }
+
+    @PostMapping("/combined/publish")
+    CombinedScheduleService.Reply publishCombined(@RequestHeader(ADMIN_ID) String adminId,
+            @RequestBody CombinedScheduleService.Publish request) {
+        return combined.publish(adminId, request);
     }
 }

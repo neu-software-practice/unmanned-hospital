@@ -14,6 +14,7 @@ spring:
         - classpath:schema.sql
         - classpath:care-schema.sql
         - classpath:schedule-schema.sql
+        - classpath:combined-schedule-schema.sql
         - classpath:navigation-schema.sql
         - classpath:exam-scheduling-schema.sql
   jackson:

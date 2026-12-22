@@ -386,7 +386,8 @@ class ScheduleService {
             fixed.add(new SlotRef(assignment.doctorId(), assignment.date(), assignment.timeSlot()));
         }
         return new ScheduleRules(List.copyOf(fixed), rules.unavailable(), rules.coverage(),
-                rules.maxShiftsPerDoctor(), rules.capacity(), rules.preferences());
+                rules.maxShiftsPerDoctor(), rules.capacity(), rules.preferences(),
+                rules.maxConsecutiveDays(), rules.minRestDaysPerWeek());
     }
 
     private static List<Assignment> normalizedLocks(List<Assignment> lockedAssignments) {

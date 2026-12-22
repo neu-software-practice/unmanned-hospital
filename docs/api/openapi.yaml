@@ -641,6 +641,35 @@ paths:
           application/json:
             schema: {"$ref": "#/components/schemas/WeeklyScheduleRestore"}
       responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/combined:
+    get:
+      summary: "读取某周的跨科室联合排班计划"
+      operationId: "getCombinedWeeklySchedulePlan"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters:
+        - {"name": "week_start", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleWeekStart"}}
+      responses: {"200": {"$ref": "#/components/responses/CombinedWeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/combined/draft:
+    post:
+      summary: "联合多个科室生成周排班草稿"
+      description: "在多个科室和共享医生池范围内统一求解。固定班次、最低出诊人数、班次上限、连续出诊上限和最少休息天数为硬约束。工作量均衡与避免连续出诊为软目标。重生成传 plan_revision，locked_assignments 中的班次必须原样保留。草稿不会自动发布。"
+      operationId: "generateCombinedWeeklyScheduleDraft"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CombinedScheduleGenerate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CombinedWeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/combined/publish:
+    post:
+      summary: "原子发布跨科室联合排班"
+      description: "传 plan_revision。所选科室在同一短数据库事务中发布。任何科室预约数、版本或容量冲突时，整个联合发布回滚。"
+      operationId: "publishCombinedWeeklySchedule"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CombinedSchedulePublish"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CombinedWeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/admin/schedules/publish:
     post:
       summary: "发布科室排班为患者预约号源"
@@ -894,6 +923,17 @@ components:
                 properties:
                   data: {"$ref": "#/components/schemas/WeeklyScheduleDiff"}
                 required: ["data"]
+    CombinedWeeklyScheduleReplyResp:
+      description: "读取、生成或原子发布联合排班"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref": "#/components/schemas/Success"}
+              - type: object
+                properties:
+                  data: {"$ref": "#/components/schemas/CombinedScheduleReply"}
+                required: ["data"]
   schemas:
     NavigationPosition:
       type: object
@@ -1121,6 +1161,73 @@ components:
         locked_assignments: {"type": "array", "maxItems": 560, "items": {"$ref": "#/components/schemas/ScheduleAssignment"}, "description": "管理员确认并要求求解器原样保留的班次"}
       required: ["week_start", "department", "candidate_doctor_ids", "rule_text"]
       additionalProperties: false
+    CombinedScheduleDepartment:
+      type: object
+      properties:
+        department: {"$ref": "#/components/schemas/ScheduleDepartment"}
+        candidate_doctor_ids: {"type": "array", "minItems": 1, "maxItems": 40, "uniqueItems": true, "items": {"$ref": "#/components/schemas/ScheduleDoctorId"}, "description": "统一医生目录中的候选医生编号，可包含外科室支援医生"}
+      required: ["department", "candidate_doctor_ids"]
+      additionalProperties: false
+    CombinedScheduleLockedAssignment:
+      type: object
+      properties:
+        department: {"$ref": "#/components/schemas/ScheduleDepartment"}
+        doctor_id: {"$ref": "#/components/schemas/ScheduleDoctorId"}
+        date: {"type": "string", "format": "date"}
+        time_slot: {"type": "string", "enum": ["AM", "PM"]}
+        capacity: {"type": "integer", "minimum": 1, "maximum": 10000}
+      required: ["department", "doctor_id", "date", "time_slot", "capacity"]
+      additionalProperties: false
+    SchedulePreference:
+      type: object
+      properties:
+        type: {"type": "string", "enum": ["BALANCE_WORKLOAD", "AVOID_CONSECUTIVE_DAYS"]}
+        weight: {"type": "integer", "minimum": 1, "maximum": 10}
+      required: ["type", "weight"]
+      additionalProperties: false
+    CombinedScheduleRestConstraints:
+      type: object
+      properties:
+        max_consecutive_work_days: {"type": ["integer", "null"], "minimum": 1, "maximum": 7}
+        min_rest_days_per_week: {"type": ["integer", "null"], "minimum": 0, "maximum": 7}
+      additionalProperties: false
+    CombinedScheduleGenerate:
+      type: object
+      properties:
+        week_start: {"$ref": "#/components/schemas/ScheduleWeekStart"}
+        departments: {"type": "array", "minItems": 2, "maxItems": 20, "items": {"$ref": "#/components/schemas/CombinedScheduleDepartment"}}
+        rule_text: {"type": "string", "minLength": 1, "maxLength": 2000}
+        plan_revision: {"oneOf": [{"$ref": "#/components/schemas/ScheduleRevision"}, {"type": "null"}], "description": "重新生成现有联合计划时传当前 plan_revision"}
+        locked_assignments: {"type": "array", "maxItems": 2240, "items": {"$ref": "#/components/schemas/CombinedScheduleLockedAssignment"}}
+        rest_constraints: {"$ref": "#/components/schemas/CombinedScheduleRestConstraints"}
+        preferences: {"type": "array", "maxItems": 2, "items": {"$ref": "#/components/schemas/SchedulePreference"}}
+      required: ["week_start", "departments", "rule_text", "rest_constraints", "preferences"]
+      additionalProperties: false
+    CombinedSchedulePublish:
+      type: object
+      properties:
+        week_start: {"$ref": "#/components/schemas/ScheduleWeekStart"}
+        plan_revision: {"$ref": "#/components/schemas/ScheduleRevision"}
+      required: ["week_start", "plan_revision"]
+      additionalProperties: false
+    CombinedSchedulePlan:
+      type: object
+      properties:
+        week_start: {"$ref": "#/components/schemas/ScheduleWeekStart"}
+        plan_revision: {"$ref": "#/components/schemas/ScheduleRevision"}
+        status: {"type": "string", "enum": ["DRAFT", "PUBLISHED"]}
+        rule_text: {"type": "string"}
+        rest_constraints: {"$ref": "#/components/schemas/CombinedScheduleRestConstraints"}
+        preferences: {"type": "array", "items": {"$ref": "#/components/schemas/SchedulePreference"}}
+        schedules: {"type": "array", "minItems": 2, "items": {"$ref": "#/components/schemas/WeeklySchedule"}}
+      required: ["week_start", "plan_revision", "status", "rule_text", "rest_constraints", "preferences", "schedules"]
+    CombinedScheduleReply:
+      type: object
+      properties:
+        plan: {"oneOf": [{"$ref": "#/components/schemas/CombinedSchedulePlan"}, {"type": "null"}]}
+        issues: {"type": "array", "items": {"type": "string"}}
+        agent_summary: {"oneOf": [{"type": "string"}, {"type": "null"}]}
+      required: ["plan", "issues", "agent_summary"]
     WeeklyScheduleEdit:
       allOf:
         - {"$ref": "#/components/schemas/WeeklyScheduleRevision"}

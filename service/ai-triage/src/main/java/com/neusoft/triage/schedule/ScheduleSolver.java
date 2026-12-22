@@ -4,6 +4,7 @@ import com.neusoft.triage.schedule.ScheduleRules.Assignment;
 import com.neusoft.triage.schedule.ScheduleRules.Coverage;
 import com.neusoft.triage.schedule.ScheduleRules.Preference;
 import com.neusoft.triage.schedule.ScheduleRules.SlotRef;
+import com.neusoft.triage.agent.ScheduleRuleInterpreter.Doctor;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -47,6 +48,16 @@ public final class ScheduleSolver {
     private ScheduleSolver() {}
 
     public static Result solve(LocalDate weekStart, List<String> doctorIds, ScheduleRules rules) {
+        if (rules != null && (rules.maxConsecutiveDays() != null || rules.minRestDaysPerWeek() != null)) {
+            List<Doctor> doctors = doctorIds == null ? List.of()
+                    : doctorIds.stream().map(id -> new Doctor(id, id)).toList();
+            var group = JointScheduleSolver.solve(weekStart,
+                    List.of(new JointScheduleSolver.DepartmentRequest("SINGLE", doctorIds, doctors, rules)),
+                    new JointScheduleSolver.GlobalConstraints(rules.maxShiftsPerDoctor(), rules.maxConsecutiveDays(),
+                            rules.minRestDaysPerWeek(), rules.preferences()), List.of());
+            return new Result(group.slots().stream().map(JointScheduleSolver.DepartmentAssignment::assignment).toList(),
+                    group.issues());
+        }
         var problem = prepare(weekStart, doctorIds, rules);
         if (!problem.issues().isEmpty()) {
             return new Result(List.of(), List.copyOf(problem.issues()));
@@ -127,6 +138,16 @@ public final class ScheduleSolver {
 
     public static List<String> validate(LocalDate weekStart, List<String> doctorIds, ScheduleRules rules,
                                         List<Assignment> assignments) {
+        if (rules != null && (rules.maxConsecutiveDays() != null || rules.minRestDaysPerWeek() != null)) {
+            List<Doctor> doctors = doctorIds == null ? List.of()
+                    : doctorIds.stream().map(id -> new Doctor(id, id)).toList();
+            var department = new JointScheduleSolver.DepartmentRequest("SINGLE", doctorIds, doctors, rules);
+            var global = new JointScheduleSolver.GlobalConstraints(rules.maxShiftsPerDoctor(), rules.maxConsecutiveDays(),
+                    rules.minRestDaysPerWeek(), rules.preferences());
+            var assigned = assignments == null ? List.<JointScheduleSolver.DepartmentAssignment>of()
+                    : assignments.stream().map(slot -> new JointScheduleSolver.DepartmentAssignment("SINGLE", slot)).toList();
+            return JointScheduleSolver.validate(weekStart, List.of(department), global, List.of(), assigned);
+        }
         var problem = prepare(weekStart, doctorIds, rules);
         if (!problem.issues().isEmpty()) {
             return List.copyOf(problem.issues());

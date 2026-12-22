@@ -113,4 +113,6 @@ Content-Type: application/json
 | 恢复旧版为新草稿 | `POST /v1/admin/schedules/restore` | 传 `source_revision` 和当前 `revision`。恢复会创建新版本，保留历史快照且不会发布。 |
 | 发布 | `POST /v1/admin/schedules/publish` | 传 `week_start`、`department`、`revision`。发布后可通过患者查号接口验证。 |
 
+跨科室联合模式增加 `GET /v1/admin/schedules/combined?week_start=...`、`POST /v1/admin/schedules/combined/draft` 和 `POST /v1/admin/schedules/combined/publish`。生成请求按科室提交医生目录候选，支持 `rest_constraints.max_consecutive_work_days`、`rest_constraints.min_rest_days_per_week`，以及 `BALANCE_WORKLOAD` 和 `AVOID_CONSECUTIVE_DAYS` 软偏好。锁定班次带 `department` 字段。重生成传 `plan_revision`。联合发布在一个 `hospital_triage` 本地事务中更新所有计划科室，任一科室版本或预约容量冲突时整体失败。
+
 成功写入会返回最新 `data.schedule`。遇到规则冲突、过期班次或不符合要求的修改时，响应可为 `code: 0` 且 `data.schedule: null`，具体原因见 `data.issues`。`40901` 表示版本冲突、已发布限制或有预约的时段受影响，刷新数据后再核对。报错字段、鉴权与完整结构见 [OpenAPI](openapi.yaml)。启动配置、演示路径及联合评审事项见[门诊周排班](../modules/weekly-scheduling.md)。

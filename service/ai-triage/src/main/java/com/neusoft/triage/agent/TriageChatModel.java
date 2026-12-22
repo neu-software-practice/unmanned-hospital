@@ -49,6 +49,11 @@ class TriageChatModel {
                 "智能排班尚未配置模型", "智能排班模型暂未返回结果，请稍后重试").getText();
     }
 
+    AssistantMessage scheduleChat(List<Message> messages, ToolCallback callback, boolean requireTool) {
+        return chat(messages, callback, requireTool, 480,
+                "智能排班尚未配置模型", "智能排班模型暂未返回结果，请稍后重试");
+    }
+
     private AssistantMessage chat(List<Message> messages, ToolCallback callback, boolean requireTool,
                                   int maxTokens, String unconfigured, String unavailable) {
         if (model == null) {
