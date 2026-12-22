@@ -102,7 +102,7 @@ flowchart LR
 | `pharmacy` | `:8882`（Kitex TTHeader） | `:6062` | 读侧纯 Redis 熔断防击穿；写侧 MySQL 扣库存 + Outbox Lua 同步 |
 | `billing` | `:8883`（Kitex TTHeader） | `:6063` | 轻量缴费订单状态机，联动 `pay-mock` 与 `pharmacy` |
 | `record` | `:8884`（Kitex TTHeader） | `:6064` | 电子病历预读、跨小时快照恢复、消费 `consult.events` 归档 |
-| `caseassistant`（规划中） | `:8885`（Kitex TTHeader） | `:6065` | 病例助手会话、摘要与派生结果；原始病历仍由所属服务维护 |
+| `caseassistant`（规划中） | `:8885`（Kitex TTHeader） | `:6065` | 独立住院病案域：病案、住院周期、医护文书、模拟护理、AI 质控、编码、归档与统计；`record` 仅作为导入来源 |
 | `ai-triage` | `:8890`（容器内 HTTP） | 同端口 `/livez`、`/readyz`、`/metrics` | 门诊导诊、号源和预约，由患者网关接入 |
 | `pay-mock` | `:9080`（HTTP） | — | 独立模拟三方支付渠道（支持压测故障模式动态切换） |
 
@@ -116,7 +116,7 @@ unmanned-hospital/
 │   ├── pharmacy/           # [架构组] 无人药房服务组装入口
 │   ├── billing/            # [模块3] 轻量实时缴费服务入口
 │   ├── record/             # [模块4] 电子病历与归档服务入口
-│   ├── caseassistant/      # [模块6·规划中] 病例助手服务入口
+│   ├── caseassistant/      # [模块6·规划中] 独立住院病案服务入口
 │   ├── pay-mock/           # [模块3] 独立模拟三方支付渠道 (:9080)
 │   ├── seed-drugs/         # [模块2] 幂等初始化 hospital_pharmacy 标准药品库
 │   ├── seed-billing/       # [模块3] 幂等初始化 hospital_billing 测试患者预存钱包 (P10001 ¥500 / P10002 ¥10)
@@ -128,7 +128,7 @@ unmanned-hospital/
 │   ├── pharmacy/           # [架构组 000001_outbox；模块2 000002_pharmacy]
 │   ├── billing/            # [模块3] hospital_billing 迁移 SQL
 │   ├── record/             # [模块4] hospital_record 迁移 SQL
-│   └── caseassistant/      # [模块6·规划中] hospital_caseassistant 迁移 SQL
+│   └── caseassistant/      # [模块6·规划中] 独立住院病案库 hospital_caseassistant
 ├── pkg/                    # [架构组] 公共基础库 (config / contract / dbx / drugcatalog / errno / fault / idgen / logx / obs)
 ├── service/
 │   ├── gateway/            # [架构组] 单体网关实现
@@ -136,11 +136,22 @@ unmanned-hospital/
 │   ├── pharmacy/           # [架构组负责 cache,biz/reader.go,handler；模块2负责 dal/write.go,biz/writer.go]
 │   ├── billing/            # [模块3] 缴费单状态机与渠道客户端
 │   ├── record/             # [模块4] 病历预读与 Kafka 事件幂等归档
-│   └── caseassistant/      # [模块6·规划中] 病例助手；独立开发边界
+│   └── caseassistant/      # [模块6·规划中] 住院病案、文书、质控、模拟护理和归档；独立开发边界
 ├── deploy/                 # [架构组] Docker Compose / Prometheus / Jaeger / Redis(volatile-lru) / Kafka
 ├── test/                   # [架构组] load/ (k6 压测) 与 chaos/ (C-01~C-05 混沌脚本)
 └── docs/                   # 按架构层级拆分的模块化工程文档（见第 3 节）
 ```
+
+### 2.4 病例助手规划边界
+
+病例助手的数据所有权已经通过 [ADR-0001](./adr/0001-caseassistant-inpatient-record-ownership.md) 接受，但服务本身尚未实现，因此仍保持“规划中”。
+
+- `caseassistant` 独立拥有 `hospital_caseassistant` 中的患者级住院病案、住院周期、医护文书、护理任务、质控、编码、归档和统计；
+- `record` 继续拥有患者/医生账号和电子病历主数据，只作为住院病案的可选只读导入来源；
+- 导入后由住院端独立维护，不实时依赖 `record`，本期不回写，也不静默覆盖人工修改；
+- 护理执行来源是二态模拟资源，只支持 `DISPATCHED` 和 `COMPLETED`，不连接或控制真实设备；
+- AI 生成、AI 质控、医生签署和归档相互分离，模型不能代签、越过阻断缺陷或直接归档；
+- 所有访问仍通过 `gateway`，服务实现前不向 OpenAPI 增加空路径。
 
 ---
 
@@ -151,6 +162,7 @@ unmanned-hospital/
   - [组员上手指南（业务 CRUD 与 AI 看病调用）](./crud-onboarding.md)
   - [跨业务接口规范（SSOT 契约 · v3.6）](./cross-service-interface-spec.md)
   - [双端独立登录前端全功能流程与状态机映射规范](./frontend-user-flow.md)
+  - [ADR-0001：病例助手拥有独立住院病案域](./adr/0001-caseassistant-inpatient-record-ownership.md)
 - **架构底座分册（`docs/infra/` · 架构组核心域）**：
   - [单体网关、流量治理与公共底座规范](./infra/gateway-and-resilience.md)
   - [药房 Redis 缓存与高并发一致性堡垒设计](./infra/pharmacy-redis-cache.md)

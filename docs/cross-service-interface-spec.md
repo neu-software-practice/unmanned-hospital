@@ -1,10 +1,10 @@
 # 无人医院 AI 诊疗系统 — 跨业务接口规范（SSOT 契约 · v3.6）
 
 > **文档定位**：**服务间 RPC 与事件契约**（对外 HTTP 以 [OpenAPI](api/openapi.yaml) 为准），供各业务组及各自 Coding Agent 直接对照实现与 Mock 联调。
-> **适用范围**：`gateway`、`consult`、`pharmacy`、`billing`、`record`、`pay-mock` 之间的同步 Kitex RPC、异步 Kafka 事件、Go 内部注入接口、双端独立 JWT 鉴权与对外 HTTP API。
+> **适用范围**：`gateway`、`consult`、`pharmacy`、`billing`、`record`、`ai-triage`、`pay-mock` 以及规划中的 `caseassistant` 之间的同步 RPC、内部 HTTP、异步 Kafka 事件、Go 内部注入接口、双端独立 JWT 鉴权与对外 HTTP API。
 > **关联总纲**：[全局架构与分工总纲](./architecture.md) · **双端交互动线**：[患者端与医生工作台全功能流程](./frontend-user-flow.md)
 > **架构底座分册**：[网关治理](./infra/gateway-and-resilience.md) / [药房 Redis 缓存一致性](./infra/pharmacy-redis-cache.md) / [压测混沌](./infra/loadtest-and-chaos.md)
-> **业务模块手册**：[1. consult](./modules/consult.md) · [2. pharmacy](./modules/pharmacy.md) · [3. billing](./modules/billing.md) · [4. record](./modules/record.md) · [5. client](./modules/client.md)
+> **业务模块手册**：[1. consult](./modules/consult.md) · [2. pharmacy](./modules/pharmacy.md) · [3. billing](./modules/billing.md) · [4. record](./modules/record.md) · [5. client](./modules/client.md) · [6. caseassistant](./modules/case-assistant.md)
 
 ---
 
@@ -91,6 +91,19 @@
 | **`consult -> pharmacy`** | `QueryDrugSpecs` | `200ms` | **0 次** | 天然幂等 | **收到 `50301` 立刻返 `code=50301 + S_BUSY`，不覆写原快照，严禁编造药品** |
 | **`consult -> billing`** | `CreateAndSettleOrder` | `3s` | **0 次** | `session_id` + `prescription_id` | AI 与真人医生签发处方**共用**：`auto_deduct && balance>=total` 时自动扣预存直出取药码；`40902` 刚售罄本地回滚预存返错供换药 |
 | **`billing -> pharmacy`** | `DispenseDrugs` / `CancelDispense` / `ConfirmPickup` | `1s` | 1 次（超时） | `order_no` | 正向扣库、未取药退单回库、模拟发药机取药核销（与坐诊模式无关，0 改动复用） |
+| **`caseassistant -> record`**（M1 规划） | `GetInpatientCaseImportSource` | `1s` | 1 次 | `patient_id`（天然幂等） | 只读导入患者身份和健康资料；超时或不可用时住院端标记 `IMPORT_FAILED`，仍允许人工维护，不得清空已有病案资料 |
+
+### 2.1 病例助手住院病案导入契约（M1 规划）
+
+病例助手拥有导入后的独立住院病案副本。`record` 只提供可选读取，不成为住院业务运行时依赖；本期不实现从住院端向 `record` 回写。
+
+- 导入方法为 `record.GetInpatientCaseImportSource`，M1 以新增 Kitex 方法的方式登记到 `record.thrift`、本文和生成代码；不改变 `GetPatientMedicalRecord` 及其他既有字段语义。
+- 请求至少包含目标 `patient_id`。`record` 必须校验病例助手的受信服务凭据、调用者身份和追踪上下文后才返回敏感资料；操作者身份不能由客户端请求体自行声明，日志不记录完整健康资料。
+- 响应包含 `source_snapshot_id`、`source_version`、`fetched_at_ms`、可用身份字段、健康资料和历史就诊摘要。来源不具备某个字段时返回明确的 `NOT_PROVIDED`，不能用空值表示已知阴性。
+- 每个导入字段状态至少区分 `AVAILABLE`、`KNOWN_NONE`、`NOT_PROVIDED`；调用失败状态 `IMPORT_FAILED` 由病例助手记录，字段冲突 `CONFLICT` 在生成候选差异时计算。
+- 读取没有业务副作用，可安全重试。病例助手必须先把导入结果写成候选快照，再展示与当前住院版本的字段级差异；只有接受字段后才创建新的住院病案版本。
+- 相同 `source_snapshot_id` 和源版本的重复导入按幂等处理，不产生重复候选或版本。人工修改后的字段不会因再次导入被静默覆盖。
+- 读取在病例助手的数据库事务外执行。网络失败、超时或来源未配置只记录本次导入状态，不阻止住院端读取、编辑、文书、任务、质控和归档。
 
 ---
 
