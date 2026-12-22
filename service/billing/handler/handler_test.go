@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 	b "github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
@@ -18,6 +19,8 @@ import (
 )
 
 type mock struct {
+	db                            *sql.DB
+	t                             *testing.T
 	charges, refunds              []int64
 	chargeKeys                    []string
 	events                        []contract.ConsultEventEnvelope
@@ -25,25 +28,48 @@ type mock struct {
 	calls, cancels                int
 }
 
+func (m *mock) assertNoOpenTx(op string) {
+	if m.db == nil {
+		return
+	}
+	// With SQLite MaxOpenConns(1), executing a query while a transaction is open blocks immediately.
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	var n int
+	if err := m.db.QueryRowContext(ctx, "SELECT 1").Scan(&n); err != nil {
+		m.t.Errorf("outbound network call %s executed while holding open DB transaction: %v", op, err)
+	}
+}
+
 func (m *mock) Charge(_ context.Context, r payment.Request) (string, error) {
+	m.assertNoOpenTx("payments.Charge")
 	m.charges = append(m.charges, r.Amount)
 	m.chargeKeys = append(m.chargeKeys, r.OrderNo)
 	return "trade", m.chargeErr
 }
 
 func (m *mock) Refund(_ context.Context, r payment.Request) error {
+	m.assertNoOpenTx("payments.Refund")
 	m.refunds = append(m.refunds, r.Amount)
 	return nil
 }
 
 func (m *mock) Dispense(context.Context, *pharmacy.DispenseDrugsReq) (string, error) {
+	m.assertNoOpenTx("pharmacy.Dispense")
 	m.calls++
 	return "PICK-123456", m.dispErr
 }
 
-func (m *mock) Pickup(context.Context, string, string) error { return nil }
+func (m *mock) Pickup(context.Context, string, string) error {
+	m.assertNoOpenTx("pharmacy.Pickup")
+	return nil
+}
 
-func (m *mock) Cancel(context.Context, string) error { m.cancels++; return m.cancelErr }
+func (m *mock) Cancel(context.Context, string) error {
+	m.assertNoOpenTx("pharmacy.Cancel")
+	m.cancels++
+	return m.cancelErr
+}
 
 func (m *mock) PublishConsultEvent(_ context.Context, e contract.ConsultEventEnvelope) error {
 	m.events = append(m.events, e)
@@ -72,7 +98,7 @@ func setup(t *testing.T, balance int64) (*Handler, *mock) {
 			t.Fatal(err)
 		}
 	}
-	m := new(mock)
+	m := &mock{db: db, t: t}
 	h := New(db, m, m, m)
 	h.upsert = " ON CONFLICT(patient_id) DO NOTHING"
 	h.lock = ""

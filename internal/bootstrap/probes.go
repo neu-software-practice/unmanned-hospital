@@ -8,11 +8,27 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 )
 
 // ReadyCheck verifies an upstream or backing-store dependency for /readyz.
 type ReadyCheck func(context.Context) error
+
+var (
+	metricsMu        sync.RWMutex
+	metricCollectors []func() string
+)
+
+// RegisterMetrics registers a Prometheus text-format metrics collector rendered on /metrics.
+func RegisterMetrics(fn func() string) {
+	if fn == nil {
+		return
+	}
+	metricsMu.Lock()
+	metricCollectors = append(metricCollectors, fn)
+	metricsMu.Unlock()
+}
 
 // Probes serves /livez, /readyz, and /metrics and shuts down cleanly when ctx cancels.
 func Probes(ctx context.Context, addr string, listeners []string, checks ...ReadyCheck) {
@@ -44,6 +60,14 @@ func Probes(ctx context.Context, addr string, listeners []string, checks ...Read
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		_, _ = fmt.Fprintln(w, "# TYPE hospital_process_up gauge\nhospital_process_up 1")
+		metricsMu.RLock()
+		collectors := append([]func() string(nil), metricCollectors...)
+		metricsMu.RUnlock()
+		for _, collect := range collectors {
+			if text := collect(); text != "" {
+				_, _ = fmt.Fprint(w, text)
+			}
+		}
 	})
 	s := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 3 * time.Second}
 	go func() {

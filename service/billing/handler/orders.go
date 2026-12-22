@@ -15,14 +15,15 @@ import (
 )
 
 const (
-	unpaid   = "UNPAID"
-	paying   = "PAYING"
-	failed   = "FAILED"
-	pending  = "DISPENSE_PENDING"
-	paid     = "PAID"
-	picked   = "PICKED_UP"
-	refunded = "REFUNDED"
-	leaseMS  = 12000
+	unpaid    = "UNPAID"
+	paying    = "PAYING"
+	failed    = "FAILED"
+	pending   = "DISPENSE_PENDING"
+	paid      = "PAID"
+	picked    = "PICKED_UP"
+	refunding = "REFUNDING"
+	refunded  = "REFUNDED"
+	leaseMS   = 12000
 )
 
 type order struct {
@@ -69,15 +70,26 @@ func (h *Handler) orderResult(ctx context.Context, o *order, err error) (*billin
 	return &o.OrderResp, nil
 }
 
-func (h *Handler) GetOrder(ctx context.Context, r *billing.GetOrderReq) (*billing.OrderResp, error) {
-	if r == nil || !valid(r.OrderNo) || !valid(r.PatientId) {
-		return orderError(errno.ErrInvalidParam)
+func (h *Handler) loadOrder(ctx context.Context, patient, no string) (*order, error) {
+	if !valid(no) || !valid(patient) {
+		return nil, errno.ErrInvalidParam
 	}
 	o := new(order)
-	err := o.load(h.db.QueryRowContext(ctx, selectOrder+"order_no=?", r.OrderNo), r.PatientId)
+	err := o.load(h.db.QueryRowContext(ctx, selectOrder+"order_no=?", no), patient)
 	if errors.Is(err, sql.ErrNoRows) {
-		return orderError(errno.ErrNotFound)
+		return nil, errno.ErrNotFound
 	}
+	if err != nil {
+		return nil, err
+	}
+	return o, nil
+}
+
+func (h *Handler) GetOrder(ctx context.Context, r *billing.GetOrderReq) (*billing.OrderResp, error) {
+	if r == nil {
+		return orderError(errno.ErrInvalidParam)
+	}
+	o, err := h.loadOrder(ctx, r.PatientId, r.OrderNo)
 	if err != nil {
 		return orderError(err)
 	}
@@ -204,10 +216,10 @@ func (h *Handler) PayOrder(ctx context.Context, r *billing.PayOrderReq) (*billin
 	return h.orderResult(ctx, o, err)
 }
 
-// Fence late responses from expired owners using the timestamp of the lease.
-func (h *Handler) finish(ctx context.Context, lease *order, run func(*wallet, *order) error) (*order, error) {
+// Fence late responses from expired owners using the expected lease status and timestamp.
+func (h *Handler) finish(ctx context.Context, lease *order, expectedStatus string, run func(*wallet, *order) error) (*order, error) {
 	return h.withOrder(ctx, lease.patient, lease.OrderNo, func(a *wallet, o *order) error {
-		if o.Status != paying || o.updated != lease.updated {
+		if o.Status != expectedStatus || o.updated != lease.updated {
 			return errno.ErrSessionBusy
 		}
 		return run(a, o)
@@ -229,7 +241,7 @@ func (h *Handler) settlePayment(ctx context.Context, o *order) (*billing.OrderRe
 		if diff > 0 {
 			trade, chargeErr = h.payments.Charge(work, payment.Request{OrderNo: o.OrderNo, Amount: diff, Channel: o.Channel, Patient: o.patient})
 		}
-		updated, err := h.finish(work, o, func(a *wallet, current *order) error {
+		updated, err := h.finish(work, o, paying, func(a *wallet, current *order) error {
 			if chargeErr != nil {
 				if err := a.change(current.BalancePaidCents, "ORDER_PAY_ROLLBACK", "", current.OrderNo, "", ""); err != nil {
 					return err
@@ -250,7 +262,7 @@ func (h *Handler) settlePayment(ctx context.Context, o *order) (*billing.OrderRe
 	}
 	updated, dispErr := h.dispense(work, o, func(a *wallet, current *order, rejection error) error {
 		current.fail = errno.CodeOf(rejection)
-		return h.refund(work, a, current, "dispense rejected")
+		return applyLocalRefund(a, current, "dispense rejected")
 	})
 	if updated == nil {
 		return orderError(dispErr)
@@ -273,9 +285,18 @@ func dispenseRejected(err error) bool {
 	return errors.Is(err, errno.ErrInsufficientStock) || errors.Is(err, errno.ErrInvalidParam)
 }
 
+// applyLocalRefund restores local balance and marks the order REFUNDED inside a short DB tx.
+// Any external payment channel refund must have already completed before opening the transaction.
+func applyLocalRefund(a *wallet, o *order, reason string) error {
+	if err := a.change(o.BalancePaidCents, "ORDER_REFUND", "", o.OrderNo, o.ChannelTradeNo, reason); err != nil {
+		return err
+	}
+	o.Status, o.PickupCode = refunded, ""
+	return o.save(a)
+}
+
 // A non-nil order means its transaction committed, even on a pharmacy error.
-// A rejected prescription releases a wallet reservation during order creation,
-// but a payment initiated later must be refunded through the original channels.
+// All outbound pharmacy and payment channel calls execute outside DB transactions.
 func (h *Handler) dispense(ctx context.Context, o *order, reject func(*wallet, *order, error) error) (*order, error) {
 	req := &pharmacy.DispenseDrugsReq{OrderNo: o.OrderNo, PrescriptionId: o.PrescriptionId}
 	if err := json.Unmarshal(o.items, &req.Items); err != nil {
@@ -285,11 +306,16 @@ func (h *Handler) dispense(ctx context.Context, o *order, reject func(*wallet, *
 	if dispErr == nil && code == "" {
 		dispErr = errno.ErrInternal
 	}
-	updated, err := h.finish(ctx, o, func(a *wallet, current *order) error {
+	// Perform any external channel refund BEFORE entering the short local commit transaction.
+	var refundErr error
+	if dispenseRejected(dispErr) && o.ChannelPaidCents > 0 {
+		refundErr = h.payments.Refund(ctx, payment.Request{OrderNo: o.OrderNo, Amount: o.ChannelPaidCents, Channel: o.Channel, Patient: o.patient})
+	}
+	updated, err := h.finish(ctx, o, paying, func(a *wallet, current *order) error {
 		switch {
 		case dispErr == nil:
 			current.Status, current.PickupCode = paid, code
-		case dispenseRejected(dispErr):
+		case dispenseRejected(dispErr) && refundErr == nil:
 			return reject(a, current, dispErr)
 		default:
 			current.Status = pending
@@ -299,79 +325,116 @@ func (h *Handler) dispense(ctx context.Context, o *order, reject func(*wallet, *
 	if err != nil {
 		return nil, err
 	}
+	if refundErr != nil {
+		return updated, refundErr
+	}
 	return updated, dispErr
-}
-
-func (h *Handler) refund(ctx context.Context, a *wallet, o *order, reason string) error {
-	if o.ChannelPaidCents > 0 {
-		if err := h.payments.Refund(ctx, payment.Request{OrderNo: o.OrderNo, Amount: o.ChannelPaidCents, Channel: o.Channel, Patient: o.patient}); err != nil {
-			return err
-		}
-	}
-	if err := a.change(o.BalancePaidCents, "ORDER_REFUND", "", o.OrderNo, o.ChannelTradeNo, reason); err != nil {
-		return err
-	}
-	o.Status, o.PickupCode = refunded, ""
-	return o.save(a)
 }
 
 func (h *Handler) PickupOrder(ctx context.Context, r *billing.PickupOrderReq) (*billing.OrderResp, error) {
 	if r == nil {
 		return orderError(errno.ErrInvalidParam)
 	}
+	o, err := h.loadOrder(ctx, r.PatientId, r.OrderNo)
+	if err != nil {
+		return orderError(err)
+	}
+	if o.Status == picked {
+		return h.orderResult(ctx, o, nil)
+	}
+	if o.Status != paid || r.PickupCode == "" || r.PickupCode != o.PickupCode {
+		return orderError(errno.ErrInvalidParam)
+	}
+	// Call pharmacy outside any DB transaction; pharmacy serializes pickup vs cancel atomically.
+	if err := h.pharmacy.Pickup(ctx, o.OrderNo, r.PickupCode); err != nil {
+		return orderError(err)
+	}
 	changed := false
-	o, err := h.withOrder(ctx, r.PatientId, r.OrderNo, func(a *wallet, o *order) error {
-		if o.Status == picked {
+	updated, err := h.withOrder(ctx, r.PatientId, r.OrderNo, func(a *wallet, current *order) error {
+		if current.Status == picked {
 			return nil
 		}
-		if o.Status != paid || r.PickupCode == "" || r.PickupCode != o.PickupCode {
+		if current.Status != paid {
 			return errno.ErrInvalidParam
 		}
-		if err := h.pharmacy.Pickup(ctx, o.OrderNo, r.PickupCode); err != nil {
-			return err
-		}
 		changed = true
-		o.Status = picked
-		return o.save(a)
+		current.Status = picked
+		return current.save(a)
 	})
 	if err != nil {
 		return orderError(err)
 	}
 	if changed {
-		h.publish(ctx, o)
+		h.publish(ctx, updated)
 	}
-	return h.orderResult(ctx, o, nil)
+	return h.orderResult(ctx, updated, nil)
 }
 
 func (h *Handler) RefundOrder(ctx context.Context, r *billing.RefundOrderReq) (*billing.OrderResp, error) {
 	if r == nil || len([]rune(r.Reason)) > 255 {
 		return orderError(errno.ErrInvalidParam)
 	}
-	changed := false
-	var reject error
+	acquired := false
 	o, err := h.withOrder(ctx, r.PatientId, r.OrderNo, func(a *wallet, o *order) error {
-		if o.Status == refunded {
+		switch o.Status {
+		case refunded:
 			return nil
-		}
-		if o.Status != paid {
+		case refunding:
+			if now()-o.updated <= leaseMS {
+				return errno.ErrSessionBusy
+			}
+		case paid:
+		default:
 			return errno.ErrInvalidParam
 		}
-		err := h.pharmacy.Cancel(ctx, o.OrderNo)
-		if errors.Is(err, errno.ErrInvalidParam) {
-			changed, reject, o.Status = true, err, picked
-			return o.save(a)
-		}
-		if err != nil {
-			return err
-		}
-		changed = true
-		return h.refund(ctx, a, o, r.Reason)
+		acquired = true
+		o.Status = refunding
+		return o.save(a)
 	})
 	if err != nil {
 		return orderError(err)
 	}
-	if changed {
-		h.publish(ctx, o)
+	if !acquired {
+		return h.orderResult(ctx, o, nil)
 	}
-	return h.orderResult(ctx, o, reject)
+	work, cancel := settlementContext(ctx)
+	defer cancel()
+
+	// All outbound RPC/HTTP calls happen outside DB transactions while fenced by the REFUNDING lease.
+	cancelErr := h.pharmacy.Cancel(work, o.OrderNo)
+	if errors.Is(cancelErr, errno.ErrInvalidParam) {
+		updated, err := h.finish(work, o, refunding, func(a *wallet, current *order) error {
+			current.Status = picked
+			return current.save(a)
+		})
+		if err != nil {
+			return orderError(err)
+		}
+		h.publish(work, updated)
+		return h.orderResult(work, updated, cancelErr)
+	}
+	if cancelErr != nil {
+		_, _ = h.finish(work, o, refunding, func(a *wallet, current *order) error {
+			current.Status = paid
+			return current.save(a)
+		})
+		return orderError(cancelErr)
+	}
+	if o.ChannelPaidCents > 0 {
+		if refundErr := h.payments.Refund(work, payment.Request{OrderNo: o.OrderNo, Amount: o.ChannelPaidCents, Channel: o.Channel, Patient: o.patient}); refundErr != nil {
+			_, _ = h.finish(work, o, refunding, func(a *wallet, current *order) error {
+				current.Status = paid
+				return current.save(a)
+			})
+			return orderError(refundErr)
+		}
+	}
+	updated, err := h.finish(work, o, refunding, func(a *wallet, current *order) error {
+		return applyLocalRefund(a, current, r.Reason)
+	})
+	if err != nil {
+		return orderError(err)
+	}
+	h.publish(work, updated)
+	return h.orderResult(work, updated, nil)
 }

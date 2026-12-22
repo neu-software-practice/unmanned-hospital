@@ -41,6 +41,7 @@ func main() {
 		log.Fatal(err)
 	}
 	srv := recordservice.NewServer(h, bootstrap.RPCServerOptions(ln)...)
+	bootstrap.RegisterMetrics(consultevents.Metrics)
 	bootstrap.Probes(ctx, cfg.OpsAddr, []string{addr}, db.PingContext)
 	if err := bootstrap.RunRPCServer(ctx, srv); err != nil {
 		log.Fatal(err)

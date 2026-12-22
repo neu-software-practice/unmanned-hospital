@@ -22,6 +22,7 @@
    - 患者端（`/patient`）与医生工作台（`/doctor`）使用**两套独立登录接口与独立 JWT 角色声明**（`role="PATIENT"` vs `role="DOCTOR"`）；网关纯内存 HMAC 验签后通过 Kitex `TTHeader` `metainfo` 透传 `traceparent`、`x-request-id`、`x-patient-id` / `x-doctor-id` 及超时 Deadline，并强制覆盖下游 RPC 请求体中的身份 ID。
 4. **幂等性要求**：所有**写类 RPC** 与 **Kafka 消费**必须天然幂等（见下表幂等键），重复调用不得产生重复扣款、重复充值、重复扣/退库存或重复落库。
 5. **严禁跨库直连**：任何服务禁止连接其他服务的 MySQL 数据库；跨业务数据获取一律走本规范定义的 RPC 或 Kafka 事件。
+6. **严禁事务内发起网络调用（保持短事务）**：任何服务在持有 MySQL 事务期间禁止发起 Kitex RPC、HTTP、Redis、Kafka 等网络 I/O（由 `test/short_tx_test.go` 自动校验）；Kafka 消费遇到不可恢复消息或超过重试上限时统一投递至死信主题 `consult.events.dlq` 并触发指标/日志报警，严禁毒丸消息永久阻塞分区。
 
 ---
 

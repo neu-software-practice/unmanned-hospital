@@ -47,6 +47,7 @@ deploy/.env.local:
 up: deploy/.env.local
 	$(COMPOSE) up -d --wait mysql redis kafka prometheus jaeger
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events --partitions 3 --replication-factor 1
+	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events.dlq --partitions 3 --replication-factor 1
 	$(MAKE) migrate
 	$(MAKE) seed
 	$(COMPOSE) up -d --force-recreate --wait gateway consult pharmacy billing record pay-mock

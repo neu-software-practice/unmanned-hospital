@@ -14,7 +14,7 @@ import (
 
 func (h *Handler) HandleConsultEvent(ctx context.Context, e contract.ConsultEventEnvelope) error {
 	if !valid(e.EventID, 64) || !valid(e.PatientID, 64) || !valid(e.SessionID, 64) || e.OccurredAtMs <= 0 {
-		return errors.New("invalid consult envelope")
+		return fmt.Errorf("invalid consult envelope: %w", contract.ErrNonRetryable)
 	}
 	tx, err := h.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -74,14 +74,14 @@ func (a archive) session(state string) error {
 		return err
 	}
 	if owner != a.PatientID {
-		return errors.New("session patient mismatch")
+		return fmt.Errorf("session patient mismatch: %w", contract.ErrNonRetryable)
 	}
 	return nil
 }
 
 func (a archive) apply() error {
 	if !json.Valid(a.Payload) {
-		return errors.New("invalid payload JSON")
+		return fmt.Errorf("invalid payload JSON: %w", contract.ErrNonRetryable)
 	}
 	switch a.EventType {
 	case contract.EventSessionTurn:
@@ -118,7 +118,7 @@ func (a archive) apply() error {
 			return err
 		}
 		if snap.PatientID != "" && snap.PatientID != a.PatientID || snap.SessionID != "" && snap.SessionID != a.SessionID {
-			return errors.New("snapshot identity mismatch")
+			return fmt.Errorf("snapshot identity mismatch: %w", contract.ErrNonRetryable)
 		}
 		if err := a.session("S_WAIT_EXAM"); err != nil {
 			return err

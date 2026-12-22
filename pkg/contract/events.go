@@ -1,6 +1,27 @@
 package contract
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"errors"
+)
+
+// ErrNonRetryable marks permanent consumer validation errors that should go
+// straight to the dead-letter queue instead of retrying.
+var ErrNonRetryable = errors.New("non-retryable consult event")
+
+// DeadLetterEnvelope wraps a failed Kafka record routed to ConsultDLQTopic.
+type DeadLetterEnvelope struct {
+	SourceTopic string `json:"source_topic"`
+	Partition   int32  `json:"partition"`
+	Offset      int64  `json:"offset"`
+	Group       string `json:"consumer_group"`
+	EventID     string `json:"event_id,omitempty"`
+	EventType   string `json:"event_type,omitempty"`
+	Error       string `json:"error"`
+	Attempts    int    `json:"attempts"`
+	RawValue    string `json:"raw_value"`
+	FailedAtMs  int64  `json:"failed_at_ms"`
+}
 
 type ConsultEventEnvelope struct {
 	EventID      string          `json:"event_id"`
@@ -97,6 +118,7 @@ type OrderStatusChangedPayload struct {
 
 const (
 	ConsultTopic            = "consult.events"
+	ConsultDLQTopic         = "consult.events.dlq"
 	EventSessionTurn        = "SESSION_TURN"
 	EventExamUploaded       = "EXAM_UPLOADED"
 	EventExamAdvised        = "EXAM_ADVISED"

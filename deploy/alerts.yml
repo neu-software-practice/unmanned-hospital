@@ -1,0 +1,11 @@
+groups:
+  - name: hospital-kafka
+    rules:
+      - alert: KafkaConsultEventsDLQ
+        expr: increase(hospital_kafka_dlq_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Kafka consult.events 发生死信投递 (consult.events.dlq)"
+          description: "服务 {{ $labels.instance }} 在过去 5 分钟内向 consult.events.dlq 投递了 {{ $value }} 条死信消息，请检查 record 日志中的 ALERT [KAFKA_DLQ] 并排查异常事件。"
