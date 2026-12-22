@@ -1,7 +1,7 @@
 # 业务模块 6：病例助手（`caseassistant`）
 
 > 状态：边界已确认，功能接口待需求设计后写入 OpenAPI。  
-> 负责人开发分支：`feature/病例助手模块`。  
+> 负责人开发分支：`feature/case-assistant-module`。  
 > 必读：[后端开发与接口书写规范](../standards/backend-development.md)、[跨业务接口规范](../cross-service-interface-spec.md)、[OpenAPI](../api/openapi.yaml)。
 
 ## 1. 模块定位

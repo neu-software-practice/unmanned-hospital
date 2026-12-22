@@ -186,7 +186,7 @@ Go 改动至少覆盖：
 ## 10. 分支、提交与评审
 
 - 源码、SQL、IDL 和 Markdown 统一使用 UTF-8 无 BOM、LF 换行；不要用编辑器批量改成 CRLF，根目录 `.gitattributes` 负责统一。
-- 从最新 `main` 创建短期分支；病例助手分支为 `feature/病例助手模块`。
+- 从最新 `main` 创建短期分支；病例助手分支为 `feature/case-assistant-module`。
 - 提交格式：
 
 ```text
