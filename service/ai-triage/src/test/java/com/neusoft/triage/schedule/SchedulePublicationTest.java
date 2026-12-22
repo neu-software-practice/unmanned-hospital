@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 import com.neusoft.triage.ApiException;
+import com.neusoft.triage.agent.SchedulePlanningAgent;
 import com.neusoft.triage.agent.ScheduleRuleInterpreter;
 import com.neusoft.triage.agent.ScheduleRuleInterpreter.Doctor;
 import com.neusoft.triage.booking.BookingService;
@@ -41,6 +42,7 @@ class SchedulePublicationTest {
     @Autowired private BookingService booking;
     @Autowired private JdbcTemplate database;
     @MockitoBean private ScheduleRuleInterpreter interpreter;
+    @MockitoBean private SchedulePlanningAgent planner;
 
     @BeforeEach
     void prepareDatabase() throws Exception {
@@ -54,7 +56,8 @@ class SchedulePublicationTest {
                 }
             }
         }
-        for (String table : List.of("ai_triage_booking_requests", "ai_triage_appointments", "ai_triage_slots", "ai_triage_weekly_schedules")) {
+        for (String table : List.of("ai_triage_booking_requests", "ai_triage_appointments", "ai_triage_slots",
+                "ai_triage_weekly_schedule_revisions", "ai_triage_weekly_schedules")) {
             database.update("DELETE FROM " + table);
         }
     }
@@ -104,6 +107,13 @@ class SchedulePublicationTest {
 
     private void mockInterpretation(String text, ScheduleRules rules) {
         when(interpreter.interpret(MONDAY, DOCTORS, text)).thenReturn(new ScheduleRuleInterpreter.Interpretation(rules, List.of()));
+        when(planner.plan(org.mockito.ArgumentMatchers.eq(MONDAY), org.mockito.ArgumentMatchers.eq(DEPARTMENT),
+                org.mockito.ArgumentMatchers.eq(List.of(DOCTOR_ID)), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> {
+                    var planRules = invocation.<ScheduleRules>getArgument(3);
+                    var result = ScheduleSolver.solve(MONDAY, List.of(DOCTOR_ID), planRules);
+                    return new SchedulePlanningAgent.Plan(result.slots(), result.issues(), "test plan");
+                });
     }
 
     private ScheduleService.Reply generate(String text, Integer revision) {

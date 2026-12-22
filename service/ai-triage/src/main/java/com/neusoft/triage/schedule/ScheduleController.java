@@ -3,6 +3,7 @@ package com.neusoft.triage.schedule;
 import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,6 +28,28 @@ class ScheduleController {
         return schedules.query(weekStart, department);
     }
 
+    @GetMapping("/revisions")
+    ScheduleService.RevisionOverview revisions(
+            @RequestParam("week_start") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate weekStart,
+            @RequestParam String department) {
+        return schedules.revisions(weekStart, department);
+    }
+
+    @GetMapping("/revisions/{revision}")
+    ScheduleService.Schedule revision(
+            @RequestParam("week_start") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate weekStart,
+            @RequestParam String department, @PathVariable int revision) {
+        return schedules.revision(weekStart, department, revision);
+    }
+
+    @GetMapping("/diff")
+    ScheduleService.RevisionDiff diff(
+            @RequestParam("week_start") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate weekStart,
+            @RequestParam String department, @RequestParam("from_revision") int fromRevision,
+            @RequestParam("to_revision") int toRevision) {
+        return schedules.diff(weekStart, department, fromRevision, toRevision);
+    }
+
     @PostMapping("/draft")
     ScheduleService.Reply generate(@RequestHeader(ADMIN_ID) String adminId, @RequestBody ScheduleService.Generate request) {
         return schedules.generate(adminId, request);
@@ -35,6 +58,12 @@ class ScheduleController {
     @PutMapping("/draft")
     ScheduleService.Reply edit(@RequestHeader(ADMIN_ID) String adminId, @RequestBody ScheduleService.Edit request) {
         return schedules.edit(adminId, request);
+    }
+
+    @PostMapping("/restore")
+    ScheduleService.Reply restore(@RequestHeader(ADMIN_ID) String adminId,
+                                  @RequestBody ScheduleService.Restore request) {
+        return schedules.restore(adminId, request);
     }
 
     @PostMapping("/publish")

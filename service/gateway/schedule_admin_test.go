@@ -68,8 +68,10 @@ func TestScheduleAdminCredentialsAndRoles(t *testing.T) {
 		forbidden = append(forbidden, signed)
 	}
 	for _, credential := range forbidden {
-		if r := send(h, "GET", "/v1/admin/doctors", credential, ""); r.Code != 401 {
-			t.Fatal(r.Code, r.Body.String())
+		for _, path := range []string{"/v1/admin/doctors", "/v1/admin/schedules/revisions?week_start=2026-12-21&department=%E5%85%A8%E7%A7%91"} {
+			if r := send(h, "GET", path, credential, ""); r.Code != 401 {
+				t.Fatal(r.Code, r.Body.String())
+			}
 		}
 	}
 	if r := send(h, "GET", "/v1/admin/doctors", token, ""); r.Code != 200 {
@@ -115,7 +117,8 @@ func TestScheduleDraftUsesDirectoryAndTrustedIdentity(t *testing.T) {
 			t.Error(err)
 		} else if draft.WeekStart != "2026-12-21" || draft.Department != "全科" || draft.RuleText != "每场号源10" ||
 			draft.Revision == nil || *draft.Revision != 1 || !slices.Equal(draft.CandidateDoctorIDs, []string{"D2", "D1"}) ||
-			!slices.Equal(draft.Doctors, []scheduleDoctor{{DoctorID: "D2", Name: "宋允"}, {DoctorID: "D1", Name: "顾宁"}}) {
+			!slices.Equal(draft.Doctors, []scheduleDoctor{{DoctorID: "D2", Name: "宋允"}, {DoctorID: "D1", Name: "顾宁"}}) ||
+			!slices.Equal(draft.LockedAssignments, []scheduleAssignment{{DoctorID: "D1", Date: "2026-12-21", TimeSlot: "AM", Capacity: 8}}) {
 			t.Errorf("unexpected canonical draft: %+v", draft)
 		}
 		_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{"schedule":null,"issues":["conflict"]}}`)
@@ -140,7 +143,19 @@ func TestScheduleDraftUsesDirectoryAndTrustedIdentity(t *testing.T) {
 			t.Fatal(r.Code, r.Body.String())
 		}
 	}
-	body := `{"week_start":"2026-12-21","department":"全科","candidate_doctor_ids":["D2","D1"],"rule_text":"每场号源10","revision":1,"doctors":[{"doctor_id":"D3","name":"伪造"}]}`
+	for _, locked := range []string{
+		`[{"doctor_id":"D3","date":"2026-12-21","time_slot":"AM","capacity":8}]`,
+		`[{"doctor_id":"D1","date":"2026-12-28","time_slot":"AM","capacity":8}]`,
+		`[{"doctor_id":"D1","date":"2026-12-21","time_slot":"NOON","capacity":8}]`,
+		`[{"doctor_id":"D1","date":"2026-12-21","time_slot":"AM","capacity":0}]`,
+		`[{"doctor_id":"D1","date":"2026-12-21","time_slot":"AM","capacity":8,"extra":true}]`,
+	} {
+		body := `{"week_start":"2026-12-21","department":"全科","candidate_doctor_ids":["D2","D1"],"rule_text":"每场号源10","locked_assignments":` + locked + `}`
+		if r := send(h, "POST", path, token, body); r.Code != 400 || upstreamCalls.Load() != 0 {
+			t.Fatal(r.Code, r.Body.String())
+		}
+	}
+	body := `{"week_start":"2026-12-21","department":"全科","candidate_doctor_ids":["D2","D1"],"rule_text":"每场号源10","revision":1,"locked_assignments":[{"doctor_id":"D1","date":"2026-12-21","time_slot":"AM","capacity":8}]}`
 	r := ut.PerformRequest(h.Engine, "POST", path, &ut.Body{Body: strings.NewReader(body), Len: len(body)},
 		ut.Header{Key: "Authorization", Value: "Bearer " + token},
 		ut.Header{Key: "X-Schedule-Admin-ID", Value: "external-value"},
@@ -148,6 +163,10 @@ func TestScheduleDraftUsesDirectoryAndTrustedIdentity(t *testing.T) {
 		ut.Header{Key: "X-Doctor-ID", Value: "D3"},
 		ut.Header{Key: "X-Request-ID", Value: "schedule-test"})
 	if r.Code != 200 || upstreamCalls.Load() != 1 || !strings.Contains(r.Body.String(), `"issues":["conflict"]`) {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	spoofed := `{"week_start":"2026-12-21","department":"全科","candidate_doctor_ids":["D2","D1"],"rule_text":"每场号源10","doctors":[{"doctor_id":"D3","name":"伪造"}]}`
+	if r := send(h, "POST", path, token, spoofed); r.Code != 400 || upstreamCalls.Load() != 1 {
 		t.Fatal(r.Code, r.Body.String())
 	}
 }
@@ -159,10 +178,24 @@ func TestScheduleAdminModelLimitOnlyAppliesToDraftGeneration(t *testing.T) {
 			if r.URL.Query().Get("week_start") != "2026-12-21" {
 				t.Error("missing week query")
 			}
-		case "PUT /v1/admin/schedules/draft", "POST /v1/admin/schedules/publish":
+		case "GET /v1/admin/schedules/revisions", "GET /v1/admin/schedules/revisions/2", "GET /v1/admin/schedules/diff":
+			if r.URL.Query().Get("week_start") != "2026-12-21" || r.URL.Query().Get("department") != "全科" {
+				t.Error("missing schedule history query")
+			}
+		case "PUT /v1/admin/schedules/draft":
+			body, err := io.ReadAll(r.Body)
+			if err != nil || string(body) != `{"week_start":"2026-12-21","department":"全科","revision":3,"slots":[{"doctor_id":"DOC_001","date":"2026-12-21","time_slot":"AM","capacity":8}]}` {
+				t.Error("draft edit body did not reach upstream")
+			}
+		case "POST /v1/admin/schedules/publish":
 			body, err := io.ReadAll(r.Body)
 			if err != nil || string(body) != `{"revision":3}` {
 				t.Error("request body did not reach upstream")
+			}
+		case "POST /v1/admin/schedules/restore":
+			body, err := io.ReadAll(r.Body)
+			if err != nil || string(body) != `{"week_start":"2026-12-21","department":"全科","source_revision":2,"revision":3}` {
+				t.Error("restore body did not reach upstream")
 			}
 		default:
 			t.Error("unexpected upstream route: " + r.Method + " " + r.URL.Path)
@@ -183,11 +216,76 @@ func TestScheduleAdminModelLimitOnlyAppliesToDraftGeneration(t *testing.T) {
 	}
 	for _, request := range []struct{ method, path, body string }{
 		{"GET", "/v1/admin/schedules?week_start=2026-12-21", ""},
-		{"PUT", "/v1/admin/schedules/draft", `{"revision":3}`},
+		{"GET", "/v1/admin/schedules/revisions?week_start=2026-12-21&department=%E5%85%A8%E7%A7%91", ""},
+		{"GET", "/v1/admin/schedules/revisions/2?week_start=2026-12-21&department=%E5%85%A8%E7%A7%91", ""},
+		{"GET", "/v1/admin/schedules/diff?week_start=2026-12-21&department=%E5%85%A8%E7%A7%91&from_revision=1&to_revision=2", ""},
+		{"PUT", "/v1/admin/schedules/draft", `{"week_start":"2026-12-21","department":"全科","revision":3,"slots":[{"doctor_id":"DOC_001","date":"2026-12-21","time_slot":"AM","capacity":8}]}`},
+		{"POST", "/v1/admin/schedules/restore", `{"week_start":"2026-12-21","department":"全科","source_revision":2,"revision":3}`},
 		{"POST", "/v1/admin/schedules/publish", `{"revision":3}`},
 	} {
 		if r := send(h, request.method, request.path, token, request.body); r.Code != 200 {
 			t.Fatal(r.Code, r.Body.String())
 		}
+	}
+}
+
+func TestScheduleRestoreStrictlyValidatesInput(t *testing.T) {
+	var upstreamCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls.Add(1)
+		if r.Method != "POST" || r.URL.Path != "/v1/admin/schedules/restore" || r.Header.Get("X-Schedule-Admin-ID") != "scheduler" {
+			t.Error("unexpected restore route or identity")
+		}
+		_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{"schedule":null,"issues":[]}}`)
+	}))
+	defer upstream.Close()
+	g, h, _ := setupWithConfig(t, testScheduleConfig(t, upstream.URL))
+	token, err := g.sign(roleScheduleAdmin, "scheduler")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{
+		`{}`,
+		`{"week_start":"2026-12-22","department":"全科","source_revision":1,"revision":2}`,
+		`{"week_start":"2026-12-21","department":"全科","source_revision":0,"revision":2}`,
+		`{"week_start":"2026-12-21","department":"全科","source_revision":1,"revision":2,"extra":true}`,
+	} {
+		if r := send(h, "POST", "/v1/admin/schedules/restore", token, body); r.Code != 400 || upstreamCalls.Load() != 0 {
+			t.Fatal(r.Code, r.Body.String())
+		}
+	}
+	valid := `{"week_start":"2026-12-21","department":"全科","source_revision":1,"revision":2}`
+	if r := send(h, "POST", "/v1/admin/schedules/restore", token, valid); r.Code != 200 || upstreamCalls.Load() != 1 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+}
+
+func TestScheduleDraftEditRequiresLockedAssignmentsToMatchSlots(t *testing.T) {
+	var upstreamCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls.Add(1)
+		if r.Method != "PUT" || r.URL.Path != "/v1/admin/schedules/draft" || r.Header.Get("X-Schedule-Admin-ID") != "scheduler" {
+			t.Error("unexpected draft edit route or identity")
+		}
+		_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{"schedule":null,"issues":[]}}`)
+	}))
+	defer upstream.Close()
+	g, h, _ := setupWithConfig(t, testScheduleConfig(t, upstream.URL))
+	token, err := g.sign(roleScheduleAdmin, "scheduler")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{
+		`{"week_start":"2026-12-21","department":"全科","revision":1,"slots":[{"doctor_id":"DOC_001","date":"2026-12-21","time_slot":"AM","capacity":8}],"locked_assignments":[{"doctor_id":"DOC_001","date":"2026-12-22","time_slot":"AM","capacity":8}]}`,
+		`{"week_start":"2026-12-21","department":"全科","revision":1,"slots":[{"doctor_id":"DOC_001","date":"2026-12-21","time_slot":"AM","capacity":8}],"locked_assignments":[{"doctor_id":"DOC_001","date":"2026-12-21","time_slot":"AM","capacity":8,"unknown":true}]}`,
+		`{"week_start":"2026-12-21","department":"全科","revision":1,"slots":[{"doctor_id":"DOC_001","date":"2026-12-21","time_slot":"AM","capacity":8,"unknown":true}]}`,
+	} {
+		if r := send(h, "PUT", "/v1/admin/schedules/draft", token, body); r.Code != 400 || upstreamCalls.Load() != 0 {
+			t.Fatal(r.Code, r.Body.String())
+		}
+	}
+	valid := `{"week_start":"2026-12-21","department":"全科","revision":1,"slots":[{"doctor_id":"DOC_001","date":"2026-12-21","time_slot":"AM","capacity":8}],"locked_assignments":[{"doctor_id":"DOC_001","date":"2026-12-21","time_slot":"AM","capacity":8}]}`
+	if r := send(h, "PUT", "/v1/admin/schedules/draft", token, valid); r.Code != 200 || upstreamCalls.Load() != 1 {
+		t.Fatal(r.Code, r.Body.String())
 	}
 }

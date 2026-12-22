@@ -516,7 +516,7 @@ paths:
   /v1/admin/schedules/draft:
     post:
       summary: "从自然语言规则生成排班草稿"
-      description: "从本周或未来 60 天的完整周中选一周。网关按科室核对候选医生。首次生成省略 revision。重新生成草稿传当前 revision。规则有歧义或无解时返回 schedule 为 null 和 issues，保留原草稿。"
+      description: "从本周或未来 60 天的完整周中选一周。网关按科室核对候选医生。首次生成省略 revision。重新生成草稿传当前 revision。locked_assignments 中的班次必须原样保留。规则有歧义或无解时返回 schedule 为 null 和 issues，保留原草稿。"
       operationId: "generateWeeklyScheduleDraft"
       tags: ["weekly-scheduling"]
       security: [{"ScheduleAdmin": []}]
@@ -531,6 +531,53 @@ paths:
       security: [{"ScheduleAdmin": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WeeklyScheduleEdit"}}}}
+      responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/revisions:
+    get:
+      summary: "查询科室周排班的草稿修订历史"
+      operationId: "listWeeklyScheduleRevisions"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters:
+        - {"name": "week_start", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleWeekStart"}}
+        - {"name": "department", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleDepartment"}}
+      responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleRevisionListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/revisions/{revision}:
+    get:
+      summary: "读取某个历史排班版本"
+      operationId: "getWeeklyScheduleRevision"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters:
+        - {"name": "revision", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleRevision"}}
+        - {"name": "week_start", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleWeekStart"}}
+        - {"name": "department", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleDepartment"}}
+      responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleSnapshotResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/diff:
+    get:
+      summary: "比较两个排班版本"
+      operationId: "diffWeeklyScheduleRevisions"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters:
+        - {"name": "week_start", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleWeekStart"}}
+        - {"name": "department", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleDepartment"}}
+        - {"name": "from_revision", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleRevision"}}
+        - {"name": "to_revision", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleRevision"}}
+      responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleDiffResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/restore:
+    post:
+      summary: "从历史版本恢复为新排班草稿"
+      description: "source_revision 的内容复制为一个新的 revision。revision 必须是当前草稿版本。不会回退或覆盖历史版本，也不会发布。"
+      operationId: "restoreWeeklyScheduleRevision"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/WeeklyScheduleRestore"}
       responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/admin/schedules/publish:
     post:
@@ -617,6 +664,39 @@ components:
     ScheduleAdminLoginResp: {"description": "排班管理员登录成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ScheduleAdminLogin"}}, "required": ["data"]}]}}}}
     WeeklyScheduleQueryResp: {"description": "按周获取排班总表或单科室排班", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"oneOf": [{"$ref": "#/components/schemas/WeeklyScheduleOverview"}, {"$ref": "#/components/schemas/WeeklyScheduleReply"}]}}, "required": ["data"]}]}}}}
     WeeklyScheduleReplyResp: {"description": "成功或需调整规则和草稿", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/WeeklyScheduleReply"}}, "required": ["data"]}]}}}}
+    WeeklyScheduleRevisionListResp:
+      description: "历史版本摘要列表"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref": "#/components/schemas/Success"}
+              - type: object
+                properties:
+                  data: {"$ref": "#/components/schemas/WeeklyScheduleRevisionList"}
+                required: ["data"]
+    WeeklyScheduleSnapshotResp:
+      description: "指定版本的完整排班快照"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref": "#/components/schemas/Success"}
+              - type: object
+                properties:
+                  data: {"$ref": "#/components/schemas/WeeklySchedule"}
+                required: ["data"]
+    WeeklyScheduleDiffResp:
+      description: "两个版本的班次差异"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref": "#/components/schemas/Success"}
+              - type: object
+                properties:
+                  data: {"$ref": "#/components/schemas/WeeklyScheduleDiff"}
+                required: ["data"]
   schemas:
     ScheduleAdminCredentials:
       type: object
@@ -648,6 +728,7 @@ components:
         time_slot: {"type": "string", "enum": ["AM", "PM"]}
         capacity: {"type": "integer", "format": "int32", "minimum": 1, "maximum": 10000}
       required: ["doctor_id", "date", "time_slot", "capacity"]
+      additionalProperties: false
     WeeklyScheduleRevision:
       type: object
       properties:
@@ -663,13 +744,16 @@ components:
         candidate_doctor_ids: {"type": "array", "minItems": 1, "maxItems": 40, "uniqueItems": true, "items": {"$ref": "#/components/schemas/ScheduleDoctorId"}}
         rule_text: {"type": "string", "minLength": 1, "maxLength": 2000}
         revision: {"oneOf": [{"$ref": "#/components/schemas/ScheduleRevision"}, {"type": "null"}], "description": "生成新草稿时省略，重新生成已有草稿时传当前版本"}
+        locked_assignments: {"type": "array", "maxItems": 560, "items": {"$ref": "#/components/schemas/ScheduleAssignment"}, "description": "管理员确认并要求求解器原样保留的班次"}
       required: ["week_start", "department", "candidate_doctor_ids", "rule_text"]
+      additionalProperties: false
     WeeklyScheduleEdit:
       allOf:
         - {"$ref": "#/components/schemas/WeeklyScheduleRevision"}
         - type: object
           properties:
             slots: {"type": "array", "minItems": 1, "maxItems": 560, "items": {"$ref": "#/components/schemas/ScheduleAssignment"}}
+            locked_assignments: {"type": "array", "maxItems": 560, "items": {"$ref": "#/components/schemas/ScheduleAssignment"}, "description": "保存后仍需锁定保留的班次，必须是 slots 的子集"}
           required: ["slots"]
     WeeklySchedule:
       allOf:
@@ -681,7 +765,45 @@ components:
             rule_text: {"type": "string"}
             doctors: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleDoctor"}}
             slots: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleAssignment"}}
-          required: ["status", "published_at_ms", "rule_text", "doctors", "slots"]
+            locked_assignments: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleAssignment"}}
+          required: ["status", "published_at_ms", "rule_text", "doctors", "slots", "locked_assignments"]
+    WeeklyScheduleRestore:
+      type: object
+      properties:
+        week_start: {"$ref": "#/components/schemas/ScheduleWeekStart"}
+        department: {"$ref": "#/components/schemas/ScheduleDepartment"}
+        source_revision: {"$ref": "#/components/schemas/ScheduleRevision"}
+        revision: {"$ref": "#/components/schemas/ScheduleRevision", "description": "当前草稿版本，用于并发检查"}
+      required: ["week_start", "department", "source_revision", "revision"]
+      additionalProperties: false
+    WeeklyScheduleRevisionSummary:
+      type: object
+      properties:
+        revision: {"$ref": "#/components/schemas/ScheduleRevision"}
+        status: {"type": "string", "enum": ["DRAFT", "PUBLISHED"]}
+        created_at_ms: {"type": "integer", "format": "int64"}
+        created_by: {"type": "string"}
+      required: ["revision", "status", "created_at_ms", "created_by"]
+    WeeklyScheduleRevisionList:
+      type: object
+      properties:
+        revisions: {"type": "array", "items": {"$ref": "#/components/schemas/WeeklyScheduleRevisionSummary"}}
+      required: ["revisions"]
+    WeeklyScheduleDiffChange:
+      type: object
+      properties:
+        before: {"$ref": "#/components/schemas/ScheduleAssignment"}
+        after: {"$ref": "#/components/schemas/ScheduleAssignment"}
+      required: ["before", "after"]
+    WeeklyScheduleDiff:
+      type: object
+      properties:
+        from_revision: {"$ref": "#/components/schemas/ScheduleRevision"}
+        to_revision: {"$ref": "#/components/schemas/ScheduleRevision"}
+        added: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleAssignment"}}
+        removed: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleAssignment"}}
+        changed: {"type": "array", "items": {"$ref": "#/components/schemas/WeeklyScheduleDiffChange"}}
+      required: ["from_revision", "to_revision", "added", "removed", "changed"]
     WeeklyScheduleOverview:
       type: object
       properties:
@@ -693,7 +815,8 @@ components:
       properties:
         schedule: {"oneOf": [{"$ref": "#/components/schemas/WeeklySchedule"}, {"type": "null"}]}
         issues: {"type": "array", "items": {"type": "string"}, "description": "需要人工调整的排班规则或班次。正常查询与成功写入时为空数组。"}
-      required: ["schedule", "issues"]
+        agent_summary: {"oneOf": [{"type": "string"}, {"type": "null"}], "description": "排班 Agent 对求解结果的说明。"}
+      required: ["schedule", "issues", "agent_summary"]
     TriageSlot:
       type: "object"
       properties:

@@ -2,6 +2,7 @@ package com.neusoft.triage.schedule;
 
 import com.neusoft.triage.schedule.ScheduleRules.Assignment;
 import com.neusoft.triage.schedule.ScheduleRules.Coverage;
+import com.neusoft.triage.schedule.ScheduleRules.Preference;
 import com.neusoft.triage.schedule.ScheduleRules.SlotRef;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -121,7 +122,7 @@ public final class ScheduleSolver {
             }
         }
         slots.sort(ASSIGNMENT_ORDER);
-        return new Result(List.copyOf(slots), List.of());
+        return new Result(optimize(slots, problem, present(rules.preferences())), List.of());
     }
 
     public static List<String> validate(LocalDate weekStart, List<String> doctorIds, ScheduleRules rules,
@@ -201,6 +202,21 @@ public final class ScheduleSolver {
             }
             if (rules.capacity() != null && !validCapacity(rules.capacity())) {
                 issues.add("每班号源容量必须在 1 至 10000 之间，当前为 " + rules.capacity());
+            }
+            var preferences = present(rules.preferences());
+            if (preferences.size() > 2) {
+                issues.add("首版最多支持 2 项排班偏好");
+            }
+            var preferenceTypes = new HashSet<String>();
+            for (Preference preference : preferences) {
+                if (preference == null || (!ScheduleRules.BALANCE_WORKLOAD.equals(preference.type())
+                        && !ScheduleRules.AVOID_CONSECUTIVE_DAYS.equals(preference.type()))) {
+                    issues.add("排班偏好类型无效：" + preference);
+                } else if (preference.weight() < 1 || preference.weight() > 10) {
+                    issues.add("排班偏好权重须在 1 至 10 之间：" + preference.type());
+                } else if (!preferenceTypes.add(preference.type())) {
+                    issues.add("排班偏好重复：" + preference.type());
+                }
             }
             if (present(rules.fixed()).isEmpty() && present(rules.coverage()).isEmpty()) {
                 issues.add("至少提供 1 条时段覆盖要求或固定班次");
@@ -296,6 +312,95 @@ public final class ScheduleSolver {
 
     private static Assignment assignment(SlotRef slot, int capacity) {
         return new Assignment(slot.doctorId(), slot.date(), slot.timeSlot(), capacity);
+    }
+
+    private static List<Assignment> optimize(List<Assignment> initial, Problem problem, List<Preference> preferences) {
+        if (preferences.isEmpty()) {
+            return List.copyOf(initial);
+        }
+        var assignments = new ArrayList<>(initial);
+        long currentScore = score(assignments, problem.doctors(), preferences);
+        for (int pass = 0; pass < 100; pass++) {
+            int bestIndex = -1;
+            Assignment bestAssignment = null;
+            long bestScore = currentScore;
+            for (int index = 0; index < assignments.size(); index++) {
+                Assignment current = assignments.get(index);
+                SlotRef currentSlot = new SlotRef(current.doctorId(), current.date(), current.timeSlot());
+                if (problem.fixed().contains(currentSlot)) {
+                    continue;
+                }
+                for (String doctorId : problem.doctors()) {
+                    if (doctorId.equals(current.doctorId())) {
+                        continue;
+                    }
+                    SlotRef replacementSlot = new SlotRef(doctorId, current.date(), current.timeSlot());
+                    if (problem.unavailable().contains(replacementSlot) || containsSlot(assignments, replacementSlot)) {
+                        continue;
+                    }
+                    var candidate = new ArrayList<>(assignments);
+                    candidate.set(index, new Assignment(doctorId, current.date(), current.timeSlot(), current.capacity()));
+                    if (load(candidate, doctorId) > problem.maxShifts()) {
+                        continue;
+                    }
+                    long candidateScore = score(candidate, problem.doctors(), preferences);
+                    if (candidateScore < bestScore) {
+                        bestIndex = index;
+                        bestAssignment = candidate.get(index);
+                        bestScore = candidateScore;
+                    }
+                }
+            }
+            if (bestIndex < 0) {
+                break;
+            }
+            assignments.set(bestIndex, bestAssignment);
+            currentScore = bestScore;
+        }
+        assignments.sort(ASSIGNMENT_ORDER);
+        return List.copyOf(assignments);
+    }
+
+    private static long score(List<Assignment> assignments, List<String> doctors, List<Preference> preferences) {
+        long score = 0;
+        for (Preference preference : preferences) {
+            if (ScheduleRules.BALANCE_WORKLOAD.equals(preference.type())) {
+                long workloadScore = 0;
+                for (String doctor : doctors) {
+                    int shifts = load(assignments, doctor);
+                    workloadScore += (long) shifts * shifts;
+                }
+                score += workloadScore * preference.weight();
+            } else if (ScheduleRules.AVOID_CONSECUTIVE_DAYS.equals(preference.type())) {
+                score += consecutiveDayPairs(assignments) * (long) preference.weight();
+            }
+        }
+        return score;
+    }
+
+    private static int consecutiveDayPairs(List<Assignment> assignments) {
+        var daysByDoctor = new HashMap<String, Set<LocalDate>>();
+        for (Assignment assignment : assignments) {
+            daysByDoctor.computeIfAbsent(assignment.doctorId(), ignored -> new HashSet<>()).add(assignment.date());
+        }
+        int pairs = 0;
+        for (Set<LocalDate> dates : daysByDoctor.values()) {
+            for (LocalDate date : dates) {
+                if (dates.contains(date.plusDays(1))) {
+                    pairs++;
+                }
+            }
+        }
+        return pairs;
+    }
+
+    private static int load(List<Assignment> assignments, String doctorId) {
+        return (int) assignments.stream().filter(assignment -> doctorId.equals(assignment.doctorId())).count();
+    }
+
+    private static boolean containsSlot(List<Assignment> assignments, SlotRef slot) {
+        return assignments.stream().anyMatch(assignment -> assignment.doctorId().equals(slot.doctorId())
+                && assignment.date().equals(slot.date()) && assignment.timeSlot().equals(slot.timeSlot()));
     }
 
     private static boolean validCapacity(int capacity) {

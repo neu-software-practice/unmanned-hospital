@@ -1,8 +1,10 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -16,8 +18,10 @@ import (
 )
 
 const maxScheduleDoctors = 40
+const maxScheduleAssignments = 14 * maxScheduleDoctors
 
 var scheduleAdminID = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+var scheduleDoctorID = regexp.MustCompile(`^DOC_[A-Za-z0-9_-]{1,60}$`)
 
 type scheduleAdminAuth struct {
 	username     string
@@ -49,7 +53,11 @@ func (g *Gateway) registerScheduleAdmin(h *server.Hertz) {
 	admin.GET("/doctors", route(g, 500*time.Millisecond, 1, nil, g.clients.Record.ListDoctors))
 	admin.GET("/schedules", g.triage.forward(2*time.Second))
 	admin.POST("/schedules/draft", jsonLimit, limitModelCalls(g.scheduleAdmin.modelCalls), g.prepareScheduleDraft, g.triage.forward(30*time.Second))
-	admin.PUT("/schedules/draft", jsonLimit, g.triage.forward(5*time.Second))
+	admin.PUT("/schedules/draft", jsonLimit, g.validateScheduleEdit, g.triage.forward(5*time.Second))
+	admin.GET("/schedules/revisions", g.triage.forward(2*time.Second))
+	admin.GET("/schedules/revisions/:revision", g.triage.forward(2*time.Second))
+	admin.GET("/schedules/diff", g.triage.forward(2*time.Second))
+	admin.POST("/schedules/restore", jsonLimit, g.validateScheduleRestore, g.triage.forward(5*time.Second))
 	admin.POST("/schedules/publish", jsonLimit, g.triage.forward(5*time.Second))
 }
 
@@ -99,18 +107,48 @@ type scheduleDraftInput struct {
 	CandidateDoctorIDs []string `json:"candidate_doctor_ids"`
 	RuleText           string   `json:"rule_text"`
 	Revision           *int32   `json:"revision,omitempty"`
+	LockedAssignments  []scheduleAssignment `json:"locked_assignments,omitempty"`
+}
+
+type scheduleAssignment struct {
+	DoctorID string `json:"doctor_id"`
+	Date     string `json:"date"`
+	TimeSlot string `json:"time_slot"`
+	Capacity int32  `json:"capacity"`
+}
+
+type scheduleRestoreInput struct {
+	WeekStart      string `json:"week_start"`
+	Department     string `json:"department"`
+	SourceRevision int32  `json:"source_revision"`
+	Revision       int32  `json:"revision"`
+}
+
+type scheduleDraftEditInput struct {
+	WeekStart         string               `json:"week_start"`
+	Department        string               `json:"department"`
+	Revision          int32                `json:"revision"`
+	Slots             []scheduleAssignment `json:"slots"`
+	LockedAssignments []scheduleAssignment `json:"locked_assignments,omitempty"`
 }
 
 func (g *Gateway) prepareScheduleDraft(ctx context.Context, c *app.RequestContext) {
 	var input scheduleDraftInput
-	if status := bindJSON(c, &input, "week_start", "department", "candidate_doctor_ids", "rule_text"); status.Code != 0 {
+	if status := bindScheduleJSON(c, &input, "week_start", "department", "candidate_doctor_ids", "rule_text"); status.Code != 0 {
 		c.Abort()
 		reply(c, status, nil)
 		return
 	}
-	if strings.TrimSpace(input.Department) == "" || len(input.CandidateDoctorIDs) == 0 || len(input.CandidateDoctorIDs) > maxScheduleDoctors {
+	if !validScheduleWeek(input.WeekStart) || strings.TrimSpace(input.Department) == "" || len(input.Department) > 100 ||
+		len(input.CandidateDoctorIDs) == 0 || len(input.CandidateDoctorIDs) > maxScheduleDoctors ||
+		strings.TrimSpace(input.RuleText) == "" || len(input.RuleText) > 2000 || (input.Revision != nil && *input.Revision < 1) {
 		c.Abort()
-		reply(c, errno.ErrInvalidParam.WithMsg("select a department and 1 to 40 candidate doctors"), nil)
+		reply(c, errno.ErrInvalidParam.WithMsg("provide a Monday week, department, valid rule, revision, and 1 to 40 candidate doctors"), nil)
+		return
+	}
+	if status := validateLockedAssignments(input); status.Code != 0 {
+		c.Abort()
+		reply(c, status, nil)
 		return
 	}
 	doctors, status := g.scheduleDoctors(ctx, input.Department, input.CandidateDoctorIDs)
@@ -130,6 +168,131 @@ func (g *Gateway) prepareScheduleDraft(ctx context.Context, c *app.RequestContex
 	}
 	c.Request.SetBodyRaw(canonical)
 	c.Next(ctx)
+}
+
+func (g *Gateway) validateScheduleRestore(ctx context.Context, c *app.RequestContext) {
+	var input scheduleRestoreInput
+	if status := bindScheduleJSON(c, &input, "week_start", "department", "source_revision", "revision"); status.Code != 0 {
+		c.Abort()
+		reply(c, status, nil)
+		return
+	}
+	if !validScheduleWeek(input.WeekStart) || strings.TrimSpace(input.Department) == "" || len(input.Department) > 100 ||
+		input.SourceRevision < 1 || input.Revision < 1 {
+		c.Abort()
+		reply(c, errno.ErrInvalidParam.WithMsg("provide a valid week, department, source revision, and current revision"), nil)
+		return
+	}
+	c.Next(ctx)
+}
+
+func (g *Gateway) validateScheduleEdit(ctx context.Context, c *app.RequestContext) {
+	var input scheduleDraftEditInput
+	if status := bindScheduleJSON(c, &input, "week_start", "department", "revision", "slots"); status.Code != 0 {
+		c.Abort()
+		reply(c, status, nil)
+		return
+	}
+	if !validScheduleWeek(input.WeekStart) || strings.TrimSpace(input.Department) == "" || len(input.Department) > 100 ||
+		input.Revision < 1 || len(input.Slots) == 0 || len(input.Slots) > maxScheduleAssignments ||
+		len(input.LockedAssignments) > maxScheduleAssignments {
+		c.Abort()
+		reply(c, errno.ErrInvalidParam.WithMsg("provide a valid week, department, revision, and schedule slots"), nil)
+		return
+	}
+	if status := validateScheduleAssignments(input.WeekStart, input.Slots); status.Code != 0 {
+		c.Abort()
+		reply(c, status, nil)
+		return
+	}
+	if status := validateScheduleAssignments(input.WeekStart, input.LockedAssignments); status.Code != 0 {
+		c.Abort()
+		reply(c, status, nil)
+		return
+	}
+	slots := make(map[scheduleAssignment]struct{}, len(input.Slots))
+	for _, slot := range input.Slots {
+		slots[slot] = struct{}{}
+	}
+	for _, locked := range input.LockedAssignments {
+		if _, ok := slots[locked]; !ok {
+			c.Abort()
+			reply(c, errno.ErrInvalidParam.WithMsg("locked assignments must be present unchanged in slots"), nil)
+			return
+		}
+	}
+	c.Next(ctx)
+}
+
+func bindScheduleJSON(c *app.RequestContext, req any, required ...string) errno.Errno {
+	body := bytes.TrimSpace(c.Request.Body())
+	if len(body) == 0 || body[0] != '{' || !requireJSONFields(body, required...) {
+		return errno.ErrInvalidParam
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(req) != nil {
+		return errno.ErrInvalidParam
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return errno.ErrInvalidParam
+	}
+	return errno.OK
+}
+
+func validScheduleWeek(value string) bool {
+	week, err := time.Parse("2006-01-02", value)
+	return err == nil && week.Weekday() == time.Monday
+}
+
+func validateLockedAssignments(input scheduleDraftInput) errno.Errno {
+	if len(input.LockedAssignments) > maxScheduleAssignments {
+		return errno.ErrInvalidParam.WithMsg("locked assignments exceed the weekly limit")
+	}
+	candidates := make(map[string]struct{}, len(input.CandidateDoctorIDs))
+	for _, id := range input.CandidateDoctorIDs {
+		if id == "" {
+			return errno.ErrInvalidParam.WithMsg("candidate doctor IDs must not be empty")
+		}
+		if _, exists := candidates[id]; exists {
+			return errno.ErrInvalidParam.WithMsg("candidate doctor IDs must be unique")
+		}
+		candidates[id] = struct{}{}
+	}
+	if status := validateScheduleAssignments(input.WeekStart, input.LockedAssignments); status.Code != 0 {
+		return status
+	}
+	for _, assignment := range input.LockedAssignments {
+		if _, ok := candidates[assignment.DoctorID]; !ok {
+			return errno.ErrInvalidParam.WithMsg("locked assignments must use candidate doctors")
+		}
+	}
+	return errno.OK
+}
+
+func validateScheduleAssignments(weekStart string, assignments []scheduleAssignment) errno.Errno {
+	week, err := time.Parse("2006-01-02", weekStart)
+	if err != nil || week.Weekday() != time.Monday {
+		return errno.ErrInvalidParam.WithMsg("schedule assignment week must start on Monday")
+	}
+	seen := make(map[string]struct{}, len(assignments))
+	for _, assignment := range assignments {
+		if !scheduleDoctorID.MatchString(assignment.DoctorID) || assignment.Capacity < 1 || assignment.Capacity > 10000 ||
+			(assignment.TimeSlot != "AM" && assignment.TimeSlot != "PM") {
+			return errno.ErrInvalidParam.WithMsg("schedule assignments need a doctor ID, AM or PM, and capacity from 1 to 10000")
+		}
+		date, parseErr := time.Parse("2006-01-02", assignment.Date)
+		if parseErr != nil || date.Before(week) || !date.Before(week.AddDate(0, 0, 7)) {
+			return errno.ErrInvalidParam.WithMsg("schedule assignment dates must fall within the selected week")
+		}
+		key := assignment.DoctorID + "\x00" + assignment.Date + "\x00" + assignment.TimeSlot
+		if _, exists := seen[key]; exists {
+			return errno.ErrInvalidParam.WithMsg("schedule assignments must not duplicate a doctor and time slot")
+		}
+		seen[key] = struct{}{}
+	}
+	return errno.OK
 }
 
 func (g *Gateway) scheduleDoctors(ctx context.Context, department string, candidateIDs []string) ([]scheduleDoctor, errno.Errno) {

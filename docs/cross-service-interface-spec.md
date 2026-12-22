@@ -65,8 +65,9 @@
 
 - 排班管理员是联合演示的业务角色。网关同时配置 `SCHEDULE_ADMIN_USERNAME` 和 `SCHEDULE_ADMIN_PASSWORD_HASH` 后开放登录及周排班入口，校验 BCrypt 哈希后签发 `SCHEDULE_ADMIN` JWT。排班业务通过 `:8080 /v1/admin/*` 接入，运维通过 `:8090 /admin/*` 接入。正式账号来源、角色及目录访问路径待联合架构评审。
 - 网关为排班请求验证角色和账号编号，并注入 `X-Schedule-Admin-ID`、内部服务凭据、请求编号和追踪上下文。医生目录由 `record.ListDoctors` 提供。网关根据科室核对候选医生编号及姓名，再把目录结果交给门诊服务。
-- `ai-triage` 保存每科室每周的版本化草稿和已发布周表，发布时在本地事务更新同一库中的可预约号源。患者查号及预约继续使用原门诊接口。排班服务使用统一 `doctor_id`，医生档案由 `record` 维护。
-- 排班查询超时 2 秒，草稿生成超时 30 秒，保存与发布超时 5 秒。网关直接转发排班操作且不重试。草稿保存和发布按 `revision` 检查并发修改，同版本重复发布返回已有结果。 [排班字段及演示](modules/weekly-scheduling.md) · [OpenAPI](api/openapi.yaml)
+- `ai-triage` 保存每科室每周的不可变草稿修订和已发布周表，发布时在本地事务更新同一库中的可预约号源。患者查号及预约继续使用原门诊接口。排班服务使用统一 `doctor_id`，医生档案由 `record` 维护。
+- 排班草稿生成可以提交 `locked_assignments`，网关验证锁定医生属于已选候选医生，且日期、半天和号源数处于契约范围。排班服务求解时必须保留这些班次。读取历史版本和差异不会修改排班。恢复历史版本必须传来源版本及当前 `revision`，恢复结果追加为新草稿版本，不回退历史编号，也不自动发布。
+- 排班查询、历史版本和差异读取超时 2 秒，草稿生成超时 30 秒，保存、恢复与发布超时 5 秒。网关直接转发排班操作且不重试。草稿保存、恢复和发布按 `revision` 检查并发修改，同版本重复发布返回已有结果。 [排班字段及演示](modules/weekly-scheduling.md) · [OpenAPI](api/openapi.yaml)
 
 ---
 
@@ -904,6 +905,9 @@ type EventPublisher interface {
 | **排班管理员** | `GET /v1/admin/doctors` | 统一医生目录 | `record.ListDoctors` |
 | **排班管理员** | `GET /v1/admin/schedules` | `week_start`，可选 `department` | `ai-triage` 查询周总表或科室周表 |
 | **排班管理员** | `POST /v1/admin/schedules/draft` / `PUT /v1/admin/schedules/draft` | 生成规则或调整班次，更新时传 `revision` | `ai-triage` 约束求解、验证与保存 |
+| **排班管理员** | `GET /v1/admin/schedules/revisions` / `GET /v1/admin/schedules/revisions/{revision}` | 按周和科室列出版本或读取一个版本快照 | `ai-triage` 读取不可变草稿修订 |
+| **排班管理员** | `GET /v1/admin/schedules/diff` | 周、科室、`from_revision`、`to_revision` | `ai-triage` 返回新增、移除和变更班次 |
+| **排班管理员** | `POST /v1/admin/schedules/restore` | `source_revision` 和当前 `revision` | `ai-triage` 复制历史内容并创建新草稿版本 |
 | **排班管理员** | `POST /v1/admin/schedules/publish` | 周、科室和 `revision` | `ai-triage` 发布患者预约时段 |
 | **患者端** | `POST /v1/media/images` / `GET /v1/media/images/:id` | `multipart/form-data` (<=5MB) / 读图 | 患者上传；本人或当前接诊医生可凭各自令牌读取 |
 | **患者端** | `GET /v1/records/profile` / `PUT /v1/records/profile` | 查档案(`is_initialized`) / 点击手动保存按钮时上传 | `record.GetPatientProfile` / `UpsertPatientProfile` |
