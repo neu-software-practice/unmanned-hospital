@@ -41,7 +41,7 @@ func newMux() *http.ServeMux {
 	mux.HandleFunc("POST /admin/mockpay/mode", func(w http.ResponseWriter, r *http.Request) {
 		var v mode
 		if json.NewDecoder(r.Body).Decode(&v) != nil || (v.Mode != "SUCCESS" && v.Mode != "FAIL" && v.Mode != "TIMEOUT") || v.Delay < 0 || v.Delay > 86400000 {
-			http.Error(w, "invalid mode", 400)
+			http.Error(w, "invalid mode", http.StatusBadRequest)
 			return
 		}
 		m.Lock()
@@ -62,7 +62,7 @@ func reply(w http.ResponseWriter, v any) {
 func (m *mock) refund(w http.ResponseWriter, r *http.Request) {
 	var q payRequest
 	if json.NewDecoder(r.Body).Decode(&q) != nil || q.OrderNo == "" {
-		http.Error(w, "invalid payment", 400)
+		http.Error(w, "invalid payment", http.StatusBadRequest)
 		return
 	}
 	reply(w, m.record(m.refunds, q, "REFUNDED").payResult)
@@ -71,7 +71,7 @@ func (m *mock) refund(w http.ResponseWriter, r *http.Request) {
 func (m *mock) charge(w http.ResponseWriter, r *http.Request) {
 	var q payRequest
 	if json.NewDecoder(r.Body).Decode(&q) != nil || q.OrderNo == "" || q.Amount <= 0 {
-		http.Error(w, "invalid payment", 400)
+		http.Error(w, "invalid payment", http.StatusBadRequest)
 		return
 	}
 	m.RLock()
@@ -95,7 +95,7 @@ func (m *mock) charge(w http.ResponseWriter, r *http.Request) {
 	}
 	t := m.record(m.charges, q, "SUCCESS")
 	if q.Amount != t.Amount || q.Patient != t.Patient {
-		http.Error(w, "payment conflict", 409)
+		http.Error(w, "payment conflict", http.StatusConflict)
 		return
 	}
 	reply(w, t.payResult)

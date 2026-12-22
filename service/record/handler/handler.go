@@ -71,14 +71,14 @@ func (h *Handler) AuthPatient(ctx context.Context, r *record.AuthPatientReq) (*r
 	out := &record.AuthPatientResp{Base: errno.OkBaseResp()}
 	var hash []byte
 	err := h.db.QueryRowContext(ctx, `SELECT patient_id,username,password_hash,is_profile_initialized=1 FROM patient_profiles WHERE username=?`, strings.TrimSpace(r.Username)).Scan(&out.PatientId, &out.Username, &hash, &out.IsInitialized)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return denied, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	if bcrypt.CompareHashAndPassword(hash, []byte(r.Password)) != nil {
-		return denied, nil
+		return denied, nil //nolint:nilerr // Kitex business error returned via BaseResp
 	}
 	return out, nil
 }
@@ -104,14 +104,14 @@ func (h *Handler) AuthDoctor(ctx context.Context, r *record.AuthDoctorReq) (*rec
 	}
 	var hash []byte
 	d, err := scanDoctor(h.db.QueryRowContext(ctx, "SELECT "+doctorColumns+",password_hash FROM doctors WHERE username=?", strings.TrimSpace(r.Username)), &hash)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return denied, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	if bcrypt.CompareHashAndPassword(hash, []byte(r.Password)) != nil {
-		return denied, nil
+		return denied, nil //nolint:nilerr // Kitex business error returned via BaseResp
 	}
 	return &record.AuthDoctorResp{Base: errno.OkBaseResp(), Doctor: d}, nil
 }
@@ -157,7 +157,7 @@ func (h *Handler) UpdateDoctorStatus(ctx context.Context, r *record.UpdateDoctor
 		return nil, err
 	}
 	d, err := scanDoctor(tx.QueryRowContext(ctx, "SELECT "+doctorColumns+" FROM doctors WHERE doctor_id=?", r.DoctorId))
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return &record.UpdateDoctorStatusResp{Base: errno.ToBaseResp(errno.ErrNotFound)}, nil
 	}
 	if err != nil {

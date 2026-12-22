@@ -1,6 +1,6 @@
 COMPOSE = docker compose $(foreach file,$(wildcard deploy/.env.local deploy/.env),--env-file $(file)) -f deploy/docker-compose.yml
 
-.PHONY: generate build test migrate seed warmup up down smoke
+.PHONY: generate build test lint migrate seed warmup up down smoke
 generate:
 	GOBIN=$(CURDIR)/bin go install github.com/cloudwego/kitex/tool/cmd/kitex@v0.16.4
 	@set -e; for file in idl/*.thrift; do \
@@ -12,6 +12,10 @@ build:
 
 test:
 	go test -race ./...
+
+lint:
+	golangci-lint run ./...
+	golangci-lint run --build-tags=integration ./test ./service/pharmacy/dal ./service/record/handler
 
 migrate:
 	@set -e; \

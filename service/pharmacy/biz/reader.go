@@ -23,7 +23,7 @@ func (r DrugReader) QueryDrugSpecs(ctx context.Context, req *pharmacy.QueryDrugS
 	}
 	rows, err := r.Cache.Query(ctx, req.DrugNames)
 	if err != nil {
-		return &pharmacy.QueryDrugSpecsResp{Base: errno.ToBaseResp(errno.ErrCacheUnavailable)}, nil
+		return &pharmacy.QueryDrugSpecsResp{Base: errno.ToBaseResp(errno.ErrCacheUnavailable)}, nil //nolint:nilerr // Kitex business error returned via BaseResp
 	}
 	resp := &pharmacy.QueryDrugSpecsResp{Base: errno.OkBaseResp(), Drugs: make([]*pharmacy.DrugSpecInfo, 0, len(rows))}
 	for _, d := range rows {

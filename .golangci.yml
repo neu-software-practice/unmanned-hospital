@@ -1,0 +1,55 @@
+version: "2"
+
+run:
+  timeout: 3m
+  tests: true
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - misspell
+    - nilerr
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+  settings:
+    govet:
+      enable:
+        - nilness
+        - unusedwrite
+    errcheck:
+      check-type-assertions: false
+      check-blank: false
+    rowserrcheck:
+      packages:
+        - github.com/jmoiron/sqlx
+  exclusions:
+    generated: lax
+    paths:
+      - ^kitex_gen/
+    rules:
+      # Integration tests and test helpers frequently ignore deferred Close/Rollback errors.
+      - path: _test\.go$
+        linters:
+          - errcheck
+          - bodyclose
+      - linters:
+          - errcheck
+        text: "Error return value of `.*\\.(Rollback|Close|Stop|RemoveAll)` is not checked"
+      - linters:
+          - errcheck
+        text: "Error return value of `.*\\.Write` is not checked"
+      - linters:
+          - errcheck
+        text: "Error return value of `.*\\.Encode` is not checked"
+      - linters:
+          - errcheck
+        text: "Error return value of `.*\\.Read` is not checked"
+      - linters:
+          - errcheck
+        text: "Error return value of `.*\\.Run` is not checked"
+      - linters:
+          - staticcheck
+        text: "QF100[13]"

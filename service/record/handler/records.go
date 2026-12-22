@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 	"unicode/utf8"
 
@@ -18,7 +19,7 @@ type rowQuerier interface {
 
 func (h *Handler) profileOrDefault(ctx context.Context, id string) (*record.PatientProfileDTO, error) {
 	p, err := lookupProfile(ctx, h.db, id)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return &record.PatientProfileDTO{PatientId: id, Gender: "UNKNOWN", Allergies: []string{}, ChronicDiseases: []string{}}, nil
 	}
 	return p, err
@@ -69,7 +70,7 @@ func (h *Handler) UpsertPatientProfile(ctx context.Context, r *record.UpsertPati
 		return nil, err
 	}
 	p, err := lookupProfile(ctx, tx, r.PatientId)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return &record.UpsertPatientProfileResp{Base: errno.ToBaseResp(errno.ErrNotFound)}, nil
 	}
 	if err != nil {
@@ -167,7 +168,7 @@ func (h *Handler) GetSessionSnapshot(ctx context.Context, r *record.GetSessionSn
 	out := &record.GetSessionSnapshotResp{Base: errno.OkBaseResp(), SessionId: r.SessionId}
 	err := h.db.QueryRowContext(ctx, `SELECT fsm_state,snapshot_json FROM consult_sessions
  WHERE session_id=? AND patient_id=? AND fsm_state='S_WAIT_EXAM' AND snapshot_json<>''`, r.SessionId, r.PatientId).Scan(&out.FsmState, &out.SnapshotJson)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return &record.GetSessionSnapshotResp{Base: errno.ToBaseResp(errno.ErrNotFound)}, nil
 	}
 	if err != nil {
@@ -188,7 +189,7 @@ func (h *Handler) GetSessionDetail(ctx context.Context, r *record.GetSessionDeta
  (SELECT prescription_json FROM prescriptions WHERE session_id=s.session_id ORDER BY created_at_ms DESC LIMIT 1)
  FROM consult_sessions s WHERE session_id=? AND patient_id=?`, r.SessionId, r.PatientId).Scan(
 		&out.FinalState, &out.ConsultMode, &out.DoctorName, &out.Diagnosis, &out.Advice, &out.PickupCode, &out.OrderStatus, &exam, &rx)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return &record.GetSessionDetailResp{Base: errno.ToBaseResp(errno.ErrNotFound)}, nil
 	}
 	if err != nil {

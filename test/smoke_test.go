@@ -367,8 +367,8 @@ func TestEndToEndFlow(t *testing.T) {
 		t.Fatalf("pickup failed: %d %+v %s", code, resp, string(resp.Data))
 	}
 	code, resp = doJSON(t, hc, "POST", fmt.Sprintf("%s/v1/billing/orders/%s/refund", base, orderNo), pToken, map[string]any{"reason": "test"})
-	if resp.Code == 0 {
-		t.Fatalf("refund after pickup should fail, got %+v", resp)
+	if code == 200 || resp.Code == 0 {
+		t.Fatalf("refund after pickup should fail, got status=%d resp=%+v", code, resp)
 	}
 
 	// 10. Withdraw remaining ¥35 balance -> 0
