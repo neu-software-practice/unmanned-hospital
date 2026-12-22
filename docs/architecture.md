@@ -142,7 +142,7 @@ unmanned-hospital/
 ## 3. 按架构拆分的文档地图
 
 - **唯一跨服务契约、上手指南与双端全流程（全员准绳）**：
-  - [组员新增 CRUD 5 分钟上手指南](./crud-onboarding.md)
+  - [组员上手指南（业务 CRUD 与 AI 看病调用）](./crud-onboarding.md)
   - [跨业务接口规范（SSOT 契约 · v3.6）](./cross-service-interface-spec.md)
   - [双端独立登录前端全功能流程与状态机映射规范](./frontend-user-flow.md)
 - **架构底座分册（`docs/infra/` · 架构组核心域）**：

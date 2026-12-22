@@ -35,7 +35,7 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 ## 文档体系导航（按架构结构分册 · v3.6）
 
 > **汇报展示首推入口**：**[📊 项目结构与核心流程展示简报（3 分钟图文汇报版）](./docs/project-showcase.md)**
-> **组员开发首推入口**：**[⚡ 组员新增 CRUD 5 分钟上手指南](./docs/crud-onboarding.md)** · **[仓库工程硬规则（AGENTS.md）](./AGENTS.md)**
+> **组员开发首推入口**：**[⚡ 组员上手指南（业务 CRUD 与 AI 看病调用）](./docs/crud-onboarding.md)** · **[仓库工程硬规则（AGENTS.md）](./AGENTS.md)**
 
 ### 1. 全局总纲、唯一接口契约（SSOT）与双端交互全流程
 - **[全局架构与分工总纲](./docs/architecture.md)**：3 分钟全局速览、微服务拓扑、架构红线、Monorepo 目录树与 **组员/Coding Agent 认领索引表**。

@@ -1,12 +1,11 @@
-# 组员新增 CRUD 5 分钟上手指南（Go 后端）
+# 组员上手指南：业务 CRUD 与 AI 看病调用（Go 后端）
 
-本指南面向负责扩展业务 CRUD 的小组成员。项目底座（连接池、短事务重试、脱敏 JSON 日志、OTel 追踪、Prometheus 指标、网关鉴权/限流、药房 Redis 镜像、AI 诊疗决策引擎）已全部就位，**新增 CRUD 无需改动中间件或 AI 引擎，按固定 5 步填空即可**。
+本指南面向负责**剩余业务 CRUD** 与 **AI 看病调用（`consult`）** 的小组成员。高并发底层底座（连接池、短事务重试、脱敏 JSON 日志、OTel 追踪、Prometheus 指标、网关鉴权/限流、药房 Redis 镜像、Kafka DLQ 与自动门禁）已全部就位，**组员无需改动基础设施，按模块边界直接上手即可**。
 
 ---
 
-## 0. 你不需要碰的目录
+## 0. 基础设施边界（一般不需要碰的目录）
 
-- `service/consult/engine/`、`service/consult/fsm/`、`service/consult/openaicompat/`（AI 决策引擎与自纠内核）
 - `service/pharmacy/cache/`（药房纯 Redis 读镜像与熔断）
 - `internal/bootstrap/`、`internal/consultevents/`、`pkg/`（统一 RPC 启动、Kafka DLQ、观测与公共库）
 - `service/ai-triage/`、`frontend/`（其他联调小组维护）
@@ -90,12 +89,47 @@ h.GET("/v1/billing/orders", patientRole, route(g, read, 1, func(c *app.RequestCo
 
 ---
 
-## 2. 当前可直接认领的剩余外围 CRUD 清单
+## 2. AI 看病调用模块（`service/consult`）上手与调优指南
 
-核心看病-开方-预存自动扣款-发药-取药-退单-病历归档闭环已完整跑通。以下外围管理/查询 CRUD 尚未实现，可直接按模块认领：
+负责 AI 问诊/大模型调用的同学直接接管 `service/consult/`（详细设计见 [modules/consult.md](./modules/consult.md)），当前已具备可运行的基线与调试工具：
 
-| 归属服务 | 待补 CRUD 功能 | 建议接口 | 备注 |
+### 你负责的代码目录
+| 目录 / 文件 | 职责 | 可直接修改/扩展的点 |
+|---|---|---|
+| `service/consult/openaicompat/` | OpenAI 兼容 HTTP 客户端（共享连接池、Usage 统计、JSONL 审计） | 接入不同厂商模型（DeepSeek / 通义千问 / OpenAI / 私有化 vLLM）、调超时/重试、扩展多模态图片输入 |
+| `service/consult/engine/` | Prompt 构造、7 个 Function Calling 工具 Schema、解析为领域 `Decision` | 优化临床问诊 Prompt、细化追问/分诊/开检查/开处方策略、优化化验单与患处图理解 |
+| `service/consult/fsm/` | 问诊状态机与状态→工具裁剪表 | 按需要调整状态流转与各阶段允许调用的工具集合 |
+| `service/consult/biz/` | 会话编排、自纠循环（`SelfFixLimit`）、处方安全护栏与上下游 RPC 调用 | 调整自纠反馈文案、追问轮次上限、分诊打分权重（依赖已通过小接口注入，单测 100% 离线 Mock） |
+
+### 快速联调与实测命令
+在仓库根目录或 `deploy/.env` 配置 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`（可设 `LLM_AUDIT_DIR=./tmp/llm-audit` 落盘每次调用的 JSONL 审计日志，不含 base64 原图）：
+
+```bash
+# 1. 单独验证大模型连通性与 Tool Calling 输出（不启任何微服务）
+go run ./cmd/llm-smoke "我发烧38.5度伴咳嗽两天，怎么处理？"
+
+# 2. 运行真实大模型多轮模拟患者问诊评估（检验过敏拦截/查药/开方完整流程）
+HOSPITAL_REAL_LLM=1 go test -v -run TestLiveConsultEval ./test
+
+# 3. 跑 consult 全量离线单测（无需 API Key）
+go test -race -count=1 ./service/consult/...
+```
+
+### AI 模块必须守住的 4 条安全底线
+1. **不绕过状态机与校验内核**：模型只输出工具调用（`engine.Decision`），处方开立必须先查药房 Redis 确认药品在白名单、上架且库存足够，且不能命中患者过敏史。
+2. **不直接碰底层存储/下游库**：通过 `biz.Service` 注入的 `Record` / `Pharmacy` / `Billing` / `SessionStore` 接口交互，不要在 `consult` 里连 MySQL。
+3. **超时与限流映射**：LLM 429 映射 `errno.ErrRateLimited`（`42901`），网络超时映射 `errno.ErrUpstreamTimeout`（`50401`），不要把第三方原始报错直接吐给前端。
+4. **不修改冻结的 `idl/consult.thrift`**（如确需加字段，按第 1 节第 2 步同步改规范并 `make generate`）。
+
+---
+
+## 3. 当前可直接认领的任务清单（CRUD + AI 实测）
+
+核心看病-开方-预存自动扣款-发药-取药-退单-病历归档闭环已跑通。以下工作可直接按模块认领：
+
+| 归属服务 | 待办任务 | 建议接口 / 入口 | 备注 |
 |---|---|---|---|
+| `consult` | AI 看病大模型实测、Prompt 临床调优、多模态看图/化验单适配与模型切换 | `service/consult/{openaicompat,engine,biz}/`、`cmd/llm-smoke`、`test/llm_eval_test.go` | 先跑 `cmd/llm-smoke` 与 `TestLiveConsultEval` 验证真实模型效果 |
 | `billing` | 患者订单历史分页列表 | `GET /v1/billing/orders?limit=&offset=&status=` | 目前仅有按单号查 `GET /v1/billing/orders/:no` |
 | `pharmacy` | 管理端新增 / 编辑药品基础信息（名称、规格、单价） | `POST /admin/drugs`、`PUT /admin/drugs/:drug_id` | 必须递增 `data_version` + `RecordOutboxInTx` + 事务后 `SyncAfterCommit` |
 | `pharmacy` | 管理端药品库存分页列表（直查 DB 供后台展示） | `GET /admin/drugs?limit=&offset=` | 仅挂 `:8090` 管理口，不影响 `:8080` 纯 Redis 读链路 |
@@ -103,7 +137,7 @@ h.GET("/v1/billing/orders", patientRole, route(g, read, 1, func(c *app.RequestCo
 
 ---
 
-## 3. 自动门禁速查（踩到时 CI 会直接报红）
+## 4. 自动门禁速查（踩到时 CI 会直接报红）
 
 | 门禁 | 检查内容 | 怎么修 |
 |---|---|---|
