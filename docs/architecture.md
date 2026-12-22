@@ -45,7 +45,8 @@
 | **业务模块 2：无人药房写侧** | **[`modules/pharmacy.md`](./modules/pharmacy.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.2`、`§5~§7`） | `service/pharmacy/{dal/write.go,biz/writer.go}`、`migrations/pharmacy/000002_*`、`cmd/seed-drugs/` |
 | **业务模块 3：预存账目与缴费** | **[`modules/billing.md`](./modules/billing.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.3`、`§4.3~§7`、`§8.2~§8.3`） | `service/billing/`、`cmd/billing/`、`cmd/pay-mock/`、`cmd/seed-billing/`、`migrations/billing/` |
 | **业务模块 4：电子病历归档** | **[`modules/record.md`](./modules/record.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.4~§3.5`、`§4~§7`） | `service/record/`、`cmd/record/`、`migrations/record/`、`cmd/seed-records/` |
-| **业务模块 5：交互前端/终端** | **[`modules/client.md`](./modules/client.md)**<br>[`frontend-user-flow.md`](./frontend-user-flow.md) | `cross-service-interface-spec.md`（`§5.2`、`§6~§8`） | 前端目录（或 `cmd/consultcli/`） |
+| **参考客户端交互（非正式前端交付物）** | **[`modules/client.md`](./modules/client.md)**<br>[`frontend-user-flow.md`](./frontend-user-flow.md) | `cross-service-interface-spec.md`（`§5.2`、`§6~§8`） | 正式前端位于独立仓库；本仓库仅保留参考/冒烟页面 |
+| **业务模块 6：病例助手（规划中）** | **[`modules/case-assistant.md`](./modules/case-assistant.md)** | `cross-service-interface-spec.md`、`api/openapi.yaml` | `cmd/caseassistant/`、`service/caseassistant/`、`idl/caseassistant.thrift`、`kitex_gen/caseassistant/`、`migrations/caseassistant/` |
 
 ---
 
@@ -101,6 +102,7 @@ flowchart LR
 | `pharmacy` | `:8882`（Kitex TTHeader） | `:6062` | 读侧纯 Redis 熔断防击穿；写侧 MySQL 扣库存 + Outbox Lua 同步 |
 | `billing` | `:8883`（Kitex TTHeader） | `:6063` | 轻量缴费订单状态机，联动 `pay-mock` 与 `pharmacy` |
 | `record` | `:8884`（Kitex TTHeader） | `:6064` | 电子病历预读、跨小时快照恢复、消费 `consult.events` 归档 |
+| `caseassistant`（规划中） | `:8885`（Kitex TTHeader） | `:6065` | 病例助手会话、摘要与派生结果；原始病历仍由所属服务维护 |
 | `ai-triage` | `:8890`（容器内 HTTP） | 同端口 `/livez`、`/readyz`、`/metrics` | 门诊导诊、号源和预约，由患者网关接入 |
 | `pay-mock` | `:9080`（HTTP） | — | 独立模拟三方支付渠道（支持压测故障模式动态切换） |
 
@@ -114,6 +116,7 @@ unmanned-hospital/
 │   ├── pharmacy/           # [架构组] 无人药房服务组装入口
 │   ├── billing/            # [模块3] 轻量实时缴费服务入口
 │   ├── record/             # [模块4] 电子病历与归档服务入口
+│   ├── caseassistant/      # [模块6·规划中] 病例助手服务入口
 │   ├── pay-mock/           # [模块3] 独立模拟三方支付渠道 (:9080)
 │   ├── seed-drugs/         # [模块2] 幂等初始化 hospital_pharmacy 标准药品库
 │   ├── seed-billing/       # [模块3] 幂等初始化 hospital_billing 测试患者预存钱包 (P10001 ¥500 / P10002 ¥10)
@@ -124,14 +127,16 @@ unmanned-hospital/
 ├── migrations/
 │   ├── pharmacy/           # [架构组 000001_outbox；模块2 000002_pharmacy]
 │   ├── billing/            # [模块3] hospital_billing 迁移 SQL
-│   └── record/             # [模块4] hospital_record 迁移 SQL
+│   ├── record/             # [模块4] hospital_record 迁移 SQL
+│   └── caseassistant/      # [模块6·规划中] hospital_caseassistant 迁移 SQL
 ├── pkg/                    # [架构组] 公共基础库 (config / contract / dbx / drugcatalog / errno / fault / idgen / logx / obs)
 ├── service/
 │   ├── gateway/            # [架构组] 单体网关实现
 │   ├── consult/            # [架构组负责 store/；模块1负责 openaicompat,engine,fsm,biz,handler]
 │   ├── pharmacy/           # [架构组负责 cache,biz/reader.go,handler；模块2负责 dal/write.go,biz/writer.go]
 │   ├── billing/            # [模块3] 缴费单状态机与渠道客户端
-│   └── record/             # [模块4] 病历预读与 Kafka 事件幂等归档
+│   ├── record/             # [模块4] 病历预读与 Kafka 事件幂等归档
+│   └── caseassistant/      # [模块6·规划中] 病例助手；独立开发边界
 ├── deploy/                 # [架构组] Docker Compose / Prometheus / Jaeger / Redis(volatile-lru) / Kafka
 ├── test/                   # [架构组] load/ (k6 压测) 与 chaos/ (C-01~C-05 混沌脚本)
 └── docs/                   # 按架构层级拆分的模块化工程文档（见第 3 节）
@@ -142,6 +147,7 @@ unmanned-hospital/
 ## 3. 按架构拆分的文档地图
 
 - **唯一跨服务契约、上手指南与双端全流程（全员准绳）**：
+  - [后端开发与接口书写规范](./standards/backend-development.md)
   - [组员上手指南（业务 CRUD 与 AI 看病调用）](./crud-onboarding.md)
   - [跨业务接口规范（SSOT 契约 · v3.6）](./cross-service-interface-spec.md)
   - [双端独立登录前端全功能流程与状态机映射规范](./frontend-user-flow.md)
@@ -154,7 +160,8 @@ unmanned-hospital/
   - [业务模块 2：无人药房写侧、防超卖扣库存与取药码（`pharmacy`）](./modules/pharmacy.md)
   - [业务模块 3：轻量实时缴费与模拟支付渠道（`billing` + `pay-mock`）](./modules/billing.md)
   - [业务模块 4：电子病历预读、跨小时快照与归档中心（`record`）](./modules/record.md)
-  - [业务模块 5：患者全链路交互演示端（`consultcli` / 前端）](./modules/client.md)
+  - [参考客户端交互（正式前端位于独立仓库）](./modules/client.md)
+  - [业务模块 6：病例助手（`caseassistant`，规划中）](./modules/case-assistant.md)
 
 ---
 

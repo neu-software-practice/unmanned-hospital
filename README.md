@@ -1,5 +1,7 @@
 # unmanned-hospital · 无人医院 AI 诊疗与智能协同高并发微服务系统
 
+> **仓库定位：纯后端项目。** 正式患者端、医生端和管理端前端在独立仓库开发，只通过 [OpenAPI 3.1](docs/api/openapi.yaml) 定义的 HTTP API 与本项目交互。本仓库的 `frontend/` 仅用于接口冒烟和交互参考，不是正式前端交付物。后端开发统一遵守[后端开发与接口书写规范](docs/standards/backend-development.md)。
+
 > **新加入的 Go 后端组员看这里**：
 > 1. 先读 **[⚡ 组员上手指南（CRUD + AI 看病流程）](docs/crud-onboarding.md)** 与 **[工程红线 AGENTS.md](AGENTS.md)**；
 > 2. 离线开发无需启动 Docker，直接跑 `make lint && make test`；
@@ -43,6 +45,7 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 
 ### 1. 全局总纲、唯一接口契约（SSOT）与双端交互全流程
 - **[全局架构与分工总纲](./docs/architecture.md)**：3 分钟全局速览、微服务拓扑、架构红线、Monorepo 目录树与 **组员/Coding Agent 认领索引表**。
+- **[后端开发与接口书写规范](./docs/standards/backend-development.md)**：纯后端边界、微服务职责、OpenAPI/IDL 落点、目录、数据库、测试与提交规则。
 - **[跨业务接口规范（SSOT 唯一契约）](./docs/cross-service-interface-spec.md)**：RPC 调用矩阵、5 份冻结版 Thrift IDL、Kafka `consult.events` 6 类强类型 Payload、公共 `pkg` Go 签名、双角色 JWT 鉴权与对外 HTTP 契约。
 - **[双端独立登录前端全功能流程与状态机映射](./docs/frontend-user-flow.md)**：`/patient` 与 `/doctor` 界面骨架、智能分诊与多病人并发坐诊动线图、状态机 ↔ 双端 UI 1:1 对照表。
 
@@ -56,7 +59,8 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 - **[业务模块 2：无人药房写侧、防超卖扣库存、退药回库与核销（`pharmacy`）](./docs/modules/pharmacy.md)**
 - **[业务模块 3：预存钱包账目、自动扣款、补差价结算与模拟支付（`billing` + `pay-mock`）](./docs/modules/billing.md)**
 - **[业务模块 4：双端独立认证、医生信息库与图文病历归档中心（`record`）](./docs/modules/record.md)**
-- **[业务模块 5：双路由独立登录前端（`/patient` 患者端 + `/doctor` 医生工作台）](./docs/modules/client.md)**
+- **[参考客户端交互（非正式前端交付物）](./docs/modules/client.md)**
+- **[业务模块 6：病例助手（`caseassistant`，规划中）](./docs/modules/case-assistant.md)**
 
 ---
 

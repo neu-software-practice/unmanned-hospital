@@ -1,5 +1,7 @@
 # 正式前端 API 接入
 
+本目录是后端仓库对外 HTTP API 的唯一文档位置：`openapi.yaml` 是机器契约与 SSOT，本文件负责人类阅读和联调说明。正式前端在独立仓库开发，只能通过这里的网关 API 调用后端；不得新增第二套字段表或依赖内部 RPC、数据库与 Kafka Topic。
+
 **仓库根目录的 `/frontend` 仅供冒烟测试，不是正式前端。** 新前端独立开发，无需阅读或复用该目录。
 
 HTTP 契约以 [openapi.yaml](openapi.yaml) 为准，可直接导入 Apifox 或 Swagger Editor。按路径查操作，再跟随 `$ref` 查所需字段。页面状态见[双端流程 §3](../frontend-user-flow.md)。改接口时先改契约，再同步实现。
