@@ -24,6 +24,15 @@ paths:
       security: []
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Credentials"}}}}
       responses: {"200": {"$ref": "#/components/responses/AuthPatientResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/auth/patient/wechat:
+    post:
+      summary: "使用已绑定微信登录患者账号"
+      operationId: "loginTriagePatientWechat"
+      tags: ["auth"]
+      description: "提交微信小程序临时授权码。需要先用患者账号登录并完成微信绑定。微信登录响应的 username 为空字符串。"
+      security: []
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageWechatCode"}}}}
+      responses: {"200":{"$ref":"#/components/responses/AuthPatientResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/auth/doctor/login:
     post:
       summary: "医生登录"
@@ -269,6 +278,7 @@ paths:
       operationId: "listPatientAppointments"
       tags: ["ai-triage"]
       parameters:
+        - {"name": "status", "in": "query", "schema": {"$ref": "#/components/schemas/TriageAppointmentStatus"}}
         - {"name": "limit", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 1, "maximum": 100, "default": 20}}
         - {"name": "offset", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 0}}
       responses: {"200": {"$ref": "#/components/responses/TriageAppointmentsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
@@ -290,11 +300,192 @@ paths:
   /v1/ai-triage/appointments/{id}/cancel:
     post:
       summary: "取消预约并释放余号"
-      description: "重复取消同一条预约返回已取消记录，只释放一次余号。"
+      description: "仅可取消未报到的待就诊预约。重复取消同一条预约返回已取消记录，只释放一次余号。"
       operationId: "cancelPatientAppointment"
       tags: ["ai-triage"]
       parameters: [{"$ref": "#/components/parameters/TriageAppointmentId"}, {"$ref": "#/components/parameters/RequestId"}]
       responses: {"200": {"$ref": "#/components/responses/TriageAppointmentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/ai-triage/appointments/{id}/check-in:
+    post:
+      summary: "患者门诊报到"
+      operationId: "checkInPatientAppointment"
+      tags: ["ai-triage"]
+      description: "仅可在北京时间就诊当天为本人的待就诊预约报到。重复报到返回已有报到时间。"
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"},{"$ref":"#/components/parameters/RequestId"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageAppointmentResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/appointments/{id}/visit-status:
+    put:
+      summary: "医生更新门诊就诊状态"
+      operationId: "updateDoctorAppointmentVisitStatus"
+      tags: ["ai-triage"]
+      description: "就诊医生可将已报到的 BOOKED 预约转为 IN_PROGRESS，再转为 COMPLETED。重复提交当前状态返回原预约。"
+      security: [{"Doctor":[]}]
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"},{"$ref":"#/components/parameters/RequestId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageVisitUpdate"}}}}
+      responses: {"200":{"$ref":"#/components/responses/TriageAppointmentResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/profile:
+    get:
+      summary: "读取患者联系资料"
+      operationId: "getTriageContactProfile"
+      tags: ["ai-triage"]
+      description: "首次读取时显示名、电话和头像编号均为空字符串。"
+      responses: {"200":{"$ref":"#/components/responses/TriageContactProfileResp"},"default":{"$ref":"#/components/responses/Failure"}}
+    put:
+      summary: "保存患者联系资料"
+      operationId: "saveTriageContactProfile"
+      tags: ["ai-triage"]
+      description: "传入整份联系资料。头像须先通过 /v1/media/images 上传，网关校验媒体归属。"
+      parameters: [{"$ref":"#/components/parameters/RequestId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageContactProfile"}}}}
+      responses: {"200":{"$ref":"#/components/responses/TriageContactProfileResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/profile/wechat:
+    get:
+      summary: "读取微信绑定状态"
+      operationId: "getTriageWechatBinding"
+      tags: ["ai-triage"]
+      responses: {"200":{"$ref":"#/components/responses/TriageWechatStatusResp"},"default":{"$ref":"#/components/responses/Failure"}}
+    post:
+      summary: "绑定微信至当前患者账号"
+      operationId: "linkTriageWechat"
+      tags: ["ai-triage"]
+      description: "用微信小程序重新获取的登录授权码绑定。与其他账号绑定发生冲突时返回 40901。"
+      parameters: [{"$ref":"#/components/parameters/RequestId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageWechatCode"}}}}
+      responses: {"200":{"$ref":"#/components/responses/TriageWechatLinkResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/examinations:
+    get:
+      summary: "查询患者检查报告"
+      operationId: "listTriageExaminations"
+      tags: ["ai-triage"]
+      parameters: [{"$ref":"#/components/parameters/TriageLimit"},{"$ref":"#/components/parameters/TriageOffset"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageExaminationsResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/examinations/{id}:
+    get:
+      summary: "查询检查报告详情"
+      operationId: "getTriageExamination"
+      tags: ["ai-triage"]
+      parameters: [{"$ref":"#/components/parameters/TriageCareId"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageExaminationResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/examinations/{id}/interpretation:
+    get:
+      summary: "读取已提供的报告解读"
+      operationId: "getTriageExaminationInterpretation"
+      tags: ["ai-triage"]
+      description: "仅已完成的报告可查询。返回已存解读。"
+      parameters: [{"$ref":"#/components/parameters/TriageCareId"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageInterpretationResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/critical-values:
+    get:
+      summary: "查询患者危急值记录"
+      operationId: "listTriageCriticalValues"
+      tags: ["ai-triage"]
+      parameters: [{"$ref":"#/components/parameters/TriageLimit"},{"$ref":"#/components/parameters/TriageOffset"},{"name":"active_only","in":"query","schema":{"type":"boolean","default":false},"description":"为 true 时排除已处理记录"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageCriticalValuesResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/prescriptions:
+    get:
+      summary: "查询患者处方"
+      operationId: "listTriagePrescriptions"
+      tags: ["ai-triage"]
+      parameters: [{"$ref":"#/components/parameters/TriageLimit"},{"$ref":"#/components/parameters/TriageOffset"}]
+      responses: {"200":{"$ref":"#/components/responses/TriagePrescriptionsResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/prescriptions/{id}:
+    get:
+      summary: "查询处方详情"
+      operationId: "getTriagePrescription"
+      tags: ["ai-triage"]
+      parameters: [{"$ref":"#/components/parameters/TriageCareId"}]
+      responses: {"200":{"$ref":"#/components/responses/TriagePrescriptionResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/prescriptions/{id}/medication-guide:
+    get:
+      summary: "读取处方随附用药说明"
+      operationId: "getTriageMedicationGuide"
+      tags: ["ai-triage"]
+      description: "路径使用处方编号。处方须已发药。"
+      parameters: [{"$ref":"#/components/parameters/TriageCareId"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageMedicationGuideResp"},"default":{"$ref":"#/components/responses/Failure"}}
+    post:
+      summary: "打开可打印的用药说明"
+      operationId: "prepareTriageMedicationGuide"
+      tags: ["ai-triage"]
+      description: "读取已发药处方的已存说明。接口不会追加新的临床用法。"
+      parameters: [{"$ref":"#/components/parameters/TriageCareId"},{"$ref":"#/components/parameters/RequestId"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageMedicationGuideResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/prescriptions/{id}/medication-guide/print:
+    post:
+      summary: "记录用药说明打印单生成"
+      operationId: "recordTriageMedicationGuidePrint"
+      tags: ["ai-triage"]
+      description: "路径使用处方编号。每次成功请求增加一次打印记录，并返回最新计数。"
+      parameters: [{"$ref":"#/components/parameters/TriageCareId"},{"$ref":"#/components/parameters/RequestId"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageMedicationGuideResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/outpatient-records:
+    get:
+      summary: "查询患者门诊病历"
+      operationId: "listTriageOutpatientRecords"
+      tags: ["ai-triage"]
+      parameters: [{"$ref":"#/components/parameters/TriageLimit"},{"$ref":"#/components/parameters/TriageOffset"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageOutpatientRecordsResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/outpatient-records/{id}:
+    get:
+      summary: "查询门诊病历详情"
+      operationId: "getTriageOutpatientRecord"
+      tags: ["ai-triage"]
+      parameters: [{"$ref":"#/components/parameters/TriageCareId"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageOutpatientRecordResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/follow-ups/plans:
+    get:
+      summary: "查询患者随访计划"
+      operationId: "listTriageFollowUpPlans"
+      tags: ["ai-triage"]
+      parameters: [{"$ref":"#/components/parameters/TriageLimit"},{"$ref":"#/components/parameters/TriageOffset"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageFollowUpPlansResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/follow-ups/pending:
+    get:
+      summary: "查询患者待填写的随访任务"
+      operationId: "listTriagePendingFollowUps"
+      tags: ["ai-triage"]
+      parameters: [{"$ref":"#/components/parameters/TriageLimit"},{"$ref":"#/components/parameters/TriageOffset"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageFollowUpTasksResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/follow-ups/{id}:
+    get:
+      summary: "查询患者随访详情"
+      operationId: "getTriageFollowUp"
+      tags: ["ai-triage"]
+      parameters: [{"$ref":"#/components/parameters/TriageCareId"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageFollowUpTaskResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/follow-ups/{id}/submit:
+    post:
+      summary: "提交患者随访问卷"
+      operationId: "submitTriageFollowUp"
+      tags: ["ai-triage"]
+      description: "相同答卷重复提交返回已有记录。已提交后变更答卷返回 40901。"
+      parameters: [{"$ref":"#/components/parameters/TriageCareId"},{"$ref":"#/components/parameters/RequestId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageFollowUpSubmission"}}}}
+      responses: {"200":{"$ref":"#/components/responses/TriageFollowUpTaskResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/health-chat:
+    get:
+      summary: "查询患者健康咨询记录"
+      operationId: "listTriageHealthChat"
+      tags: ["ai-triage"]
+      description: "可按会话筛选，记录按时间倒序。"
+      parameters: [{"$ref":"#/components/parameters/TriageLimit"},{"$ref":"#/components/parameters/TriageOffset"},{"name":"session_id","in":"query","schema":{"$ref":"#/components/schemas/TriageHealthSessionId"}}]
+      responses: {"200":{"$ref":"#/components/responses/TriageHealthChatHistoryResp"},"default":{"$ref":"#/components/responses/Failure"}}
+    post:
+      summary: "提交一般健康咨询"
+      operationId: "askTriageHealthChat"
+      tags: ["ai-triage"]
+      description: "新会话省略 session_id。普通咨询需要模型，明显紧急用语会收到固定急诊提示。"
+      parameters: [{"$ref":"#/components/parameters/RequestId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageHealthQuestion"}}}}
+      responses: {"200":{"$ref":"#/components/responses/TriageHealthTurnResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/health-chat/{id}/feedback:
+    post:
+      summary: "评价健康咨询回复"
+      operationId: "rateTriageHealthChat"
+      tags: ["ai-triage"]
+      parameters: [{"$ref":"#/components/parameters/TriageCareId"},{"$ref":"#/components/parameters/RequestId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageHealthFeedback"}}}}
+      responses: {"200":{"$ref":"#/components/responses/TriageHealthTurnResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /admin/drugs/{drug_id}/stock:
     put:
       summary: "调整库存和上下架"
@@ -321,7 +512,10 @@ components:
   parameters:
     RequestId: {"name": "X-Request-ID", "in": "header", "description": "每次新操作用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
     TriageBookingRequestId: {"name": "X-Request-ID", "in": "header", "required": true, "description": "每次手动预约用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
-    TriageAppointmentId: {"name": "id", "in": "path", "required": true, "description": "预约编号", "schema": {"type": "string", "example": "APPT_1234"}}
+    TriageAppointmentId: {"name": "id", "in": "path", "required": true, "description": "预约编号", "schema": {"type": "string", "pattern": "^APPT_[A-Za-z0-9_-]{1,64}$", "example": "APPT_1234"}}
+    TriageCareId: {"name": "id", "in": "path", "required": true, "description": "接口返回的记录编号", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}}
+    TriageLimit: {"name": "limit", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 1, "maximum": 100, "default": 20}}
+    TriageOffset: {"name": "offset", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 0}}
   responses:
     Failure: {"description": "按 code 分支，见接入指南", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
     AuthPatientResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AuthPatientResp"}}, "required": ["data"]}]}}}}
@@ -346,6 +540,23 @@ components:
     TriageReplyResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageReply"}}, "required": ["data"]}]}}}}
     TriageAppointmentResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageAppointment"}}, "required": ["data"]}]}}}}
     TriageAppointmentsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageAppointments"}}, "required": ["data"]}]}}}}
+    TriageContactProfileResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageContactProfileData"}},"required":["data"]}]}}}}
+    TriageWechatStatusResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageWechatStatus"}},"required":["data"]}]}}}}
+    TriageWechatLinkResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageWechatLink"}},"required":["data"]}]}}}}
+    TriageExaminationsResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageExaminations"}},"required":["data"]}]}}}}
+    TriageExaminationResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageExamination"}},"required":["data"]}]}}}}
+    TriageInterpretationResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageInterpretation"}},"required":["data"]}]}}}}
+    TriageCriticalValuesResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageCriticalValues"}},"required":["data"]}]}}}}
+    TriagePrescriptionsResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriagePrescriptions"}},"required":["data"]}]}}}}
+    TriagePrescriptionResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriagePrescription"}},"required":["data"]}]}}}}
+    TriageMedicationGuideResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageMedicationGuide"}},"required":["data"]}]}}}}
+    TriageOutpatientRecordsResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageOutpatientRecords"}},"required":["data"]}]}}}}
+    TriageOutpatientRecordResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageOutpatientRecord"}},"required":["data"]}]}}}}
+    TriageFollowUpPlansResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageFollowUpPlans"}},"required":["data"]}]}}}}
+    TriageFollowUpTasksResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageFollowUpTasks"}},"required":["data"]}]}}}}
+    TriageFollowUpTaskResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageFollowUpTask"}},"required":["data"]}]}}}}
+    TriageHealthChatHistoryResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageHealthChatHistory"}},"required":["data"]}]}}}}
+    TriageHealthTurnResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageHealthTurn"}},"required":["data"]}]}}}}
   schemas:
     TriageSlot:
       type: "object"
@@ -380,9 +591,12 @@ components:
         department: {"type": "string"}
         date: {"type": "string", "format": "date"}
         time_slot: {"type": "string", "enum": ["AM", "PM"]}
-        status: {"type": "string", "enum": ["BOOKED", "CANCELLED"]}
+        status: {"$ref": "#/components/schemas/TriageAppointmentStatus"}
         created_at_ms: {"type": "integer", "format": "int64"}
-      required: ["appointment_id", "patient_id", "slot_id", "doctor_id", "doctor_name", "department", "date", "time_slot", "status", "created_at_ms"]
+        checked_in_at_ms: {"type": ["integer", "null"], "format": "int64", "description": "未报到时为 null"}
+      required: ["appointment_id", "patient_id", "slot_id", "doctor_id", "doctor_name", "department", "date", "time_slot", "status", "created_at_ms", "checked_in_at_ms"]
+    TriageAppointmentStatus: {"type": "string", "enum": ["BOOKED", "IN_PROGRESS", "COMPLETED", "CANCELLED"]}
+    TriageVisitUpdate: {"type": "object", "properties": {"status": {"type": "string", "enum": ["IN_PROGRESS", "COMPLETED"]}}, "required": ["status"]}
     TriageAppointments:
       type: "object"
       properties:
@@ -414,6 +628,259 @@ components:
         slots: {"type": "array", "items": {"$ref": "#/components/schemas/TriageSlot"}}
         booking: {"oneOf": [{"$ref": "#/components/schemas/TriageAppointment"}, {"type": "null"}]}
       required: ["session_id", "text", "state", "department", "slots", "booking"]
+    TriageContactProfile:
+      type: "object"
+      properties:
+        display_name: {"type":"string","maxLength":64}
+        phone: {"type":"string","maxLength":32}
+        avatar_media_id: {"type":"string","pattern":"^(?:IMG_[A-Za-z0-9]{1,60})?$"}
+      required: ["display_name","phone","avatar_media_id"]
+    TriageContactProfileData:
+      type: "object"
+      properties:
+        profile: {"$ref":"#/components/schemas/TriageContactProfile"}
+      required: ["profile"]
+    TriageWechatCode:
+      type: "object"
+      properties:
+        code: {"type":"string","maxLength":256,"minLength":1}
+      required: ["code"]
+    TriageWechatStatus:
+      type: "object"
+      properties:
+        enabled: {"type":"boolean"}
+        linked: {"type":"boolean"}
+      required: ["enabled","linked"]
+    TriageWechatLink:
+      type: "object"
+      properties:
+        linked: {"type":"boolean"}
+      required: ["linked"]
+    TriageCareDocument:
+      type: "object"
+      properties:
+        id: {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}
+        created_at_ms: {"type":"integer","format":"int64"}
+        demo: {"type":"boolean","description":"是否为演示数据"}
+        status: {"type":"string"}
+      required: ["id","status","created_at_ms","demo"]
+    TriageExamination:
+      allOf:
+        - {"$ref":"#/components/schemas/TriageCareDocument"}
+        - type: "object"
+          properties:
+            item_name: {"type":"string"}
+            type: {"type":"string"}
+            doctor_name: {"type":"string"}
+            result: {"type":"string"}
+            status: {"type":"string","enum":["COMPLETED","PENDING"]}
+            completed_at_ms: {"type":"integer","format":"int64"}
+          required: ["item_name"]
+    TriageExaminations:
+      type: "object"
+      properties:
+        items: {"type":"array","items":{"$ref":"#/components/schemas/TriageExamination"}}
+        total: {"type":"integer","format":"int64","minimum":0}
+      required: ["items","total"]
+    TriageIndicator:
+      type: "object"
+      properties:
+        name: {"type":"string"}
+        value: {"type":"string"}
+        unit: {"type":"string"}
+        reference: {"type":"string"}
+        status: {"type":"string"}
+      required: ["name","value"]
+    TriageInterpretation:
+      allOf:
+        - {"$ref":"#/components/schemas/TriageCareDocument"}
+        - type: "object"
+          properties:
+            examination_id: {"type":"string"}
+            item_name: {"type":"string"}
+            abnormal_items: {"type":"array","items":{"$ref":"#/components/schemas/TriageIndicator"}}
+            interpretation_patient: {"type":"string"}
+            suggestions: {"type":"string"}
+            review_reminder: {"type":"string"}
+            status: {"type":"string","enum":["COMPLETED"]}
+          required: ["examination_id","abnormal_items","interpretation_patient"]
+    TriageCriticalValue:
+      allOf:
+        - {"$ref":"#/components/schemas/TriageCareDocument"}
+        - type: "object"
+          properties:
+            examination_id: {"type":"string"}
+            doctor_name: {"type":"string"}
+            critical_items: {"type":"string"}
+            warning_level: {"type":"string"}
+            doctor_remark: {"type":"string"}
+            lab_remark: {"type":"string"}
+            status: {"type":"string","enum":["PENDING","CONFIRMED","PROCESSED"]}
+          required: ["examination_id","critical_items"]
+    TriageCriticalValues:
+      type: "object"
+      properties:
+        items: {"type":"array","items":{"$ref":"#/components/schemas/TriageCriticalValue"}}
+        total: {"type":"integer","format":"int64","minimum":0}
+      required: ["items","total"]
+    TriageMedicationItem:
+      type: "object"
+      properties:
+        name: {"type":"string"}
+        specification: {"type":"string"}
+        quantity: {"type":"integer","format":"int32","minimum":0}
+        unit: {"type":"string"}
+        usage: {"type":"string"}
+      required: ["name","quantity","unit"]
+    TriagePrescription:
+      allOf:
+        - {"$ref":"#/components/schemas/TriageCareDocument"}
+        - type: "object"
+          properties:
+            doctor_name: {"type":"string"}
+            drugs: {"type":"array","items":{"$ref":"#/components/schemas/TriageMedicationItem"}}
+            total_amount_cents: {"type":"integer","format":"int64","minimum":0}
+            dispensed_at_ms: {"type":"integer","format":"int64"}
+            status: {"type":"string","enum":["DISPENSED","PENDING"]}
+          required: ["drugs"]
+    TriagePrescriptions:
+      type: "object"
+      properties:
+        items: {"type":"array","items":{"$ref":"#/components/schemas/TriagePrescription"}}
+        total: {"type":"integer","format":"int64","minimum":0}
+      required: ["items","total"]
+    TriageMedicationGuideItem:
+      allOf:
+        - {"$ref":"#/components/schemas/TriageMedicationItem"}
+        - type: "object"
+          properties:
+            taking_time: {"type":"string"}
+            diet_restrictions: {"type":"string"}
+            adverse_reactions: {"type":"string"}
+            precautions: {"type":"string"}
+            missed_dose: {"type":"string"}
+    TriageMedicationGuide:
+      allOf:
+        - {"$ref":"#/components/schemas/TriageCareDocument"}
+        - type: "object"
+          properties:
+            prescription_id: {"type":"string"}
+            patient_name: {"type":"string"}
+            patient_age: {"type":"integer","format":"int32","minimum":0}
+            patient_gender: {"type":"string"}
+            allergy_history: {"type":"string"}
+            diagnosis: {"type":"string"}
+            doctor_name: {"type":"string"}
+            prescription_status: {"type":"string","enum":["DISPENSED"]}
+            medications: {"type":"array","items":{"$ref":"#/components/schemas/TriageMedicationGuideItem"}}
+            general_advice: {"type":"array","items":{"type":"string"}}
+            follow_up_advice: {"type":"string"}
+            print_count: {"type":"integer","format":"int32","minimum":0}
+            ai_generated: {"type":"boolean","const":false}
+            source: {"type":"string"}
+            status: {"type":"string","enum":["COMPLETED"]}
+          required: ["prescription_id","prescription_status","medications","print_count","ai_generated"]
+    TriageOutpatientRecord:
+      allOf:
+        - {"$ref":"#/components/schemas/TriageCareDocument"}
+        - type: "object"
+          properties:
+            patient_name: {"type":"string"}
+            doctor_name: {"type":"string"}
+            chief_complaint: {"type":"string"}
+            present_illness: {"type":"string"}
+            past_history: {"type":"string"}
+            physical_examination: {"type":"string"}
+            diagnosis: {"type":"string"}
+            treatment: {"type":"string"}
+            status: {"type":"string","enum":["COMPLETED"]}
+    TriageOutpatientRecords:
+      type: "object"
+      properties:
+        items: {"type":"array","items":{"$ref":"#/components/schemas/TriageOutpatientRecord"}}
+        total: {"type":"integer","format":"int64","minimum":0}
+      required: ["items","total"]
+    TriageFollowUpPlan:
+      type: "object"
+      properties:
+        id: {"type":"string"}
+        disease: {"type":"string"}
+        plan_type: {"type":"string"}
+        total_times: {"type":"integer","format":"int32","minimum":0}
+        completed_times: {"type":"integer","format":"int32","minimum":0}
+        status: {"type":"string","enum":["ACTIVE","COMPLETED"]}
+        created_at_ms: {"type":"integer","format":"int64"}
+        demo: {"type":"boolean"}
+      required: ["id","disease","plan_type","total_times","completed_times","status","created_at_ms","demo"]
+    TriageFollowUpPlans:
+      type: "object"
+      properties:
+        items: {"type":"array","items":{"$ref":"#/components/schemas/TriageFollowUpPlan"}}
+        total: {"type":"integer","format":"int64","minimum":0}
+      required: ["items","total"]
+    TriageFollowUpAnswers:
+      type: "object"
+      properties:
+        recovery: {"type":"string","maxLength":80}
+        temperature: {"type":"string","maxLength":20}
+        symptoms: {"type":"string","maxLength":1000,"minLength":1}
+        medicine: {"type":"string","maxLength":80}
+        wound: {"type":"string","maxLength":400}
+      required: ["symptoms"]
+    TriageFollowUpSubmission:
+      type: "object"
+      properties:
+        answers: {"$ref":"#/components/schemas/TriageFollowUpAnswers"}
+      required: ["answers"]
+    TriageFollowUpTask:
+      type: "object"
+      properties:
+        id: {"type":"string"}
+        plan_id: {"type":"string"}
+        due_at_ms: {"type":"integer","format":"int64"}
+        created_at_ms: {"type":"integer","format":"int64"}
+        submitted_at_ms: {"type":["integer","null"],"format":"int64"}
+        status: {"type":"string","enum":["PENDING","SUBMITTED"]}
+        answers: {"oneOf":[{"$ref":"#/components/schemas/TriageFollowUpAnswers"},{"type":"null"}]}
+        ai_analysis: {"type":["string","null"],"description":"待提交时为 null，提交后返回基于问卷的规则提示"}
+        abnormal_flag: {"type":["integer","null"],"enum":[null,0,1],"description":"待提交时为 null，1 表示问卷触发风险提示"}
+        demo: {"type":"boolean"}
+      required: ["id","plan_id","due_at_ms","created_at_ms","submitted_at_ms","status","answers","ai_analysis","abnormal_flag","demo"]
+    TriageFollowUpTasks:
+      type: "object"
+      properties:
+        items: {"type":"array","items":{"$ref":"#/components/schemas/TriageFollowUpTask"}}
+        total: {"type":"integer","format":"int64","minimum":0}
+      required: ["items","total"]
+    TriageHealthSessionId:
+      type: "string"
+      pattern: "^SES_HEALTH_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    TriageHealthQuestion:
+      type: "object"
+      properties:
+        question: {"type":"string","maxLength":1200,"minLength":1}
+        session_id: {"$ref":"#/components/schemas/TriageHealthSessionId"}
+      required: ["question"]
+    TriageHealthFeedback:
+      type: "object"
+      properties:
+        value: {"type":"string","enum":["GOOD","BAD"]}
+      required: ["value"]
+    TriageHealthTurn:
+      type: "object"
+      properties:
+        id: {"type":"string","pattern":"^CHAT_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"}
+        session_id: {"$ref":"#/components/schemas/TriageHealthSessionId"}
+        question: {"type":"string"}
+        answer: {"type":"string"}
+        feedback: {"type":["string","null"],"enum":["GOOD","BAD",null]}
+        created_at_ms: {"type":"integer","format":"int64"}
+      required: ["id","session_id","question","answer","feedback","created_at_ms"]
+    TriageHealthChatHistory:
+      type: "object"
+      properties:
+        items: {"type":"array","items":{"$ref":"#/components/schemas/TriageHealthTurn"}}
+      required: ["items"]
     AuthPatientResp:
       type: "object"
       properties:

@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
  * Catches explicit emergency warning phrases before online triage or slot lookup.
  * This is a safety fallback, not a diagnosis or a complete emergency screening tool.
  */
-final class EmergencySymptomGuard {
+public final class EmergencySymptomGuard {
     private static final List<String> WARNING_PHRASES = List.of(
             "喘不上气", "喘不过气", "喘不上来气", "呼吸困难", "不能呼吸", "呼吸停止", "窒息",
             "叫不醒", "意识不清", "失去意识", "意识丧失", "突然昏迷", "持续抽搐", "抽搐不止", "一直抽搐", "突然晕倒",
@@ -26,7 +26,7 @@ final class EmergencySymptomGuard {
 
     private EmergencySymptomGuard() {}
 
-    static boolean shouldEscalate(String text) {
+    public static boolean shouldEscalate(String text) {
         String normalized = text.toLowerCase().replaceAll("[\\s，。；、,.!?！？：:（）()【】\\[\\]]+", "");
         for (String phrase : WARNING_PHRASES) {
             int offset = normalized.indexOf(phrase);

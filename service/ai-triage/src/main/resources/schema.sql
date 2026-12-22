@@ -30,3 +30,38 @@ CREATE TABLE IF NOT EXISTS ai_triage_booking_requests (
     appointment_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     PRIMARY KEY (patient_id, request_id)
 ) DEFAULT CHARACTER SET utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_triage_appointment_visits (
+    appointment_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    status VARCHAR(16),
+    checked_in_at_ms BIGINT,
+    CONSTRAINT ai_triage_visit_appointment FOREIGN KEY (appointment_id) REFERENCES ai_triage_appointments (appointment_id),
+    CONSTRAINT ai_triage_visit_status CHECK (status IN ('IN_PROGRESS', 'COMPLETED'))
+) DEFAULT CHARACTER SET utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_triage_health_chat (
+    id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    patient_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    session_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    question VARCHAR(1200) NOT NULL,
+    answer TEXT NOT NULL,
+    feedback VARCHAR(8),
+    created_at_ms BIGINT NOT NULL,
+    INDEX ai_triage_health_chat_patient (patient_id, session_id, created_at_ms, id),
+    CONSTRAINT ai_triage_health_chat_feedback CHECK (feedback IN ('GOOD', 'BAD'))
+) DEFAULT CHARACTER SET utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_triage_patient_contact_profiles (
+    patient_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    display_name VARCHAR(64) NOT NULL,
+    phone VARCHAR(32) NOT NULL,
+    avatar_media_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL
+) DEFAULT CHARACTER SET utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_triage_patient_wechat (
+    app_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    open_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    patient_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    PRIMARY KEY (app_id, open_id),
+    UNIQUE (app_id, patient_id)
+) DEFAULT CHARACTER SET utf8mb4;

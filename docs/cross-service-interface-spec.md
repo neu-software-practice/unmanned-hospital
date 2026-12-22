@@ -38,7 +38,7 @@
 | billing | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS` | `PHARMACY_ADDR`、`PAY_MOCK_BASE_URL` |
 | record | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS`、`KAFKA_GROUP_ID` | — |
 | pay-mock | `HTTP_ADDR` | — | — |
-| ai-triage（Spring Boot） | `TRIAGE_HTTP_PORT`，默认 `8890`（容器内） | `TRIAGE_DB_URL`、`TRIAGE_DB_USER`、`TRIAGE_DB_PASSWORD`、`TRIAGE_INTERNAL_TOKEN`、`TRIAGE_LLM_BASE_URL`、`TRIAGE_LLM_API_KEY`、`TRIAGE_LLM_MODEL` | 外部模型 HTTP API |
+| ai-triage（Spring Boot） | `TRIAGE_HTTP_PORT`，默认 `8890`（容器内） | `TRIAGE_DB_URL`、`TRIAGE_DB_USER`、`TRIAGE_DB_PASSWORD`、`TRIAGE_INTERNAL_TOKEN`、`TRIAGE_LLM_BASE_URL`、`TRIAGE_LLM_API_KEY`、`TRIAGE_LLM_MODEL`、`TRIAGE_WECHAT_APP_ID`、`TRIAGE_WECHAT_APP_SECRET` | 外部模型与微信登录 HTTPS API |
 
 - 监听端口遵循[架构端口表](architecture.md#22-服务端口规划)。下游 RPC 和 Redis 使用 `host:port`，HTTP 基址带协议。宿主机直跑默认连接回环地址，容器使用 Compose 服务名。媒体目录本地默认 `./data/hospital-media`，容器固定为 `/data/hospital-media`。
 - Go 服务 `pharmacy`、`billing` 和 `record` 分别使用自己的 MySQL 驱动 DSN。Compose 在插值时使用 `PHARMACY_MYSQL_DSN`、`BILLING_MYSQL_DSN`、`RECORD_MYSQL_DSN` 分开覆盖，进程内统一映射到 `MYSQL_DSN`。门诊服务通过 `TRIAGE_DB_URL` 等变量配置本服务的 JDBC 连接。
@@ -49,11 +49,14 @@
 
 对外接口遵循 [OpenAPI](api/openapi.yaml) 的患者 JWT、下划线字段、响应包体及错误码约定。门诊模块采用 Java/Spring Boot，网关到该服务的 HTTP 是这条接入链路的约定。现有 Kitex 服务继续使用冻结版 IDL。
 
-- 网关只为 `/v1/ai-triage` 的已注册方法建立转发。校验患者 JWT 后，使用令牌中的患者编号构造下游 `X-Patient-ID`，同时传递网关处理后的 `X-Request-ID` 和追踪上下文。服务凭据 `X-Triage-Token` 由网关配置注入。
+- 网关为 `/v1/ai-triage` 的已注册方法建立转发。患者路由校验患者 JWT 并生成 `X-Patient-ID`，医生更新就诊状态的路由校验医生 JWT 并生成 `X-Doctor-ID`。网关传递处理后的 `X-Request-ID` 和追踪上下文，注入服务凭据 `X-Triage-Token`。状态更新校验预约归属医生，患者仅可报到和取消。
+- 小程序用户先按现有联合账号登录并绑定微信。网关通过仅限服务内网的 `/internal/wechat/login` 验证微信登录凭证关联，随后以已绑定的 `patient_id` 签发普通患者 JWT。门诊服务保存微信关联和补充联系资料，账户及医疗档案仍由联合账号和病历服务管理。
 - 网关和服务共同配置 `TRIAGE_INTERNAL_TOKEN`，网关还需配置 HTTP 上游基址 `TRIAGE_HTTP_URL`。直接运行原有网关且两项都未配置时，门诊路由不注册。Compose 的门诊服务端口仅在内部网络使用。
-- 网关读取接口超时为 2 秒，手动预约和取消为 5 秒，含模型调用的导诊消息和确认为 30 秒。网关不重试这些请求。
+- 网关查询超时为 2 秒，常规写入为 5 秒，微信凭证交换为 8 秒，健康顾问为 20 秒，门诊导诊消息和确认为 30 秒。网关不重试这些请求。
 - 门诊服务使用自己的 `hospital_triage` MySQL 库。日期按北京时间传递 `YYYY-MM-DD`，时间戳使用 Unix 毫秒。导诊会话编号以 `SES_TRIAGE_` 开头，号源和预约使用本模块的 `SLOT_`、`APPT_` 字符串编号。患者和医生引用继续使用联合项目的 `P`、`DOC_` 编号。
 - 手动预约要求客户端提供 `X-Request-ID`，与患者编号一起做幂等。同一次提交重试必须复用原值。导诊确认另以会话约束同一次挂号，取消以预约编号和状态做幂等。数据库事务只执行本地校验、行锁和写入。模型工具调用在事务外完成。
+- 门诊预约的状态为 `BOOKED`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`。就诊当日报到以 `checked_in_at_ms` 表示。接诊医生按顺序开始、结束门诊。该流程独立于联合在线问诊会话。
+- 患者浏览的检查、处方、门诊病历和随访数据从本模块的患者读库获取。联合演示使用隔离的模拟数据。真实数据由所属服务按接口或事件提供，任何服务都不直接读取其他服务的数据库。
 
 详细部署和业务范围见[门诊导诊与预约模块](modules/ai-triage.md)。
 

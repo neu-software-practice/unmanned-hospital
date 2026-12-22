@@ -15,6 +15,7 @@ import (
 	"github.com/bytedance/gopkg/cloud/metainfo"
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
@@ -26,6 +27,7 @@ type triageUpstream struct {
 }
 
 var appointmentID = regexp.MustCompile(`^APPT_[A-Za-z0-9_-]{1,64}$`)
+var patientRecordID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 func newTriageUpstream(address, token string) *triageUpstream {
 	if address == "" && token == "" {
@@ -52,15 +54,123 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz) {
 		return
 	}
 	patient := h.Group("/v1/ai-triage", g.requireRoles(rolePatient))
+	doctor := h.Group("/v1/ai-triage/doctor", g.requireRoles(roleDoctor))
 	jsonLimit := maxBody(jsonBodyLimit)
 	limitTriage := limitModelCalls(g.triage.slow)
-	patient.GET("/slots", g.triage.forward(2*time.Second))
+	h.POST("/v1/auth/patient/wechat", jsonLimit, g.requireLoginReady, g.authPatientWechat)
+	read := g.triage.forward(2 * time.Second)
+	write := g.triage.forward(5 * time.Second)
+	patient.GET("/slots", read)
 	patient.POST("/messages", jsonLimit, limitTriage, g.triage.forward(30*time.Second))
 	patient.POST("/confirm", jsonLimit, limitTriage, g.triage.forward(30*time.Second))
-	patient.GET("/appointments", g.triage.forward(2*time.Second))
-	patient.POST("/appointments", jsonLimit, requireBookingRequestID, g.triage.forward(5*time.Second))
-	patient.GET("/appointments/:id", g.triage.forward(2*time.Second))
-	patient.POST("/appointments/:id/cancel", jsonLimit, g.triage.forward(5*time.Second))
+	patient.GET("/appointments", read)
+	patient.POST("/appointments", jsonLimit, requireBookingRequestID, write)
+	patient.GET("/appointments/:id", read)
+	patient.POST("/appointments/:id/cancel", jsonLimit, write)
+	patient.POST("/appointments/:id/check-in", jsonLimit, write)
+	doctor.PUT("/appointments/:id/visit-status", jsonLimit, write)
+
+	patient.GET("/profile", read)
+	patient.PUT("/profile", jsonLimit, g.requireOwnedAvatar, write)
+	patient.GET("/profile/wechat", read)
+	patient.POST("/profile/wechat", jsonLimit, g.triage.forward(8*time.Second))
+
+	patient.GET("/examinations", read)
+	patient.GET("/examinations/:id", read)
+	patient.GET("/examinations/:id/interpretation", read)
+	patient.GET("/critical-values", read)
+	patient.GET("/prescriptions", read)
+	patient.GET("/prescriptions/:id", read)
+	patient.GET("/prescriptions/:id/medication-guide", read)
+	patient.POST("/prescriptions/:id/medication-guide", jsonLimit, write)
+	patient.POST("/prescriptions/:id/medication-guide/print", jsonLimit, write)
+	patient.GET("/outpatient-records", read)
+	patient.GET("/outpatient-records/:id", read)
+	patient.GET("/follow-ups/plans", read)
+	patient.GET("/follow-ups/pending", read)
+	patient.GET("/follow-ups/:id", read)
+	patient.POST("/follow-ups/:id/submit", jsonLimit, write)
+
+	patient.GET("/health-chat", read)
+	patient.POST("/health-chat", jsonLimit, limitTriage, g.triage.forward(20*time.Second))
+	patient.POST("/health-chat/:id/feedback", jsonLimit, write)
+}
+
+func (g *Gateway) authPatientWechat(ctx context.Context, c *app.RequestContext) {
+	var input struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(c.Request.Body(), &input) != nil || strings.TrimSpace(input.Code) == "" || len(input.Code) > 256 {
+		reply(c, errno.ErrInvalidParam.WithMsg("WeChat login code required"), nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	target := g.triage.base.ResolveReference(&url.URL{Path: "/internal/wechat/login"})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(c.Request.Body()))
+	if err != nil {
+		reply(c, errno.ErrInternal, nil)
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Triage-Token", g.triage.token)
+	req.Header.Set("X-Request-ID", c.GetString("request_id"))
+	if trace, ok := metainfo.GetPersistentValue(ctx, "traceparent"); ok {
+		req.Header.Set("traceparent", trace)
+	}
+	result, status := g.triage.call(req)
+	if status.Code != 0 {
+		reply(c, status, nil)
+		return
+	}
+	var linked struct {
+		PatientID string `json:"patient_id"`
+	}
+	if json.Unmarshal(result, &linked) != nil || !patientRecordID.MatchString(linked.PatientID) {
+		reply(c, errno.ErrInternal, nil)
+		return
+	}
+	profile, err := invoke(ctx, time.Second, 0, g.clients.Record.GetPatientProfile, &record.GetPatientProfileReq{PatientId: linked.PatientID})
+	if profileStatus := rpcStatus(profile, err); profileStatus.Code != 0 {
+		reply(c, profileStatus, nil)
+		return
+	}
+	if profile.Profile == nil || profile.Profile.PatientId != linked.PatientID {
+		reply(c, errno.ErrUnauthorized, nil)
+		return
+	}
+	token, err := g.sign(rolePatient, linked.PatientID)
+	if err != nil {
+		reply(c, errno.ErrInternal, nil)
+		return
+	}
+	reply(c, errno.OK, patientAuthData{PatientID: linked.PatientID, IsInitialized: profile.Profile.IsInitialized, PatientToken: token})
+}
+
+func (g *Gateway) requireOwnedAvatar(ctx context.Context, c *app.RequestContext) {
+	var body struct {
+		DisplayName   string `json:"display_name"`
+		Phone         string `json:"phone"`
+		AvatarMediaID string `json:"avatar_media_id"`
+	}
+	if err := json.Unmarshal(c.Request.Body(), &body); err != nil {
+		c.Abort()
+		reply(c, errno.ErrInvalidParam, nil)
+		return
+	}
+	if body.AvatarMediaID != "" && !g.owns(c.GetString("sub"), body.AvatarMediaID) {
+		c.Abort()
+		reply(c, errno.ErrInvalidParam.WithMsg("avatar_media_id must belong to the patient"), nil)
+		return
+	}
+	canonical, err := json.Marshal(body)
+	if err != nil {
+		c.Abort()
+		reply(c, errno.ErrInternal, nil)
+		return
+	}
+	c.Request.SetBodyRaw(canonical)
+	c.Next(ctx)
 }
 
 func requireBookingRequestID(ctx context.Context, c *app.RequestContext) {
@@ -78,7 +188,11 @@ func (t *triageUpstream) forward(timeout time.Duration) app.HandlerFunc {
 		// Use the registered route and a single opaque ID segment.
 		path := c.FullPath()
 		if id := c.Param("id"); id != "" {
-			if !appointmentID.MatchString(id) {
+			pattern := patientRecordID
+			if strings.Contains(path, "/appointments/:id") {
+				pattern = appointmentID
+			}
+			if !pattern.MatchString(id) {
 				reply(c, errno.ErrInvalidParam, nil)
 				return
 			}
@@ -100,40 +214,45 @@ func (t *triageUpstream) forward(timeout time.Duration) app.HandlerFunc {
 			req.Header.Set("Content-Type", "application/json")
 		}
 		// Forward only gateway-authenticated identity and known headers.
-		req.Header.Set("X-Patient-ID", c.GetString("sub"))
+		identityHeader := "X-Patient-ID"
+		if c.GetString("role") == roleDoctor {
+			identityHeader = "X-Doctor-ID"
+		}
+		req.Header.Set(identityHeader, c.GetString("sub"))
 		req.Header.Set("X-Request-ID", c.GetString("request_id"))
 		req.Header.Set("X-Triage-Token", t.token)
 		if trace, ok := metainfo.GetPersistentValue(ctx, "traceparent"); ok {
 			req.Header.Set("traceparent", trace)
 		}
 
-		res, err := t.http.Do(req)
-		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) {
-				reply(c, errno.ErrUpstreamTimeout, nil)
-			} else {
-				reply(c, errno.ErrCacheUnavailable.WithMsg("AI triage service unavailable"), nil)
-			}
-			return
-		}
-		defer res.Body.Close()
-
-		const maxResponse = 1 << 20
-		body, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
-		var result struct {
-			Code *int32          `json:"code"`
-			Msg  string          `json:"msg"`
-			Data json.RawMessage `json:"data"`
-		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			reply(c, errno.ErrUpstreamTimeout, nil)
-			return
-		}
-		if err != nil || len(body) > maxResponse || json.Unmarshal(body, &result) != nil || result.Code == nil || result.Msg == "" || len(result.Data) == 0 {
-			reply(c, errno.ErrCacheUnavailable.WithMsg("AI triage service response unavailable"), nil)
-			return
-		}
 		// The gateway owns the public request ID and HTTP status mapping.
-		reply(c, errno.Errno{Code: *result.Code, Msg: result.Msg}, result.Data)
+		result, status := t.call(req)
+		reply(c, status, result)
 	}
+}
+
+func (t *triageUpstream) call(req *http.Request) (json.RawMessage, errno.Errno) {
+	res, err := t.http.Do(req)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, errno.ErrUpstreamTimeout
+	}
+	if err != nil {
+		return nil, errno.ErrCacheUnavailable.WithMsg("patient service unavailable")
+	}
+	defer res.Body.Close()
+
+	const maxResponse = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
+	var result struct {
+		Code *int32          `json:"code"`
+		Msg  string          `json:"msg"`
+		Data json.RawMessage `json:"data"`
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, errno.ErrUpstreamTimeout
+	}
+	if err != nil || len(body) > maxResponse || json.Unmarshal(body, &result) != nil || result.Code == nil || result.Msg == "" || len(result.Data) == 0 {
+		return nil, errno.ErrCacheUnavailable.WithMsg("patient service response unavailable")
+	}
+	return result.Data, errno.Errno{Code: *result.Code, Msg: result.Msg}
 }

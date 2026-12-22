@@ -43,6 +43,7 @@ class BookingServiceTest {
 
     @BeforeEach
     void reset() {
+        jdbc.sql("DELETE FROM ai_triage_appointment_visits").update();
         jdbc.sql("DELETE FROM ai_triage_booking_requests").update();
         jdbc.sql("DELETE FROM ai_triage_appointments").update();
         jdbc.sql("DELETE FROM ai_triage_slots").update();
@@ -68,7 +69,7 @@ class BookingServiceTest {
         assertThat(cancelled.status()).isEqualTo("CANCELLED");
         assertThat(booking.cancel(FIRST_PATIENT, first.appointmentId())).isEqualTo(cancelled);
         assertThat(booking.book(FIRST_PATIENT, MORNING_SLOT, "req-1")).isEqualTo(cancelled);
-        assertThat(booking.list(FIRST_PATIENT, 20, 0)).containsExactly(cancelled);
+        assertThat(booking.list(FIRST_PATIENT, "CANCELLED", 20, 0)).containsExactly(cancelled);
         assertThat(booking.availableSlots(null, null, null))
                 .extracting(BookingService.Slot::remaining).containsExactly(1);
         assertThat(booking.book(SECOND_PATIENT, MORNING_SLOT, "req-1").appointmentId())
@@ -84,6 +85,29 @@ class BookingServiceTest {
         assertThat(triage.status()).isEqualTo("BOOKED");
         assertThat(triage.appointmentId()).isNotEqualTo(manual.appointmentId());
         assertThat(booking.bookFromTriage(FIRST_PATIENT, MORNING_SLOT, "SES_TEST")).isEqualTo(triage);
+    }
+
+    @Test
+    void assignedDoctorAdvancesVisitAfterPatientChecksIn() {
+        String today = "SLOT_TODAY";
+        insertSlot(today, LocalDate.now(ZoneId.of("Asia/Shanghai")), "AM", true);
+        var bookingToday = booking.book(FIRST_PATIENT, today, "today");
+        var bookingTomorrow = booking.book(FIRST_PATIENT, MORNING_SLOT, "tomorrow");
+        String id = bookingToday.appointmentId();
+        assertThatThrownBy(() -> booking.checkIn(FIRST_PATIENT, bookingTomorrow.appointmentId()))
+                .isInstanceOf(ApiException.class).hasMessage("仅可在就诊当天为待就诊预约报到");
+        assertThatThrownBy(() -> booking.updateVisit("DOC_002", id, "IN_PROGRESS"))
+                .isInstanceOf(ApiException.class).hasMessage("当前预约不能切换到该就诊状态");
+        var checkedIn = booking.checkIn(FIRST_PATIENT, id);
+        assertThat(checkedIn.checkedInAtMs()).isPositive();
+        assertThat(booking.checkIn(FIRST_PATIENT, id)).isEqualTo(checkedIn);
+        assertThatThrownBy(() -> booking.cancel(FIRST_PATIENT, id)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> booking.updateVisit("DOC_003", id, "IN_PROGRESS"))
+                .isInstanceOf(ApiException.class).hasMessage("预约不存在");
+        assertThat(booking.updateVisit("DOC_002", id, "IN_PROGRESS").status()).isEqualTo("IN_PROGRESS");
+        var completed = booking.updateVisit("DOC_002", id, "COMPLETED");
+        assertThat(booking.list(FIRST_PATIENT, "COMPLETED", 20, 0)).containsExactly(completed);
+        assertThat(booking.updateVisit("DOC_002", id, "COMPLETED")).isEqualTo(completed);
     }
 
     @Test

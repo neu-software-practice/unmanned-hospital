@@ -31,7 +31,9 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 @RestControllerAdvice
 class PatientHttpApi implements ResponseBodyAdvice<Object> {
     static final String PREFIX = "/v1/ai-triage/";
+    static final String WECHAT_LOGIN = "/internal/wechat/login";
     static final String PATIENT_ID = "X-Patient-ID";
+    static final String DOCTOR_ID = "X-Doctor-ID";
     static final String REQUEST_ID = "X-Request-ID";
     private static final Logger log = LoggerFactory.getLogger(PatientHttpApi.class);
 
@@ -46,7 +48,8 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
     public Object beforeBodyWrite(Object body, MethodParameter returnType, MediaType contentType,
                                   Class<? extends HttpMessageConverter<?>> converterType,
                                   ServerHttpRequest request, ServerHttpResponse response) {
-        if (!request.getURI().getPath().startsWith(PREFIX) || body instanceof Body) {
+        String path = request.getURI().getPath();
+        if ((!path.startsWith(PREFIX) && !path.equals(WECHAT_LOGIN)) || body instanceof Body) {
             return body;
         }
         return new Body(0, "ok", request.getHeaders().getFirst(REQUEST_ID), body);
@@ -74,7 +77,7 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
 
 @Component
 class GatewayIdentityFilter extends OncePerRequestFilter {
-    private static final Pattern PATIENT = Pattern.compile("[A-Za-z0-9_-]{1,64}");
+    private static final Pattern IDENTITY = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final Pattern REQUEST = Pattern.compile("[A-Za-z0-9_.:-]{1,128}");
     private final ObjectMapper json;
     private final byte[] internalToken;
@@ -89,19 +92,25 @@ class GatewayIdentityFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith(PatientHttpApi.PREFIX);
+        return switch (request.getRequestURI()) {
+            case "/livez", "/readyz", "/metrics" -> true;
+            default -> false;
+        };
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         String token = request.getHeader("X-Triage-Token");
-        String patient = request.getHeader(PatientHttpApi.PATIENT_ID);
+        String path = request.getRequestURI();
+        boolean doctorRoute = path.startsWith(PatientHttpApi.PREFIX + "doctor/");
+        String identity = request.getHeader(doctorRoute ? PatientHttpApi.DOCTOR_ID : PatientHttpApi.PATIENT_ID);
         String id = request.getHeader(PatientHttpApi.REQUEST_ID);
         boolean validId = id != null && REQUEST.matcher(id).matches();
+        boolean identityRequired = !path.equals(PatientHttpApi.WECHAT_LOGIN);
         if (token == null || !MessageDigest.isEqual(internalToken, token.getBytes(StandardCharsets.UTF_8))
-                || patient == null || !PATIENT.matcher(patient).matches()) {
-            reject(response, 401, 40101, "请通过网关登录患者账号", validId ? id : UUID.randomUUID().toString());
+                || (identityRequired && (identity == null || !IDENTITY.matcher(identity).matches()))) {
+            reject(response, 401, 40101, "请通过业务网关登录", validId ? id : UUID.randomUUID().toString());
             return;
         }
         if (!validId) {

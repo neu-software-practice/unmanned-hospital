@@ -10,6 +10,7 @@ spring:
   sql:
     init:
       mode: always
+      schema-locations: classpath:schema.sql,classpath:care-schema.sql
   jackson:
     property-naming-strategy: SNAKE_CASE
 management:
@@ -31,4 +32,4 @@ spring:
       on-profile: demo
   sql:
     init:
-      data-locations: classpath:demo-data.sql
+      data-locations: classpath:demo-data.sql,classpath:care-demo-data.sql

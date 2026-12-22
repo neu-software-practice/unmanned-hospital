@@ -159,7 +159,7 @@ class TriageAgent {
                     throw new ApiException(40901, "本次导诊已确认其他时段");
                 }
                 Appointment current = booking.detail(patientId, session.appointmentId);
-                if (!"BOOKED".equals(current.status())) {
+                if ("CANCELLED".equals(current.status())) {
                     throw new ApiException(40901, "该预约已取消，请开始新的导诊");
                 }
                 return booked(session, current);

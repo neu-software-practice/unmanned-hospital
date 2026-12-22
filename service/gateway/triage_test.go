@@ -147,3 +147,54 @@ func TestPatientTriageModelCapacityIsolated(t *testing.T) {
 		t.Fatal(r.Code, r.Body.String())
 	}
 }
+
+func TestTriageWechatIssuesTokenForVerifiedLinkedPatient(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/wechat/login" || r.Header.Get("X-Triage-Token") != "test-token" || r.Header.Get("X-Patient-ID") != "" {
+			t.Error("unexpected internal WeChat login request")
+		}
+		var input struct {
+			Code string `json:"code"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Code != "wechat-test-code" {
+			_, _ = io.WriteString(w, `{"code":40101,"msg":"unknown WeChat link","data":null}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{"patient_id":"P10001"}}`)
+	}))
+	defer upstream.Close()
+	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test-only", TriageHTTPURL: upstream.URL, TriageInternalToken: "test-token"})
+	const path = "/v1/auth/patient/wechat"
+	if r := send(h, "POST", path, "", `{"code":"unlinked"}`); r.Code != 401 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	r := send(h, "POST", path, "", `{"code":"wechat-test-code","patient_id":"P_CLAIMED"}`)
+	var login struct{ Data patientAuthData }
+	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &login) != nil || !login.Data.IsInitialized {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	identity, ok := g.parseJWT("Bearer "+login.Data.PatientToken, []string{rolePatient})
+	if !ok || identity.Subject != "P10001" {
+		t.Fatal("token identity did not match the linked account")
+	}
+}
+
+func TestAppointmentVisitUpdatesUseDoctorIdentity(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Doctor-ID") != "DOC_001" || r.Header.Get("X-Patient-ID") != "" {
+			t.Error("visit update did not use the authenticated doctor")
+		}
+		_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{"status":"IN_PROGRESS"}}`)
+	}))
+	defer upstream.Close()
+	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test-only", TriageHTTPURL: upstream.URL, TriageInternalToken: "test-token"})
+	patient, _ := g.sign(rolePatient, "P10001")
+	doctor, _ := g.sign(roleDoctor, "DOC_001")
+	const path = "/v1/ai-triage/doctor/appointments/APPT_123/visit-status"
+	if r := send(h, "PUT", path, patient, `{"status":"IN_PROGRESS"}`); r.Code != 401 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	if r := send(h, "PUT", path, doctor, `{"status":"IN_PROGRESS"}`); r.Code != 200 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+}

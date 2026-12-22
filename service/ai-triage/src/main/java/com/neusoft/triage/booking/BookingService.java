@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -16,13 +17,16 @@ import org.springframework.transaction.annotation.Transactional;
 public class BookingService {
     private static final Pattern REQUEST_ID = Pattern.compile("[A-Za-z0-9_.:-]{1,128}");
     private static final Clock CLOCK = Clock.system(ZoneId.of("Asia/Shanghai"));
+    private static final Set<String> STATUSES = Set.of("BOOKED", "IN_PROGRESS", "COMPLETED", "CANCELLED");
     private static final String APPOINTMENTS = """
             SELECT a.appointment_id, a.patient_id, a.slot_id, s.doctor_id, s.doctor_name, s.department,
-                   s.visit_date, s.time_slot, a.status, a.created_at_ms
+                   s.visit_date, s.time_slot, COALESCE(v.status, a.status) AS status, a.created_at_ms,
+                   v.checked_in_at_ms
               FROM ai_triage_appointments a
               JOIN ai_triage_slots s ON s.slot_id = a.slot_id
-             WHERE a.patient_id = :patientId
+              LEFT JOIN ai_triage_appointment_visits v ON v.appointment_id = a.appointment_id
             """;
+    private static final String PATIENT_APPOINTMENTS = APPOINTMENTS + " WHERE a.patient_id = :patientId";
 
     private final JdbcClient jdbc;
 
@@ -35,7 +39,7 @@ public class BookingService {
 
     public record Appointment(String appointmentId, String patientId, String slotId, String doctorId,
                               String doctorName, String department, LocalDate date, String timeSlot,
-                              String status, long createdAtMs) {}
+                              String status, long createdAtMs, Long checkedInAtMs) {}
 
     private record LockedSlot(LocalDate date, int capacity, boolean published) {}
 
@@ -160,12 +164,16 @@ public class BookingService {
         return detail(patientId, appointmentId);
     }
 
-    public List<Appointment> list(String patientId, int limit, int offset) {
-        if (limit < 1 || limit > 100 || offset < 0) {
+    public List<Appointment> list(String patientId, String status, int limit, int offset) {
+        if (limit < 1 || limit > 100 || offset < 0 || (status != null && !STATUSES.contains(status))) {
             throw new ApiException(40001, "分页参数无效");
         }
-        return jdbc.sql(APPOINTMENTS + " ORDER BY a.created_at_ms DESC, a.appointment_id DESC LIMIT :limit OFFSET :offset")
+        return jdbc.sql(PATIENT_APPOINTMENTS + """
+                 AND (:status IS NULL OR COALESCE(v.status, a.status) = :status)
+                 ORDER BY a.created_at_ms DESC, a.appointment_id DESC LIMIT :limit OFFSET :offset
+                """)
                 .param("patientId", patientId)
+                .param("status", status)
                 .param("limit", limit)
                 .param("offset", offset)
                 .query(BookingService::mapAppointment)
@@ -173,7 +181,7 @@ public class BookingService {
     }
 
     public Appointment detail(String patientId, String id) {
-        return jdbc.sql(APPOINTMENTS + " AND a.appointment_id = :id")
+        return jdbc.sql(PATIENT_APPOINTMENTS + " AND a.appointment_id = :id")
                 .param("patientId", patientId)
                 .param("id", id)
                 .query(BookingService::mapAppointment)
@@ -183,11 +191,14 @@ public class BookingService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Appointment cancel(String patientId, String id) {
+        lockSlot(detail(patientId, id).slotId());
         Appointment appointment = detail(patientId, id);
         if ("CANCELLED".equals(appointment.status())) {
             return appointment;
         }
-        lockSlot(appointment.slotId());
+        if (!"BOOKED".equals(appointment.status()) || appointment.checkedInAtMs() != null) {
+            throw new ApiException(40901, "已报到或已就诊的预约无法取消");
+        }
         jdbc.sql("""
                 UPDATE ai_triage_appointments SET status = 'CANCELLED'
                  WHERE patient_id = :patientId AND appointment_id = :id AND status = 'BOOKED'
@@ -196,6 +207,53 @@ public class BookingService {
                 .param("id", id)
                 .update();
         return detail(patientId, id);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Appointment checkIn(String patientId, String id) {
+        lockSlot(detail(patientId, id).slotId());
+        Appointment appointment = detail(patientId, id);
+        if (appointment.checkedInAtMs() != null) {
+            return appointment;
+        }
+        if (!"BOOKED".equals(appointment.status()) || !appointment.date().equals(LocalDate.now(CLOCK))) {
+            throw new ApiException(40901, "仅可在就诊当天为待就诊预约报到");
+        }
+        jdbc.sql("INSERT INTO ai_triage_appointment_visits (appointment_id, checked_in_at_ms) VALUES (:id, :now)")
+                .param("id", id)
+                .param("now", CLOCK.millis())
+                .update();
+        return detail(patientId, id);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Appointment updateVisit(String doctorId, String id, String status) {
+        if (!"IN_PROGRESS".equals(status) && !"COMPLETED".equals(status)) {
+            throw new ApiException(40001, "无效的就诊状态");
+        }
+        lockSlot(doctorAppointment(doctorId, id).slotId());
+        Appointment appointment = doctorAppointment(doctorId, id);
+        if (status.equals(appointment.status())) {
+            return appointment;
+        }
+        String required = "IN_PROGRESS".equals(status) ? "BOOKED" : "IN_PROGRESS";
+        if (!required.equals(appointment.status()) || appointment.checkedInAtMs() == null) {
+            throw new ApiException(40901, "当前预约不能切换到该就诊状态");
+        }
+        jdbc.sql("UPDATE ai_triage_appointment_visits SET status = :status WHERE appointment_id = :id")
+                .param("id", id)
+                .param("status", status)
+                .update();
+        return doctorAppointment(doctorId, id);
+    }
+
+    private Appointment doctorAppointment(String doctorId, String id) {
+        return jdbc.sql(APPOINTMENTS + " WHERE s.doctor_id = :doctorId AND a.appointment_id = :id")
+                .param("doctorId", doctorId)
+                .param("id", id)
+                .query(BookingService::mapAppointment)
+                .optional()
+                .orElseThrow(() -> new ApiException(40401, "预约不存在"));
     }
 
     private LockedSlot lockSlot(String slotId) {
@@ -222,6 +280,7 @@ public class BookingService {
         return new Appointment(rs.getString("appointment_id"), rs.getString("patient_id"),
                 rs.getString("slot_id"), rs.getString("doctor_id"), rs.getString("doctor_name"),
                 rs.getString("department"), rs.getObject("visit_date", LocalDate.class),
-                rs.getString("time_slot"), rs.getString("status"), rs.getLong("created_at_ms"));
+                rs.getString("time_slot"), rs.getString("status"), rs.getLong("created_at_ms"),
+                rs.getObject("checked_in_at_ms", Long.class));
     }
 }

@@ -32,6 +32,12 @@ func (records) AuthPatient(context.Context, *record.AuthPatientReq, ...callopt.O
 	return &record.AuthPatientResp{Base: errno.OkBaseResp(), PatientId: "P1"}, nil
 }
 
+func (records) GetPatientProfile(_ context.Context, req *record.GetPatientProfileReq, _ ...callopt.Option) (*record.GetPatientProfileResp, error) {
+	return &record.GetPatientProfileResp{Base: errno.OkBaseResp(), Profile: &record.PatientProfileDTO{
+		PatientId: req.PatientId, IsInitialized: true,
+	}}, nil
+}
+
 func (records) AuthDoctor(context.Context, *record.AuthDoctorReq, ...callopt.Option) (*record.AuthDoctorResp, error) {
 	return &record.AuthDoctorResp{Base: errno.OkBaseResp(), Doctor: &record.DoctorInfoDTO{DoctorId: "D1"}}, nil
 }

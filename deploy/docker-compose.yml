@@ -94,6 +94,8 @@ services:
       TRIAGE_LLM_BASE_URL: "${TRIAGE_LLM_BASE_URL:-https://api.deepseek.com}"
       TRIAGE_LLM_API_KEY: "${TRIAGE_LLM_API_KEY:-}"
       TRIAGE_LLM_MODEL: "${TRIAGE_LLM_MODEL:-deepseek-chat}"
+      TRIAGE_WECHAT_APP_ID: "${TRIAGE_WECHAT_APP_ID:-}"
+      TRIAGE_WECHAT_APP_SECRET: "${TRIAGE_WECHAT_APP_SECRET:-}"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8890/readyz"]
       interval: 5s
