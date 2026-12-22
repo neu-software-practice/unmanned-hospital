@@ -9,6 +9,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/obs"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -60,6 +61,7 @@ func NewReadClient(addr string) *redis.Client {
 func (m *Mirror) Query(ctx context.Context, names []string) ([]DrugSnapshot, error) {
 	gen, ok := m.cb.allow(time.Now())
 	if !ok {
+		obs.AddPharmacyCacheQuery("breaker_open")
 		return nil, errno.ErrCacheUnavailable
 	}
 	rows, err := m.read(ctx, names)
@@ -68,11 +70,20 @@ func (m *Mirror) Query(ctx context.Context, names []string) ([]DrugSnapshot, err
 	incomplete := notReady || corrupt
 	m.cb.record(gen, time.Now(), err != nil && !incomplete)
 	if err != nil {
+		switch {
+		case notReady:
+			obs.AddPharmacyCacheQuery("not_ready")
+		case corrupt:
+			obs.AddPharmacyCacheQuery("corrupt")
+		default:
+			obs.AddPharmacyCacheQuery("error")
+		}
 		if incomplete && m.notify != nil {
 			m.notify(corrupt)
 		}
 		return nil, errno.ErrCacheUnavailable
 	}
+	obs.AddPharmacyCacheQuery("hit")
 	return rows, nil
 }
 

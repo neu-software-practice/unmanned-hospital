@@ -3,6 +3,7 @@ package config
 
 import (
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -12,6 +13,7 @@ type GatewayConfig struct {
 	ConsultAddr, PharmacyAddr, BillingAddr, RecordAddr string
 	TriageHTTPURL, TriageInternalToken                 string
 	ScheduleAdminUsername, ScheduleAdminPasswordHash   string
+	RateLimitRate, RateLimitBurst, ConsultMaxInFlight  int
 }
 
 type ConsultConfig struct {
@@ -70,6 +72,18 @@ func MySQLDSN(service string) string {
 	return env("MYSQL_DSN", service+":hospital-"+service+"-local@tcp(127.0.0.1:3306)/hospital_"+service+"?parseTime=true&charset=utf8mb4")
 }
 
+func envInt(key string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v <= 0 {
+		return fallback
+	}
+	return v
+}
+
 func LoadGateway() GatewayConfig {
 	return GatewayConfig{
 		HTTPAddr:                  env("HTTP_ADDR", ":8080"),
@@ -86,6 +100,9 @@ func LoadGateway() GatewayConfig {
 		TriageInternalToken:       os.Getenv("TRIAGE_INTERNAL_TOKEN"),
 		ScheduleAdminUsername:     os.Getenv("SCHEDULE_ADMIN_USERNAME"),
 		ScheduleAdminPasswordHash: os.Getenv("SCHEDULE_ADMIN_PASSWORD_HASH"),
+		RateLimitRate:             envInt("GATEWAY_RATE_LIMIT_RATE", 5),
+		RateLimitBurst:            envInt("GATEWAY_RATE_LIMIT_BURST", 10),
+		ConsultMaxInFlight:        envInt("GATEWAY_CONSULT_MAX_IN_FLIGHT", 200),
 	}
 }
 

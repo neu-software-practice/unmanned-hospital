@@ -248,12 +248,14 @@ func TestExplicitZeroAndLimits(t *testing.T) {
 	}
 	g, _, _ := setup(t)
 	for range 10 {
-		if !g.allow("P1") {
+		if ok, _ := g.allow("P1"); !ok {
 			t.Fatal("early limit")
 		}
 	}
-	if g.allow("P1") || !g.allow("P2") {
-		t.Fatal("bucket isolation")
+	ok1, retryAfter := g.allow("P1")
+	ok2, _ := g.allow("P2")
+	if ok1 || !ok2 || retryAfter == "" {
+		t.Fatalf("bucket isolation or retry-after failed: ok1=%v ok2=%v retryAfter=%q", ok1, ok2, retryAfter)
 	}
 	g.secret = nil
 	if _, err := g.sign(rolePatient, "P"); err == nil {

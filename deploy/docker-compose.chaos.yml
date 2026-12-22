@@ -1,0 +1,35 @@
+# Chaos fault-injection overlay for deploy/docker-compose.yml.
+# Mounts a persistent marker volume for :once fault points and forwards FAULT_POINTS.
+name: unmanned-hospital
+
+services:
+  gateway:
+    environment:
+      FAULT_POINTS: "${GATEWAY_FAULT_POINTS:-}"
+      GATEWAY_RATE_LIMIT_RATE: "${GATEWAY_RATE_LIMIT_RATE:-5}"
+      GATEWAY_RATE_LIMIT_BURST: "${GATEWAY_RATE_LIMIT_BURST:-10}"
+    volumes:
+      - fault-markers:/var/run/fault
+  consult:
+    environment:
+      FAULT_POINTS: "${CONSULT_FAULT_POINTS:-}"
+    volumes:
+      - fault-markers:/var/run/fault
+  pharmacy:
+    environment:
+      FAULT_POINTS: "${PHARMACY_FAULT_POINTS:-}"
+    volumes:
+      - fault-markers:/var/run/fault
+  billing:
+    environment:
+      FAULT_POINTS: "${BILLING_FAULT_POINTS:-}"
+    volumes:
+      - fault-markers:/var/run/fault
+  record:
+    environment:
+      FAULT_POINTS: "${RECORD_FAULT_POINTS:-}"
+    volumes:
+      - fault-markers:/var/run/fault
+
+volumes:
+  fault-markers:

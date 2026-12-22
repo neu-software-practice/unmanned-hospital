@@ -59,6 +59,7 @@ func channelOK(c string) bool { return c == "" || c == "mockpay" || c == "wxpay"
 
 type wallet struct {
 	*sql.Tx
+	ctx     context.Context
 	patient string
 	balance int64
 	auto    bool
@@ -75,12 +76,12 @@ func (h *Handler) transact(ctx context.Context, patient string, run func(*wallet
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, "INSERT INTO patient_accounts(patient_id,updated_at_ms) VALUES(?,?)"+h.dialect.upsert, patient, now())
+	_, err = tx.ExecContext(ctx, "INSERT INTO patient_accounts(patient_id,updated_at_ms) VALUES(?,?)"+h.dialect.upsert, patient, now()) //nolint:gosec // G202: static SQL dialect constant.
 	if err != nil {
 		return err
 	}
-	a := &wallet{Tx: tx, patient: patient}
-	err = tx.QueryRowContext(ctx, "SELECT balance_cents,auto_deduct FROM patient_accounts WHERE patient_id=?"+h.dialect.lock, patient).Scan(&a.balance, &a.auto)
+	a := &wallet{Tx: tx, ctx: ctx, patient: patient}
+	err = tx.QueryRowContext(ctx, "SELECT balance_cents,auto_deduct FROM patient_accounts WHERE patient_id=?"+h.dialect.lock, patient).Scan(&a.balance, &a.auto) //nolint:gosec // G202: static SQL dialect constant.
 	if err != nil {
 		return err
 	}
@@ -104,7 +105,7 @@ func (a *wallet) change(delta int64, kind, biz, order, trade, remark string) err
 		biz = idgen.NewLedgerID()
 	}
 	stamp := now()
-	result, err := a.Exec(`UPDATE patient_accounts SET balance_cents=balance_cents+?,version=version+1,updated_at_ms=?
+	result, err := a.ExecContext(a.ctx, `UPDATE patient_accounts SET balance_cents=balance_cents+?,version=version+1,updated_at_ms=?
  WHERE patient_id=? AND balance_cents>=?`, delta, stamp, a.patient, max(-delta, 0))
 	if err != nil {
 		return err
@@ -117,7 +118,7 @@ func (a *wallet) change(delta int64, kind, biz, order, trade, remark string) err
 		return errno.ErrInvalidParam
 	}
 	a.balance += delta
-	_, err = a.Exec(`INSERT INTO account_ledgers(ledger_id,biz_no,patient_id,change_type,delta_cents,balance_after_cents,related_order_no,channel_trade_no,remark,created_at_ms)
+	_, err = a.ExecContext(a.ctx, `INSERT INTO account_ledgers(ledger_id,biz_no,patient_id,change_type,delta_cents,balance_after_cents,related_order_no,channel_trade_no,remark,created_at_ms)
  VALUES(?,?,?,?,?,?,?,?,?,?)`, idgen.NewLedgerID(), biz, a.patient, kind, delta, a.balance, order, trade, remark, stamp)
 	return err
 }
@@ -188,7 +189,7 @@ func (h *Handler) UpdateAccountSettings(ctx context.Context, r *billing.UpdateAc
 		return accountError(errno.ErrInvalidParam)
 	}
 	err := h.transact(ctx, r.PatientId, func(a *wallet) error {
-		_, err := a.Exec("UPDATE patient_accounts SET auto_deduct=?,version=version+1,updated_at_ms=? WHERE patient_id=?", r.AutoDeduct, now(), a.patient)
+		_, err := a.ExecContext(a.ctx, "UPDATE patient_accounts SET auto_deduct=?,version=version+1,updated_at_ms=? WHERE patient_id=?", r.AutoDeduct, now(), a.patient)
 		return err
 	})
 	return h.accountResult(ctx, r.PatientId, err)

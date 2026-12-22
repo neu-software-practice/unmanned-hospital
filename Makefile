@@ -1,6 +1,6 @@
 COMPOSE = docker compose $(foreach file,$(wildcard deploy/.env.local deploy/.env.local.triage deploy/.env),--env-file $(file)) -f deploy/docker-compose.yml
 
-.PHONY: generate build test lint migrate seed warmup up down smoke
+.PHONY: generate build test lint migrate seed warmup up down smoke load chaos
 generate:
 	GOBIN=$(CURDIR)/bin go install github.com/cloudwego/kitex/tool/cmd/kitex@v0.16.4
 	@set -e; for file in idl/*.thrift; do \
@@ -8,7 +8,7 @@ generate:
 	done
 
 build:
-	CGO_ENABLED=0 go build -o bin/ ./cmd/...
+	CGO_ENABLED=0 go build -tags timetzdata -o bin/ ./cmd/...
 
 test:
 	go test -race ./...
@@ -65,3 +65,9 @@ down:
 smoke:
 	@set -e; address=$$($(COMPOSE) port gateway 8080); \
 	GATEWAY_PORT=$${address##*:} go test -tags=integration -count=1 -v ./test
+
+load:
+	bash test/load/run.sh
+
+chaos:
+	bash test/chaos/run.sh

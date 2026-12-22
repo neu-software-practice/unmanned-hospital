@@ -5,14 +5,17 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/logx"
 )
 
 func main() {
+	logx.SetDefault("pay-mock", os.Stdout)
 	cfg := config.LoadPayMock()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

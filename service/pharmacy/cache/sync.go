@@ -13,6 +13,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/obs"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -120,7 +121,17 @@ const warmLock = "lock:pharmacy:warmup"
 var unlock = redis.NewScript(`if redis.call("GET",KEYS[1])==ARGV[1] then return redis.call("DEL",KEYS[1]) end return 0`)
 var publish = redis.NewScript(`if redis.call("GET",KEYS[1])~=ARGV[1] then return 0 end redis.call("SET",KEYS[2],"1") return 1`)
 
-func (s *Syncer) Warmup(ctx context.Context) (int32, error) {
+func (s *Syncer) Warmup(ctx context.Context) (count int32, err error) {
+	defer func() {
+		switch {
+		case err == nil:
+			obs.AddPharmacyWarmup("ok")
+		case errors.Is(err, errno.ErrSessionBusy):
+			obs.AddPharmacyWarmup("busy")
+		default:
+			obs.AddPharmacyWarmup("error")
+		}
+	}()
 	ctx, cancel := context.WithTimeout(ctx, 55*time.Second)
 	defer cancel()
 	token := rand.Text()
@@ -137,7 +148,6 @@ func (s *Syncer) Warmup(ctx context.Context) (int32, error) {
 		unlock.Run(cleanup, s.r, []string{warmLock}, token)
 	}()
 	var cursor int64
-	var count int32
 	for {
 		rows, err := s.db.QueryContext(ctx, "SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id > ? ORDER BY drug_id ASC LIMIT 200", cursor)
 		if err != nil {

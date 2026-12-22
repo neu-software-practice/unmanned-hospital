@@ -50,7 +50,7 @@ func (o *order) load(row *sql.Row, patient string) error {
 
 func (o *order) save(a *wallet) error {
 	o.updated = now()
-	_, err := a.Exec(`UPDATE pay_orders SET status=?,balance_paid_cents=?,channel_paid_cents=?,fail_code=?,channel=?,channel_trade_no=?,pickup_code=?,paid_at_ms=?,updated_at_ms=? WHERE order_no=?`,
+	_, err := a.ExecContext(a.ctx, `UPDATE pay_orders SET status=?,balance_paid_cents=?,channel_paid_cents=?,fail_code=?,channel=?,channel_trade_no=?,pickup_code=?,paid_at_ms=?,updated_at_ms=? WHERE order_no=?`,
 		o.Status, o.BalancePaidCents, o.ChannelPaidCents, o.fail, o.Channel, o.ChannelTradeNo, o.PickupCode, o.PaidAtMs, o.updated, o.OrderNo)
 	return err
 }
@@ -102,7 +102,7 @@ func (h *Handler) withOrder(ctx context.Context, patient, no string, run func(*w
 	}
 	o := new(order)
 	err := h.transact(ctx, patient, func(a *wallet) error {
-		err := o.load(a.QueryRow(selectOrder+"order_no=?"+h.dialect.lock, no), patient)
+		err := o.load(a.QueryRowContext(a.ctx, selectOrder+"order_no=?"+h.dialect.lock, no), patient) //nolint:gosec // G202: static SQL dialect constant.
 		if errors.Is(err, sql.ErrNoRows) {
 			return errno.ErrNotFound
 		}
@@ -128,8 +128,8 @@ func (h *Handler) CreateAndSettleOrder(ctx context.Context, r *billing.CreateAnd
 	o := new(order)
 	auto := false
 	err := h.transact(ctx, r.PatientId, func(a *wallet) error {
-		err := o.load(a.QueryRow(selectOrder+`(session_id=? AND status<>'REFUNDED') OR prescription_id=?
- ORDER BY (status='REFUNDED'), created_at_ms DESC LIMIT 1`+h.dialect.lock, r.SessionId, r.PrescriptionId), r.PatientId)
+		err := o.load(a.QueryRowContext(a.ctx, selectOrder+`(session_id=? AND status<>'REFUNDED') OR prescription_id=?
+ ORDER BY (status='REFUNDED'), created_at_ms DESC LIMIT 1`+h.dialect.lock, r.SessionId, r.PrescriptionId), r.PatientId) //nolint:gosec // G202: static SQL dialect constant.
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -147,7 +147,7 @@ func (h *Handler) CreateAndSettleOrder(ctx context.Context, r *billing.CreateAnd
 				return err
 			}
 		}
-		_, err = a.Exec(`INSERT INTO pay_orders(order_no,prescription_id,session_id,patient_id,items_json,total_amount_cents,status,balance_paid_cents,paid_at_ms,created_at_ms,updated_at_ms)
+		_, err = a.ExecContext(a.ctx, `INSERT INTO pay_orders(order_no,prescription_id,session_id,patient_id,items_json,total_amount_cents,status,balance_paid_cents,paid_at_ms,created_at_ms,updated_at_ms)
  VALUES(?,?,?,?,?,?,?,?,?,?,?)`, o.OrderNo, o.PrescriptionId, o.SessionId, a.patient, string(o.items), o.TotalAmountCents, o.Status, o.BalancePaidCents, o.PaidAtMs, o.updated, o.updated)
 		return err
 	})
@@ -284,7 +284,7 @@ func rollbackReservation(a *wallet, current *order, _ error) error {
 	if err := a.change(current.BalancePaidCents, "ORDER_PAY_ROLLBACK", "", current.OrderNo, "", ""); err != nil {
 		return err
 	}
-	_, err := a.Exec("DELETE FROM pay_orders WHERE order_no=?", current.OrderNo)
+	_, err := a.ExecContext(a.ctx, "DELETE FROM pay_orders WHERE order_no=?", current.OrderNo)
 	return err
 }
 

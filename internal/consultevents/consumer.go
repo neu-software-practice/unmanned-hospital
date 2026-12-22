@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/obs"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
@@ -227,6 +228,7 @@ func (p *batchProcessor) processBatch(ctx context.Context, records []*kgo.Record
 			continue
 		}
 		dlqTotal.Add(1)
+		obs.AddKafkaDLQ()
 		p.alert(dlqMsg)
 		delete(p.attempts, pos)
 		committed = append(committed, rec)

@@ -20,7 +20,7 @@ func Load(path string) error {
 		}
 		path = filepath.Join(dir, ".env")
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(filepath.Clean(path)) //nolint:gosec // G304: explicit local .env file path provided by CLI/test caller.
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
