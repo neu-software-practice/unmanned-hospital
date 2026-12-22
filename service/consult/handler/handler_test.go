@@ -415,3 +415,24 @@ func TestAIPharmacyBusy(t *testing.T) {
 		t.Fatal("changed snapshot on 50301")
 	}
 }
+
+func TestAISelfCorrectionOnAllergyAndInvalidToolOutput(t *testing.T) {
+	m := setup()
+	m.Service.SelfFixLimit = 2
+	m.prior = []string{"青霉素过敏"}
+	// Step 1: query valid whitelist drugs -> Step 2: AI mistakenly prescribes penicillin (drug 1) ->
+	// allergy guard rejects & feeds back -> Step 3: AI switches to Loratadine (drug 2) -> succeeds!
+	badRx := step("PRESCRIBE")
+	badRx.RxItems[0].DrugID = 1
+	goodRx := step("PRESCRIBE")
+	goodRx.RxItems[0].DrugID = 2
+	m.steps = []engine.Decision{step("QUERY"), badRx, goodRx}
+	r, e := m.StartSession(t.Context(), start(""))
+	expect(t, r, e, fsm.StatePaid, 0)
+	if r.Prescription == nil || r.Prescription.Items[0].DrugId != 2 {
+		t.Fatalf("expected AI to self-correct to drug 2, got %+v", r)
+	}
+	if len(m.inputs) != 3 || !strings.Contains(m.inputs[2].Feedback, "青霉素") {
+		t.Fatalf("expected allergy feedback on retry, got %+v", m.inputs)
+	}
+}

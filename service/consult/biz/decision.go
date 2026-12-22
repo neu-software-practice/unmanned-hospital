@@ -17,6 +17,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/engine"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/fsm"
+	"github.com/neu-software-practice/unmanned-hospital/service/consult/openaicompat"
 )
 
 type clinicalDecision struct {
@@ -145,6 +146,7 @@ func validateDecision(d clinicalDecision) error {
 }
 
 func (s *Service) infer(ctx context.Context, t *turn) error {
+	ctx = openaicompat.WithAuditSession(ctx, t.SessionID)
 	var turnMedia []string
 	if t.input != nil {
 		turnMedia = t.input.MediaIds
@@ -156,9 +158,14 @@ func (s *Service) infer(ctx context.Context, t *turn) error {
 		Remaining: 8 + t.Bonus - t.Questions,
 	}
 	var verified []*pharmacy.DrugSpecInfo
-	for swaps := 0; ; {
+	for swaps, fixes := 0, 0; ; {
 		step, err := s.Engine.Step(ctx, in)
 		if err != nil {
+			if errors.Is(err, openaicompat.ErrInvalidToolOutput) && fixes < s.SelfFixLimit && ctx.Err() == nil {
+				fixes++
+				in.Feedback = "上一次输出格式无效（必须调用恰好一个可用工具并返回合法 JSON 对象参数），请严格按工具定义重试。"
+				continue
+			}
 			return mapLLMError(err)
 		}
 		if step.Kind == "" {
@@ -169,11 +176,17 @@ func (s *Service) infer(ctx context.Context, t *turn) error {
 			if in.DrugQueryUsed {
 				return errno.ErrInvalidParam
 			}
-			in.DrugQueryUsed = true
 			verified, err = s.query(ctx, t, step.DrugNames)
 			if err != nil {
+				if errors.Is(err, errno.ErrInvalidParam) && fixes < s.SelfFixLimit && ctx.Err() == nil {
+					fixes++
+					in.Feedback = "查药参数无效：请仅从药房白名单中选择 1-20 种不重复的标准药品通用名重试。"
+					t.audit[len(t.audit)-1].ResultJSON = string(encode(errno.ToBaseResp(err)))
+					continue
+				}
 				return err
 			}
+			in.DrugQueryUsed = true
 			in.Drugs = toEngineDrugs(verified)
 			in.DrugsVerified = true
 			t.audit[len(t.audit)-1].ResultJSON = string(t.VerifiedDrugs)
@@ -185,14 +198,21 @@ func (s *Service) infer(ctx context.Context, t *turn) error {
 			return nil
 		}
 		err = s.applyDecision(ctx, t, decisionFromEngine(step), verified)
-		if !errors.Is(err, errno.ErrInsufficientStock) || swaps >= 2 {
-			return err
+		if errors.Is(err, errno.ErrInsufficientStock) && swaps < 2 {
+			swaps++
+			in.Feedback = "库存不足，请从已核实的其他药品中换药，或重新查询，失败处方：" + string(encode(step.RxItems))
+			t.audit[len(t.audit)-1].ResultJSON = string(encode(errno.ToBaseResp(err)))
+			in.DrugQueryUsed = false
+			t.FSMState = fsm.StatePrescribing
+			continue
 		}
-		swaps++
-		in.Feedback = "库存不足，请从已核实的其他药品中换药，或重新查询，失败处方：" + string(encode(step.RxItems))
-		t.audit[len(t.audit)-1].ResultJSON = string(encode(errno.ToBaseResp(err)))
-		in.DrugQueryUsed = false
-		t.FSMState = fsm.StatePrescribing
+		if errors.Is(err, errno.ErrInvalidParam) && fixes < s.SelfFixLimit && ctx.Err() == nil {
+			fixes++
+			in.Feedback = "处方或决策校验未通过（" + err.Error() + "），请修正后重新调用工具（若因过敏禁忌请更换安全替代药或改为 finish_advice_only）。"
+			t.audit[len(t.audit)-1].ResultJSON = string(encode(errno.ToBaseResp(err)))
+			continue
+		}
+		return err
 	}
 }
 
