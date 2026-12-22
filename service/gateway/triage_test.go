@@ -1,0 +1,149 @@
+package gateway
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/cloudwego/hertz/pkg/common/ut"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
+)
+
+func TestPatientTriageUsesGatewayIdentity(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/ai-triage/appointments/APPT_123/cancel" ||
+			r.Header.Get("X-Patient-ID") != "P10001" || r.Header.Get("X-Request-ID") != "try-123" ||
+			r.Header.Get("X-Triage-Token") != "internal-test-only" || r.Header.Get("traceparent") == "" ||
+			r.Header.Get("Authorization") != "" {
+			t.Error("upstream did not receive the expected request and gateway metadata")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"code":0,"msg":"ok","request_id":"upstream-id","data":{"appointment_id":"APPT_123"}}`)
+	}))
+	defer upstream.Close()
+
+	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test-only", TriageHTTPURL: upstream.URL, TriageInternalToken: "internal-test-only"})
+	patient, err := g.sign(rolePatient, "P10001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doctor, err := g.sign(roleDoctor, "DOC_001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/v1/ai-triage/appointments/APPT_123/cancel"
+	if recorder := send(h, "POST", path, doctor, ""); recorder.Code != 401 || calls.Load() != 0 {
+		t.Fatal("doctor role unexpectedly reached patient scheduling API")
+	}
+	recorder := ut.PerformRequest(h.Engine, "POST", path, nil,
+		ut.Header{Key: "Authorization", Value: "Bearer " + patient},
+		ut.Header{Key: "X-Patient-ID", Value: "external-value"},
+		ut.Header{Key: "X-Triage-Token", Value: "external-value"},
+		ut.Header{Key: "X-Request-ID", Value: "try-123"})
+	var envelope struct {
+		Code      int    `json:"code"`
+		RequestID string `json:"request_id"`
+	}
+	if recorder.Code != 200 || json.Unmarshal(recorder.Body.Bytes(), &envelope) != nil || envelope.Code != 0 || envelope.RequestID != "try-123" {
+		t.Fatal(recorder.Code, recorder.Body.String())
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("want one upstream call, got %d", calls.Load())
+	}
+}
+
+func TestPatientTriagePreservesQueryAndBoundsFailures(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("doctor_id") != "DOC_008" || r.URL.Query().Get("date") != "2026-12-23" {
+			t.Error("upstream did not receive the expected query")
+		}
+		_, _ = io.WriteString(w, `{"code":40902,"msg":"slot unavailable","data":null}`)
+	}))
+	defer upstream.Close()
+
+	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test-only", TriageHTTPURL: upstream.URL, TriageInternalToken: "internal-test-only"})
+	patient, err := g.sign(rolePatient, "P10001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := "/v1/ai-triage/slots?doctor_id=DOC_008&date=2026-12-23"
+	if response := send(h, "GET", route, patient, ""); response.Code != 409 || !strings.Contains(response.Body.String(), "40902") {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	upstream.Close()
+	if response := send(h, "GET", route, patient, ""); response.Code != 503 || !strings.Contains(response.Body.String(), "50301") {
+		t.Fatal(response.Code, response.Body.String())
+	}
+}
+
+func TestPatientTriageBookingRequiresCallerRequestID(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Header.Get("X-Request-ID") != "req1" {
+			t.Error("upstream booking did not receive the caller's request ID")
+		}
+		_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{"appointment_id":"APPT_123"}}`)
+	}))
+	defer upstream.Close()
+
+	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test-only", TriageHTTPURL: upstream.URL, TriageInternalToken: "internal-test-only"})
+	patient, err := g.sign(rolePatient, "P10001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/v1/ai-triage/appointments"
+	for _, id := range []string{"", "invalid key"} {
+		res := ut.PerformRequest(h.Engine, "POST", path, nil,
+			ut.Header{Key: "Authorization", Value: "Bearer " + patient},
+			ut.Header{Key: "X-Request-ID", Value: id})
+		if res.Code != 400 || calls.Load() != 0 {
+			t.Fatal(res.Code, res.Body.String())
+		}
+	}
+	res := send(h, "POST", path, patient, `{"slot_id":"SLOT_123"}`)
+	if res.Code != 200 || calls.Load() != 1 {
+		t.Fatal(res.Code, res.Body.String())
+	}
+}
+
+func TestPatientTriageModelCapacityIsolated(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{}}`)
+	}))
+	defer upstream.Close()
+
+	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test-only", TriageHTTPURL: upstream.URL, TriageInternalToken: "internal-test-only"})
+	patient, err := g.sign(rolePatient, "P1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range cap(g.slow) {
+		g.slow <- struct{}{}
+	}
+	if r := send(h, "POST", "/v1/ai-triage/messages", patient, `{"text":"你好"}`); r.Code != 200 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	for range cap(g.slow) {
+		<-g.slow
+	}
+	for range cap(g.triage.slow) {
+		g.triage.slow <- struct{}{}
+	}
+	if r := send(h, "POST", "/v1/ai-triage/messages", patient, `{"text":"你好"}`); r.Code != 429 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	if r := send(h, "GET", "/v1/ai-triage/slots", patient, ""); r.Code != 200 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	if r := send(h, "POST", "/v1/consult/sessions/S1/chat", patient, `{"message":"hi"}`); r.Code != 503 ||
+		!strings.Contains(r.Body.String(), "S_BUSY") {
+		t.Fatal(r.Code, r.Body.String())
+	}
+}

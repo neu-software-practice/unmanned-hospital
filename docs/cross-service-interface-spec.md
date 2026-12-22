@@ -28,21 +28,34 @@
 
 ### 1.1 M1 应用环境变量契约
 
-六个入口统一调用 [`pkg/config.Load`](../pkg/config/config.go)，按服务名读取下表中的配置。模块通过构造函数接收所需字段。新增配置时同步更新本表、[Compose](../deploy/docker-compose.yml)、[覆盖示例](../deploy/.env.example) 和 [配置检查](../test/compose_test.go)。
+现有 Go 入口统一通过 [`pkg/config`](../pkg/config/config.go) 读取配置。Spring Boot 门诊服务读取下表中对应的环境变量。新增配置时同步更新本表、[Compose](../deploy/docker-compose.yml)、[覆盖示例](../deploy/.env.example) 和 [配置检查](../test/compose_test.go)。
 
 | 服务 | 监听地址 | 数据源及其他配置 | 下游地址 |
 |---|---|---|---|
-| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`MEDIA_DIR` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR` |
+| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`MEDIA_DIR`、`TRIAGE_INTERNAL_TOKEN` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR`、`TRIAGE_HTTP_URL` |
 | consult | `RPC_ADDR`、`OPS_ADDR` | `REDIS_ADDR`、`KAFKA_BROKERS`、`MEDIA_DIR`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` | `PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR` |
 | pharmacy | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`REDIS_ADDR` | — |
 | billing | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS` | `PHARMACY_ADDR`、`PAY_MOCK_BASE_URL` |
 | record | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS`、`KAFKA_GROUP_ID` | — |
 | pay-mock | `HTTP_ADDR` | — | — |
+| ai-triage（Spring Boot） | `TRIAGE_HTTP_PORT`，默认 `8890`（容器内） | `TRIAGE_DB_URL`、`TRIAGE_DB_USER`、`TRIAGE_DB_PASSWORD`、`TRIAGE_INTERNAL_TOKEN`、`TRIAGE_LLM_BASE_URL`、`TRIAGE_LLM_API_KEY`、`TRIAGE_LLM_MODEL` | 外部模型 HTTP API |
 
 - 监听端口遵循[架构端口表](architecture.md#22-服务端口规划)。下游 RPC 和 Redis 使用 `host:port`，HTTP 基址带协议。宿主机直跑默认连接回环地址，容器使用 Compose 服务名。媒体目录本地默认 `./data/hospital-media`，容器固定为 `/data/hospital-media`。
-- 三个需要数据库的服务分别使用自己的 MySQL 驱动 DSN。Compose 在插值时使用 `PHARMACY_MYSQL_DSN`、`BILLING_MYSQL_DSN`、`RECORD_MYSQL_DSN` 分开覆盖，进程内统一映射到 `MYSQL_DSN`。宿主机直跑时按进程单独设置该变量。
+- Go 服务 `pharmacy`、`billing` 和 `record` 分别使用自己的 MySQL 驱动 DSN。Compose 在插值时使用 `PHARMACY_MYSQL_DSN`、`BILLING_MYSQL_DSN`、`RECORD_MYSQL_DSN` 分开覆盖，进程内统一映射到 `MYSQL_DSN`。门诊服务通过 `TRIAGE_DB_URL` 等变量配置本服务的 JDBC 连接。
 - `KAFKA_BROKERS` 为逗号分隔的地址列表，宿主机默认 `127.0.0.1:9092`，容器默认 `kafka:29092`。消费组默认 `hospital-record`，主题固定为 `contract.ConsultTopic`（`consult.events`）。
 - M0 允许鉴权和模型配置留空。M1 启用对应功能前应检查必需配置，禁止使用空密钥签发或验证令牌。配置含凭据，避免整对象写日志。
+
+### 1.2 门诊导诊服务的内部 HTTP 接入
+
+对外接口遵循 [OpenAPI](api/openapi.yaml) 的患者 JWT、下划线字段、响应包体及错误码约定。门诊模块采用 Java/Spring Boot，网关到该服务的 HTTP 是这条接入链路的约定。现有 Kitex 服务继续使用冻结版 IDL。
+
+- 网关只为 `/v1/ai-triage` 的已注册方法建立转发。校验患者 JWT 后，使用令牌中的患者编号构造下游 `X-Patient-ID`，同时传递网关处理后的 `X-Request-ID` 和追踪上下文。服务凭据 `X-Triage-Token` 由网关配置注入。
+- 网关和服务共同配置 `TRIAGE_INTERNAL_TOKEN`，网关还需配置 HTTP 上游基址 `TRIAGE_HTTP_URL`。直接运行原有网关且两项都未配置时，门诊路由不注册。Compose 的门诊服务端口仅在内部网络使用。
+- 网关读取接口超时为 2 秒，手动预约和取消为 5 秒，含模型调用的导诊消息和确认为 30 秒。网关不重试这些请求。
+- 门诊服务使用自己的 `hospital_triage` MySQL 库。日期按北京时间传递 `YYYY-MM-DD`，时间戳使用 Unix 毫秒。导诊会话编号以 `SES_TRIAGE_` 开头，号源和预约使用本模块的 `SLOT_`、`APPT_` 字符串编号。患者和医生引用继续使用联合项目的 `P`、`DOC_` 编号。
+- 手动预约要求客户端提供 `X-Request-ID`，与患者编号一起做幂等。同一次提交重试必须复用原值。导诊确认另以会话约束同一次挂号，取消以预约编号和状态做幂等。数据库事务只执行本地校验、行锁和写入。模型工具调用在事务外完成。
+
+详细部署和业务范围见[门诊导诊与预约模块](modules/ai-triage.md)。
 
 ---
 
@@ -864,7 +877,7 @@ type EventPublisher interface {
 
 ### 8.1 三套物理隔离鉴权域
 1. **公开认证域（`/v1/auth/*`）**：免 Token，登录/注册成功后返回 JWT。
-2. **患者域（`/v1/media/*`、`/v1/consult/*`、`/v1/billing/*`、`/v1/records/*`、`/v1/doctors`）**：请求头 `Authorization: Bearer <patient_jwt>`（网关校验 `role == "PATIENT"`，前端存 `localStorage["patient_token"]`）。
+2. **患者域（`/v1/media/*`、`/v1/consult/*`、`/v1/ai-triage/*`、`/v1/billing/*`、`/v1/records/*`、`/v1/doctors`）**：请求头 `Authorization: Bearer <patient_jwt>`（网关校验 `role == "PATIENT"`，前端存 `localStorage["patient_token"]`）。
 3. **医生工作台域（`/v1/doctor/*`）**：请求头 `Authorization: Bearer <doctor_jwt>`（网关校验 `role == "DOCTOR"`，前端存 `localStorage["doctor_token"]`；双端同浏览器分屏互不串号）。
 4. **药房运维域（`:8090 /admin/*`）**：请求头 `Authorization: Bearer <ADMIN_TOKEN>`。
 
@@ -878,6 +891,10 @@ type EventPublisher interface {
 | **患者端** | `POST /v1/media/images` / `GET /v1/media/images/:id` | `multipart/form-data` (<=5MB) / 读图 | 患者上传；本人或当前接诊医生可凭各自令牌读取 |
 | **患者端** | `GET /v1/records/profile` / `PUT /v1/records/profile` | 查档案(`is_initialized`) / 点击手动保存按钮时上传 | `record.GetPatientProfile` / `UpsertPatientProfile` |
 | **患者端** | `GET /v1/doctors` | `?online_only=true` | `record.ListDoctors` |
+| **患者端** | `GET /v1/ai-triage/slots` | 可选医生、科室和日期 | `ai-triage` 查询已发布且有余号的时段 |
+| **患者端** | `POST /v1/ai-triage/messages` / `POST /v1/ai-triage/confirm` | 症状与会话编号 / 会话编号和所选号源 | `ai-triage` 多轮导诊、查号及确认预约 |
+| **患者端** | `POST /v1/ai-triage/appointments` / `GET /v1/ai-triage/appointments` | 手动预约或查询本人记录 | `ai-triage` 创建并返回预约 / 分页查询 |
+| **患者端** | `GET /v1/ai-triage/appointments/{id}` / `POST /v1/ai-triage/appointments/{id}/cancel` | 本人预约编号 | `ai-triage` 查询详情 / 取消并释放时段余号 |
 | **患者端** | `POST /v1/consult/triage` | `{"chief_complaint":"手背红疹很痒","media_ids":["IMG_1"]}` | `consult.TriageRecommend`（主攻领域+空闲度推荐列表） |
 | **患者端** | `POST /v1/consult/sessions` | `{"chief_complaint":"...","media_ids":[],"consult_mode":"AI"或"HUMAN","doctor_id":"DOC_002"}` | `consult.StartSession`（`HUMAN` 立即入队返 `S_WAIT_DOCTOR`） |
 | **患者端** | `GET /v1/consult/sessions/:id/live` | —（`S_WAIT_DOCTOR` 期间每 2~3s 轮询） | `consult.GetLiveSession`（纯读 Redis，0 DB QPS） |

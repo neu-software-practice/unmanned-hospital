@@ -14,6 +14,7 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./init-ai-triage.sql:/docker-entrypoint-initdb.d/init-ai-triage.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysql -h127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD hospital_record -e 'SELECT 1'"]
       interval: 3s
@@ -73,10 +74,30 @@ services:
       PHARMACY_ADDR: "${PHARMACY_ADDR:-pharmacy:8882}"
       BILLING_ADDR: "${BILLING_ADDR:-billing:8883}"
       RECORD_ADDR: "${RECORD_ADDR:-record:8884}"
+      TRIAGE_HTTP_URL: "${TRIAGE_HTTP_URL:-http://ai-triage:8890}"
+      TRIAGE_INTERNAL_TOKEN: "${TRIAGE_INTERNAL_TOKEN:-${LOCAL_TRIAGE_INTERNAL_TOKEN:-}}"
     ports: ["127.0.0.1:${GATEWAY_PORT:-8080}:8080", "127.0.0.1:8090:8090", "127.0.0.1:6060:6060"]
     volumes:
       - ../bin:/app:ro
       - media:/data/hospital-media
+  ai-triage:
+    build: ../service/ai-triage
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: "${TRIAGE_SPRING_PROFILES:-demo}"
+      TRIAGE_DB_URL: "${TRIAGE_DB_URL:-jdbc:mysql://mysql:3306/hospital_triage}"
+      TRIAGE_DB_USER: "${TRIAGE_DB_USER:-triage}"
+      TRIAGE_DB_PASSWORD: "${TRIAGE_DB_PASSWORD:-hospital-triage-local}"
+      TRIAGE_INTERNAL_TOKEN: "${TRIAGE_INTERNAL_TOKEN:-${LOCAL_TRIAGE_INTERNAL_TOKEN:-}}"
+      TRIAGE_LLM_BASE_URL: "${TRIAGE_LLM_BASE_URL:-https://api.deepseek.com}"
+      TRIAGE_LLM_API_KEY: "${TRIAGE_LLM_API_KEY:-}"
+      TRIAGE_LLM_MODEL: "${TRIAGE_LLM_MODEL:-deepseek-chat}"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8890/readyz"]
+      interval: 5s
+      retries: 12
   consult:
     <<: *app
     healthcheck:

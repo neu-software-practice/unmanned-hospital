@@ -15,7 +15,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
-func keepOrderOnError(r *billing.OrderResp) bool     { return r.Status != "" }
+func keepOrderOnError(r *billing.OrderResp) bool      { return r.Status != "" }
 func keepStepOnError(r *consult.ConsultStepResp) bool { return r.FsmState != "" }
 
 func (g *Gateway) Public(addr string) *server.Hertz {
@@ -23,6 +23,7 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 	jsonLimit := maxBody(jsonBodyLimit)
 	patientRole := g.requireRoles(rolePatient)
 	doctorRole := g.requireRoles(roleDoctor)
+	limitConsult := limitModelCalls(g.slow)
 	clients := g.clients
 	const sec = time.Second
 	const read = 500 * time.Millisecond
@@ -77,14 +78,14 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 	}, clients.Record.GetSessionDetail))
 
 	// Patient consultations
-	h.POST("/v1/consult/triage", jsonLimit, patientRole, g.limitConsult, route(g, 10*sec, 0, func(c *app.RequestContext, q *consult.TriageRecommendReq) errno.Errno {
+	h.POST("/v1/consult/triage", jsonLimit, patientRole, limitConsult, route(g, 10*sec, 0, func(c *app.RequestContext, q *consult.TriageRecommendReq) errno.Errno {
 		if err := bindJSON(c, q); err.Code != 0 {
 			return err
 		}
 		q.PatientId = c.GetString("sub")
 		return g.verifyMedia(c, q.MediaIds)
 	}, clients.ConsultSlow.TriageRecommend))
-	h.POST("/v1/consult/sessions", jsonLimit, patientRole, g.limitConsult, routeWithPolicy(g, 15*sec, 0, func(c *app.RequestContext, q *consult.StartSessionReq) errno.Errno {
+	h.POST("/v1/consult/sessions", jsonLimit, patientRole, limitConsult, routeWithPolicy(g, 15*sec, 0, func(c *app.RequestContext, q *consult.StartSessionReq) errno.Errno {
 		if err := bindJSON(c, q); err.Code != 0 {
 			return err
 		}
@@ -94,14 +95,14 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 		}
 		return g.verifyMedia(c, q.MediaIds)
 	}, clients.ConsultSlow.StartSession, keepStepOnError))
-	h.POST("/v1/consult/sessions/:id/chat", jsonLimit, patientRole, g.limitConsult, routeWithPolicy(g, 15*sec, 0, func(c *app.RequestContext, q *consult.ChatReq) errno.Errno {
+	h.POST("/v1/consult/sessions/:id/chat", jsonLimit, patientRole, limitConsult, routeWithPolicy(g, 15*sec, 0, func(c *app.RequestContext, q *consult.ChatReq) errno.Errno {
 		if err := bindJSON(c, q); err.Code != 0 {
 			return err
 		}
 		q.PatientId, q.SessionId = c.GetString("sub"), c.Param("id")
 		return g.verifyMedia(c, q.MediaIds)
 	}, clients.ConsultSlow.Chat, keepStepOnError))
-	h.POST("/v1/consult/sessions/:id/exam-results", jsonLimit, patientRole, g.limitConsult, routeWithPolicy(g, 15*sec, 0, func(c *app.RequestContext, q *consult.SubmitExamResultReq) errno.Errno {
+	h.POST("/v1/consult/sessions/:id/exam-results", jsonLimit, patientRole, limitConsult, routeWithPolicy(g, 15*sec, 0, func(c *app.RequestContext, q *consult.SubmitExamResultReq) errno.Errno {
 		if err := bindJSON(c, q); err.Code != 0 {
 			return err
 		}
@@ -112,6 +113,7 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 		q.PatientId, q.SessionId = c.GetString("sub"), c.Param("id")
 		return errno.OK
 	}, clients.Consult.GetLiveSession, keepStepOnError))
+	g.registerPatientTriage(h)
 
 	// Patient billing & wallet
 	h.GET("/v1/billing/account", patientRole, route(g, read, 1, func(c *app.RequestContext, q *billing.GetAccountReq) errno.Errno {

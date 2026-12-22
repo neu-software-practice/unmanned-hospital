@@ -104,9 +104,13 @@ func (drugs) TriggerWarmup(context.Context, *pharmacy.TriggerWarmupReq, ...callo
 }
 
 func setup(t *testing.T) (*Gateway, *server.Hertz, *bills) {
+	return setupWithConfig(t, config.GatewayConfig{MediaDir: t.TempDir(), JWTSecret: "testing", AdminToken: "ops"})
+}
+
+func setupWithConfig(t *testing.T, cfg config.GatewayConfig) (*Gateway, *server.Hertz, *bills) {
 	c := consultations{t: t}
 	b := &bills{}
-	g := New(config.GatewayConfig{MediaDir: t.TempDir(), JWTSecret: "testing", AdminToken: "ops"}, Clients{Consult: c, ConsultSlow: c, Billing: b, BillingPay: b, Record: records{}, Pharmacy: drugs{}, PharmacyAdmin: drugs{}})
+	g := New(cfg, Clients{Consult: c, ConsultSlow: c, Billing: b, BillingPay: b, Record: records{}, Pharmacy: drugs{}, PharmacyAdmin: drugs{}})
 	return g, g.Public(":8080"), b
 }
 

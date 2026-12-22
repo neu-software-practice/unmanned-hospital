@@ -35,6 +35,7 @@ const (
 
 type Gateway struct {
 	clients         Clients
+	triage          *triageUpstream
 	secret          []byte
 	adminToken, dir string
 	slow            chan struct{}
@@ -45,6 +46,7 @@ type Gateway struct {
 func New(cfg config.GatewayConfig, clients Clients) *Gateway {
 	return &Gateway{
 		clients:    clients,
+		triage:     newTriageUpstream(cfg.TriageHTTPURL, cfg.TriageInternalToken),
 		secret:     []byte(cfg.JWTSecret),
 		adminToken: cfg.AdminToken,
 		dir:        cfg.MediaDir,
@@ -236,14 +238,16 @@ func (g *Gateway) requireAdmin(ctx context.Context, c *app.RequestContext) {
 	c.Next(ctx)
 }
 
-// Only routes that can invoke the model consume a consultation slot.
-func (g *Gateway) limitConsult(ctx context.Context, c *app.RequestContext) {
-	select {
-	case g.slow <- struct{}{}:
-		defer func() { <-g.slow }()
-		c.Next(ctx)
-	default:
-		c.Abort()
-		reply(c, errno.ErrRateLimited, nil)
+// Each service reserves capacity for requests that can invoke its model.
+func limitModelCalls(pool chan struct{}) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
+		select {
+		case pool <- struct{}{}:
+			defer func() { <-pool }()
+			c.Next(ctx)
+		default:
+			c.Abort()
+			reply(c, errno.ErrRateLimited, nil)
+		}
 	}
 }

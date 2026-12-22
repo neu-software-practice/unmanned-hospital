@@ -1,0 +1,66 @@
+package com.neusoft.triage.agent;
+
+import java.util.List;
+import java.util.Map;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.openai.OpenAiChatModel;
+import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.ai.openai.api.OpenAiApi;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.retry.support.RetryTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import com.neusoft.triage.ApiException;
+
+@Component
+class TriageChatModel {
+    private final OpenAiChatModel model;
+    private final String modelName;
+
+    TriageChatModel(@Value("${TRIAGE_LLM_API_KEY:}") String apiKey,
+                    @Value("${TRIAGE_LLM_BASE_URL:https://api.deepseek.com}") String baseUrl,
+                    @Value("${TRIAGE_LLM_MODEL:deepseek-chat}") String modelName) {
+        this.modelName = modelName;
+        if (apiKey.isBlank()) {
+            this.model = null;
+            return;
+        }
+        var factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(1500);
+        factory.setReadTimeout(10000);
+        this.model = OpenAiChatModel.builder()
+                .openAiApi(OpenAiApi.builder().baseUrl(baseUrl.replaceAll("/+$", "").replaceFirst("/v1$", ""))
+                        .apiKey(apiKey).restClientBuilder(RestClient.builder().requestFactory(factory)).build())
+                .retryTemplate(RetryTemplate.builder().maxAttempts(1).build())
+                .build();
+    }
+
+    AssistantMessage chat(List<Message> messages, ToolCallback callback, boolean requireTool) {
+        if (model == null) {
+            throw new ApiException(50301, "AI 导诊尚未配置模型，请使用手动挂号");
+        }
+        var settings = OpenAiChatOptions.builder().model(modelName).temperature(0.2).maxTokens(480)
+                .internalToolExecutionEnabled(false);
+        if (callback != null) {
+            settings.toolCallbacks(callback);
+            if (requireTool) {
+                settings.toolChoice(Map.of("type", "function",
+                        "function", Map.of("name", callback.getToolDefinition().name())));
+            }
+        }
+        try {
+            var answer = model.call(new Prompt(messages, settings.build())).getResult();
+            if (answer != null && answer.getOutput() != null) {
+                return answer.getOutput();
+            }
+        } catch (RuntimeException error) {
+            // Provider errors can contain request text. Only expose a generic availability error.
+            throw new ApiException(50301, "AI 导诊暂未返回结果，请重试或使用手动挂号");
+        }
+        throw new ApiException(50301, "AI 导诊暂未返回结果，请重试或使用手动挂号");
+    }
+}

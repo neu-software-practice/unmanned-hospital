@@ -234,6 +234,67 @@ paths:
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Decision"}}}}
       responses: {"200": {"$ref": "#/components/responses/ConsultStepResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/ai-triage/slots:
+    get:
+      summary: "查询可预约时段"
+      description: "仅返回已发布且有余号的时段。省略日期时查询北京时间当天起七天。"
+      operationId: "listTriageSlots"
+      tags: ["ai-triage"]
+      parameters:
+        - {"name": "doctor_id", "in": "query", "schema": {"type": "string"}}
+        - {"name": "department", "in": "query", "description": "科室全名", "schema": {"type": "string"}}
+        - {"name": "date", "in": "query", "description": "北京时间当天至第 60 天", "schema": {"type": "string", "format": "date"}}
+      responses: {"200": {"$ref": "#/components/responses/TriageSlotsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/ai-triage/messages:
+    post:
+      summary: "提交症状或回答追问"
+      description: "新会话省略 session_id，继续追问传上一次的 session_id。系统可返回科室及号源，患者须另行确认预约。"
+      operationId: "sendTriageMessage"
+      tags: ["ai-triage"]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TriageMessage"}}}}
+      responses: {"200": {"$ref": "#/components/responses/TriageReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/ai-triage/confirm:
+    post:
+      summary: "确认导诊推荐的时段并预约"
+      description: "slot_id 必须来自当前会话的推荐号源。已有预约未取消时，重复确认同一时段返回该预约。原号源不可用时可返回更新后的 SELECT_SLOT 或 NO_SLOTS。"
+      operationId: "confirmTriageAppointment"
+      tags: ["ai-triage"]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TriageConfirmation"}}}}
+      responses: {"200": {"$ref": "#/components/responses/TriageReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/ai-triage/appointments:
+    get:
+      summary: "查询当前患者的预约"
+      operationId: "listPatientAppointments"
+      tags: ["ai-triage"]
+      parameters:
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/TriageAppointmentsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    post:
+      summary: "手动预约"
+      description: "使用查到的 slot_id。客户端必须传入 X-Request-ID，同一次预约重试时复用。"
+      operationId: "createPatientAppointment"
+      tags: ["ai-triage"]
+      parameters: [{"$ref": "#/components/parameters/TriageBookingRequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TriageAppointmentRequest"}}}}
+      responses: {"200": {"$ref": "#/components/responses/TriageAppointmentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/ai-triage/appointments/{id}:
+    get:
+      summary: "查询当前患者的预约详情"
+      operationId: "getPatientAppointment"
+      tags: ["ai-triage"]
+      parameters: [{"$ref": "#/components/parameters/TriageAppointmentId"}]
+      responses: {"200": {"$ref": "#/components/responses/TriageAppointmentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/ai-triage/appointments/{id}/cancel:
+    post:
+      summary: "取消预约并释放余号"
+      description: "重复取消同一条预约返回已取消记录，只释放一次余号。"
+      operationId: "cancelPatientAppointment"
+      tags: ["ai-triage"]
+      parameters: [{"$ref": "#/components/parameters/TriageAppointmentId"}, {"$ref": "#/components/parameters/RequestId"}]
+      responses: {"200": {"$ref": "#/components/responses/TriageAppointmentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /admin/drugs/{drug_id}/stock:
     put:
       summary: "调整库存和上下架"
@@ -259,6 +320,8 @@ components:
     Admin: {"type": "http", "scheme": "bearer", "bearerFormat": "ADMIN_TOKEN"}
   parameters:
     RequestId: {"name": "X-Request-ID", "in": "header", "description": "每次新操作用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
+    TriageBookingRequestId: {"name": "X-Request-ID", "in": "header", "required": true, "description": "每次手动预约用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
+    TriageAppointmentId: {"name": "id", "in": "path", "required": true, "description": "预约编号", "schema": {"type": "string", "example": "APPT_1234"}}
   responses:
     Failure: {"description": "按 code 分支，见接入指南", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
     AuthPatientResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AuthPatientResp"}}, "required": ["data"]}]}}}}
@@ -279,7 +342,78 @@ components:
     QueryDrugSpecsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QueryDrugSpecsResp"}}, "required": ["data"]}]}}}}
     UpdateDrugStockResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/UpdateDrugStockResp"}}, "required": ["data"]}]}}}}
     TriggerWarmupResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriggerWarmupResp"}}, "required": ["data"]}]}}}}
+    TriageSlotsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageSlots"}}, "required": ["data"]}]}}}}
+    TriageReplyResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageReply"}}, "required": ["data"]}]}}}}
+    TriageAppointmentResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageAppointment"}}, "required": ["data"]}]}}}}
+    TriageAppointmentsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageAppointments"}}, "required": ["data"]}]}}}}
   schemas:
+    TriageSlot:
+      type: "object"
+      properties:
+        slot_id: {"type": "string", "description": "号源编号，以 SLOT_ 开头"}
+        doctor_id: {"type": "string", "description": "联合平台医生编号，以 DOC_ 开头"}
+        doctor_name: {"type": "string"}
+        department: {"type": "string"}
+        date: {"type": "string", "format": "date"}
+        time_slot: {"type": "string", "enum": ["AM", "PM"], "description": "北京时间上午或下午"}
+        capacity: {"type": "integer", "format": "int32", "minimum": 1}
+        remaining: {"type": "integer", "format": "int32", "minimum": 1}
+      required: ["slot_id", "doctor_id", "doctor_name", "department", "date", "time_slot", "capacity", "remaining"]
+    TriageSlots:
+      type: "object"
+      properties:
+        slots: {"type": "array", "items": {"$ref": "#/components/schemas/TriageSlot"}}
+      required: ["slots"]
+    TriageAppointmentRequest:
+      type: "object"
+      properties:
+        slot_id: {"type": "string", "minLength": 1}
+      required: ["slot_id"]
+    TriageAppointment:
+      type: "object"
+      properties:
+        appointment_id: {"type": "string", "description": "预约编号，以 APPT_ 开头"}
+        patient_id: {"type": "string"}
+        slot_id: {"type": "string"}
+        doctor_id: {"type": "string"}
+        doctor_name: {"type": "string"}
+        department: {"type": "string"}
+        date: {"type": "string", "format": "date"}
+        time_slot: {"type": "string", "enum": ["AM", "PM"]}
+        status: {"type": "string", "enum": ["BOOKED", "CANCELLED"]}
+        created_at_ms: {"type": "integer", "format": "int64"}
+      required: ["appointment_id", "patient_id", "slot_id", "doctor_id", "doctor_name", "department", "date", "time_slot", "status", "created_at_ms"]
+    TriageAppointments:
+      type: "object"
+      properties:
+        appointments: {"type": "array", "items": {"$ref": "#/components/schemas/TriageAppointment"}}
+      required: ["appointments"]
+    TriageSessionId:
+      type: "string"
+      pattern: "^SES_TRIAGE_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      description: "门诊导诊会话编号，在首次回复中获取"
+    TriageMessage:
+      type: "object"
+      properties:
+        session_id: {"$ref": "#/components/schemas/TriageSessionId"}
+        text: {"type": "string", "minLength": 1, "maxLength": 800}
+      required: ["text"]
+    TriageConfirmation:
+      type: "object"
+      properties:
+        session_id: {"$ref": "#/components/schemas/TriageSessionId"}
+        slot_id: {"type": "string", "minLength": 1}
+      required: ["session_id", "slot_id"]
+    TriageReply:
+      type: "object"
+      properties:
+        session_id: {"$ref": "#/components/schemas/TriageSessionId"}
+        text: {"type": "string"}
+        state: {"type": "string", "enum": ["ASKING", "SELECT_SLOT", "NO_SLOTS", "URGENT", "BOOKED"]}
+        department: {"type": ["string", "null"]}
+        slots: {"type": "array", "items": {"$ref": "#/components/schemas/TriageSlot"}}
+        booking: {"oneOf": [{"$ref": "#/components/schemas/TriageAppointment"}, {"type": "null"}]}
+      required: ["session_id", "text", "state", "department", "slots", "booking"]
     AuthPatientResp:
       type: "object"
       properties:

@@ -1,0 +1,34 @@
+server:
+  port: ${TRIAGE_HTTP_PORT:8890}
+spring:
+  application:
+    name: ai-triage
+  datasource:
+    url: ${TRIAGE_DB_URL}
+    username: ${TRIAGE_DB_USER}
+    password: ${TRIAGE_DB_PASSWORD}
+  sql:
+    init:
+      mode: always
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+management:
+  endpoints:
+    web:
+      base-path: /
+      discovery:
+        enabled: false
+      exposure:
+        include: prometheus
+      path-mapping:
+        prometheus: metrics
+triage:
+  internal-token: ${TRIAGE_INTERNAL_TOKEN}
+---
+spring:
+  config:
+    activate:
+      on-profile: demo
+  sql:
+    init:
+      data-locations: classpath:demo-data.sql

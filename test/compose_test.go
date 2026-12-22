@@ -16,18 +16,22 @@ func TestComposeEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	var project struct {
-		Services map[string]struct{ Environment map[string]string }
+		Services map[string]struct {
+			Environment map[string]string
+			Ports       []json.RawMessage
+		}
 	}
 	if err := json.Unmarshal(data, &project); err != nil {
 		t.Fatal(err)
 	}
 	for name, keys := range map[string]string{
-		"gateway":  "HTTP_ADDR ADMIN_ADDR OPS_ADDR JWT_SECRET ADMIN_TOKEN MEDIA_DIR CONSULT_ADDR PHARMACY_ADDR BILLING_ADDR RECORD_ADDR",
-		"consult":  "RPC_ADDR OPS_ADDR MEDIA_DIR LLM_BASE_URL LLM_API_KEY LLM_MODEL REDIS_ADDR KAFKA_BROKERS PHARMACY_ADDR BILLING_ADDR RECORD_ADDR",
-		"pharmacy": "RPC_ADDR OPS_ADDR MYSQL_DSN REDIS_ADDR",
-		"billing":  "RPC_ADDR OPS_ADDR MYSQL_DSN KAFKA_BROKERS PHARMACY_ADDR PAY_MOCK_BASE_URL",
-		"record":   "RPC_ADDR OPS_ADDR MYSQL_DSN KAFKA_BROKERS KAFKA_GROUP_ID",
-		"pay-mock": "HTTP_ADDR",
+		"gateway":   "HTTP_ADDR ADMIN_ADDR OPS_ADDR JWT_SECRET ADMIN_TOKEN MEDIA_DIR CONSULT_ADDR PHARMACY_ADDR BILLING_ADDR RECORD_ADDR TRIAGE_HTTP_URL TRIAGE_INTERNAL_TOKEN",
+		"ai-triage": "SPRING_PROFILES_ACTIVE TRIAGE_DB_URL TRIAGE_DB_USER TRIAGE_DB_PASSWORD TRIAGE_INTERNAL_TOKEN TRIAGE_LLM_BASE_URL TRIAGE_LLM_API_KEY TRIAGE_LLM_MODEL",
+		"consult":   "RPC_ADDR OPS_ADDR MEDIA_DIR LLM_BASE_URL LLM_API_KEY LLM_MODEL REDIS_ADDR KAFKA_BROKERS PHARMACY_ADDR BILLING_ADDR RECORD_ADDR",
+		"pharmacy":  "RPC_ADDR OPS_ADDR MYSQL_DSN REDIS_ADDR",
+		"billing":   "RPC_ADDR OPS_ADDR MYSQL_DSN KAFKA_BROKERS PHARMACY_ADDR PAY_MOCK_BASE_URL",
+		"record":    "RPC_ADDR OPS_ADDR MYSQL_DSN KAFKA_BROKERS KAFKA_GROUP_ID",
+		"pay-mock":  "HTTP_ADDR",
 	} {
 		env := project.Services[name].Environment
 		for _, key := range strings.Fields(keys) {
@@ -39,5 +43,8 @@ func TestComposeEnvironment(t *testing.T) {
 		for key := range env {
 			t.Errorf("%s received unexpected %s", name, key)
 		}
+	}
+	if len(project.Services["ai-triage"].Ports) != 0 {
+		t.Error("ai-triage must not publish an internal service port")
 	}
 }

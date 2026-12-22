@@ -10,14 +10,15 @@ type GatewayConfig struct {
 	HTTPAddr, AdminAddr, OpsAddr                       string
 	JWTSecret, AdminToken, MediaDir                    string
 	ConsultAddr, PharmacyAddr, BillingAddr, RecordAddr string
+	TriageHTTPURL, TriageInternalToken                 string
 }
 
 type ConsultConfig struct {
-	RPCAddr, OpsAddr                   string
-	MediaDir                           string
-	LLMBaseURL, LLMAPIKey, LLMModel    string
-	RedisAddr                          string
-	KafkaBrokers                       []string
+	RPCAddr, OpsAddr                      string
+	MediaDir                              string
+	LLMBaseURL, LLMAPIKey, LLMModel       string
+	RedisAddr                             string
+	KafkaBrokers                          []string
 	PharmacyAddr, BillingAddr, RecordAddr string
 }
 
@@ -70,16 +71,18 @@ func MySQLDSN(service string) string {
 
 func LoadGateway() GatewayConfig {
 	return GatewayConfig{
-		HTTPAddr:     env("HTTP_ADDR", ":8080"),
-		AdminAddr:    env("ADMIN_ADDR", ":8090"),
-		OpsAddr:      env("OPS_ADDR", ":6060"),
-		JWTSecret:    os.Getenv("JWT_SECRET"),
-		AdminToken:   os.Getenv("ADMIN_TOKEN"),
-		MediaDir:     env("MEDIA_DIR", "./data/hospital-media"),
-		ConsultAddr:  env("CONSULT_ADDR", "127.0.0.1:8881"),
-		PharmacyAddr: env("PHARMACY_ADDR", "127.0.0.1:8882"),
-		BillingAddr:  env("BILLING_ADDR", "127.0.0.1:8883"),
-		RecordAddr:   env("RECORD_ADDR", "127.0.0.1:8884"),
+		HTTPAddr:            env("HTTP_ADDR", ":8080"),
+		AdminAddr:           env("ADMIN_ADDR", ":8090"),
+		OpsAddr:             env("OPS_ADDR", ":6060"),
+		JWTSecret:           os.Getenv("JWT_SECRET"),
+		AdminToken:          os.Getenv("ADMIN_TOKEN"),
+		MediaDir:            env("MEDIA_DIR", "./data/hospital-media"),
+		ConsultAddr:         env("CONSULT_ADDR", "127.0.0.1:8881"),
+		PharmacyAddr:        env("PHARMACY_ADDR", "127.0.0.1:8882"),
+		BillingAddr:         env("BILLING_ADDR", "127.0.0.1:8883"),
+		RecordAddr:          env("RECORD_ADDR", "127.0.0.1:8884"),
+		TriageHTTPURL:       os.Getenv("TRIAGE_HTTP_URL"),
+		TriageInternalToken: os.Getenv("TRIAGE_INTERNAL_TOKEN"),
 	}
 }
 

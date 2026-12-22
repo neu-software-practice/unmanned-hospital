@@ -1,4 +1,4 @@
-COMPOSE = docker compose $(foreach file,$(wildcard deploy/.env.local deploy/.env),--env-file $(file)) -f deploy/docker-compose.yml
+COMPOSE = docker compose $(foreach file,$(wildcard deploy/.env.local deploy/.env.local.triage deploy/.env),--env-file $(file)) -f deploy/docker-compose.yml
 
 .PHONY: generate build test lint migrate seed warmup up down smoke
 generate:
@@ -44,13 +44,19 @@ deploy/.env.local:
 	jwt=$$(openssl rand -hex 32); admin=$$(openssl rand -hex 32); \
 	printf 'LOCAL_JWT_SECRET=%s\nLOCAL_ADMIN_TOKEN=%s\n' "$$jwt" "$$admin" > "$$tmp"; mv "$$tmp" "$@"
 
-up: deploy/.env.local
+deploy/.env.local.triage:
+	@set -eu; tmp=$$(mktemp "$@.XXXXXX"); trap 'rm -f "$$tmp"' EXIT; \
+	token=$$(openssl rand -hex 32); \
+	printf 'LOCAL_TRIAGE_INTERNAL_TOKEN=%s\n' "$$token" > "$$tmp"; mv "$$tmp" "$@"
+
+up: deploy/.env.local deploy/.env.local.triage
 	$(COMPOSE) up -d --wait mysql redis kafka prometheus jaeger
+	$(COMPOSE) exec -T mysql sh -ec 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot' < deploy/init-ai-triage.sql
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events --partitions 3 --replication-factor 1
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events.dlq --partitions 3 --replication-factor 1
 	$(MAKE) migrate
 	$(MAKE) seed
-	$(COMPOSE) up -d --force-recreate --wait gateway consult pharmacy billing record pay-mock
+	$(COMPOSE) up -d --build --force-recreate --wait gateway consult pharmacy billing record pay-mock ai-triage
 	$(MAKE) warmup
 
 down:

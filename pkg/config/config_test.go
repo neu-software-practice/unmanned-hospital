@@ -13,11 +13,14 @@ func TestTypedServiceLoaders(t *testing.T) {
 	t.Setenv("LLM_API_KEY", "test-llm")
 	t.Setenv("RPC_ADDR", ":1234")
 	t.Setenv("CONSULT_ADDR", "consult:8881")
+	t.Setenv("TRIAGE_HTTP_URL", "http://ai-triage:8890")
+	t.Setenv("TRIAGE_INTERNAL_TOKEN", "test-triage-token")
 
 	wantBrokers := []string{"kafka-a:9092", "kafka-b:9092"}
 
 	gw := LoadGateway()
-	if gw.JWTSecret != "test-jwt" || gw.ConsultAddr != "consult:8881" || gw.HTTPAddr != ":8080" {
+	if gw.JWTSecret != "test-jwt" || gw.ConsultAddr != "consult:8881" || gw.HTTPAddr != ":8080" ||
+		gw.TriageHTTPURL != "http://ai-triage:8890" || gw.TriageInternalToken != "test-triage-token" {
 		t.Fatalf("unexpected gateway config: %+v", gw)
 	}
 	con := LoadConsult()
