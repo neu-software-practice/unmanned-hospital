@@ -16,14 +16,15 @@
 需要 Go 1.27、Node.js 22.12+、Make、OpenSSL、Docker Compose v2.20+ 和 Linux 容器。生成代码已纳入仓库，首次运行无需安装 Kitex CLI。
 
 ```bash
-make test       # 全量 Go 离线单测 (-race) 与 IDL 契约比对
+make lint       # golangci-lint v2 静态检查（含 depguard/gosec/noctx/forbidigo）
+make test       # 全量 Go 离线单测 (-race)、IDL 契约比对与短事务 AST 门禁
 make up         # 编译并启动本地全栈，自动执行建表迁移、Seed 初始化与药房 Redis 预热
 make smoke      # 全链路集成冒烟（鉴权/传图/医生看图/过敏拦截/自动扣预存/取药/补差价退单/Kafka归档）
 make down       # 停止本项目容器，保留 MySQL 和媒体卷
 ```
 
 - 冒烟页面联调：在 `frontend/` 执行 `npm ci && GATEWAY=http://127.0.0.1:${GATEWAY_PORT:-8080} npm run dev`，浏览器分别打开 `/patient`（患者端）与 `/doctor`（医生工作台）；也可执行 `npm test` 运行前端单测。
-- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，通过 `pkg/config.Load` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
+- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，按服务通过 `pkg/config` 的 `LoadGateway` / `LoadConsult` / `LoadPharmacy` / `LoadBilling` / `LoadRecord` / `LoadPayMock` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
 - 8080 被占用时，先执行 `export GATEWAY_PORT=18080` 再运行上述命令。修改服务后重新运行 `make up` 即可重建应用容器。
 - 门诊导诊、号源与预约接口和模型配置见[门诊模块手册](docs/modules/ai-triage.md)。
 - [端口表](docs/architecture.md#22-服务端口规划)中的 6060～6064 提供 `/livez`、`/readyz`、`/metrics`。本地可查看 [Prometheus 目标](http://127.0.0.1:9090/targets) 和 [Jaeger](http://127.0.0.1:16686)。
@@ -34,6 +35,7 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 ## 文档体系导航（按架构结构分册 · v3.6）
 
 > **汇报展示首推入口**：**[📊 项目结构与核心流程展示简报（3 分钟图文汇报版）](./docs/project-showcase.md)**
+> **组员开发首推入口**：**[⚡ 组员新增 CRUD 5 分钟上手指南](./docs/crud-onboarding.md)** · **[仓库工程硬规则（AGENTS.md）](./AGENTS.md)**
 
 ### 1. 全局总纲、唯一接口契约（SSOT）与双端交互全流程
 - **[全局架构与分工总纲](./docs/architecture.md)**：3 分钟全局速览、微服务拓扑、架构红线、Monorepo 目录树与 **组员/Coding Agent 认领索引表**。

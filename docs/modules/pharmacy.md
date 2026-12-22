@@ -11,7 +11,7 @@
 
 | 模块子域 | 归属方 | 具体内容 |
 |---|---|---|
-| **写路径 4 方法 + 业务表 + 药品 Seed** | **你（业务模块 2）** | `service/pharmacy/{dal,biz/dispense.go,biz/admin_writer.go}`、`migrations/pharmacy/000002_pharmacy.{up,down}.sql`、`cmd/seed-drugs/` |
+| **写路径 4 方法 + 业务表 + 药品 Seed** | **你（业务模块 2）** | `service/pharmacy/{dal/write.go,biz/writer.go}`、`migrations/pharmacy/000002_pharmacy.{up,down}.sql`、`cmd/seed-drugs/` |
 | **读路径 + Redis 缓存 + Handler 组装** | **架构组（队长）** | `QueryDrugSpecs`、`TriggerWarmup`、`service/pharmacy/cache/`（Lua/熔断/预热）、`service/pharmacy/handler/`、`migrations/pharmacy/000001_outbox.{up,down}.sql` |
 
 - **外部服务依赖**：**0 个**（仅操作 `hospital_pharmacy` 库并调用架构组注入的 `contract.DrugCacheSyncer` 钩子）。

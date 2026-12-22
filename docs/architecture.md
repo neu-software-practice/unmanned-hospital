@@ -42,7 +42,7 @@
 |---|---|---|---|
 | **架构组（队长）** | [`infra/gateway-and-resilience.md`](./infra/gateway-and-resilience.md)<br>[`infra/pharmacy-redis-cache.md`](./infra/pharmacy-redis-cache.md)<br>[`infra/loadtest-and-chaos.md`](./infra/loadtest-and-chaos.md) | [`cross-service-interface-spec.md`](./cross-service-interface-spec.md) 全文 | `cmd/{gateway,pharmacy}/`、`service/gateway/`、`service/pharmacy/{cache,biz/reader.go,handler}/`、`service/consult/store/`、`migrations/pharmacy/000001_*`、`pkg/`、`idl/`、`deploy/`、`test/` |
 | **业务模块 1：AI 诊疗大脑** | **[`modules/consult.md`](./modules/consult.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.4`、`§4.3~§7`） | `service/consult/{openaicompat,engine,fsm,biz,handler}/`、`cmd/consult/` |
-| **业务模块 2：无人药房写侧** | **[`modules/pharmacy.md`](./modules/pharmacy.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.2`、`§5~§7`） | `service/pharmacy/{dal,biz/dispense.go,biz/admin_writer.go}/`、`migrations/pharmacy/000002_*`、`cmd/seed-drugs/` |
+| **业务模块 2：无人药房写侧** | **[`modules/pharmacy.md`](./modules/pharmacy.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.2`、`§5~§7`） | `service/pharmacy/{dal/write.go,biz/writer.go}`、`migrations/pharmacy/000002_*`、`cmd/seed-drugs/` |
 | **业务模块 3：预存账目与缴费** | **[`modules/billing.md`](./modules/billing.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.3`、`§4.3~§7`、`§8.2~§8.3`） | `service/billing/`、`cmd/billing/`、`cmd/pay-mock/`、`cmd/seed-billing/`、`migrations/billing/` |
 | **业务模块 4：电子病历归档** | **[`modules/record.md`](./modules/record.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.4~§3.5`、`§4~§7`） | `service/record/`、`cmd/record/`、`migrations/record/`、`cmd/seed-records/` |
 | **业务模块 5：交互前端/终端** | **[`modules/client.md`](./modules/client.md)**<br>[`frontend-user-flow.md`](./frontend-user-flow.md) | `cross-service-interface-spec.md`（`§5.2`、`§6~§8`） | 前端目录（或 `cmd/consultcli/`） |
@@ -125,11 +125,11 @@ unmanned-hospital/
 │   ├── pharmacy/           # [架构组 000001_outbox；模块2 000002_pharmacy]
 │   ├── billing/            # [模块3] hospital_billing 迁移 SQL
 │   └── record/             # [模块4] hospital_record 迁移 SQL
-├── pkg/                    # [架构组] 公共基础库 (errno / idgen / contract / drugcatalog / breaker / redislock 等)
+├── pkg/                    # [架构组] 公共基础库 (config / contract / dbx / drugcatalog / errno / fault / idgen / logx / obs)
 ├── service/
 │   ├── gateway/            # [架构组] 单体网关实现
 │   ├── consult/            # [架构组负责 store/；模块1负责 openaicompat,engine,fsm,biz,handler]
-│   ├── pharmacy/           # [架构组负责 cache,biz/reader.go,handler；模块2负责 dal,biz/dispense.go,admin_writer.go]
+│   ├── pharmacy/           # [架构组负责 cache,biz/reader.go,handler；模块2负责 dal/write.go,biz/writer.go]
 │   ├── billing/            # [模块3] 缴费单状态机与渠道客户端
 │   └── record/             # [模块4] 病历预读与 Kafka 事件幂等归档
 ├── deploy/                 # [架构组] Docker Compose / Prometheus / Jaeger / Redis(volatile-lru) / Kafka
@@ -141,7 +141,8 @@ unmanned-hospital/
 
 ## 3. 按架构拆分的文档地图
 
-- **唯一跨服务契约与双端全流程（全员准绳）**：
+- **唯一跨服务契约、上手指南与双端全流程（全员准绳）**：
+  - [组员新增 CRUD 5 分钟上手指南](./crud-onboarding.md)
   - [跨业务接口规范（SSOT 契约 · v3.6）](./cross-service-interface-spec.md)
   - [双端独立登录前端全功能流程与状态机映射规范](./frontend-user-flow.md)
 - **架构底座分册（`docs/infra/` · 架构组核心域）**：
