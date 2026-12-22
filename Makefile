@@ -15,7 +15,7 @@ test:
 
 lint:
 	golangci-lint run ./...
-	golangci-lint run --build-tags=integration ./test ./service/pharmacy/biz ./service/record/handler
+	golangci-lint run --build-tags=integration ./test ./service/pharmacy/biz ./service/billing/handler ./service/record/handler
 
 migrate:
 	@set -e; \

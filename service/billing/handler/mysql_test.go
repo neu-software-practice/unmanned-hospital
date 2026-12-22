@@ -1,0 +1,149 @@
+//go:build integration
+
+package handler
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"sync"
+	"testing"
+
+	_ "github.com/go-sql-driver/mysql"
+	b "github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
+	"github.com/neu-software-practice/unmanned-hospital/service/billing/payment"
+)
+
+type noopIntegrations struct {
+	mu       sync.Mutex
+	charges  int
+	refunds  int
+	dispense int
+	cancels  int
+	pickups  int
+}
+
+func (n *noopIntegrations) Charge(context.Context, payment.Request) (string, error) {
+	n.mu.Lock()
+	n.charges++
+	n.mu.Unlock()
+	return "TRADE_IT", nil
+}
+func (n *noopIntegrations) Refund(context.Context, payment.Request) error {
+	n.mu.Lock()
+	n.refunds++
+	n.mu.Unlock()
+	return nil
+}
+func (n *noopIntegrations) Dispense(context.Context, *pharmacy.DispenseDrugsReq) (string, error) {
+	n.mu.Lock()
+	n.dispense++
+	n.mu.Unlock()
+	return idgen.NewPickupCode(), nil
+}
+func (n *noopIntegrations) Cancel(context.Context, string) error {
+	n.mu.Lock()
+	n.cancels++
+	n.mu.Unlock()
+	return nil
+}
+func (n *noopIntegrations) Pickup(context.Context, string, string) error {
+	n.mu.Lock()
+	n.pickups++
+	n.mu.Unlock()
+	return nil
+}
+func (n *noopIntegrations) PublishConsultEvent(context.Context, contract.ConsultEventEnvelope) error {
+	return nil
+}
+
+// Run with -tags=integration and MYSQL_DSN pointing at a migrated hospital_billing DB.
+func TestMySQLBillingConcurrency(t *testing.T) {
+	if os.Getenv("MYSQL_DSN") == "" {
+		t.Skip("requires disposable MYSQL_DSN")
+	}
+	db, err := sql.Open("mysql", config.MySQLDSN("billing"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(32)
+
+	ctx := t.Context()
+	patientID := idgen.NewPatientID()
+	defer func() {
+		_, _ = db.Exec("DELETE FROM pay_orders WHERE patient_id=?", patientID)
+		_, _ = db.Exec("DELETE FROM account_ledgers WHERE patient_id=?", patientID)
+		_, _ = db.Exec("DELETE FROM patient_accounts WHERE patient_id=?", patientID)
+	}()
+
+	if _, err := db.ExecContext(ctx, "INSERT INTO patient_accounts(patient_id,balance_cents,auto_deduct,updated_at_ms) VALUES(?,3500,1,?)", patientID, now()); err != nil {
+		t.Fatal(err)
+	}
+	stub := &noopIntegrations{}
+	h := New(db, stub, stub, stub)
+
+	// 1. Race auto-deduct order creation against full balance withdrawal under InnoDB FOR UPDATE.
+	rxReq := &b.CreateAndSettleOrderReq{
+		PatientId:        patientID,
+		PrescriptionId:   idgen.NewPrescriptionID(),
+		SessionId:        idgen.NewSessionID(),
+		Items:            []*pharmacy.DispenseItem{{DrugId: 1, Boxes: 1}},
+		TotalAmountCents: 3500,
+	}
+	var wg sync.WaitGroup
+	var orderResp *b.OrderResp
+	var withdrawResp *b.AccountResp
+	start := make(chan struct{})
+	wg.Go(func() {
+		<-start
+		orderResp, _ = h.CreateAndSettleOrder(ctx, rxReq)
+	})
+	wg.Go(func() {
+		<-start
+		withdrawResp, _ = h.WithdrawAccount(ctx, &b.WithdrawAccountReq{PatientId: patientID, RequestId: idgen.NewEventID()})
+	})
+	close(start)
+	wg.Wait()
+
+	acct, err := h.GetAccount(ctx, &b.GetAccountReq{PatientId: patientID})
+	if err != nil || acct.Base.Code != 0 || acct.BalanceCents != 0 {
+		t.Fatalf("unexpected account state: %+v err=%v", acct, err)
+	}
+	if orderResp.Base.Code != 0 || !((orderResp.Status == paid && withdrawResp.Base.Code == 40001) || (orderResp.Status == unpaid && withdrawResp.Base.Code == 0)) {
+		t.Fatalf("broken race invariant: order=%+v withdraw=%+v", orderResp, withdrawResp)
+	}
+
+	// 2. If the order ended UNPAID, race 8 concurrent PayOrder requests to verify PAYING lease fencing.
+	if orderResp.Status == unpaid {
+		var pwg sync.WaitGroup
+		goPay := make(chan struct{})
+		for range 8 {
+			pwg.Go(func() {
+				<-goPay
+				_, _ = h.PayOrder(ctx, &b.PayOrderReq{OrderNo: orderResp.OrderNo, PatientId: patientID, Channel: "mockpay", UseBalance: false})
+			})
+		}
+		close(goPay)
+		pwg.Wait()
+		got, err := h.GetOrder(ctx, &b.GetOrderReq{OrderNo: orderResp.OrderNo, PatientId: patientID})
+		if err != nil || got.Status != paid || stub.charges != 1 {
+			t.Fatalf("concurrent PayOrder violated fencing: order=%+v charges=%d err=%v", got, stub.charges, err)
+		}
+	}
+
+	// 3. Refund the paid order and verify idempotent replay under REFUNDING lease.
+	for range 2 {
+		ref, err := h.RefundOrder(ctx, &b.RefundOrderReq{OrderNo: orderResp.OrderNo, PatientId: patientID, Reason: "integration test"})
+		if err != nil || ref.Base.Code != 0 || ref.Status != refunded {
+			t.Fatalf("refund failed: %+v err=%v", ref, err)
+		}
+	}
+	if stub.cancels != 1 {
+		t.Fatalf("expected single pharmacy cancel, got %d", stub.cancels)
+	}
+}
