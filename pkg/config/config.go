@@ -53,6 +53,11 @@ type CaseAssistantConfig struct {
 	MySQLDSN          string
 	RecordAddr        string
 	RecordImportToken string
+	LLMEnabled        bool
+	LLMBaseURL        string
+	LLMAPIKey         string
+	LLMModel          string
+	LLMTimeoutMS      int
 }
 
 type PayMockConfig struct {
@@ -91,6 +96,11 @@ func envInt(key string, fallback int) int {
 		return fallback
 	}
 	return v
+}
+
+func envBool(key string) bool {
+	value, err := strconv.ParseBool(strings.TrimSpace(os.Getenv(key)))
+	return err == nil && value
 }
 
 func LoadGateway() GatewayConfig {
@@ -170,6 +180,11 @@ func LoadCaseAssistant() CaseAssistantConfig {
 		MySQLDSN:          MySQLDSN("caseassistant"),
 		RecordAddr:        env("RECORD_ADDR", "127.0.0.1:8884"),
 		RecordImportToken: os.Getenv("RECORD_IMPORT_TOKEN"),
+		LLMEnabled:        envBool("CASEASSISTANT_LLM_ENABLED"),
+		LLMBaseURL:        os.Getenv("CASEASSISTANT_LLM_BASE_URL"),
+		LLMAPIKey:         os.Getenv("CASEASSISTANT_LLM_API_KEY"),
+		LLMModel:          os.Getenv("CASEASSISTANT_LLM_MODEL"),
+		LLMTimeoutMS:      envInt("CASEASSISTANT_LLM_TIMEOUT_MS", 30000),
 	}
 }
 

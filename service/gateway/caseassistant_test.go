@@ -17,6 +17,7 @@ type caseAssistantCalls struct {
 	create       *ca.CreateCaseReq
 	bedUpdate    *ca.UpdateBedStatusReq
 	sourceUpdate *ca.UpdateCareSourceReq
+	generation   *ca.CreateDocumentGenerationTaskReq
 }
 
 func (c *caseAssistantCalls) UpdateBedStatus(
@@ -35,6 +36,16 @@ func (c *caseAssistantCalls) UpdateCareSource(
 		Source: &ca.CareSourceDTO{
 			SourceId: req.SourceId, Name: req.Name, Enabled: req.Enabled,
 		},
+	}, nil
+}
+
+func (c *caseAssistantCalls) CreateDocumentGenerationTask(
+	_ context.Context, req *ca.CreateDocumentGenerationTaskReq, _ ...callopt.Option,
+) (*ca.CreateDocumentGenerationTaskResp, error) {
+	c.generation = req
+	return &ca.CreateDocumentGenerationTaskResp{
+		Base: errno.OkBaseResp(),
+		Task: &ca.DocumentGenerationTaskDTO{TaskId: "GEN_1", Status: "PENDING"},
 	}, nil
 }
 
@@ -116,5 +127,17 @@ func TestCaseAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
 		calls.sourceUpdate.DoctorId != "DOC_1" ||
 		calls.sourceUpdate.RequestId != "req1" {
 		t.Fatalf("source update response=%s request=%+v", source.Body.String(), calls.sourceUpdate)
+	}
+	generation := send(
+		h,
+		"POST",
+		"/v1/case-assistant/document-generation-tasks",
+		token,
+		`{"encounter_no":"ENC_1","doc_type":"ADMISSION_RECORD","clinician_notes":"胸闷两天"}`,
+	)
+	if generation.Code != 200 || calls.generation == nil ||
+		calls.generation.DoctorId != "DOC_1" ||
+		calls.generation.RequestId != "req1" {
+		t.Fatalf("generation response=%s request=%+v", generation.Body.String(), calls.generation)
 	}
 }

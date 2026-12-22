@@ -19,6 +19,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/obs"
 	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/biz"
 	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/dal"
+	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/engine"
 	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/handler"
 )
 
@@ -50,14 +51,40 @@ func main() {
 		"record", bootstrap.RPCClientOptions(cfg.RecordAddr)...,
 	)
 	store := dal.New(db)
+	generator := engine.NewModelClient(engine.ModelConfig{
+		Enabled:  cfg.LLMEnabled,
+		BaseURL:  cfg.LLMBaseURL,
+		APIKey:   cfg.LLMAPIKey,
+		Model:    cfg.LLMModel,
+		Provider: "openai-compatible",
+		Timeout:  time.Duration(cfg.LLMTimeoutMS) * time.Millisecond,
+	})
 	service := biz.NewService(biz.Dependencies{
 		Cases:        store,
 		Facilities:   store,
 		Encounters:   store,
 		Care:         store,
+		Documents:    store,
+		Generator:    generator,
 		ImportSource: handler.NewRecordImportClient(recordClient, cfg.RecordImportToken),
 	})
 	h := handler.New(service)
+	go func() {
+		for {
+			processed, err := service.RunGenerationOnce(ctx)
+			if err != nil {
+				log.Printf("caseassistant document generation worker: %v", err)
+			}
+			if processed {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+		}
+	}()
 
 	addr := cfg.RPCAddr
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)

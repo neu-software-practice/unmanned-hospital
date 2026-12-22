@@ -46,7 +46,7 @@
 | **业务模块 3：预存账目与缴费** | **[`modules/billing.md`](./modules/billing.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.3`、`§4.3~§7`、`§8.2~§8.3`） | `service/billing/`、`cmd/billing/`、`cmd/pay-mock/`、`cmd/seed-billing/`、`migrations/billing/` |
 | **业务模块 4：电子病历归档** | **[`modules/record.md`](./modules/record.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.4~§3.5`、`§4~§7`） | `service/record/`、`cmd/record/`、`migrations/record/`、`cmd/seed-records/` |
 | **参考客户端交互（非正式前端交付物）** | **[`modules/client.md`](./modules/client.md)**<br>[`frontend-user-flow.md`](./frontend-user-flow.md) | `cross-service-interface-spec.md`（`§5.2`、`§6~§8`） | 正式前端位于独立仓库；本仓库仅保留参考/冒烟页面 |
-| **业务模块 6：病例助手（M1/M2 已实现）** | **[`modules/case-assistant.md`](./modules/case-assistant.md)** | `cross-service-interface-spec.md`、`api/openapi.yaml` | `cmd/caseassistant/`、`service/caseassistant/`、`idl/caseassistant.thrift`、`kitex_gen/caseassistant/`、`migrations/caseassistant/` |
+| **业务模块 6：病例助手（M1-M4 已实现）** | **[`modules/case-assistant.md`](./modules/case-assistant.md)** | `cross-service-interface-spec.md`、`api/openapi.yaml` | `cmd/caseassistant/`、`service/caseassistant/`、`idl/caseassistant.thrift`、`kitex_gen/caseassistant/`、`migrations/caseassistant/` |
 
 ---
 
@@ -102,7 +102,7 @@ flowchart LR
 | `pharmacy` | `:8882`（Kitex TTHeader） | `:6062` | 读侧纯 Redis 熔断防击穿；写侧 MySQL 扣库存 + Outbox Lua 同步 |
 | `billing` | `:8883`（Kitex TTHeader） | `:6063` | 轻量缴费订单状态机，联动 `pay-mock` 与 `pharmacy` |
 | `record` | `:8884`（Kitex TTHeader） | `:6064` | 电子病历预读、跨小时快照恢复、消费 `consult.events` 归档 |
-| `caseassistant`（M1/M2 已实现） | `:8885`（Kitex TTHeader） | `:6065` | 独立住院病案域：已实现病案、导入、住院周期、床位、事件和模拟护理；文书、AI 质控、编码、归档与统计按后续里程碑实现 |
+| `caseassistant`（M1-M4 已实现） | `:8885`（Kitex TTHeader） | `:6065` | 独立住院病案域：已实现病案、导入、住院周期、床位、事件、模拟护理、版本化文书、签署、服务器时限和异步 AI 草稿；质控、编码、归档与统计按后续里程碑实现 |
 | `ai-triage` | `:8890`（容器内 HTTP） | 同端口 `/livez`、`/readyz`、`/metrics` | 门诊导诊、号源和预约，由患者网关接入 |
 | `pay-mock` | `:9080`（HTTP） | — | 独立模拟三方支付渠道（支持压测故障模式动态切换） |
 
@@ -142,9 +142,9 @@ unmanned-hospital/
 └── docs/                   # 按架构层级拆分的模块化工程文档（见第 3 节）
 ```
 
-### 2.4 病例助手 M1/M2 实现边界
+### 2.4 病例助手 M1-M4 实现边界
 
-病例助手的数据所有权已经通过 [ADR-0001](./adr/0001-caseassistant-inpatient-record-ownership.md) 接受。当前分支已经实现 M1 患者级病案与 `record` 导入差异，以及 M2 住院周期、床位、事件时间线和二态模拟护理；M3-M7 继续按模块手册规划。
+病例助手的数据所有权已经通过 [ADR-0001](./adr/0001-caseassistant-inpatient-record-ownership.md) 接受。当前分支已经实现 M1 患者级病案与导入，M2 住院周期和模拟护理，M3 版本化文书/签署/服务器时限，以及 M4 证据约束的异步 AI 草稿；M5-M7 继续按模块手册规划。AI Prompt 约束见[病例助手 AI 文书 Prompt 规范](./modules/case-assistant-ai-prompts.md)。
 
 - `caseassistant` 独立拥有 `hospital_caseassistant` 中的患者级住院病案、住院周期、医护文书、护理任务、质控、编码、归档和统计；
 - `record` 继续拥有患者/医生账号和电子病历主数据，只作为住院病案的可选只读导入来源；
@@ -173,7 +173,7 @@ unmanned-hospital/
   - [业务模块 3：轻量实时缴费与模拟支付渠道（`billing` + `pay-mock`）](./modules/billing.md)
   - [业务模块 4：电子病历预读、跨小时快照与归档中心（`record`）](./modules/record.md)
   - [参考客户端交互（正式前端位于独立仓库）](./modules/client.md)
-  - [业务模块 6：病例助手（`caseassistant`，M1/M2 已实现）](./modules/case-assistant.md)
+  - [业务模块 6：病例助手（`caseassistant`，M1-M4 已实现）](./modules/case-assistant.md)
 
 ---
 

@@ -38,6 +38,16 @@ func TestCaseAssistantM1M2OpenAPIContract(t *testing.T) {
 		"/v1/case-assistant/care-sources/{source_id}":               {"patch"},
 		"/v1/case-assistant/care-tasks":                             {"get", "post"},
 		"/v1/case-assistant/care-tasks/{task_id}/confirm":           {"post"},
+		"/v1/case-assistant/document-templates":                     {"get", "post"},
+		"/v1/case-assistant/documents":                              {"get", "post"},
+		"/v1/case-assistant/documents/{document_id}":                {"get"},
+		"/v1/case-assistant/documents/{document_id}/versions":       {"get", "put"},
+		"/v1/case-assistant/documents/{document_id}/submit":         {"post"},
+		"/v1/case-assistant/documents/{document_id}/sign":           {"post"},
+		"/v1/case-assistant/documents/{document_id}/revise":         {"post"},
+		"/v1/case-assistant/document-deadlines":                     {"get"},
+		"/v1/case-assistant/document-generation-tasks":              {"post"},
+		"/v1/case-assistant/document-generation-tasks/{task_id}":    {"get"},
 	}
 	for path, methods := range expected {
 		item, ok := spec.Paths[path]

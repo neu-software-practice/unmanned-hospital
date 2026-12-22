@@ -1,0 +1,860 @@
+package dal
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/jmoiron/sqlx"
+	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/dbx"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+)
+
+type templateRow struct {
+	TemplateId      string `db:"template_id"`
+	DocType         string `db:"doc_type"`
+	Name            string `db:"name"`
+	StandardProfile string `db:"standard_profile"`
+	Version         int32  `db:"version"`
+	SectionsJSON    []byte `db:"sections_json"`
+	DueMinutes      int32  `db:"due_minutes"`
+	Published       bool   `db:"published"`
+	CreatedAtMs     int64  `db:"created_at_ms"`
+}
+
+func (r templateRow) dto() (*ca.DocumentTemplateDTO, error) {
+	sections, err := decodeJSON[[]string](r.SectionsJSON)
+	if err != nil {
+		return nil, err
+	}
+	if sections == nil {
+		sections = []string{}
+	}
+	return &ca.DocumentTemplateDTO{
+		TemplateId:      r.TemplateId,
+		DocType:         r.DocType,
+		Name:            r.Name,
+		StandardProfile: r.StandardProfile,
+		Version:         r.Version,
+		Sections:        sections,
+		DueMinutes:      r.DueMinutes,
+		Published:       r.Published,
+		CreatedAtMs:     r.CreatedAtMs,
+	}, nil
+}
+
+const templateSelect = `SELECT template_id,doc_type,name,standard_profile,version,sections_json,
+ due_minutes,published,created_at_ms FROM document_templates`
+
+func (s *Store) templateByRequest(ctx context.Context, requestID string) (*ca.DocumentTemplateDTO, error) {
+	var row templateRow
+	if err := s.db.GetContext(ctx, &row, templateSelect+" WHERE request_id=?", requestID); err != nil {
+		return nil, notFound(err)
+	}
+	return row.dto()
+}
+
+func (s *Store) CreateDocumentTemplate(
+	ctx context.Context,
+	item *ca.DocumentTemplateDTO,
+	actorID, requestID string,
+) (*ca.DocumentTemplateDTO, error) {
+	if existing, err := s.templateByRequest(ctx, requestID); err == nil {
+		return existing, nil
+	} else if !errors.Is(err, errno.ErrNotFound) {
+		return nil, err
+	}
+	sectionsJSON, err := jsonValue(item.Sections)
+	if err != nil {
+		return nil, err
+	}
+	err = dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
+		var latest int32
+		err := tx.GetContext(ctx, &latest, `SELECT version FROM document_templates
+ WHERE doc_type=? ORDER BY version DESC LIMIT 1 FOR UPDATE`, item.DocType)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		next := latest + 1
+		result, err := tx.ExecContext(ctx, `INSERT INTO document_templates
+ (template_id,doc_type,name,standard_profile,version,sections_json,due_minutes,published,request_id,created_at_ms)
+ VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			item.TemplateId, item.DocType, item.Name, item.StandardProfile, next,
+			sectionsJSON, item.DueMinutes, item.Published, requestID, item.CreatedAtMs)
+		if err != nil {
+			return duplicateConflict(err, "document template already exists")
+		}
+		if err := dbx.MustAffectOne(result); err != nil {
+			return err
+		}
+		return s.audit(
+			ctx, tx, actorID, "DOCUMENT_TEMPLATE_CREATE", "document_template", item.TemplateId,
+			requestID, map[string]any{"doc_type": item.DocType, "version": next}, item.CreatedAtMs,
+		)
+	})
+	if err != nil {
+		if errno.CodeOf(err) == errno.ErrSessionBusy.Code {
+			if existing, getErr := s.templateByRequest(ctx, requestID); getErr == nil {
+				return existing, nil
+			}
+		}
+		return nil, err
+	}
+	var row templateRow
+	if err := s.db.GetContext(ctx, &row, templateSelect+" WHERE template_id=?", item.TemplateId); err != nil {
+		return nil, err
+	}
+	return row.dto()
+}
+
+func (s *Store) ListDocumentTemplates(
+	ctx context.Context, docType string, limit, offset int32,
+) ([]*ca.DocumentTemplateDTO, error) {
+	query := templateSelect + " WHERE published=1"
+	args := []any{}
+	if docType != "" {
+		query += " AND doc_type=?"
+		args = append(args, docType)
+	}
+	query += " ORDER BY doc_type,version DESC LIMIT ? OFFSET ?"
+	args = append(args, limit, offset)
+	var rows []templateRow
+	if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
+		return nil, err
+	}
+	out := make([]*ca.DocumentTemplateDTO, 0, len(rows))
+	for _, row := range rows {
+		item, err := row.dto()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func latestTemplate(
+	ctx context.Context, q sqlx.QueryerContext, docType string, lock bool,
+) (*templateRow, error) {
+	query := templateSelect + " WHERE doc_type=? AND published=1 ORDER BY version DESC LIMIT 1"
+	if lock {
+		query += " FOR UPDATE"
+	}
+	var row templateRow
+	if err := sqlx.GetContext(ctx, q, &row, query, docType); err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func insertDeadlinesForEncounter(
+	ctx context.Context,
+	tx *sqlx.Tx,
+	encounterNo string,
+	admittedAtMS, recordedAtMS, nowMS int64,
+) error {
+	templates, err := deadlineTemplatesForAdmission(ctx, tx)
+	if err != nil {
+		return err
+	}
+	base := admittedAtMS
+	if base <= 0 || base > nowMS {
+		base = nowMS
+	}
+	for _, template := range templates {
+		due := base + int64(template.minutes)*60_000
+		if _, err := tx.ExecContext(ctx, `INSERT INTO document_deadlines
+ (deadline_id,encounter_no,doc_type,template_id,template_version,due_at_ms,status,created_at_ms)
+ VALUES(?,?,?,?,?,?,'PENDING',?)`,
+			newID("DL_"), encounterNo, template.docType, template.templateID, template.version, due, nowMS); err != nil {
+			return err
+		}
+	}
+	if len(templates) != 2 {
+		return fmt.Errorf("expected two active document templates, got %d", len(templates))
+	}
+	return nil
+}
+
+type deadlineTemplate struct {
+	templateID, docType string
+	version, minutes    int32
+}
+
+func deadlineTemplatesForAdmission(
+	ctx context.Context, tx *sqlx.Tx,
+) ([]deadlineTemplate, error) {
+	rows, err := tx.QueryxContext(ctx, `SELECT t.template_id,t.doc_type,t.version,t.due_minutes
+ FROM document_templates t
+ JOIN (
+   SELECT doc_type,MAX(version) AS version
+   FROM document_templates WHERE published=1 AND doc_type IN ('ADMISSION_RECORD','FIRST_PROGRESS_NOTE')
+   GROUP BY doc_type
+ ) latest ON latest.doc_type=t.doc_type AND latest.version=t.version
+ WHERE t.published=1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	templates := make([]deadlineTemplate, 0, 2)
+	for rows.Next() {
+		var item deadlineTemplate
+		if err := rows.Scan(&item.templateID, &item.docType, &item.version, &item.minutes); err != nil {
+			return nil, err
+		}
+		templates = append(templates, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return templates, nil
+}
+
+type documentRow struct {
+	DocumentId      string `db:"document_id"`
+	EncounterNo     string `db:"encounter_no"`
+	CaseNo          string `db:"case_no"`
+	PatientId       string `db:"patient_id"`
+	DocType         string `db:"doc_type"`
+	Title           string `db:"title"`
+	TemplateId      string `db:"template_id"`
+	TemplateVersion int32  `db:"template_version"`
+	CurrentVersion  int32  `db:"current_version"`
+	Status          string `db:"status"`
+	CreatedBy       string `db:"created_by"`
+	CreatedAtMs     int64  `db:"created_at_ms"`
+	UpdatedAtMs     int64  `db:"updated_at_ms"`
+}
+
+const documentSelect = `SELECT document_id,encounter_no,case_no,patient_id,doc_type,title,template_id,
+ template_version,current_version,status,created_by,created_at_ms,updated_at_ms FROM inpatient_documents`
+
+func (s *Store) documentByRequest(ctx context.Context, requestID string) (*ca.DocumentDTO, error) {
+	var row documentRow
+	if err := s.db.GetContext(ctx, &row, documentSelect+" WHERE request_id=?", requestID); err != nil {
+		return nil, notFound(err)
+	}
+	return s.documentDTO(ctx, s.db, row)
+}
+
+func getDocumentBy(
+	ctx context.Context, q sqlx.QueryerContext, where string, arg any, lock bool,
+) (*documentRow, error) {
+	return getDocumentByArgs(ctx, q, where, lock, arg)
+}
+
+func getDocumentByArgs(
+	ctx context.Context, q sqlx.QueryerContext, where string, lock bool, args ...any,
+) (*documentRow, error) {
+	query := documentSelect + " WHERE " + where
+	if lock {
+		query += " FOR UPDATE"
+	}
+	var row documentRow
+	if err := sqlx.GetContext(ctx, q, &row, query, args...); err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func (s *Store) CreateDocument(
+	ctx context.Context,
+	encounterNo, docType, title, actorID, reason, requestID string,
+) (*ca.DocumentDTO, error) {
+	if existing, err := s.documentByRequest(ctx, requestID); err == nil {
+		return existing, nil
+	} else if !errors.Is(err, errno.ErrNotFound) {
+		return nil, err
+	}
+	now := s.now().UnixMilli()
+	documentID := newID("DOC_")
+	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
+		var encounter struct {
+			CaseNo    string `db:"case_no"`
+			PatientId string `db:"patient_id"`
+			Status    string `db:"status"`
+		}
+		if err := tx.GetContext(ctx, &encounter, `SELECT case_no,patient_id,status
+ FROM inpatient_encounters WHERE encounter_no=? FOR UPDATE`, encounterNo); err != nil {
+			return notFound(err)
+		}
+		if encounter.Status == "ARCHIVED" || encounter.Status == "DISCHARGED" {
+			return errno.ErrInvalidParam.WithMsg("encounter does not allow new documents")
+		}
+		template, err := latestTemplate(ctx, tx, docType, true)
+		if err != nil {
+			return notFound(err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO inpatient_documents
+ (document_id,encounter_no,case_no,patient_id,doc_type,title,template_id,template_version,
+ current_version,status,created_by,request_id,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,?,?,?,?,?,1,'DRAFT',?,?,?,?)`,
+			documentID, encounterNo, encounter.CaseNo, encounter.PatientId, docType, title,
+			template.TemplateId, template.Version, actorID, requestID, now, now); err != nil {
+			if dbx.IsDuplicate(err) {
+				return errno.ErrInvalidParam.WithMsg("document already exists for this encounter and type")
+			}
+			return err
+		}
+		sections := make(map[string]string, len(template.SectionsJSON))
+		templateDTO, err := template.dto()
+		if err != nil {
+			return err
+		}
+		for _, section := range templateDTO.Sections {
+			sections[section] = ""
+		}
+		if err := s.insertDocumentVersion(
+			ctx, tx, documentID, 1, sections, "", "MANUAL", actorID,
+			"", "", "", "", 0, reason, nil, now,
+		); err != nil {
+			return err
+		}
+		if err := s.event(
+			ctx, tx, encounterNo, "DOCUMENT_CREATED",
+			map[string]any{"document_id": documentID, "doc_type": docType}, now, now, actorID, requestID,
+		); err != nil {
+			return err
+		}
+		return s.audit(
+			ctx, tx, actorID, "DOCUMENT_CREATE", "document", documentID, requestID,
+			map[string]any{"doc_type": docType, "version": 1}, now,
+		)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetDocument(ctx, documentID)
+}
+
+func (s *Store) insertDocumentVersion(
+	ctx context.Context,
+	tx *sqlx.Tx,
+	documentID string,
+	versionNo int32,
+	sections map[string]string,
+	narrative, sourceType, authorID, provider, modelName, promptVersion, generationTaskID string,
+	revisionOf int32,
+	reason string,
+	citations []*ca.DocumentCitationDTO,
+	createdAtMS int64,
+) error {
+	sectionsJSON, err := jsonValue(sections)
+	if err != nil {
+		return err
+	}
+	citationsJSON, err := jsonValue(citations)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO document_versions
+ (version_id,document_id,version_no,sections_json,narrative,source_type,author_id,model_provider,
+ model_name,prompt_version,generation_task_id,revision_of_version,reason,citations_json,created_at_ms)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		newID("VER_"), documentID, versionNo, sectionsJSON, narrative, sourceType, authorID,
+		provider, modelName, promptVersion, generationTaskID, revisionOf, reason, citationsJSON, createdAtMS)
+	return err
+}
+
+type documentVersionRow struct {
+	VersionId         string `db:"version_id"`
+	DocumentId        string `db:"document_id"`
+	VersionNo         int32  `db:"version_no"`
+	SectionsJSON      []byte `db:"sections_json"`
+	Narrative         string `db:"narrative"`
+	SourceType        string `db:"source_type"`
+	AuthorId          string `db:"author_id"`
+	ModelProvider     string `db:"model_provider"`
+	ModelName         string `db:"model_name"`
+	PromptVersion     string `db:"prompt_version"`
+	GenerationTaskId  string `db:"generation_task_id"`
+	RevisionOfVersion int32  `db:"revision_of_version"`
+	Reason            string `db:"reason"`
+	CitationsJSON     []byte `db:"citations_json"`
+	CreatedAtMs       int64  `db:"created_at_ms"`
+}
+
+const versionSelect = `SELECT version_id,document_id,version_no,sections_json,narrative,source_type,
+ author_id,model_provider,model_name,prompt_version,generation_task_id,revision_of_version,reason,
+ citations_json,created_at_ms FROM document_versions`
+
+func (s *Store) documentVersionDTO(
+	ctx context.Context, q sqlx.QueryerContext, row documentVersionRow,
+) (*ca.DocumentVersionDTO, error) {
+	sections, err := decodeJSON[map[string]string](row.SectionsJSON)
+	if err != nil {
+		return nil, err
+	}
+	citations, err := decodeJSON[[]*ca.DocumentCitationDTO](row.CitationsJSON)
+	if err != nil {
+		return nil, err
+	}
+	if sections == nil {
+		sections = map[string]string{}
+	}
+	if citations == nil {
+		citations = []*ca.DocumentCitationDTO{}
+	}
+	out := &ca.DocumentVersionDTO{
+		VersionId:         row.VersionId,
+		DocumentId:        row.DocumentId,
+		VersionNo:         row.VersionNo,
+		Sections:          sections,
+		Narrative:         row.Narrative,
+		SourceType:        row.SourceType,
+		AuthorId:          row.AuthorId,
+		ModelProvider:     row.ModelProvider,
+		ModelName:         row.ModelName,
+		PromptVersion:     row.PromptVersion,
+		GenerationTaskId:  row.GenerationTaskId,
+		RevisionOfVersion: row.RevisionOfVersion,
+		Reason:            row.Reason,
+		Citations:         citations,
+		CreatedAtMs:       row.CreatedAtMs,
+	}
+	signature, err := s.signatureForVersion(ctx, q, row.VersionId)
+	if err != nil && !errors.Is(err, errno.ErrNotFound) {
+		return nil, err
+	}
+	if signature != nil {
+		out.Signed = true
+		out.Signature = signature
+	}
+	return out, nil
+}
+
+func getVersionBy(
+	ctx context.Context, q sqlx.QueryerContext, where string, args ...any,
+) (*documentVersionRow, error) {
+	var row documentVersionRow
+	if err := sqlx.GetContext(ctx, q, &row, versionSelect+" WHERE "+where, args...); err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func (s *Store) documentDTO(
+	ctx context.Context, q sqlx.QueryerContext, row documentRow,
+) (*ca.DocumentDTO, error) {
+	versionRow, err := getVersionBy(
+		ctx, q, "document_id=? AND version_no=?", row.DocumentId, row.CurrentVersion,
+	)
+	if err != nil {
+		return nil, err
+	}
+	version, err := s.documentVersionDTO(ctx, q, *versionRow)
+	if err != nil {
+		return nil, err
+	}
+	return &ca.DocumentDTO{
+		DocumentId:      row.DocumentId,
+		EncounterNo:     row.EncounterNo,
+		CaseNo:          row.CaseNo,
+		PatientId:       row.PatientId,
+		DocType:         row.DocType,
+		Title:           row.Title,
+		TemplateId:      row.TemplateId,
+		TemplateVersion: row.TemplateVersion,
+		CurrentVersion:  row.CurrentVersion,
+		Status:          row.Status,
+		CreatedBy:       row.CreatedBy,
+		CreatedAtMs:     row.CreatedAtMs,
+		UpdatedAtMs:     row.UpdatedAtMs,
+		Current:         version,
+	}, nil
+}
+
+func (s *Store) GetDocument(ctx context.Context, documentID string) (*ca.DocumentDTO, error) {
+	row, err := getDocumentBy(ctx, s.db, "document_id=?", documentID, false)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	return s.documentDTO(ctx, s.db, *row)
+}
+
+func (s *Store) ListDocuments(
+	ctx context.Context, encounterNo, docType, status string, limit, offset int32,
+) ([]*ca.DocumentDTO, error) {
+	query := documentSelect + " WHERE 1=1"
+	args := []any{}
+	if encounterNo != "" {
+		query += " AND encounter_no=?"
+		args = append(args, encounterNo)
+	}
+	if docType != "" {
+		query += " AND doc_type=?"
+		args = append(args, docType)
+	}
+	if status != "" {
+		query += " AND status=?"
+		args = append(args, status)
+	}
+	query += " ORDER BY updated_at_ms DESC,document_id DESC LIMIT ? OFFSET ?"
+	args = append(args, limit, offset)
+	var rows []documentRow
+	if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
+		return nil, err
+	}
+	out := make([]*ca.DocumentDTO, 0, len(rows))
+	for _, row := range rows {
+		item, err := s.documentDTO(ctx, s.db, row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func (s *Store) TemplateForDocument(
+	ctx context.Context, documentID string,
+) (*ca.DocumentTemplateDTO, error) {
+	var row templateRow
+	err := s.db.GetContext(ctx, &row, `SELECT t.template_id,t.doc_type,t.name,t.standard_profile,
+ t.version,t.sections_json,t.due_minutes,t.published,t.created_at_ms
+ FROM document_templates t
+ JOIN inpatient_documents d ON d.template_id=t.template_id AND d.template_version=t.version
+ WHERE d.document_id=?`, documentID)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	return row.dto()
+}
+
+func (s *Store) UpdateDocumentVersion(
+	ctx context.Context,
+	documentID string,
+	expectedVersion int64,
+	sections map[string]string,
+	narrative, reason, actorID, requestID string,
+) (*ca.DocumentDTO, error) {
+	now := s.now().UnixMilli()
+	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
+		if applied, err := s.operationApplied(ctx, tx, requestID, "DOCUMENT_UPDATE", documentID); err != nil {
+			return err
+		} else if applied {
+			return nil
+		}
+		row, err := getDocumentBy(ctx, tx, "document_id=?", documentID, true)
+		if err != nil {
+			return notFound(err)
+		}
+		if int64(row.CurrentVersion) != expectedVersion {
+			return errno.ErrSessionBusy.WithMsg("document version conflict")
+		}
+		if row.Status != "DRAFT" && row.Status != "GENERATED" {
+			return errno.ErrInvalidParam.WithMsg("document is not editable")
+		}
+		next := row.CurrentVersion + 1
+		if err := s.insertDocumentVersion(
+			ctx, tx, documentID, next, sections, narrative, "MANUAL", actorID,
+			"", "", "", "", 0, reason, nil, now,
+		); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_documents
+ SET current_version=?,status='DRAFT',updated_at_ms=? WHERE document_id=?`, next, now, documentID); err != nil {
+			return err
+		}
+		if err := s.event(
+			ctx, tx, row.EncounterNo, "DOCUMENT_VERSION_UPDATED",
+			map[string]any{"document_id": documentID, "version": next}, now, now, actorID, requestID,
+		); err != nil {
+			return err
+		}
+		return s.audit(
+			ctx, tx, actorID, "DOCUMENT_UPDATE", "document", documentID, requestID,
+			map[string]any{"version": next, "reason": reason}, now,
+		)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetDocument(ctx, documentID)
+}
+
+func (s *Store) SubmitDocument(
+	ctx context.Context,
+	documentID string,
+	expectedVersion int64,
+	reason, actorID, requestID string,
+) (*ca.DocumentDTO, error) {
+	now := s.now().UnixMilli()
+	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
+		if applied, err := s.operationApplied(ctx, tx, requestID, "DOCUMENT_SUBMIT", documentID); err != nil {
+			return err
+		} else if applied {
+			return nil
+		}
+		row, err := getDocumentBy(ctx, tx, "document_id=?", documentID, true)
+		if err != nil {
+			return notFound(err)
+		}
+		if int64(row.CurrentVersion) != expectedVersion {
+			return errno.ErrSessionBusy.WithMsg("document version conflict")
+		}
+		if row.Status != "DRAFT" && row.Status != "GENERATED" {
+			return errno.ErrInvalidParam.WithMsg("document cannot be submitted")
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE inpatient_documents
+ SET status='SUBMITTED',updated_at_ms=? WHERE document_id=? AND current_version=?`,
+			now, documentID, expectedVersion)
+		if err != nil {
+			return err
+		}
+		if err := dbx.MustAffectOne(result); err != nil {
+			return errno.ErrSessionBusy.WithMsg("document version conflict")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE document_deadlines SET
+ status='COMPLETED',completed_at_ms=?,completed_document_id=?,completed_version=?
+ WHERE encounter_no=? AND doc_type=? AND status='PENDING'`,
+			now, documentID, row.CurrentVersion, row.EncounterNo, row.DocType); err != nil {
+			return err
+		}
+		if err := s.event(
+			ctx, tx, row.EncounterNo, "DOCUMENT_SUBMITTED",
+			map[string]any{"document_id": documentID, "version": row.CurrentVersion}, now, now, actorID, requestID,
+		); err != nil {
+			return err
+		}
+		return s.audit(
+			ctx, tx, actorID, "DOCUMENT_SUBMIT", "document", documentID, requestID,
+			map[string]any{"version": row.CurrentVersion, "reason": reason}, now,
+		)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetDocument(ctx, documentID)
+}
+
+func (s *Store) SignDocument(
+	ctx context.Context,
+	documentID string,
+	expectedVersion int64,
+	statement, contentHash, actorID, requestID string,
+	signedAtMS int64,
+) (*ca.DocumentDTO, error) {
+	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
+		if applied, err := s.operationApplied(ctx, tx, requestID, "DOCUMENT_SIGN", documentID); err != nil {
+			return err
+		} else if applied {
+			return nil
+		}
+		row, err := getDocumentBy(ctx, tx, "document_id=?", documentID, true)
+		if err != nil {
+			return notFound(err)
+		}
+		if int64(row.CurrentVersion) != expectedVersion {
+			return errno.ErrSessionBusy.WithMsg("document version conflict")
+		}
+		if row.Status == "SIGNED" {
+			return nil
+		}
+		if row.Status != "SUBMITTED" {
+			return errno.ErrInvalidParam.WithMsg("document is not submitted")
+		}
+		versionRow, err := getVersionBy(ctx, tx, "document_id=? AND version_no=?", documentID, row.CurrentVersion)
+		if err != nil {
+			return notFound(err)
+		}
+		signatureID := newID("SIG_")
+		if _, err := tx.ExecContext(ctx, `INSERT INTO document_signatures
+ (signature_id,document_id,version_id,signer_id,statement,content_hash,signed_at_ms,request_id)
+ VALUES(?,?,?,?,?,?,?,?)`,
+			signatureID, documentID, versionRow.VersionId, actorID, statement, contentHash, signedAtMS, requestID); err != nil {
+			return duplicateConflict(err, "document signature already exists")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_documents
+ SET status='SIGNED',updated_at_ms=? WHERE document_id=?`, signedAtMS, documentID); err != nil {
+			return err
+		}
+		if err := s.event(
+			ctx, tx, row.EncounterNo, "DOCUMENT_SIGNED",
+			map[string]any{"document_id": documentID, "version": row.CurrentVersion, "signature_id": signatureID},
+			signedAtMS, signedAtMS, actorID, requestID,
+		); err != nil {
+			return err
+		}
+		return s.audit(
+			ctx, tx, actorID, "DOCUMENT_SIGN", "document", documentID, requestID,
+			map[string]any{"version": row.CurrentVersion, "version_id": versionRow.VersionId}, signedAtMS,
+		)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetDocument(ctx, documentID)
+}
+
+func (s *Store) ReviseDocument(
+	ctx context.Context,
+	documentID string,
+	expectedVersion int64,
+	reason, actorID, requestID string,
+) (*ca.DocumentDTO, error) {
+	now := s.now().UnixMilli()
+	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
+		if applied, err := s.operationApplied(ctx, tx, requestID, "DOCUMENT_REVISE", documentID); err != nil {
+			return err
+		} else if applied {
+			return nil
+		}
+		row, err := getDocumentBy(ctx, tx, "document_id=?", documentID, true)
+		if err != nil {
+			return notFound(err)
+		}
+		if row.Status != "SIGNED" || int64(row.CurrentVersion) != expectedVersion {
+			return errno.ErrInvalidParam.WithMsg("only the signed current version can be revised")
+		}
+		current, err := getVersionBy(ctx, tx, "document_id=? AND version_no=?", documentID, row.CurrentVersion)
+		if err != nil {
+			return notFound(err)
+		}
+		sections, err := decodeJSON[map[string]string](current.SectionsJSON)
+		if err != nil {
+			return err
+		}
+		citations, err := decodeJSON[[]*ca.DocumentCitationDTO](current.CitationsJSON)
+		if err != nil {
+			return err
+		}
+		next := row.CurrentVersion + 1
+		if err := s.insertDocumentVersion(
+			ctx, tx, documentID, next, sections, current.Narrative, "MANUAL", actorID,
+			"", "", "", "", current.VersionNo, reason, citations, now,
+		); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_documents
+ SET current_version=?,status='DRAFT',updated_at_ms=? WHERE document_id=?`, next, now, documentID); err != nil {
+			return err
+		}
+		if err := s.event(
+			ctx, tx, row.EncounterNo, "DOCUMENT_REVISED",
+			map[string]any{"document_id": documentID, "from_version": current.VersionNo, "to_version": next},
+			now, now, actorID, requestID,
+		); err != nil {
+			return err
+		}
+		return s.audit(
+			ctx, tx, actorID, "DOCUMENT_REVISE", "document", documentID, requestID,
+			map[string]any{"from_version": current.VersionNo, "to_version": next, "reason": reason}, now,
+		)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetDocument(ctx, documentID)
+}
+
+func (s *Store) ListDocumentVersions(
+	ctx context.Context, documentID string, limit, offset int32,
+) ([]*ca.DocumentVersionDTO, error) {
+	var rows []documentVersionRow
+	if err := sqlx.SelectContext(ctx, s.db, &rows,
+		versionSelect+" WHERE document_id=? ORDER BY version_no ASC LIMIT ? OFFSET ?",
+		documentID, limit, offset); err != nil {
+		return nil, err
+	}
+	out := make([]*ca.DocumentVersionDTO, 0, len(rows))
+	for _, row := range rows {
+		item, err := s.documentVersionDTO(ctx, s.db, row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+type signatureRow struct {
+	SignatureId string `db:"signature_id"`
+	DocumentId  string `db:"document_id"`
+	VersionId   string `db:"version_id"`
+	SignerId    string `db:"signer_id"`
+	Statement   string `db:"statement"`
+	ContentHash string `db:"content_hash"`
+	SignedAtMs  int64  `db:"signed_at_ms"`
+}
+
+func (s *Store) signatureForVersion(
+	ctx context.Context, q sqlx.QueryerContext, versionID string,
+) (*ca.DocumentSignatureDTO, error) {
+	var row signatureRow
+	err := sqlx.GetContext(ctx, q, &row, `SELECT signature_id,document_id,version_id,signer_id,
+ statement,content_hash,signed_at_ms FROM document_signatures WHERE version_id=?`, versionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errno.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &ca.DocumentSignatureDTO{
+		SignatureId: row.SignatureId,
+		DocumentId:  row.DocumentId,
+		VersionId:   row.VersionId,
+		SignerId:    row.SignerId,
+		Statement:   row.Statement,
+		ContentHash: row.ContentHash,
+		SignedAtMs:  row.SignedAtMs,
+	}, nil
+}
+
+type deadlineRow struct {
+	DeadlineId          string `db:"deadline_id"`
+	EncounterNo         string `db:"encounter_no"`
+	DocType             string `db:"doc_type"`
+	TemplateId          string `db:"template_id"`
+	TemplateVersion     int32  `db:"template_version"`
+	DueAtMs             int64  `db:"due_at_ms"`
+	Status              string `db:"status"`
+	CompletedAtMs       int64  `db:"completed_at_ms"`
+	CompletedDocumentId string `db:"completed_document_id"`
+	CompletedVersion    int32  `db:"completed_version"`
+}
+
+func (s *Store) ListDocumentDeadlines(
+	ctx context.Context, encounterNo, status string, limit, offset int32,
+) ([]*ca.DocumentDeadlineDTO, error) {
+	var rows []deadlineRow
+	if err := sqlx.SelectContext(ctx, s.db, &rows, `SELECT deadline_id,encounter_no,doc_type,
+ template_id,template_version,due_at_ms,status,completed_at_ms,completed_document_id,completed_version
+ FROM document_deadlines WHERE encounter_no=? ORDER BY due_at_ms,deadline_id`, encounterNo); err != nil {
+		return nil, err
+	}
+	now := s.now().UnixMilli()
+	filtered := make([]*ca.DocumentDeadlineDTO, 0, len(rows))
+	for _, row := range rows {
+		state := row.Status
+		if state == "PENDING" && now > row.DueAtMs {
+			state = "OVERDUE"
+		}
+		if status != "" && state != status {
+			continue
+		}
+		filtered = append(filtered, &ca.DocumentDeadlineDTO{
+			DeadlineId:          row.DeadlineId,
+			EncounterNo:         row.EncounterNo,
+			DocType:             row.DocType,
+			TemplateId:          row.TemplateId,
+			TemplateVersion:     row.TemplateVersion,
+			DueAtMs:             row.DueAtMs,
+			Status:              state,
+			CompletedAtMs:       row.CompletedAtMs,
+			CompletedDocumentId: row.CompletedDocumentId,
+			CompletedVersion:    row.CompletedVersion,
+		})
+	}
+	start := int(offset)
+	if start >= len(filtered) {
+		return []*ca.DocumentDeadlineDTO{}, nil
+	}
+	end := start + int(limit)
+	if end > len(filtered) {
+		end = len(filtered)
+	}
+	return filtered[start:end], nil
+}

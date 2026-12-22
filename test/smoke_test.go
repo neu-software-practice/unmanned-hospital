@@ -120,6 +120,13 @@ func TestTTHeader(t *testing.T) {
 		if resp.GetBase().GetCode() != 0 || len(resp.Sources) != 4 {
 			t.Fatalf("unexpected caseassistant response: %v", resp)
 		}
+		deadlines, err := c.ListDocumentDeadlines(ctx, &ca.ListDocumentDeadlinesReq{
+			EncounterNo: "ENC_DEMO_01",
+			DoctorId:    "DOC_001",
+		})
+		if err != nil || deadlines.GetBase().GetCode() != 0 || len(deadlines.Deadlines) != 2 {
+			t.Fatalf("unexpected caseassistant deadlines: %v, %v", deadlines, err)
+		}
 	})
 }
 

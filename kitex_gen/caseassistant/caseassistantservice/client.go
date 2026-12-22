@@ -37,6 +37,19 @@ type Client interface {
 	CreateCareTask(ctx context.Context, req *caseassistant.CreateCareTaskReq, callOptions ...callopt.Option) (r *caseassistant.CreateCareTaskResp, err error)
 	ConfirmCareTask(ctx context.Context, req *caseassistant.ConfirmCareTaskReq, callOptions ...callopt.Option) (r *caseassistant.ConfirmCareTaskResp, err error)
 	ListCareTasks(ctx context.Context, req *caseassistant.ListCareTasksReq, callOptions ...callopt.Option) (r *caseassistant.ListCareTasksResp, err error)
+	CreateDocumentTemplate(ctx context.Context, req *caseassistant.CreateDocumentTemplateReq, callOptions ...callopt.Option) (r *caseassistant.CreateDocumentTemplateResp, err error)
+	ListDocumentTemplates(ctx context.Context, req *caseassistant.ListDocumentTemplatesReq, callOptions ...callopt.Option) (r *caseassistant.ListDocumentTemplatesResp, err error)
+	CreateDocumentDraft(ctx context.Context, req *caseassistant.CreateDocumentDraftReq, callOptions ...callopt.Option) (r *caseassistant.CreateDocumentDraftResp, err error)
+	GetDocument(ctx context.Context, req *caseassistant.GetDocumentReq, callOptions ...callopt.Option) (r *caseassistant.GetDocumentResp, err error)
+	ListDocuments(ctx context.Context, req *caseassistant.ListDocumentsReq, callOptions ...callopt.Option) (r *caseassistant.ListDocumentsResp, err error)
+	UpdateDocumentVersion(ctx context.Context, req *caseassistant.UpdateDocumentVersionReq, callOptions ...callopt.Option) (r *caseassistant.UpdateDocumentVersionResp, err error)
+	SubmitDocument(ctx context.Context, req *caseassistant.SubmitDocumentReq, callOptions ...callopt.Option) (r *caseassistant.SubmitDocumentResp, err error)
+	SignDocument(ctx context.Context, req *caseassistant.SignDocumentReq, callOptions ...callopt.Option) (r *caseassistant.SignDocumentResp, err error)
+	ReviseDocument(ctx context.Context, req *caseassistant.ReviseDocumentReq, callOptions ...callopt.Option) (r *caseassistant.ReviseDocumentResp, err error)
+	ListDocumentVersions(ctx context.Context, req *caseassistant.ListDocumentVersionsReq, callOptions ...callopt.Option) (r *caseassistant.ListDocumentVersionsResp, err error)
+	ListDocumentDeadlines(ctx context.Context, req *caseassistant.ListDocumentDeadlinesReq, callOptions ...callopt.Option) (r *caseassistant.ListDocumentDeadlinesResp, err error)
+	CreateDocumentGenerationTask(ctx context.Context, req *caseassistant.CreateDocumentGenerationTaskReq, callOptions ...callopt.Option) (r *caseassistant.CreateDocumentGenerationTaskResp, err error)
+	GetDocumentGenerationTask(ctx context.Context, req *caseassistant.GetDocumentGenerationTaskReq, callOptions ...callopt.Option) (r *caseassistant.GetDocumentGenerationTaskResp, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -196,4 +209,69 @@ func (p *kCaseAssistantServiceClient) ConfirmCareTask(ctx context.Context, req *
 func (p *kCaseAssistantServiceClient) ListCareTasks(ctx context.Context, req *caseassistant.ListCareTasksReq, callOptions ...callopt.Option) (r *caseassistant.ListCareTasksResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.ListCareTasks(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateDocumentTemplate(ctx context.Context, req *caseassistant.CreateDocumentTemplateReq, callOptions ...callopt.Option) (r *caseassistant.CreateDocumentTemplateResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateDocumentTemplate(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListDocumentTemplates(ctx context.Context, req *caseassistant.ListDocumentTemplatesReq, callOptions ...callopt.Option) (r *caseassistant.ListDocumentTemplatesResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListDocumentTemplates(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateDocumentDraft(ctx context.Context, req *caseassistant.CreateDocumentDraftReq, callOptions ...callopt.Option) (r *caseassistant.CreateDocumentDraftResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateDocumentDraft(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetDocument(ctx context.Context, req *caseassistant.GetDocumentReq, callOptions ...callopt.Option) (r *caseassistant.GetDocumentResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetDocument(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListDocuments(ctx context.Context, req *caseassistant.ListDocumentsReq, callOptions ...callopt.Option) (r *caseassistant.ListDocumentsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListDocuments(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) UpdateDocumentVersion(ctx context.Context, req *caseassistant.UpdateDocumentVersionReq, callOptions ...callopt.Option) (r *caseassistant.UpdateDocumentVersionResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.UpdateDocumentVersion(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) SubmitDocument(ctx context.Context, req *caseassistant.SubmitDocumentReq, callOptions ...callopt.Option) (r *caseassistant.SubmitDocumentResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.SubmitDocument(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) SignDocument(ctx context.Context, req *caseassistant.SignDocumentReq, callOptions ...callopt.Option) (r *caseassistant.SignDocumentResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.SignDocument(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ReviseDocument(ctx context.Context, req *caseassistant.ReviseDocumentReq, callOptions ...callopt.Option) (r *caseassistant.ReviseDocumentResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ReviseDocument(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListDocumentVersions(ctx context.Context, req *caseassistant.ListDocumentVersionsReq, callOptions ...callopt.Option) (r *caseassistant.ListDocumentVersionsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListDocumentVersions(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListDocumentDeadlines(ctx context.Context, req *caseassistant.ListDocumentDeadlinesReq, callOptions ...callopt.Option) (r *caseassistant.ListDocumentDeadlinesResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListDocumentDeadlines(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateDocumentGenerationTask(ctx context.Context, req *caseassistant.CreateDocumentGenerationTaskReq, callOptions ...callopt.Option) (r *caseassistant.CreateDocumentGenerationTaskResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateDocumentGenerationTask(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetDocumentGenerationTask(ctx context.Context, req *caseassistant.GetDocumentGenerationTaskReq, callOptions ...callopt.Option) (r *caseassistant.GetDocumentGenerationTaskResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetDocumentGenerationTask(ctx, req)
 }

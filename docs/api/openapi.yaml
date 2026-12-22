@@ -801,6 +801,127 @@ paths:
       security: [{"Doctor": []}]
       parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/CareTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/document-templates:
+    get:
+      summary: "查询版本化文书模板"
+      operationId: "listCaseAssistantDocumentTemplates"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "doc_type", "in": "query", "schema": {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE"]}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/DocumentTemplateListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    post:
+      summary: "创建新的不可变文书模板版本"
+      operationId: "createCaseAssistantDocumentTemplate"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentTemplateCreate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/DocumentTemplateResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/documents:
+    get:
+      summary: "查询住院文书"
+      operationId: "listCaseAssistantDocuments"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "encounter_no", "in": "query", "schema": {"type": "string"}}
+        - {"name": "doc_type", "in": "query", "schema": {"type": "string"}}
+        - {"name": "status", "in": "query", "schema": {"type": "string"}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/DocumentListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    post:
+      summary: "创建人工文书草稿"
+      operationId: "createCaseAssistantDocumentDraft"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentDraftCreate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/documents/{document_id}:
+    get:
+      summary: "读取文书当前版本"
+      operationId: "getCaseAssistantDocument"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/documents/{document_id}/versions:
+    get:
+      summary: "查询不可变文书版本"
+      operationId: "listCaseAssistantDocumentVersions"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/DocumentVersionListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    put:
+      summary: "保存为新的草稿版本"
+      operationId: "updateCaseAssistantDocumentVersion"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentVersionUpdate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/documents/{document_id}/submit:
+    post:
+      summary: "提交当前文书版本并完成对应时限"
+      operationId: "submitCaseAssistantDocument"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentVersionReason"}}}}
+      responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/documents/{document_id}/sign:
+    post:
+      summary: "医生签署确定文书版本"
+      operationId: "signCaseAssistantDocument"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentSign"}}}}
+      responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/documents/{document_id}/revise:
+    post:
+      summary: "从已签署版本创建修订草稿"
+      operationId: "reviseCaseAssistantDocument"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentVersionReason"}}}}
+      responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/document-deadlines:
+    get:
+      summary: "查询服务器权威文书时限"
+      operationId: "listCaseAssistantDocumentDeadlines"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "encounter_no", "in": "query", "required": true, "schema": {"type": "string"}}
+        - {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["PENDING", "OVERDUE", "COMPLETED"]}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/DocumentDeadlineListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/document-generation-tasks:
+    post:
+      summary: "创建 AI 文书草稿生成任务"
+      description: "任务异步执行。模型不可用、输出 Schema 或引用校验失败时任务标记 FAILED，不创建文书版本。"
+      operationId: "createCaseAssistantDocumentGenerationTask"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentGenerationCreate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/DocumentGenerationTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/document-generation-tasks/{task_id}:
+    get:
+      summary: "查询 AI 文书生成任务"
+      operationId: "getCaseAssistantDocumentGenerationTask"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/DocumentGenerationTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
 components:
   securitySchemes:
     Patient: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
@@ -873,6 +994,13 @@ components:
     CareSourceListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/CareSourceListEnvelope"}}, "required": ["data"]}]}}}}
     CareTaskResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/CareTaskEnvelope"}}, "required": ["data"]}]}}}}
     CareTaskListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/CareTaskListEnvelope"}}, "required": ["data"]}]}}}}
+    DocumentTemplateResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentTemplateEnvelope"}}, "required": ["data"]}]}}}}
+    DocumentTemplateListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentTemplateListEnvelope"}}, "required": ["data"]}]}}}}
+    DocumentResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentEnvelope"}}, "required": ["data"]}]}}}}
+    DocumentListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentListEnvelope"}}, "required": ["data"]}]}}}}
+    DocumentVersionListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentVersionListEnvelope"}}, "required": ["data"]}]}}}}
+    DocumentDeadlineListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentDeadlineListEnvelope"}}, "required": ["data"]}]}}}}
+    DocumentGenerationTaskResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentGenerationTaskEnvelope"}}, "required": ["data"]}]}}}}
   schemas:
     ScheduleAdminCredentials:
       type: object
@@ -1995,6 +2123,186 @@ components:
       properties:
         tasks: {"type": "array", "items": {"$ref": "#/components/schemas/CareTask"}}
       required: ["tasks"]
+    DocumentTemplate:
+      type: object
+      properties:
+        template_id: {"type": "string"}
+        doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE"]}
+        name: {"type": "string"}
+        standard_profile: {"type": "string"}
+        version: {"type": "integer"}
+        sections: {"type": "array", "items": {"type": "string"}}
+        due_minutes: {"type": "integer"}
+        published: {"type": "boolean"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+    DocumentTemplateCreate:
+      type: object
+      properties:
+        doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE"]}
+        name: {"type": "string", "minLength": 1, "maxLength": 128}
+        sections: {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}
+        due_minutes: {"type": "integer", "minimum": 1, "maximum": 527040}
+      required: ["doc_type", "name", "sections", "due_minutes"]
+    DocumentTemplateEnvelope:
+      type: object
+      properties:
+        template: {"$ref": "#/components/schemas/DocumentTemplate"}
+      required: ["template"]
+    DocumentTemplateListEnvelope:
+      type: object
+      properties:
+        templates: {"type": "array", "items": {"$ref": "#/components/schemas/DocumentTemplate"}}
+      required: ["templates"]
+    DocumentCitation:
+      type: object
+      properties:
+        evidence_id: {"type": "string"}
+        field: {"type": "string"}
+        quote: {"type": "string"}
+    DocumentSignature:
+      type: object
+      properties:
+        signature_id: {"type": "string"}
+        document_id: {"type": "string"}
+        version_id: {"type": "string"}
+        signer_id: {"type": "string"}
+        statement: {"type": "string"}
+        content_hash: {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        signed_at_ms: {"type": "integer", "format": "int64"}
+    DocumentVersion:
+      type: object
+      properties:
+        version_id: {"type": "string"}
+        document_id: {"type": "string"}
+        version_no: {"type": "integer"}
+        sections: {"type": "object", "additionalProperties": {"type": "string"}}
+        narrative: {"type": "string"}
+        source_type: {"type": "string", "enum": ["MANUAL", "AI", "IMPORT", "SYSTEM"]}
+        author_id: {"type": "string"}
+        model_provider: {"type": "string"}
+        model_name: {"type": "string"}
+        prompt_version: {"type": "string"}
+        generation_task_id: {"type": "string"}
+        revision_of_version: {"type": "integer"}
+        reason: {"type": "string"}
+        citations: {"type": "array", "items": {"$ref": "#/components/schemas/DocumentCitation"}}
+        signed: {"type": "boolean"}
+        signature: {"oneOf": [{"$ref": "#/components/schemas/DocumentSignature"}, {"type": "null"}]}
+        created_at_ms: {"type": "integer", "format": "int64"}
+    Document:
+      type: object
+      properties:
+        document_id: {"type": "string"}
+        encounter_no: {"type": "string"}
+        case_no: {"type": "string"}
+        patient_id: {"type": "string"}
+        doc_type: {"type": "string"}
+        title: {"type": "string"}
+        template_id: {"type": "string"}
+        template_version: {"type": "integer"}
+        current_version: {"type": "integer"}
+        status: {"type": "string", "enum": ["DRAFT", "GENERATED", "SUBMITTED", "SIGNED", "REVISED", "ARCHIVED"]}
+        created_by: {"type": "string"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+        updated_at_ms: {"type": "integer", "format": "int64"}
+        current: {"$ref": "#/components/schemas/DocumentVersion"}
+    DocumentDraftCreate:
+      type: object
+      properties:
+        encounter_no: {"type": "string"}
+        doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE"]}
+        title: {"type": "string", "maxLength": 128}
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+      required: ["encounter_no", "doc_type", "reason"]
+    DocumentVersionUpdate:
+      type: object
+      properties:
+        expected_version: {"type": "integer", "format": "int64", "minimum": 1}
+        sections: {"type": "object", "additionalProperties": {"type": "string"}}
+        narrative: {"type": "string", "maxLength": 50000}
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+      required: ["expected_version", "sections", "reason"]
+    DocumentVersionReason:
+      type: object
+      properties:
+        expected_version: {"type": "integer", "format": "int64", "minimum": 1}
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+      required: ["expected_version", "reason"]
+    DocumentSign:
+      type: object
+      properties:
+        expected_version: {"type": "integer", "format": "int64", "minimum": 1}
+        statement: {"type": "string", "minLength": 1, "maxLength": 500}
+      required: ["expected_version", "statement"]
+    DocumentEnvelope:
+      type: object
+      properties:
+        document: {"$ref": "#/components/schemas/Document"}
+      required: ["document"]
+    DocumentListEnvelope:
+      type: object
+      properties:
+        documents: {"type": "array", "items": {"$ref": "#/components/schemas/Document"}}
+      required: ["documents"]
+    DocumentVersionListEnvelope:
+      type: object
+      properties:
+        versions: {"type": "array", "items": {"$ref": "#/components/schemas/DocumentVersion"}}
+      required: ["versions"]
+    DocumentDeadline:
+      type: object
+      properties:
+        deadline_id: {"type": "string"}
+        encounter_no: {"type": "string"}
+        doc_type: {"type": "string"}
+        template_id: {"type": "string"}
+        template_version: {"type": "integer"}
+        due_at_ms: {"type": "integer", "format": "int64"}
+        status: {"type": "string", "enum": ["PENDING", "OVERDUE", "COMPLETED"]}
+        completed_at_ms: {"type": "integer", "format": "int64"}
+        completed_document_id: {"type": "string"}
+        completed_version: {"type": "integer"}
+        remaining_seconds: {"type": "integer", "format": "int64"}
+    DocumentDeadlineListEnvelope:
+      type: object
+      properties:
+        deadlines: {"type": "array", "items": {"$ref": "#/components/schemas/DocumentDeadline"}}
+      required: ["deadlines"]
+    DocumentGenerationCreate:
+      type: object
+      properties:
+        encounter_no: {"type": "string"}
+        document_id: {"type": "string", "description": "省略时若同类文书已存在则基于其当前 DRAFT/GENERATED 版本生成下一版本，否则创建新文书；指定时只能指向该住院周期和文书类型"}
+        doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE"]}
+        clinician_notes: {"type": "string", "maxLength": 8000}
+      required: ["encounter_no", "doc_type"]
+    DocumentGenerationTask:
+      type: object
+      properties:
+        task_id: {"type": "string"}
+        encounter_no: {"type": "string"}
+        document_id: {"type": "string"}
+        base_document_version: {"type": "integer"}
+        doc_type: {"type": "string"}
+        template_id: {"type": "string"}
+        template_version: {"type": "integer"}
+        status: {"type": "string", "enum": ["PENDING", "PROCESSING", "READY", "FAILED"]}
+        prompt_version: {"type": "string"}
+        model_provider: {"type": "string"}
+        model_name: {"type": "string"}
+        error_code: {"type": "string"}
+        error_message: {"type": "string"}
+        result_document_id: {"type": "string"}
+        result_version_id: {"type": "string"}
+        requested_by: {"type": "string"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+        started_at_ms: {"type": "integer", "format": "int64"}
+        completed_at_ms: {"type": "integer", "format": "int64"}
+    DocumentGenerationTaskEnvelope:
+      type: object
+      properties:
+        task: {"$ref": "#/components/schemas/DocumentGenerationTask"}
+      required: ["task"]
     Success:
       type: "object"
       properties:

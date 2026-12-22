@@ -237,4 +237,112 @@ func (g *Gateway) registerCaseAssistant(h *server.Hertz, doctorRole app.HandlerF
 		q.DoctorId, q.Limit, q.Offset = c.GetString("sub"), limit, offset
 		return errno.OK
 	}, clients.CaseAssistant.ListCareTasks))
+
+	assistant.POST("/document-templates", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.CreateDocumentTemplateReq) errno.Errno {
+		if err := bindJSON(c, q, "doc_type", "name", "sections", "due_minutes"); err.Code != 0 {
+			return err
+		}
+		q.DoctorId = c.GetString("sub")
+		return fillRequestID(c, &q.RequestId)
+	}, clients.CaseAssistant.CreateDocumentTemplate))
+	assistant.GET("/document-templates", route(g, read, 1, func(c *app.RequestContext, q *ca.ListDocumentTemplatesReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		q.DocType, q.DoctorId, q.Limit, q.Offset = c.Query("doc_type"), c.GetString("sub"), limit, offset
+		return errno.OK
+	}, clients.CaseAssistant.ListDocumentTemplates))
+	assistant.POST("/documents", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.CreateDocumentDraftReq) errno.Errno {
+		if err := bindJSON(c, q, "encounter_no", "doc_type", "reason"); err.Code != 0 {
+			return err
+		}
+		q.DoctorId = c.GetString("sub")
+		return fillRequestID(c, &q.RequestId)
+	}, clients.CaseAssistant.CreateDocumentDraft))
+	assistant.GET("/documents", route(g, read, 1, func(c *app.RequestContext, q *ca.ListDocumentsReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		q.EncounterNo, q.DocType, q.Status = c.Query("encounter_no"), c.Query("doc_type"), c.Query("status")
+		q.DoctorId, q.Limit, q.Offset = c.GetString("sub"), limit, offset
+		return errno.OK
+	}, clients.CaseAssistant.ListDocuments))
+	assistant.GET("/documents/:document_id", route(g, read, 1, func(c *app.RequestContext, q *ca.GetDocumentReq) errno.Errno {
+		q.DocumentId, q.DoctorId = c.Param("document_id"), c.GetString("sub")
+		return errno.OK
+	}, clients.CaseAssistant.GetDocument))
+	assistant.GET("/documents/:document_id/versions", route(g, read, 1, func(c *app.RequestContext, q *ca.ListDocumentVersionsReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		q.DocumentId, q.DoctorId, q.Limit, q.Offset = c.Param("document_id"), c.GetString("sub"), limit, offset
+		return errno.OK
+	}, clients.CaseAssistant.ListDocumentVersions))
+	assistant.PUT("/documents/:document_id/versions", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.UpdateDocumentVersionReq) errno.Errno {
+		if err := bindJSON(c, q, "expected_version", "sections", "reason"); err.Code != 0 {
+			return err
+		}
+		q.DocumentId, q.DoctorId = c.Param("document_id"), c.GetString("sub")
+		return fillRequestID(c, &q.RequestId)
+	}, clients.CaseAssistant.UpdateDocumentVersion))
+	assistant.POST("/documents/:document_id/submit", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.SubmitDocumentReq) errno.Errno {
+		if err := bindJSON(c, q, "expected_version", "reason"); err.Code != 0 {
+			return err
+		}
+		q.DocumentId, q.DoctorId = c.Param("document_id"), c.GetString("sub")
+		return fillRequestID(c, &q.RequestId)
+	}, clients.CaseAssistant.SubmitDocument))
+	assistant.POST("/documents/:document_id/sign", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.SignDocumentReq) errno.Errno {
+		if err := bindJSON(c, q, "expected_version", "statement"); err.Code != 0 {
+			return err
+		}
+		q.DocumentId, q.DoctorId = c.Param("document_id"), c.GetString("sub")
+		return fillRequestID(c, &q.RequestId)
+	}, clients.CaseAssistant.SignDocument))
+	assistant.POST("/documents/:document_id/revise", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.ReviseDocumentReq) errno.Errno {
+		if err := bindJSON(c, q, "expected_version", "reason"); err.Code != 0 {
+			return err
+		}
+		q.DocumentId, q.DoctorId = c.Param("document_id"), c.GetString("sub")
+		return fillRequestID(c, &q.RequestId)
+	}, clients.CaseAssistant.ReviseDocument))
+	assistant.GET("/document-deadlines", route(g, read, 1, func(c *app.RequestContext, q *ca.ListDocumentDeadlinesReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		q.EncounterNo, q.Status = c.Query("encounter_no"), c.Query("status")
+		q.DoctorId, q.Limit, q.Offset = c.GetString("sub"), limit, offset
+		return errno.OK
+	}, clients.CaseAssistant.ListDocumentDeadlines))
+	assistant.POST("/document-generation-tasks", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.CreateDocumentGenerationTaskReq) errno.Errno {
+		if err := bindJSON(c, q, "encounter_no", "doc_type"); err.Code != 0 {
+			return err
+		}
+		q.DoctorId = c.GetString("sub")
+		return fillRequestID(c, &q.RequestId)
+	}, clients.CaseAssistant.CreateDocumentGenerationTask))
+	assistant.GET("/document-generation-tasks/:task_id", route(g, read, 1, func(c *app.RequestContext, q *ca.GetDocumentGenerationTaskReq) errno.Errno {
+		q.TaskId, q.DoctorId = c.Param("task_id"), c.GetString("sub")
+		return errno.OK
+	}, clients.CaseAssistant.GetDocumentGenerationTask))
 }

@@ -148,6 +148,11 @@ func (s *Store) AdmitPatient(
 		if err != nil {
 			return duplicateConflict(err, "bed or active encounter conflict")
 		}
+		if err := insertDeadlinesForEncounter(
+			ctx, tx, item.EncounterNo, item.AdmittedAtMs, item.RecordedAtMs, now,
+		); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO bed_occupancy_history
  (occupancy_id,encounter_no,bed_id,started_at_ms,ended_at_ms,reason,actor_id,request_id)
  VALUES(?,?,?,?,0,?,?,?)`,

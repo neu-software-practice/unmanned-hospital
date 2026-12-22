@@ -12,6 +12,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
+	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/engine"
 )
 
 const stateImportFailed = "IMPORT_FAILED"
@@ -121,11 +122,72 @@ type CareStore interface {
 	) ([]*ca.CareTaskDTO, error)
 }
 
+type DocumentStore interface {
+	CreateDocumentTemplate(
+		context.Context, *ca.DocumentTemplateDTO, string, string,
+	) (*ca.DocumentTemplateDTO, error)
+	ListDocumentTemplates(
+		context.Context, string, int32, int32,
+	) ([]*ca.DocumentTemplateDTO, error)
+	CreateDocument(
+		context.Context, string, string, string, string, string, string,
+	) (*ca.DocumentDTO, error)
+	GetDocument(context.Context, string) (*ca.DocumentDTO, error)
+	ListDocuments(
+		context.Context, string, string, string, int32, int32,
+	) ([]*ca.DocumentDTO, error)
+	TemplateForDocument(context.Context, string) (*ca.DocumentTemplateDTO, error)
+	UpdateDocumentVersion(
+		context.Context,
+		string,
+		int64,
+		map[string]string,
+		string,
+		string,
+		string,
+		string,
+	) (*ca.DocumentDTO, error)
+	SubmitDocument(
+		context.Context, string, int64, string, string, string,
+	) (*ca.DocumentDTO, error)
+	SignDocument(
+		context.Context, string, int64, string, string, string, string, int64,
+	) (*ca.DocumentDTO, error)
+	ReviseDocument(
+		context.Context, string, int64, string, string, string,
+	) (*ca.DocumentDTO, error)
+	ListDocumentVersions(
+		context.Context, string, int32, int32,
+	) ([]*ca.DocumentVersionDTO, error)
+	ListDocumentDeadlines(
+		context.Context, string, string, int32, int32,
+	) ([]*ca.DocumentDeadlineDTO, error)
+	CreateGenerationTask(
+		context.Context, *ca.DocumentGenerationTaskDTO, string, string,
+	) (*ca.DocumentGenerationTaskDTO, error)
+	GetGenerationTask(context.Context, string) (*ca.DocumentGenerationTaskDTO, error)
+	ClaimGenerationTask(context.Context) (
+		*ca.DocumentGenerationTaskDTO, *engine.GenerationInput, error,
+	)
+	CompleteGenerationTask(
+		context.Context, string, engine.DraftResult,
+	) (*ca.DocumentGenerationTaskDTO, error)
+	FailGenerationTask(
+		context.Context, string, string, string,
+	) (*ca.DocumentGenerationTaskDTO, error)
+}
+
+type DocumentGenerator interface {
+	GenerateDraft(context.Context, engine.GenerationInput) (engine.DraftResult, error)
+}
+
 type Dependencies struct {
 	Cases        CaseStore
 	Facilities   FacilityStore
 	Encounters   EncounterStore
 	Care         CareStore
+	Documents    DocumentStore
+	Generator    DocumentGenerator
 	ImportSource ImportSource
 }
 
@@ -134,6 +196,8 @@ type Service struct {
 	facilities   FacilityStore
 	encounters   EncounterStore
 	care         CareStore
+	documents    DocumentStore
+	generator    DocumentGenerator
 	importSource ImportSource
 	now          func() time.Time
 	id           func(string) string
@@ -145,6 +209,8 @@ func NewService(deps Dependencies) *Service {
 		facilities:   deps.Facilities,
 		encounters:   deps.Encounters,
 		care:         deps.Care,
+		documents:    deps.Documents,
+		generator:    deps.Generator,
 		importSource: deps.ImportSource,
 		now:          time.Now,
 		id:           func(prefix string) string { return prefix + idgenNewText() },

@@ -37,7 +37,7 @@
 | `billing` | Kitex RPC | `hospital_billing` | 钱包、订单、支付、退款和资金状态机 |
 | `record` | Kitex RPC + Kafka 消费 | `hospital_record` | 认证、医生、健康档案、在线问诊归档与病历主数据 |
 | `ai-triage` | 容器内 HTTP，仅由 gateway 调用 | `hospital_triage` | 门诊导诊、预约、门诊记录、排班、随访和微信绑定 |
-| `caseassistant`（M1/M2 已实现） | Kitex RPC，仅由 gateway 调用 | 独立 `hospital_caseassistant` | 已实现患者级住院病案、导入差异、住院周期、床位、事件和二态模拟护理；文书、质控、编码、归档和统计按后续里程碑实现 |
+| `caseassistant`（M1-M4 已实现） | Kitex RPC，仅由 gateway 调用 | 独立 `hospital_caseassistant` | 已实现病案、导入、住院周期、模拟护理、版本化文书、医生签署、服务器时限和异步 AI 草稿；质控、编码、归档和统计按后续里程碑实现 |
 | `pay-mock` | HTTP | 无业务数据库 | 仅用于支付联调模拟，不是正式支付系统 |
 
 ### 3.1 强制边界

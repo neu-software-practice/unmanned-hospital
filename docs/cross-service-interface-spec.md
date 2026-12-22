@@ -37,12 +37,13 @@
 | pharmacy | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`REDIS_ADDR` | — |
 | billing | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS` | `PHARMACY_ADDR`、`PAY_MOCK_BASE_URL` |
 | record | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS`、`KAFKA_GROUP_ID`、`CASEASSISTANT_IMPORT_TOKEN` | — |
-| caseassistant | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`RECORD_IMPORT_TOKEN` | `RECORD_ADDR` |
+| caseassistant | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`RECORD_IMPORT_TOKEN`、`CASEASSISTANT_LLM_ENABLED`、`CASEASSISTANT_LLM_BASE_URL`、`CASEASSISTANT_LLM_API_KEY`、`CASEASSISTANT_LLM_MODEL`、`CASEASSISTANT_LLM_TIMEOUT_MS` | `RECORD_ADDR` |
 | pay-mock | `HTTP_ADDR` | — | — |
 | ai-triage（Spring Boot） | `TRIAGE_HTTP_PORT`，默认 `8890`（容器内） | `TRIAGE_DB_URL`、`TRIAGE_DB_USER`、`TRIAGE_DB_PASSWORD`、`TRIAGE_INTERNAL_TOKEN`、`TRIAGE_LLM_BASE_URL`、`TRIAGE_LLM_API_KEY`、`TRIAGE_LLM_MODEL`、`TRIAGE_WECHAT_APP_ID`、`TRIAGE_WECHAT_APP_SECRET` | 外部模型与微信登录 HTTPS API |
 
 - 监听端口遵循[架构端口表](architecture.md#22-服务端口规划)。下游 RPC 和 Redis 使用 `host:port`，HTTP 基址带协议。宿主机直跑默认连接回环地址，容器使用 Compose 服务名。媒体目录本地默认 `./data/hospital-media`，容器固定为 `/data/hospital-media`。
 - Go 服务 `pharmacy`、`billing`、`record` 和 `caseassistant` 分别使用自己的 MySQL 驱动 DSN。Compose 在插值时使用 `PHARMACY_MYSQL_DSN`、`BILLING_MYSQL_DSN`、`RECORD_MYSQL_DSN`、`CASEASSISTANT_MYSQL_DSN` 分开覆盖，进程内统一映射到 `MYSQL_DSN`。`CASEASSISTANT_INTERNAL_TOKEN` 同时映射到 `record` 的 `CASEASSISTANT_IMPORT_TOKEN` 和病例助手的 `RECORD_IMPORT_TOKEN`，不得传递给正式前端。门诊服务通过 `TRIAGE_DB_URL` 等变量配置本服务的 JDBC 连接。
+- 病例助手 AI 文书模型默认关闭，只读取独立 `CASEASSISTANT_LLM_*` 配置；显式启用前必须确认患者数据出域策略。模型调用在数据库事务外执行，输出通过 Prompt 证据和引用校验后才能创建 `GENERATED` 草稿。
 - `KAFKA_BROKERS` 为逗号分隔的地址列表，宿主机默认 `127.0.0.1:9092`，容器默认 `kafka:29092`。消费组默认 `hospital-record`，主题固定为 `contract.ConsultTopic`（`consult.events`）。
 - M0 允许鉴权和模型配置留空。M1 启用对应功能前应检查必需配置，禁止使用空密钥签发或验证令牌。配置含凭据，避免整对象写日志。
 
@@ -1255,6 +1256,274 @@ struct ListCareTasksResp {
     2: list<CareTaskDTO> tasks
 }
 
+struct DocumentTemplateDTO {
+    1: string template_id
+    2: string doc_type
+    3: string name
+    4: string standard_profile
+    5: i32 version
+    6: list<string> sections
+    7: i32 due_minutes
+    8: bool published
+    9: i64 created_at_ms
+}
+
+struct CreateDocumentTemplateReq {
+    1: string doc_type
+    2: string name
+    3: list<string> sections
+    4: i32 due_minutes
+    5: string request_id
+    6: string doctor_id
+}
+
+struct CreateDocumentTemplateResp {
+    1: base.BaseResp base
+    2: DocumentTemplateDTO template
+}
+
+struct ListDocumentTemplatesReq {
+    1: string doc_type
+    2: string doctor_id
+    3: i32 limit
+    4: i32 offset
+}
+
+struct ListDocumentTemplatesResp {
+    1: base.BaseResp base
+    2: list<DocumentTemplateDTO> templates
+}
+
+struct DocumentCitationDTO {
+    1: string evidence_id
+    2: string field
+    3: string quote
+}
+
+struct DocumentSignatureDTO {
+    1: string signature_id
+    2: string document_id
+    3: string version_id
+    4: string signer_id
+    5: string statement
+    6: string content_hash
+    7: i64 signed_at_ms
+}
+
+struct DocumentVersionDTO {
+    1: string version_id
+    2: string document_id
+    3: i32 version_no
+    4: map<string, string> sections
+    5: string narrative
+    6: string source_type
+    7: string author_id
+    8: string model_provider
+    9: string model_name
+    10: string prompt_version
+    11: string generation_task_id
+    12: i32 revision_of_version
+    13: string reason
+    14: list<DocumentCitationDTO> citations
+    15: bool signed
+    16: DocumentSignatureDTO signature
+    17: i64 created_at_ms
+}
+
+struct DocumentDTO {
+    1: string document_id
+    2: string encounter_no
+    3: string case_no
+    4: string patient_id
+    5: string doc_type
+    6: string title
+    7: string template_id
+    8: i32 template_version
+    9: i32 current_version
+    10: string status
+    11: string created_by
+    12: i64 created_at_ms
+    13: i64 updated_at_ms
+    14: DocumentVersionDTO current
+}
+
+struct CreateDocumentDraftReq {
+    1: string encounter_no
+    2: string doc_type
+    3: string title
+    4: string reason
+    5: string request_id
+    6: string doctor_id
+}
+
+struct CreateDocumentDraftResp {
+    1: base.BaseResp base
+    2: DocumentDTO document
+}
+
+struct GetDocumentReq {
+    1: string document_id
+    2: string doctor_id
+}
+
+struct GetDocumentResp {
+    1: base.BaseResp base
+    2: DocumentDTO document
+}
+
+struct ListDocumentsReq {
+    1: string encounter_no
+    2: string doc_type
+    3: string status
+    4: string doctor_id
+    5: i32 limit
+    6: i32 offset
+}
+
+struct ListDocumentsResp {
+    1: base.BaseResp base
+    2: list<DocumentDTO> documents
+}
+
+struct UpdateDocumentVersionReq {
+    1: string document_id
+    2: i64 expected_version
+    3: map<string, string> sections
+    4: string narrative
+    5: string reason
+    6: string request_id
+    7: string doctor_id
+}
+
+struct UpdateDocumentVersionResp {
+    1: base.BaseResp base
+    2: DocumentDTO document
+}
+
+struct SubmitDocumentReq {
+    1: string document_id
+    2: i64 expected_version
+    3: string reason
+    4: string request_id
+    5: string doctor_id
+}
+
+struct SubmitDocumentResp {
+    1: base.BaseResp base
+    2: DocumentDTO document
+}
+
+struct SignDocumentReq {
+    1: string document_id
+    2: i64 expected_version
+    3: string statement
+    4: string request_id
+    5: string doctor_id
+}
+
+struct SignDocumentResp {
+    1: base.BaseResp base
+    2: DocumentDTO document
+}
+
+struct ReviseDocumentReq {
+    1: string document_id
+    2: i64 expected_version
+    3: string reason
+    4: string request_id
+    5: string doctor_id
+}
+
+struct ReviseDocumentResp {
+    1: base.BaseResp base
+    2: DocumentDTO document
+}
+
+struct ListDocumentVersionsReq {
+    1: string document_id
+    2: string doctor_id
+    3: i32 limit
+    4: i32 offset
+}
+
+struct ListDocumentVersionsResp {
+    1: base.BaseResp base
+    2: list<DocumentVersionDTO> versions
+}
+
+struct DocumentDeadlineDTO {
+    1: string deadline_id
+    2: string encounter_no
+    3: string doc_type
+    4: string template_id
+    5: i32 template_version
+    6: i64 due_at_ms
+    7: string status
+    8: i64 completed_at_ms
+    9: string completed_document_id
+    10: i32 completed_version
+    11: i64 remaining_seconds
+}
+
+struct ListDocumentDeadlinesReq {
+    1: string encounter_no
+    2: string status
+    3: string doctor_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListDocumentDeadlinesResp {
+    1: base.BaseResp base
+    2: list<DocumentDeadlineDTO> deadlines
+}
+
+struct DocumentGenerationTaskDTO {
+    1: string task_id
+    2: string encounter_no
+    3: string document_id
+    4: i32 base_document_version
+    5: string doc_type
+    6: string template_id
+    7: i32 template_version
+    8: string status
+    9: string prompt_version
+    10: string model_provider
+    11: string model_name
+    12: string error_code
+    13: string error_message
+    14: string result_document_id
+    15: string result_version_id
+    16: string requested_by
+    17: i64 created_at_ms
+    18: i64 started_at_ms
+    19: i64 completed_at_ms
+}
+
+struct CreateDocumentGenerationTaskReq {
+    1: string encounter_no
+    2: string document_id
+    3: string doc_type
+    4: string clinician_notes
+    5: string request_id
+    6: string doctor_id
+}
+
+struct CreateDocumentGenerationTaskResp {
+    1: base.BaseResp base
+    2: DocumentGenerationTaskDTO task
+}
+
+struct GetDocumentGenerationTaskReq {
+    1: string task_id
+    2: string doctor_id
+}
+
+struct GetDocumentGenerationTaskResp {
+    1: base.BaseResp base
+    2: DocumentGenerationTaskDTO task
+}
+
 service CaseAssistantService {
     CreateCaseResp CreateCase(1: CreateCaseReq req)
     GetCaseResp GetCase(1: GetCaseReq req)
@@ -1284,6 +1553,21 @@ service CaseAssistantService {
     CreateCareTaskResp CreateCareTask(1: CreateCareTaskReq req)
     ConfirmCareTaskResp ConfirmCareTask(1: ConfirmCareTaskReq req)
     ListCareTasksResp ListCareTasks(1: ListCareTasksReq req)
+
+    CreateDocumentTemplateResp CreateDocumentTemplate(1: CreateDocumentTemplateReq req)
+    ListDocumentTemplatesResp ListDocumentTemplates(1: ListDocumentTemplatesReq req)
+    CreateDocumentDraftResp CreateDocumentDraft(1: CreateDocumentDraftReq req)
+    GetDocumentResp GetDocument(1: GetDocumentReq req)
+    ListDocumentsResp ListDocuments(1: ListDocumentsReq req)
+    UpdateDocumentVersionResp UpdateDocumentVersion(1: UpdateDocumentVersionReq req)
+    SubmitDocumentResp SubmitDocument(1: SubmitDocumentReq req)
+    SignDocumentResp SignDocument(1: SignDocumentReq req)
+    ReviseDocumentResp ReviseDocument(1: ReviseDocumentReq req)
+    ListDocumentVersionsResp ListDocumentVersions(1: ListDocumentVersionsReq req)
+    ListDocumentDeadlinesResp ListDocumentDeadlines(1: ListDocumentDeadlinesReq req)
+
+    CreateDocumentGenerationTaskResp CreateDocumentGenerationTask(1: CreateDocumentGenerationTaskReq req)
+    GetDocumentGenerationTaskResp GetDocumentGenerationTask(1: GetDocumentGenerationTaskReq req)
 }
 ```
 

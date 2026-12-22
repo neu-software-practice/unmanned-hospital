@@ -127,6 +127,32 @@ func newResponse[P baseResponse]() P {
 		return any(&ca.ConfirmCareTaskResp{}).(P)
 	case *ca.ListCareTasksResp:
 		return any(&ca.ListCareTasksResp{}).(P)
+	case *ca.CreateDocumentTemplateResp:
+		return any(&ca.CreateDocumentTemplateResp{}).(P)
+	case *ca.ListDocumentTemplatesResp:
+		return any(&ca.ListDocumentTemplatesResp{}).(P)
+	case *ca.CreateDocumentDraftResp:
+		return any(&ca.CreateDocumentDraftResp{}).(P)
+	case *ca.GetDocumentResp:
+		return any(&ca.GetDocumentResp{}).(P)
+	case *ca.ListDocumentsResp:
+		return any(&ca.ListDocumentsResp{}).(P)
+	case *ca.UpdateDocumentVersionResp:
+		return any(&ca.UpdateDocumentVersionResp{}).(P)
+	case *ca.SubmitDocumentResp:
+		return any(&ca.SubmitDocumentResp{}).(P)
+	case *ca.SignDocumentResp:
+		return any(&ca.SignDocumentResp{}).(P)
+	case *ca.ReviseDocumentResp:
+		return any(&ca.ReviseDocumentResp{}).(P)
+	case *ca.ListDocumentVersionsResp:
+		return any(&ca.ListDocumentVersionsResp{}).(P)
+	case *ca.ListDocumentDeadlinesResp:
+		return any(&ca.ListDocumentDeadlinesResp{}).(P)
+	case *ca.CreateDocumentGenerationTaskResp:
+		return any(&ca.CreateDocumentGenerationTaskResp{}).(P)
+	case *ca.GetDocumentGenerationTaskResp:
+		return any(&ca.GetDocumentGenerationTaskResp{}).(P)
 	default:
 		panic("unsupported caseassistant response type")
 	}
@@ -209,4 +235,43 @@ func (h *Handler) ConfirmCareTask(ctx context.Context, req *ca.ConfirmCareTaskRe
 }
 func (h *Handler) ListCareTasks(ctx context.Context, req *ca.ListCareTasksReq) (*ca.ListCareTasksResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).ListCareTasks)
+}
+func (h *Handler) CreateDocumentTemplate(ctx context.Context, req *ca.CreateDocumentTemplateReq) (*ca.CreateDocumentTemplateResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).CreateDocumentTemplate)
+}
+func (h *Handler) ListDocumentTemplates(ctx context.Context, req *ca.ListDocumentTemplatesReq) (*ca.ListDocumentTemplatesResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).ListDocumentTemplates)
+}
+func (h *Handler) CreateDocumentDraft(ctx context.Context, req *ca.CreateDocumentDraftReq) (*ca.CreateDocumentDraftResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).CreateDocumentDraft)
+}
+func (h *Handler) GetDocument(ctx context.Context, req *ca.GetDocumentReq) (*ca.GetDocumentResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).GetDocument)
+}
+func (h *Handler) ListDocuments(ctx context.Context, req *ca.ListDocumentsReq) (*ca.ListDocumentsResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).ListDocuments)
+}
+func (h *Handler) UpdateDocumentVersion(ctx context.Context, req *ca.UpdateDocumentVersionReq) (*ca.UpdateDocumentVersionResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).UpdateDocumentVersion)
+}
+func (h *Handler) SubmitDocument(ctx context.Context, req *ca.SubmitDocumentReq) (*ca.SubmitDocumentResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).SubmitDocument)
+}
+func (h *Handler) SignDocument(ctx context.Context, req *ca.SignDocumentReq) (*ca.SignDocumentResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).SignDocument)
+}
+func (h *Handler) ReviseDocument(ctx context.Context, req *ca.ReviseDocumentReq) (*ca.ReviseDocumentResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).ReviseDocument)
+}
+func (h *Handler) ListDocumentVersions(ctx context.Context, req *ca.ListDocumentVersionsReq) (*ca.ListDocumentVersionsResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).ListDocumentVersions)
+}
+func (h *Handler) ListDocumentDeadlines(ctx context.Context, req *ca.ListDocumentDeadlinesReq) (*ca.ListDocumentDeadlinesResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).ListDocumentDeadlines)
+}
+func (h *Handler) CreateDocumentGenerationTask(ctx context.Context, req *ca.CreateDocumentGenerationTaskReq) (*ca.CreateDocumentGenerationTaskResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).CreateDocumentGenerationTask)
+}
+func (h *Handler) GetDocumentGenerationTask(ctx context.Context, req *ca.GetDocumentGenerationTaskReq) (*ca.GetDocumentGenerationTaskResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).GetDocumentGenerationTask)
 }

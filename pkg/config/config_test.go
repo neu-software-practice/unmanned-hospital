@@ -16,6 +16,11 @@ func TestTypedServiceLoaders(t *testing.T) {
 	t.Setenv("CASEASSISTANT_ADDR", "caseassistant:8885")
 	t.Setenv("RECORD_IMPORT_TOKEN", "record-import-test")
 	t.Setenv("CASEASSISTANT_IMPORT_TOKEN", "caseassistant-import-test")
+	t.Setenv("CASEASSISTANT_LLM_ENABLED", "true")
+	t.Setenv("CASEASSISTANT_LLM_BASE_URL", "https://llm.example/v1")
+	t.Setenv("CASEASSISTANT_LLM_API_KEY", "doc-llm-key")
+	t.Setenv("CASEASSISTANT_LLM_MODEL", "doc-model")
+	t.Setenv("CASEASSISTANT_LLM_TIMEOUT_MS", "45000")
 	t.Setenv("TRIAGE_HTTP_URL", "http://ai-triage:8890")
 	t.Setenv("TRIAGE_INTERNAL_TOKEN", "test-triage-token")
 
@@ -44,8 +49,13 @@ func TestTypedServiceLoaders(t *testing.T) {
 		t.Fatalf("unexpected record config: %+v", rec)
 	}
 	assistant := LoadCaseAssistant()
-	if assistant.RPCAddr != ":1234" || assistant.OpsAddr != ":6065" || !strings.Contains(assistant.MySQLDSN, "/hospital_caseassistant?") || assistant.RecordAddr != "127.0.0.1:8884" || assistant.RecordImportToken != "record-import-test" {
+	if assistant.RPCAddr != ":1234" || assistant.OpsAddr != ":6065" || !strings.Contains(assistant.MySQLDSN, "/hospital_caseassistant?") || assistant.RecordAddr != "127.0.0.1:8884" || assistant.RecordImportToken != "record-import-test" ||
+		!assistant.LLMEnabled || assistant.LLMBaseURL != "https://llm.example/v1" || assistant.LLMAPIKey != "doc-llm-key" || assistant.LLMModel != "doc-model" || assistant.LLMTimeoutMS != 45000 {
 		t.Fatalf("unexpected caseassistant config: %+v", assistant)
+	}
+	t.Setenv("CASEASSISTANT_LLM_ENABLED", "")
+	if LoadCaseAssistant().LLMEnabled {
+		t.Fatal("caseassistant LLM must be disabled by default")
 	}
 	pm := LoadPayMock()
 	if pm.HTTPAddr != ":9080" {

@@ -106,3 +106,24 @@ Content-Type: application/json
 6. `POST /care-tasks` 创建任务后业务状态直接为 `DISPATCHED`，`POST /care-tasks/{task_id}/confirm` 重复调用会把同一任务保持为 `COMPLETED`。
 
 写操作使用 `X-Request-ID` 幂等重试。模拟来源和任务带 `demo` 标识，不代表真实人员或设备已经执行。字段和 Schema 以 [OpenAPI](openapi.yaml) 为准。
+
+## 病例助手 M3/M4：文书与 AI 草稿
+
+M3 的文书流程：
+
+1. `GET /v1/case-assistant/document-templates` 获取模板版本；
+2. `POST /v1/case-assistant/documents` 创建草稿，系统自动在住院周期生成入院记录 24h、首次病程 8h 两条服务器权威时限；
+3. `PUT /v1/case-assistant/documents/{document_id}/versions` 保存为新的不可变版本；
+4. `POST .../submit` 提交当前版本并完成对应时限；
+5. `POST .../sign` 由当前医生签署确定版本和内容哈希；
+6. `POST .../revise` 从已签署版本创建下一修订草稿，旧版本及签署永久保留；
+7. `GET /v1/case-assistant/document-deadlines` 查看 `PENDING`、`OVERDUE` 或 `COMPLETED`。
+
+M4 的 AI 草稿流程：
+
+1. `POST /v1/case-assistant/document-generation-tasks` 创建异步任务，可传 `document_id` 或让系统按住院号和文书类型选择目标；
+2. `GET /v1/case-assistant/document-generation-tasks/{task_id}` 查询 `PENDING / PROCESSING / READY / FAILED`；
+3. `READY` 表示已生成可为空的医生候选草稿；它仍需医生编辑、提交和签署，不等于质控或审批通过；
+4. 模型关闭、限流、超时、版本冲突、JSON Schema 错误、未知证据引用或无引用事实都会使任务 `FAILED`，不会创建文书版本。
+
+病例助手模型默认关闭，使用独立 `CASEASSISTANT_LLM_*` 配置；不要复用咨询模型开关。Prompt 版本、证据白名单、引用校验和 Prompt Injection 规则见[病例助手 AI Prompt 规范](../modules/case-assistant-ai-prompts.md)。

@@ -195,6 +195,97 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"CreateDocumentTemplate": kitex.NewMethodInfo(
+		createDocumentTemplateHandler,
+		newCaseAssistantServiceCreateDocumentTemplateArgs,
+		newCaseAssistantServiceCreateDocumentTemplateResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListDocumentTemplates": kitex.NewMethodInfo(
+		listDocumentTemplatesHandler,
+		newCaseAssistantServiceListDocumentTemplatesArgs,
+		newCaseAssistantServiceListDocumentTemplatesResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateDocumentDraft": kitex.NewMethodInfo(
+		createDocumentDraftHandler,
+		newCaseAssistantServiceCreateDocumentDraftArgs,
+		newCaseAssistantServiceCreateDocumentDraftResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetDocument": kitex.NewMethodInfo(
+		getDocumentHandler,
+		newCaseAssistantServiceGetDocumentArgs,
+		newCaseAssistantServiceGetDocumentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListDocuments": kitex.NewMethodInfo(
+		listDocumentsHandler,
+		newCaseAssistantServiceListDocumentsArgs,
+		newCaseAssistantServiceListDocumentsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"UpdateDocumentVersion": kitex.NewMethodInfo(
+		updateDocumentVersionHandler,
+		newCaseAssistantServiceUpdateDocumentVersionArgs,
+		newCaseAssistantServiceUpdateDocumentVersionResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"SubmitDocument": kitex.NewMethodInfo(
+		submitDocumentHandler,
+		newCaseAssistantServiceSubmitDocumentArgs,
+		newCaseAssistantServiceSubmitDocumentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"SignDocument": kitex.NewMethodInfo(
+		signDocumentHandler,
+		newCaseAssistantServiceSignDocumentArgs,
+		newCaseAssistantServiceSignDocumentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ReviseDocument": kitex.NewMethodInfo(
+		reviseDocumentHandler,
+		newCaseAssistantServiceReviseDocumentArgs,
+		newCaseAssistantServiceReviseDocumentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListDocumentVersions": kitex.NewMethodInfo(
+		listDocumentVersionsHandler,
+		newCaseAssistantServiceListDocumentVersionsArgs,
+		newCaseAssistantServiceListDocumentVersionsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListDocumentDeadlines": kitex.NewMethodInfo(
+		listDocumentDeadlinesHandler,
+		newCaseAssistantServiceListDocumentDeadlinesArgs,
+		newCaseAssistantServiceListDocumentDeadlinesResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateDocumentGenerationTask": kitex.NewMethodInfo(
+		createDocumentGenerationTaskHandler,
+		newCaseAssistantServiceCreateDocumentGenerationTaskArgs,
+		newCaseAssistantServiceCreateDocumentGenerationTaskResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetDocumentGenerationTask": kitex.NewMethodInfo(
+		getDocumentGenerationTaskHandler,
+		newCaseAssistantServiceGetDocumentGenerationTaskArgs,
+		newCaseAssistantServiceGetDocumentGenerationTaskResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 }
 
 var (
@@ -729,6 +820,240 @@ func newCaseAssistantServiceListCareTasksResult() interface{} {
 	return caseassistant.NewCaseAssistantServiceListCareTasksResult()
 }
 
+func createDocumentTemplateHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateDocumentTemplateArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateDocumentTemplateResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateDocumentTemplate(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateDocumentTemplateArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateDocumentTemplateArgs()
+}
+
+func newCaseAssistantServiceCreateDocumentTemplateResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateDocumentTemplateResult()
+}
+
+func listDocumentTemplatesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListDocumentTemplatesArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListDocumentTemplatesResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListDocumentTemplates(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListDocumentTemplatesArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListDocumentTemplatesArgs()
+}
+
+func newCaseAssistantServiceListDocumentTemplatesResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListDocumentTemplatesResult()
+}
+
+func createDocumentDraftHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateDocumentDraftArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateDocumentDraftResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateDocumentDraft(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateDocumentDraftArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateDocumentDraftArgs()
+}
+
+func newCaseAssistantServiceCreateDocumentDraftResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateDocumentDraftResult()
+}
+
+func getDocumentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetDocumentArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetDocumentResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetDocument(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetDocumentArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetDocumentArgs()
+}
+
+func newCaseAssistantServiceGetDocumentResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetDocumentResult()
+}
+
+func listDocumentsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListDocumentsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListDocumentsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListDocuments(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListDocumentsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListDocumentsArgs()
+}
+
+func newCaseAssistantServiceListDocumentsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListDocumentsResult()
+}
+
+func updateDocumentVersionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceUpdateDocumentVersionArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceUpdateDocumentVersionResult)
+	success, err := handler.(caseassistant.CaseAssistantService).UpdateDocumentVersion(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceUpdateDocumentVersionArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceUpdateDocumentVersionArgs()
+}
+
+func newCaseAssistantServiceUpdateDocumentVersionResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceUpdateDocumentVersionResult()
+}
+
+func submitDocumentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceSubmitDocumentArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceSubmitDocumentResult)
+	success, err := handler.(caseassistant.CaseAssistantService).SubmitDocument(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceSubmitDocumentArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceSubmitDocumentArgs()
+}
+
+func newCaseAssistantServiceSubmitDocumentResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceSubmitDocumentResult()
+}
+
+func signDocumentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceSignDocumentArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceSignDocumentResult)
+	success, err := handler.(caseassistant.CaseAssistantService).SignDocument(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceSignDocumentArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceSignDocumentArgs()
+}
+
+func newCaseAssistantServiceSignDocumentResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceSignDocumentResult()
+}
+
+func reviseDocumentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceReviseDocumentArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceReviseDocumentResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ReviseDocument(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceReviseDocumentArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceReviseDocumentArgs()
+}
+
+func newCaseAssistantServiceReviseDocumentResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceReviseDocumentResult()
+}
+
+func listDocumentVersionsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListDocumentVersionsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListDocumentVersionsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListDocumentVersions(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListDocumentVersionsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListDocumentVersionsArgs()
+}
+
+func newCaseAssistantServiceListDocumentVersionsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListDocumentVersionsResult()
+}
+
+func listDocumentDeadlinesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListDocumentDeadlinesArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListDocumentDeadlinesResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListDocumentDeadlines(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListDocumentDeadlinesArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListDocumentDeadlinesArgs()
+}
+
+func newCaseAssistantServiceListDocumentDeadlinesResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListDocumentDeadlinesResult()
+}
+
+func createDocumentGenerationTaskHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateDocumentGenerationTaskArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateDocumentGenerationTaskResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateDocumentGenerationTask(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateDocumentGenerationTaskArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateDocumentGenerationTaskArgs()
+}
+
+func newCaseAssistantServiceCreateDocumentGenerationTaskResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateDocumentGenerationTaskResult()
+}
+
+func getDocumentGenerationTaskHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetDocumentGenerationTaskArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetDocumentGenerationTaskResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetDocumentGenerationTask(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetDocumentGenerationTaskArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetDocumentGenerationTaskArgs()
+}
+
+func newCaseAssistantServiceGetDocumentGenerationTaskResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetDocumentGenerationTaskResult()
+}
+
 type kClient struct {
 	c client.Client
 }
@@ -994,6 +1319,136 @@ func (p *kClient) ListCareTasks(ctx context.Context, req *caseassistant.ListCare
 	_args.Req = req
 	var _result caseassistant.CaseAssistantServiceListCareTasksResult
 	if err = p.c.Call(ctx, "ListCareTasks", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateDocumentTemplate(ctx context.Context, req *caseassistant.CreateDocumentTemplateReq) (r *caseassistant.CreateDocumentTemplateResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateDocumentTemplateArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateDocumentTemplateResult
+	if err = p.c.Call(ctx, "CreateDocumentTemplate", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListDocumentTemplates(ctx context.Context, req *caseassistant.ListDocumentTemplatesReq) (r *caseassistant.ListDocumentTemplatesResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListDocumentTemplatesArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListDocumentTemplatesResult
+	if err = p.c.Call(ctx, "ListDocumentTemplates", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateDocumentDraft(ctx context.Context, req *caseassistant.CreateDocumentDraftReq) (r *caseassistant.CreateDocumentDraftResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateDocumentDraftArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateDocumentDraftResult
+	if err = p.c.Call(ctx, "CreateDocumentDraft", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetDocument(ctx context.Context, req *caseassistant.GetDocumentReq) (r *caseassistant.GetDocumentResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetDocumentArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetDocumentResult
+	if err = p.c.Call(ctx, "GetDocument", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListDocuments(ctx context.Context, req *caseassistant.ListDocumentsReq) (r *caseassistant.ListDocumentsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListDocumentsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListDocumentsResult
+	if err = p.c.Call(ctx, "ListDocuments", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) UpdateDocumentVersion(ctx context.Context, req *caseassistant.UpdateDocumentVersionReq) (r *caseassistant.UpdateDocumentVersionResp, err error) {
+	var _args caseassistant.CaseAssistantServiceUpdateDocumentVersionArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceUpdateDocumentVersionResult
+	if err = p.c.Call(ctx, "UpdateDocumentVersion", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) SubmitDocument(ctx context.Context, req *caseassistant.SubmitDocumentReq) (r *caseassistant.SubmitDocumentResp, err error) {
+	var _args caseassistant.CaseAssistantServiceSubmitDocumentArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceSubmitDocumentResult
+	if err = p.c.Call(ctx, "SubmitDocument", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) SignDocument(ctx context.Context, req *caseassistant.SignDocumentReq) (r *caseassistant.SignDocumentResp, err error) {
+	var _args caseassistant.CaseAssistantServiceSignDocumentArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceSignDocumentResult
+	if err = p.c.Call(ctx, "SignDocument", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ReviseDocument(ctx context.Context, req *caseassistant.ReviseDocumentReq) (r *caseassistant.ReviseDocumentResp, err error) {
+	var _args caseassistant.CaseAssistantServiceReviseDocumentArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceReviseDocumentResult
+	if err = p.c.Call(ctx, "ReviseDocument", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListDocumentVersions(ctx context.Context, req *caseassistant.ListDocumentVersionsReq) (r *caseassistant.ListDocumentVersionsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListDocumentVersionsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListDocumentVersionsResult
+	if err = p.c.Call(ctx, "ListDocumentVersions", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListDocumentDeadlines(ctx context.Context, req *caseassistant.ListDocumentDeadlinesReq) (r *caseassistant.ListDocumentDeadlinesResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListDocumentDeadlinesArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListDocumentDeadlinesResult
+	if err = p.c.Call(ctx, "ListDocumentDeadlines", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateDocumentGenerationTask(ctx context.Context, req *caseassistant.CreateDocumentGenerationTaskReq) (r *caseassistant.CreateDocumentGenerationTaskResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateDocumentGenerationTaskArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateDocumentGenerationTaskResult
+	if err = p.c.Call(ctx, "CreateDocumentGenerationTask", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetDocumentGenerationTask(ctx context.Context, req *caseassistant.GetDocumentGenerationTaskReq) (r *caseassistant.GetDocumentGenerationTaskResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetDocumentGenerationTaskArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetDocumentGenerationTaskResult
+	if err = p.c.Call(ctx, "GetDocumentGenerationTask", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil
