@@ -322,6 +322,20 @@ paths:
       description: "仅可在北京时间就诊当天为本人的待就诊预约报到。重复报到返回已有报到时间。"
       parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"},{"$ref":"#/components/parameters/RequestId"}]
       responses: {"200":{"$ref":"#/components/responses/TriageAppointmentResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/appointments:
+    get:
+      summary: "查询登录医生的门诊预约或候诊名单"
+      description: "按上下午分组。每个时段已报到者按报到时间排序，未报到者按预约时间排序。候诊仅包含已报到且待就诊的患者。"
+      operationId: "listDoctorTriageAppointments"
+      tags: ["ai-triage"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "date", "in": "query", "schema": {"type": "string", "format": "date"}, "description": "北京时间就诊日期，默认当天"}
+        - {"name": "time_slot", "in": "query", "schema": {"type": "string", "enum": ["AM", "PM"]}}
+        - {"name": "waiting_only", "in": "query", "schema": {"type": "boolean", "default": false}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/TriageDoctorQueueResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/ai-triage/doctor/appointments/{id}/visit-status:
     put:
       summary: "医生更新门诊就诊状态"
@@ -361,6 +375,54 @@ paths:
       parameters: [{"$ref":"#/components/parameters/RequestId"}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageWechatCode"}}}}
       responses: {"200":{"$ref":"#/components/responses/TriageWechatLinkResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/exam-queue:
+    get:
+      summary: "查询当前患者的检查任务和排队地点"
+      operationId: "listTriageExamQueue"
+      tags: ["ai-triage"]
+      responses:
+        "200":
+          description: "检查任务列表"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [items]
+                        properties:
+                          items: {"type": "array", "items": {"$ref": "#/components/schemas/TriageExamTask"}}
+        default: {"$ref": "#/components/responses/Failure"}
+  /v1/ai-triage/exam-queue/{taskId}/join:
+    post:
+      summary: "让待检查任务加入检查室队列"
+      description: "复用该任务已有的有效排队项。省略地点时选第一间开放且支持此项目的检查室。"
+      operationId: "joinTriageExamQueue"
+      tags: ["ai-triage"]
+      parameters:
+        - {"name": "taskId", "in": "path", "required": true, "schema": {"type": "string"}}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                location_id: {"type": "string", "maxLength": 64}
+      responses:
+        "200":
+          description: "包含排队地点的检查任务"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: {"$ref": "#/components/schemas/TriageExamTask"}
+        default: {"$ref": "#/components/responses/Failure"}
   /v1/ai-triage/examinations:
     get:
       summary: "查询患者检查报告"
@@ -607,6 +669,140 @@ paths:
       security: [{"Admin": []}]
       servers: [{"url": "http://127.0.0.1:8090"}]
       responses: {"200": {"$ref": "#/components/responses/TriggerWarmupResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/ai-triage/navigation/locations:
+    get:
+      summary: 查询可导航场所
+      description: 返回当前已配置的导航场所及绑定节点坐标。
+      operationId: navigationLocations
+      tags:
+      - navigation
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - msg
+                - request_id
+                - data
+                properties:
+                  code:
+                    type: integer
+                  msg:
+                    type: string
+                  request_id:
+                    type: string
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NavigationLocation'
+        default:
+          $ref: '#/components/responses/Failure'
+  /v1/ai-triage/navigation/cost-matrix:
+    get:
+      summary: 查询通行成本矩阵
+      description: 返回当前已发布的通行距离和时间矩阵。矩阵行列使用同一 location_ids 顺序。null 表示不可达。
+      operationId: navigationCostMatrix
+      tags:
+      - navigation
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - msg
+                - request_id
+                - data
+                properties:
+                  code:
+                    type: integer
+                  msg:
+                    type: string
+                  request_id:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/NavigationCostMatrix'
+        default:
+          $ref: '#/components/responses/Failure'
+  /v1/ai-triage/navigation/travel-cost:
+    post:
+      summary: 查询指定场所间通行成本
+      description: 返回两场所间预计算的最短距离和最短估时，允许分别采用不同路径。
+      operationId: navigationTravelCost
+      tags:
+      - navigation
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - msg
+                - request_id
+                - data
+                properties:
+                  code:
+                    type: integer
+                  msg:
+                    type: string
+                  request_id:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/NavigationTravelCost'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NavigationPair'
+  /v1/ai-triage/navigation/path:
+    post:
+      summary: 按指定目标计算导航路径
+      description: 同一次响应中的距离及时间均来自 path 对应的路线。
+      operationId: navigationPath
+      tags:
+      - navigation
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - msg
+                - request_id
+                - data
+                properties:
+                  code:
+                    type: integer
+                  msg:
+                    type: string
+                  request_id:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/NavigationPathResult'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NavigationPathRequest'
 components:
   securitySchemes:
     Patient: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
@@ -644,6 +840,7 @@ components:
     TriageReplyResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageReply"}}, "required": ["data"]}]}}}}
     TriageAppointmentResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageAppointment"}}, "required": ["data"]}]}}}}
     TriageAppointmentsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageAppointments"}}, "required": ["data"]}]}}}}
+    TriageDoctorQueueResp: {"description": "登录医生当日预约与候诊名单", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageDoctorQueueAppointments"}}, "required": ["data"]}]}}}}
     TriageContactProfileResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageContactProfileData"}},"required":["data"]}]}}}}
     TriageWechatStatusResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageWechatStatus"}},"required":["data"]}]}}}}
     TriageWechatLinkResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageWechatLink"}},"required":["data"]}]}}}}
@@ -698,6 +895,183 @@ components:
                   data: {"$ref": "#/components/schemas/WeeklyScheduleDiff"}
                 required: ["data"]
   schemas:
+    NavigationPosition:
+      type: object
+      required:
+      - x
+      - y
+      - z
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+        z:
+          type: number
+    NavigationLocation:
+      type: object
+      required:
+      - location_id
+      - name
+      - floor
+      - position
+      - position_type
+      - zone_code
+      - location_type
+      - node_id
+      properties:
+        location_id:
+          type: string
+        name:
+          type: string
+        floor:
+          type: integer
+        position:
+          $ref: '#/components/schemas/NavigationPosition'
+        position_type:
+          type: string
+        zone_code:
+          type: string
+        location_type:
+          type: string
+        node_id:
+          type: string
+        department:
+          type:
+          - string
+          - 'null'
+    NavigationPair:
+      type: object
+      required:
+      - from_location_id
+      - to_location_id
+      properties:
+        from_location_id:
+          type: string
+        to_location_id:
+          type: string
+    NavigationPathRequest:
+      type: object
+      required:
+      - from_location_id
+      - to_location_id
+      properties:
+        from_location_id:
+          type: string
+        to_location_id:
+          type: string
+        objective:
+          type: string
+          enum:
+          - DISTANCE
+          - TIME
+          default: TIME
+    NavigationTravelCost:
+      type: object
+      required:
+      - from_location_id
+      - to_location_id
+      - distance_m
+      - estimated_time_s
+      - calculation_version
+      properties:
+        from_location_id:
+          type: string
+        to_location_id:
+          type: string
+        distance_m:
+          type: number
+          minimum: 0
+        estimated_time_s:
+          type: number
+          minimum: 0
+        calculation_version:
+          type: string
+    NavigationPathPoint:
+      type: object
+      required:
+      - node_id
+      - floor
+      - x
+      - y
+      - z
+      properties:
+        node_id:
+          type: string
+        floor:
+          type: integer
+        x:
+          type: number
+        y:
+          type: number
+        z:
+          type: number
+    NavigationPathResult:
+      type: object
+      required:
+      - from_location_id
+      - to_location_id
+      - objective
+      - distance_m
+      - estimated_time_s
+      - path
+      properties:
+        from_location_id:
+          type: string
+        to_location_id:
+          type: string
+        objective:
+          type: string
+          enum:
+          - DISTANCE
+          - TIME
+        distance_m:
+          type: number
+          minimum: 0
+        estimated_time_s:
+          type: number
+          minimum: 0
+        path:
+          type: array
+          items:
+            $ref: '#/components/schemas/NavigationPathPoint'
+    NavigationCostMatrix:
+      type: object
+      required:
+      - location_ids
+      - distance_m
+      - estimated_time_s
+      - calculation_version
+      - updated_at_ms
+      properties:
+        location_ids:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+        distance_m:
+          type: array
+          items:
+            type: array
+            items:
+              type:
+              - number
+              - 'null'
+              minimum: 0
+        estimated_time_s:
+          type: array
+          items:
+            type: array
+            items:
+              type:
+              - number
+              - 'null'
+              minimum: 0
+        calculation_version:
+          type: string
+        updated_at_ms:
+          type: integer
+          format: int64
     ScheduleAdminCredentials:
       type: object
       properties:
@@ -856,6 +1230,26 @@ components:
       required: ["appointment_id", "patient_id", "slot_id", "doctor_id", "doctor_name", "department", "date", "time_slot", "status", "created_at_ms", "checked_in_at_ms"]
     TriageAppointmentStatus: {"type": "string", "enum": ["BOOKED", "IN_PROGRESS", "COMPLETED", "CANCELLED"]}
     TriageVisitUpdate: {"type": "object", "properties": {"status": {"type": "string", "enum": ["IN_PROGRESS", "COMPLETED"]}}, "required": ["status"]}
+    TriageDoctorQueueAppointment:
+      allOf:
+        - $ref: '#/components/schemas/TriageAppointment'
+        - type: object
+          required: [waiting_position]
+          properties:
+            waiting_position:
+              oneOf:
+                - type: integer
+                  minimum: 1
+                - type: 'null'
+              description: 当前就诊日期和时段内已报到候诊顺序，null 表示不在候诊队列
+    TriageDoctorQueueAppointments:
+      type: object
+      required: [appointments]
+      properties:
+        appointments:
+          type: array
+          items:
+            $ref: '#/components/schemas/TriageDoctorQueueAppointment'
     TriageAppointments:
       type: "object"
       properties:
@@ -923,6 +1317,25 @@ components:
         demo: {"type":"boolean","description":"是否为演示数据"}
         status: {"type":"string"}
       required: ["id","status","created_at_ms","demo"]
+    TriageExamTask:
+      type: object
+      required: [task_id, exam_item_id, status, ordered_at_ms, queue]
+      properties:
+        task_id: {"type": "string"}
+        exam_item_id: {"type": "string"}
+        status: {"type": "string", "enum": ["PENDING", "COMPLETED", "CANCELLED"]}
+        ordered_at_ms: {"type": "integer", "format": "int64"}
+        queue:
+          oneOf:
+            - {"type": "null"}
+            - type: object
+              required: [queue_entry_id, location_id, location_name, status, joined_at_ms]
+              properties:
+                queue_entry_id: {"type": "string"}
+                location_id: {"type": "string"}
+                location_name: {"type": "string"}
+                status: {"type": "string", "enum": ["WAITING", "IN_SERVICE", "COMPLETED", "CANCELLED"]}
+                joined_at_ms: {"type": "integer", "format": "int64"}
     TriageExamination:
       allOf:
         - {"$ref":"#/components/schemas/TriageCareDocument"}

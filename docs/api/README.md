@@ -70,6 +70,34 @@ Content-Type: application/json
 
 联合演示账号 `patient_zhang` 对应 `P10001`，可查看本模块的标记样例和演示号源。模型和微信凭据配置、资料来源及待对接的正式数据见[患者门诊服务](../modules/ai-triage.md)。
 
+## 医生预约候诊与患者检查队列
+
+### 医生预约及候诊名单
+
+医生使用联合医生令牌访问 `GET /v1/ai-triage/doctor/appointments`。接口只返回当前医生的预约。支持 `date`（默认北京时间当天）、`time_slot`（`AM` 或 `PM`）、`waiting_only`（默认 `false`）、`limit`、`offset`。
+
+`waiting_only=true` 只列出已报到且待接诊的预约。按上下午分组，候诊患者按报到时间排序，返回数组中的顺序就是候诊顺序。患者通过 `POST /v1/ai-triage/appointments/{id}/check-in` 报到。
+
+### 检查队列
+
+| 操作 | HTTP 接口 | 说明 |
+| --- | --- | --- |
+| 查询本人检查任务及队列地点 | `GET /v1/ai-triage/exam-queue` | 使用患者令牌，只返回当前患者的检查任务和队列状态。 |
+| 加入检查室队列 | `POST /v1/ai-triage/exam-queue/{taskId}/join` | 仅待检查任务可入队，可传 `location_id`。省略时选择支持该检查项目的第一间开放房间。重复调用复用已有有效队列项。 |
+
+检查任务由上游检查业务通过约定接口同步到 `hospital_triage`，不直接连接旧 PostgreSQL。来源系统、检查明细 ID、患者 ID 和项目 ID 通过字段映射标识。患者可按返回的 `queue.location_id` 查询院内导航。
+
+### 院内导航
+
+| 操作 | HTTP 接口 | 说明 |
+| --- | --- | --- |
+| 查询场所目录 | `GET /v1/ai-triage/navigation/locations` | 返回场所编号、名称、楼层及节点坐标。 |
+| 查询通行成本矩阵 | `GET /v1/ai-triage/navigation/cost-matrix` | 返回场所顺序和距离/时间矩阵，`null` 表示不可达。 |
+| 查询场所对的预计算成本 | `POST /v1/ai-triage/navigation/travel-cost` | 传 `from_location_id` 和 `to_location_id`。 |
+| 计算单条路线 | `POST /v1/ai-triage/navigation/path` | 可选 `objective: "TIME"` 或 `"DISTANCE"`，单次结果的距离和时间对应同一路线。 |
+
+导航种子属于虚构演示地图。检查队列已提供虚构待检 CT 任务和 CT 房间映射，患者 `P10001` 可加入 CT 队列。运行配置和数据来源说明见[检查调度](../modules/exam-scheduling.md)及[院内导航](../modules/navigation.md)。
+
 ## 门诊周排班
 
 排班管理员使用 `POST /v1/auth/schedule-admin/login`，传 `username` 和 `password`，取得 `admin_id` 和 `admin_token`。业务请求通过联合网关发送 `Authorization: Bearer <admin_token>`。该令牌角色为 `SCHEDULE_ADMIN`，只适用于排班业务接口。

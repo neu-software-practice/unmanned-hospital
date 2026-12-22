@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,6 +29,7 @@ type triageUpstream struct {
 
 var appointmentID = regexp.MustCompile(`^APPT_[A-Za-z0-9_-]{1,64}$`)
 var patientRecordID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+var examTaskID = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
 func newTriageUpstream(address, token string) *triageUpstream {
 	if address == "" && token == "" {
@@ -68,12 +70,20 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz) {
 	patient.GET("/appointments/:id", read)
 	patient.POST("/appointments/:id/cancel", jsonLimit, write)
 	patient.POST("/appointments/:id/check-in", jsonLimit, write)
+	doctor.GET("/appointments", read)
 	doctor.PUT("/appointments/:id/visit-status", jsonLimit, write)
 
 	patient.GET("/profile", read)
 	patient.PUT("/profile", jsonLimit, g.requireOwnedAvatar, write)
 	patient.GET("/profile/wechat", read)
 	patient.POST("/profile/wechat", jsonLimit, g.triage.forward(8*time.Second))
+
+	patient.GET("/navigation/locations", read)
+	patient.GET("/navigation/cost-matrix", read)
+	patient.POST("/navigation/travel-cost", jsonLimit, read)
+	patient.POST("/navigation/path", jsonLimit, read)
+	patient.GET("/exam-queue", read)
+	patient.POST("/exam-queue/:id/join", jsonLimit, write)
 
 	patient.GET("/examinations", read)
 	patient.GET("/examinations/:id", read)
@@ -191,12 +201,21 @@ func (t *triageUpstream) forward(timeout time.Duration) app.HandlerFunc {
 			pattern := patientRecordID
 			if strings.Contains(path, "/appointments/:id") {
 				pattern = appointmentID
+			} else if strings.Contains(path, "/exam-queue/:id") {
+				pattern = examTaskID
 			}
 			if !pattern.MatchString(id) {
 				reply(c, errno.ErrInvalidParam, nil)
 				return
 			}
 			path = strings.Replace(path, ":id", id, 1)
+		}
+		if revision := c.Param("revision"); revision != "" {
+			if _, err := strconv.Atoi(revision); err != nil {
+				reply(c, errno.ErrInvalidParam, nil)
+				return
+			}
+			path = strings.Replace(path, ":revision", revision, 1)
 		}
 		target := *t.base
 		target.Path = path

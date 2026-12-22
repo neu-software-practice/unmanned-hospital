@@ -180,6 +180,34 @@ public class BookingService {
                 .list();
     }
 
+    public List<Appointment> doctorAppointments(String doctorId, LocalDate date, String timeSlot,
+                                                boolean waitingOnly, int limit, int offset) {
+        if (limit < 1 || limit > 100 || offset < 0) {
+            throw new ApiException(40001, "分页参数无效");
+        }
+        if (timeSlot != null && !"AM".equals(timeSlot) && !"PM".equals(timeSlot)) {
+            throw new ApiException(40001, "就诊时段必须为 AM 或 PM");
+        }
+        return jdbc.sql(APPOINTMENTS + """
+                 WHERE s.doctor_id = :doctorId AND s.visit_date = :date
+                   AND (:timeSlot IS NULL OR s.time_slot = :timeSlot)
+                   AND a.status = 'BOOKED'
+                   AND (:waitingOnly = FALSE OR (v.checked_in_at_ms IS NOT NULL AND v.status IS NULL))
+                 ORDER BY s.time_slot,
+                          CASE WHEN v.checked_in_at_ms IS NULL THEN 1 ELSE 0 END,
+                          v.checked_in_at_ms, a.created_at_ms, a.appointment_id
+                 LIMIT :limit OFFSET :offset
+                """)
+                .param("doctorId", doctorId)
+                .param("date", date == null ? LocalDate.now(CLOCK) : date)
+                .param("timeSlot", timeSlot)
+                .param("waitingOnly", waitingOnly)
+                .param("limit", limit)
+                .param("offset", offset)
+                .query(BookingService::mapAppointment)
+                .list();
+    }
+
     public Appointment detail(String patientId, String id) {
         return jdbc.sql(PATIENT_APPOINTMENTS + " AND a.appointment_id = :id")
                 .param("patientId", patientId)

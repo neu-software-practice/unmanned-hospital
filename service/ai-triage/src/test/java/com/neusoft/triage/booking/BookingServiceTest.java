@@ -111,6 +111,44 @@ class BookingServiceTest {
     }
 
     @Test
+    void doctorQueueShowsCheckedInPatientsInFifoOrderAndRespectsDoctorAndPeriod() {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        insertSlot("SLOT_QUEUE_AM", today, "AM", true);
+        insertSlot("SLOT_QUEUE_PM", today, "PM", true);
+        jdbc.sql("UPDATE ai_triage_slots SET capacity = 4 WHERE slot_id = 'SLOT_QUEUE_AM'").update();
+        var firstBooked = booking.book(FIRST_PATIENT, "SLOT_QUEUE_AM", "queue-first");
+        var secondBooked = booking.book(SECOND_PATIENT, "SLOT_QUEUE_AM", "queue-second");
+        var unchecked = booking.book("P10003", "SLOT_QUEUE_AM", "queue-third");
+        var cancelled = booking.book("P10004", "SLOT_QUEUE_AM", "queue-fourth");
+        booking.cancel(cancelled.patientId(), cancelled.appointmentId());
+        var afternoon = booking.book(FIRST_PATIENT, "SLOT_QUEUE_PM", "queue-pm");
+        booking.checkIn(afternoon.patientId(), afternoon.appointmentId());
+
+        var firstArrival = booking.checkIn(SECOND_PATIENT, secondBooked.appointmentId());
+        var secondArrival = booking.checkIn(FIRST_PATIENT, firstBooked.appointmentId());
+        jdbc.sql("UPDATE ai_triage_appointment_visits SET checked_in_at_ms = :when WHERE appointment_id = :id")
+                .param("when", firstArrival.checkedInAtMs() + 1).param("id", secondArrival.appointmentId()).update();
+
+        assertThat(booking.doctorAppointments("DOC_002", null, "AM", true, 20, 0))
+                .extracting(BookingService.Appointment::appointmentId)
+                .containsExactly(secondBooked.appointmentId(), firstBooked.appointmentId());
+        assertThat(booking.doctorAppointments("DOC_002", today, null, false, 20, 0))
+                .extracting(BookingService.Appointment::appointmentId)
+                .containsExactly(secondBooked.appointmentId(), firstBooked.appointmentId(), unchecked.appointmentId(),
+                        afternoon.appointmentId());
+        assertThat(booking.doctorAppointments("DOC_002", today, "AM", true, 1, 1))
+                .extracting(BookingService.Appointment::appointmentId).containsExactly(firstBooked.appointmentId());
+        assertThat(booking.doctorAppointments("DOC_003", today, null, false, 20, 0)).isEmpty();
+        assertThat(booking.doctorAppointments("DOC_002", today.minusDays(1), null, false, 20, 0)).isEmpty();
+        assertThatThrownBy(() -> booking.doctorAppointments("DOC_002", today, "EVENING", false, 20, 0))
+                .isInstanceOf(ApiException.class);
+
+        booking.updateVisit("DOC_002", secondBooked.appointmentId(), "IN_PROGRESS");
+        assertThat(booking.doctorAppointments("DOC_002", today, "AM", true, 20, 0))
+                .extracting(BookingService.Appointment::appointmentId).containsExactly(firstBooked.appointmentId());
+    }
+
+    @Test
     void simultaneousPatientsCannotBookTheSameLastSlot() throws Exception {
         var start = new CountDownLatch(1);
         var pool = Executors.newFixedThreadPool(2);
