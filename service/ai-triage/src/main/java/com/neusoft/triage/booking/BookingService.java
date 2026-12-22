@@ -68,7 +68,7 @@ public class BookingService {
                 .param("doctorId", doctorId)
                 .param("department", department)
                 .param("from", date == null ? today : date)
-                .param("through", date == null ? today.plusDays(6) : date)
+                .param("through", date == null ? today.plusDays(13) : date)
                 .query((rs, row) -> new Slot(rs.getString("slot_id"), rs.getString("doctor_id"),
                         rs.getString("doctor_name"), rs.getString("department"),
                         rs.getObject("visit_date", LocalDate.class), rs.getString("time_slot"),

@@ -40,10 +40,21 @@ class TriageChatModel {
     }
 
     AssistantMessage chat(List<Message> messages, ToolCallback callback, boolean requireTool) {
+        return chat(messages, callback, requireTool, 480,
+                "AI 导诊尚未配置模型，请使用手动挂号", "AI 导诊暂未返回结果，请重试或使用手动挂号");
+    }
+
+    String extractScheduleRules(List<Message> messages) {
+        return chat(messages, null, false, 3500,
+                "智能排班尚未配置模型", "智能排班模型暂未返回结果，请稍后重试").getText();
+    }
+
+    private AssistantMessage chat(List<Message> messages, ToolCallback callback, boolean requireTool,
+                                  int maxTokens, String unconfigured, String unavailable) {
         if (model == null) {
-            throw new ApiException(50301, "AI 导诊尚未配置模型，请使用手动挂号");
+            throw new ApiException(50301, unconfigured);
         }
-        var settings = OpenAiChatOptions.builder().model(modelName).temperature(0.2).maxTokens(480)
+        var settings = OpenAiChatOptions.builder().model(modelName).temperature(0.2).maxTokens(maxTokens)
                 .internalToolExecutionEnabled(false);
         if (callback != null) {
             settings.toolCallbacks(callback);
@@ -59,8 +70,8 @@ class TriageChatModel {
             }
         } catch (RuntimeException error) {
             // Provider errors can contain request text. Only expose a generic availability error.
-            throw new ApiException(50301, "AI 导诊暂未返回结果，请重试或使用手动挂号");
+            throw new ApiException(50301, unavailable);
         }
-        throw new ApiException(50301, "AI 导诊暂未返回结果，请重试或使用手动挂号");
+        throw new ApiException(50301, unavailable);
     }
 }

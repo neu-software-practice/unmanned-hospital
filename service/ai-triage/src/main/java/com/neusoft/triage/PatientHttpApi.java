@@ -31,9 +31,11 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 @RestControllerAdvice
 class PatientHttpApi implements ResponseBodyAdvice<Object> {
     static final String PREFIX = "/v1/ai-triage/";
+    static final String SCHEDULES = "/v1/admin/schedules";
     static final String WECHAT_LOGIN = "/internal/wechat/login";
     static final String PATIENT_ID = "X-Patient-ID";
     static final String DOCTOR_ID = "X-Doctor-ID";
+    static final String SCHEDULE_ADMIN_ID = "X-Schedule-Admin-ID";
     static final String REQUEST_ID = "X-Request-ID";
     private static final Logger log = LoggerFactory.getLogger(PatientHttpApi.class);
 
@@ -49,10 +51,14 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
                                   Class<? extends HttpMessageConverter<?>> converterType,
                                   ServerHttpRequest request, ServerHttpResponse response) {
         String path = request.getURI().getPath();
-        if ((!path.startsWith(PREFIX) && !path.equals(WECHAT_LOGIN)) || body instanceof Body) {
+        if ((!path.startsWith(PREFIX) && !path.equals(WECHAT_LOGIN) && !isSchedulePath(path)) || body instanceof Body) {
             return body;
         }
         return new Body(0, "ok", request.getHeaders().getFirst(REQUEST_ID), body);
+    }
+
+    static boolean isSchedulePath(String path) {
+        return path.equals(SCHEDULES) || path.startsWith(SCHEDULES + "/");
     }
 
     @ExceptionHandler(ApiException.class)
@@ -78,6 +84,7 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
 @Component
 class GatewayIdentityFilter extends OncePerRequestFilter {
     private static final Pattern IDENTITY = Pattern.compile("[A-Za-z0-9_-]{1,64}");
+    private static final Pattern SCHEDULE_ADMIN = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
     private static final Pattern REQUEST = Pattern.compile("[A-Za-z0-9_.:-]{1,128}");
     private final ObjectMapper json;
     private final byte[] internalToken;
@@ -103,13 +110,20 @@ class GatewayIdentityFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String token = request.getHeader("X-Triage-Token");
         String path = request.getRequestURI();
-        boolean doctorRoute = path.startsWith(PatientHttpApi.PREFIX + "doctor/");
-        String identity = request.getHeader(doctorRoute ? PatientHttpApi.DOCTOR_ID : PatientHttpApi.PATIENT_ID);
+        boolean scheduleRoute = PatientHttpApi.isSchedulePath(path);
+        String identityHeader = PatientHttpApi.PATIENT_ID;
+        if (scheduleRoute) {
+            identityHeader = PatientHttpApi.SCHEDULE_ADMIN_ID;
+        } else if (path.startsWith(PatientHttpApi.PREFIX + "doctor/")) {
+            identityHeader = PatientHttpApi.DOCTOR_ID;
+        }
+        String identity = request.getHeader(identityHeader);
         String id = request.getHeader(PatientHttpApi.REQUEST_ID);
         boolean validId = id != null && REQUEST.matcher(id).matches();
         boolean identityRequired = !path.equals(PatientHttpApi.WECHAT_LOGIN);
+        Pattern identityPattern = scheduleRoute ? SCHEDULE_ADMIN : IDENTITY;
         if (token == null || !MessageDigest.isEqual(internalToken, token.getBytes(StandardCharsets.UTF_8))
-                || (identityRequired && (identity == null || !IDENTITY.matcher(identity).matches()))) {
+                || (identityRequired && (identity == null || !identityPattern.matcher(identity).matches()))) {
             reject(response, 401, 40101, "请通过业务网关登录", validId ? id : UUID.randomUUID().toString());
             return;
         }

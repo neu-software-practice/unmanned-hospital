@@ -41,6 +41,15 @@ paths:
       security: []
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Credentials"}}}}
       responses: {"200": {"$ref": "#/components/responses/AuthDoctorResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/auth/schedule-admin/login:
+    post:
+      summary: "登录联合演示的排班管理员"
+      description: "排班功能启用时提供。返回用于排班业务接口的 SCHEDULE_ADMIN JWT。"
+      operationId: "loginScheduleAdmin"
+      tags: ["weekly-scheduling"]
+      security: []
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ScheduleAdminCredentials"}}}}
+      responses: {"200": {"$ref": "#/components/responses/ScheduleAdminLoginResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/media/images:
     post:
       summary: "上传单张图片（≤5 MiB）"
@@ -246,7 +255,7 @@ paths:
   /v1/ai-triage/slots:
     get:
       summary: "查询可预约时段"
-      description: "仅返回已发布且有余号的时段。省略日期时查询北京时间当天起七天。"
+      description: "仅返回已发布且有余号的时段。省略日期时查询北京时间当天起 14 天。"
       operationId: "listTriageSlots"
       tags: ["ai-triage"]
       parameters:
@@ -486,6 +495,53 @@ paths:
       parameters: [{"$ref":"#/components/parameters/TriageCareId"},{"$ref":"#/components/parameters/RequestId"}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageHealthFeedback"}}}}
       responses: {"200":{"$ref":"#/components/responses/TriageHealthTurnResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/doctors:
+    get:
+      summary: "读取联合医生目录用于选择排班候选人"
+      operationId: "listScheduleDoctors"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      responses: {"200": {"$ref": "#/components/responses/ListDoctorsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules:
+    get:
+      summary: "查询某周的排班"
+      description: "不传 department 时返回该周总表，传入时返回该科室排班。没有该科室排班时 schedule 为 null。"
+      operationId: "getWeeklySchedules"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters:
+        - {"name": "week_start", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleWeekStart"}}
+        - {"name": "department", "in": "query", "schema": {"$ref": "#/components/schemas/ScheduleDepartment"}}
+      responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleQueryResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/draft:
+    post:
+      summary: "从自然语言规则生成排班草稿"
+      description: "从本周或未来 60 天的完整周中选一周。网关按科室核对候选医生。首次生成省略 revision。重新生成草稿传当前 revision。规则有歧义或无解时返回 schedule 为 null 和 issues，保留原草稿。"
+      operationId: "generateWeeklyScheduleDraft"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WeeklyScheduleGenerate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    put:
+      summary: "保存人工调整后的排班草稿"
+      description: "传完整的班次数组和当前 revision。服务重新检查固定班次、不可用时段、最低出诊人数和每周班次上限。成功后 revision 增加 1。"
+      operationId: "saveWeeklyScheduleDraft"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WeeklyScheduleEdit"}}}}
+      responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/publish:
+    post:
+      summary: "发布科室排班为患者预约号源"
+      description: "发布当前草稿版本。已有预约的时段不得撤下或把号源降至预约人数以下。同版本重复发布返回已有结果。已发布版本只读。"
+      operationId: "publishWeeklySchedule"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WeeklyScheduleRevision"}}}}
+      responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /admin/drugs/{drug_id}/stock:
     put:
       summary: "调整库存和上下架"
@@ -509,6 +565,7 @@ components:
     Patient: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
     Doctor: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
     Admin: {"type": "http", "scheme": "bearer", "bearerFormat": "ADMIN_TOKEN"}
+    ScheduleAdmin: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "联合演示排班管理员。令牌角色为 SCHEDULE_ADMIN。"}
   parameters:
     RequestId: {"name": "X-Request-ID", "in": "header", "description": "每次新操作用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
     TriageBookingRequestId: {"name": "X-Request-ID", "in": "header", "required": true, "description": "每次手动预约用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
@@ -557,7 +614,86 @@ components:
     TriageFollowUpTaskResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageFollowUpTask"}},"required":["data"]}]}}}}
     TriageHealthChatHistoryResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageHealthChatHistory"}},"required":["data"]}]}}}}
     TriageHealthTurnResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageHealthTurn"}},"required":["data"]}]}}}}
+    ScheduleAdminLoginResp: {"description": "排班管理员登录成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ScheduleAdminLogin"}}, "required": ["data"]}]}}}}
+    WeeklyScheduleQueryResp: {"description": "按周获取排班总表或单科室排班", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"oneOf": [{"$ref": "#/components/schemas/WeeklyScheduleOverview"}, {"$ref": "#/components/schemas/WeeklyScheduleReply"}]}}, "required": ["data"]}]}}}}
+    WeeklyScheduleReplyResp: {"description": "成功或需调整规则和草稿", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/WeeklyScheduleReply"}}, "required": ["data"]}]}}}}
   schemas:
+    ScheduleAdminCredentials:
+      type: object
+      properties:
+        username: {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$"}
+        password: {"type": "string", "minLength": 1, "maxLength": 72, "description": "最多 72 字节"}
+      required: ["username", "password"]
+    ScheduleAdminLogin:
+      type: object
+      properties:
+        admin_id: {"type": "string"}
+        admin_token: {"type": "string", "description": "排班管理员 JWT，有效期 24 小时"}
+      required: ["admin_id", "admin_token"]
+    ScheduleWeekStart: {"type": "string", "format": "date", "description": "北京时间对应的周一日期"}
+    ScheduleDepartment: {"type": "string", "minLength": 1, "maxLength": 100, "description": "联合医生目录里的科室全名"}
+    ScheduleDoctorId: {"type": "string", "pattern": "^DOC_[A-Za-z0-9_-]{1,60}$"}
+    ScheduleRevision: {"type": "integer", "format": "int32", "minimum": 1}
+    ScheduleDoctor:
+      type: object
+      properties:
+        doctor_id: {"$ref": "#/components/schemas/ScheduleDoctorId"}
+        name: {"type": "string"}
+      required: ["doctor_id", "name"]
+    ScheduleAssignment:
+      type: object
+      properties:
+        doctor_id: {"$ref": "#/components/schemas/ScheduleDoctorId"}
+        date: {"type": "string", "format": "date", "description": "排班周的周一至周日"}
+        time_slot: {"type": "string", "enum": ["AM", "PM"]}
+        capacity: {"type": "integer", "format": "int32", "minimum": 1, "maximum": 10000}
+      required: ["doctor_id", "date", "time_slot", "capacity"]
+    WeeklyScheduleRevision:
+      type: object
+      properties:
+        week_start: {"$ref": "#/components/schemas/ScheduleWeekStart"}
+        department: {"$ref": "#/components/schemas/ScheduleDepartment"}
+        revision: {"$ref": "#/components/schemas/ScheduleRevision"}
+      required: ["week_start", "department", "revision"]
+    WeeklyScheduleGenerate:
+      type: object
+      properties:
+        week_start: {"$ref": "#/components/schemas/ScheduleWeekStart"}
+        department: {"$ref": "#/components/schemas/ScheduleDepartment"}
+        candidate_doctor_ids: {"type": "array", "minItems": 1, "maxItems": 40, "uniqueItems": true, "items": {"$ref": "#/components/schemas/ScheduleDoctorId"}}
+        rule_text: {"type": "string", "minLength": 1, "maxLength": 2000}
+        revision: {"oneOf": [{"$ref": "#/components/schemas/ScheduleRevision"}, {"type": "null"}], "description": "生成新草稿时省略，重新生成已有草稿时传当前版本"}
+      required: ["week_start", "department", "candidate_doctor_ids", "rule_text"]
+    WeeklyScheduleEdit:
+      allOf:
+        - {"$ref": "#/components/schemas/WeeklyScheduleRevision"}
+        - type: object
+          properties:
+            slots: {"type": "array", "minItems": 1, "maxItems": 560, "items": {"$ref": "#/components/schemas/ScheduleAssignment"}}
+          required: ["slots"]
+    WeeklySchedule:
+      allOf:
+        - {"$ref": "#/components/schemas/WeeklyScheduleRevision"}
+        - type: object
+          properties:
+            status: {"type": "string", "enum": ["DRAFT", "PUBLISHED"]}
+            published_at_ms: {"type": ["integer", "null"], "format": "int64"}
+            rule_text: {"type": "string"}
+            doctors: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleDoctor"}}
+            slots: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleAssignment"}}
+          required: ["status", "published_at_ms", "rule_text", "doctors", "slots"]
+    WeeklyScheduleOverview:
+      type: object
+      properties:
+        schedules: {"type": "array", "items": {"$ref": "#/components/schemas/WeeklySchedule"}}
+        issues: {"type": "array", "items": {"type": "string"}}
+      required: ["schedules", "issues"]
+    WeeklyScheduleReply:
+      type: object
+      properties:
+        schedule: {"oneOf": [{"$ref": "#/components/schemas/WeeklySchedule"}, {"type": "null"}]}
+        issues: {"type": "array", "items": {"type": "string"}, "description": "需要人工调整的排班规则或班次。正常查询与成功写入时为空数组。"}
+      required: ["schedule", "issues"]
     TriageSlot:
       type: "object"
       properties:

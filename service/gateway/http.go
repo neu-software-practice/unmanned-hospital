@@ -24,8 +24,9 @@ import (
 )
 
 const (
-	rolePatient = "PATIENT"
-	roleDoctor  = "DOCTOR"
+	rolePatient       = "PATIENT"
+	roleDoctor        = "DOCTOR"
+	roleScheduleAdmin = "SCHEDULE_ADMIN"
 )
 
 const (
@@ -36,6 +37,7 @@ const (
 type Gateway struct {
 	clients         Clients
 	triage          *triageUpstream
+	scheduleAdmin   *scheduleAdminAuth
 	secret          []byte
 	adminToken, dir string
 	slow            chan struct{}
@@ -44,13 +46,15 @@ type Gateway struct {
 }
 
 func New(cfg config.GatewayConfig, clients Clients) *Gateway {
+	triage := newTriageUpstream(cfg.TriageHTTPURL, cfg.TriageInternalToken)
 	return &Gateway{
-		clients:    clients,
-		triage:     newTriageUpstream(cfg.TriageHTTPURL, cfg.TriageInternalToken),
-		secret:     []byte(cfg.JWTSecret),
-		adminToken: cfg.AdminToken,
-		dir:        cfg.MediaDir,
-		slow:       make(chan struct{}, 200),
+		clients:       clients,
+		triage:        triage,
+		scheduleAdmin: newScheduleAdminAuth(cfg, triage),
+		secret:        []byte(cfg.JWTSecret),
+		adminToken:    cfg.AdminToken,
+		dir:           cfg.MediaDir,
+		slow:          make(chan struct{}, 200),
 	}
 }
 

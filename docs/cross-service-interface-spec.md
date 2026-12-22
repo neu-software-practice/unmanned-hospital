@@ -32,7 +32,7 @@
 
 | 服务 | 监听地址 | 数据源及其他配置 | 下游地址 |
 |---|---|---|---|
-| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`MEDIA_DIR`、`TRIAGE_INTERNAL_TOKEN` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR`、`TRIAGE_HTTP_URL` |
+| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`MEDIA_DIR`、`TRIAGE_INTERNAL_TOKEN`、`SCHEDULE_ADMIN_USERNAME`、`SCHEDULE_ADMIN_PASSWORD_HASH` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR`、`TRIAGE_HTTP_URL` |
 | consult | `RPC_ADDR`、`OPS_ADDR` | `REDIS_ADDR`、`KAFKA_BROKERS`、`MEDIA_DIR`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` | `PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR` |
 | pharmacy | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`REDIS_ADDR` | — |
 | billing | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS` | `PHARMACY_ADDR`、`PAY_MOCK_BASE_URL` |
@@ -56,9 +56,17 @@
 - 门诊服务使用自己的 `hospital_triage` MySQL 库。日期按北京时间传递 `YYYY-MM-DD`，时间戳使用 Unix 毫秒。导诊会话编号以 `SES_TRIAGE_` 开头，号源和预约使用本模块的 `SLOT_`、`APPT_` 字符串编号。患者和医生引用继续使用联合项目的 `P`、`DOC_` 编号。
 - 手动预约要求客户端提供 `X-Request-ID`，与患者编号一起做幂等。同一次提交重试必须复用原值。导诊确认另以会话约束同一次挂号，取消以预约编号和状态做幂等。数据库事务只执行本地校验、行锁和写入。模型工具调用在事务外完成。
 - 门诊预约的状态为 `BOOKED`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`。就诊当日报到以 `checked_in_at_ms` 表示。接诊医生按顺序开始、结束门诊。该流程独立于联合在线问诊会话。
+- 患者查号和门诊导诊仅使用已发布且有余号的时段。省略日期时查询北京时间当天及之后 13 天。
 - 患者浏览的检查、处方、门诊病历和随访数据从本模块的患者读库获取。联合演示使用隔离的模拟数据。真实数据由所属服务按接口或事件提供，任何服务都不直接读取其他服务的数据库。
 
 详细部署和业务范围见[门诊导诊与预约模块](modules/ai-triage.md)。
+
+### 1.3 门诊周排班接入提案
+
+- 排班管理员是联合演示的业务角色。网关同时配置 `SCHEDULE_ADMIN_USERNAME` 和 `SCHEDULE_ADMIN_PASSWORD_HASH` 后开放登录及周排班入口，校验 BCrypt 哈希后签发 `SCHEDULE_ADMIN` JWT。排班业务通过 `:8080 /v1/admin/*` 接入，运维通过 `:8090 /admin/*` 接入。正式账号来源、角色及目录访问路径待联合架构评审。
+- 网关为排班请求验证角色和账号编号，并注入 `X-Schedule-Admin-ID`、内部服务凭据、请求编号和追踪上下文。医生目录由 `record.ListDoctors` 提供。网关根据科室核对候选医生编号及姓名，再把目录结果交给门诊服务。
+- `ai-triage` 保存每科室每周的版本化草稿和已发布周表，发布时在本地事务更新同一库中的可预约号源。患者查号及预约继续使用原门诊接口。排班服务使用统一 `doctor_id`，医生档案由 `record` 维护。
+- 排班查询超时 2 秒，草稿生成超时 30 秒，保存与发布超时 5 秒。网关直接转发排班操作且不重试。草稿保存和发布按 `revision` 检查并发修改，同版本重复发布返回已有结果。 [排班字段及演示](modules/weekly-scheduling.md) · [OpenAPI](api/openapi.yaml)
 
 ---
 
@@ -878,11 +886,12 @@ type EventPublisher interface {
 
 > 正式前端见 [API 接入指南](api/README.md)。以下为速查，字段和响应以 [OpenAPI](api/openapi.yaml) 为准。
 
-### 8.1 三套物理隔离鉴权域
+### 8.1 鉴权域
 1. **公开认证域（`/v1/auth/*`）**：免 Token，登录/注册成功后返回 JWT。
-2. **患者域（`/v1/media/*`、`/v1/consult/*`、`/v1/ai-triage/*`、`/v1/billing/*`、`/v1/records/*`、`/v1/doctors`）**：请求头 `Authorization: Bearer <patient_jwt>`（网关校验 `role == "PATIENT"`，前端存 `localStorage["patient_token"]`）。
-3. **医生工作台域（`/v1/doctor/*`）**：请求头 `Authorization: Bearer <doctor_jwt>`（网关校验 `role == "DOCTOR"`，前端存 `localStorage["doctor_token"]`；双端同浏览器分屏互不串号）。
+2. **患者域（`/v1/media/*`、`/v1/consult/*`、`/v1/ai-triage` 患者路由、`/v1/billing/*`、`/v1/records/*`、`/v1/doctors`）**：请求头 `Authorization: Bearer <patient_jwt>`（网关校验 `role == "PATIENT"`，前端存 `localStorage["patient_token"]`）。
+3. **医生工作台域（`/v1/doctor/*`、`/v1/ai-triage/doctor/*`）**：请求头 `Authorization: Bearer <doctor_jwt>`（网关校验 `role == "DOCTOR"`，前端存 `localStorage["doctor_token"]`）。
 4. **药房运维域（`:8090 /admin/*`）**：请求头 `Authorization: Bearer <ADMIN_TOKEN>`。
+5. **排班业务试点域（`:8080 /v1/admin/*`）**：请求头 `Authorization: Bearer <schedule_admin_jwt>`（网关校验 `role == "SCHEDULE_ADMIN"` 及配置的账号编号）。
 
 ### 8.2 网关 HTTP 端点全集
 
@@ -891,10 +900,15 @@ type EventPublisher interface {
 | **公开认证** | `POST /v1/auth/patient/register` | `{"username":"...","password":"..."}` | `record.RegisterPatient` + 签发 `patient_token` |
 | **公开认证** | `POST /v1/auth/patient/login` | `{"username":"patient_zhang","password":"123456"}` | `record.AuthPatient` + 签发 `patient_token` |
 | **公开认证** | `POST /v1/auth/doctor/login` | `{"username":"doc_li","password":"123456"}` | `record.AuthDoctor` + 签发 `doctor_token` |
+| **公开认证** | `POST /v1/auth/schedule-admin/login` | 排班试点账号和密码 | 网关签发排班 `admin_token` |
+| **排班管理员** | `GET /v1/admin/doctors` | 统一医生目录 | `record.ListDoctors` |
+| **排班管理员** | `GET /v1/admin/schedules` | `week_start`，可选 `department` | `ai-triage` 查询周总表或科室周表 |
+| **排班管理员** | `POST /v1/admin/schedules/draft` / `PUT /v1/admin/schedules/draft` | 生成规则或调整班次，更新时传 `revision` | `ai-triage` 约束求解、验证与保存 |
+| **排班管理员** | `POST /v1/admin/schedules/publish` | 周、科室和 `revision` | `ai-triage` 发布患者预约时段 |
 | **患者端** | `POST /v1/media/images` / `GET /v1/media/images/:id` | `multipart/form-data` (<=5MB) / 读图 | 患者上传；本人或当前接诊医生可凭各自令牌读取 |
 | **患者端** | `GET /v1/records/profile` / `PUT /v1/records/profile` | 查档案(`is_initialized`) / 点击手动保存按钮时上传 | `record.GetPatientProfile` / `UpsertPatientProfile` |
 | **患者端** | `GET /v1/doctors` | `?online_only=true` | `record.ListDoctors` |
-| **患者端** | `GET /v1/ai-triage/slots` | 可选医生、科室和日期 | `ai-triage` 查询已发布且有余号的时段 |
+| **患者端** | `GET /v1/ai-triage/slots` | 可选医生、科室和日期，默认 14 天 | `ai-triage` 查询已发布且有余号的时段 |
 | **患者端** | `POST /v1/ai-triage/messages` / `POST /v1/ai-triage/confirm` | 症状与会话编号 / 会话编号和所选号源 | `ai-triage` 多轮导诊、查号及确认预约 |
 | **患者端** | `POST /v1/ai-triage/appointments` / `GET /v1/ai-triage/appointments` | 手动预约或查询本人记录 | `ai-triage` 创建并返回预约 / 分页查询 |
 | **患者端** | `GET /v1/ai-triage/appointments/{id}` / `POST /v1/ai-triage/appointments/{id}/cancel` | 本人预约编号 | `ai-triage` 查询详情 / 取消并释放时段余号 |

@@ -16,5 +16,10 @@ CROSS JOIN (
     ) offsets
 ) dates
 CROSS JOIN (SELECT 'AM' AS time_slot UNION ALL SELECT 'PM') periods
-WHERE TRUE
+WHERE NOT EXISTS (
+    SELECT 1 FROM ai_triage_weekly_schedules AS schedule
+     WHERE schedule.department = doctors.department
+       AND dates.visit_date BETWEEN schedule.week_start AND DATE_ADD(schedule.week_start, INTERVAL 6 DAY)
+       AND schedule.published_at_ms IS NOT NULL
+)
 ON DUPLICATE KEY UPDATE published = ai_triage_slots.published;

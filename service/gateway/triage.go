@@ -214,9 +214,17 @@ func (t *triageUpstream) forward(timeout time.Duration) app.HandlerFunc {
 			req.Header.Set("Content-Type", "application/json")
 		}
 		// Forward only gateway-authenticated identity and known headers.
-		identityHeader := "X-Patient-ID"
-		if c.GetString("role") == roleDoctor {
+		var identityHeader string
+		switch c.GetString("role") {
+		case rolePatient:
+			identityHeader = "X-Patient-ID"
+		case roleDoctor:
 			identityHeader = "X-Doctor-ID"
+		case roleScheduleAdmin:
+			identityHeader = "X-Schedule-Admin-ID"
+		default:
+			reply(c, errno.ErrInternal, nil)
+			return
 		}
 		req.Header.Set(identityHeader, c.GetString("sub"))
 		req.Header.Set("X-Request-ID", c.GetString("request_id"))
@@ -237,7 +245,7 @@ func (t *triageUpstream) call(req *http.Request) (json.RawMessage, errno.Errno) 
 		return nil, errno.ErrUpstreamTimeout
 	}
 	if err != nil {
-		return nil, errno.ErrCacheUnavailable.WithMsg("patient service unavailable")
+		return nil, errno.ErrCacheUnavailable.WithMsg("AI triage service unavailable")
 	}
 	defer res.Body.Close()
 
@@ -252,7 +260,7 @@ func (t *triageUpstream) call(req *http.Request) (json.RawMessage, errno.Errno) 
 		return nil, errno.ErrUpstreamTimeout
 	}
 	if err != nil || len(body) > maxResponse || json.Unmarshal(body, &result) != nil || result.Code == nil || result.Msg == "" || len(result.Data) == 0 {
-		return nil, errno.ErrCacheUnavailable.WithMsg("patient service response unavailable")
+		return nil, errno.ErrCacheUnavailable.WithMsg("AI triage service response unavailable")
 	}
 	return result.Data, errno.Errno{Code: *result.Code, Msg: result.Msg}
 }
