@@ -1,0 +1,11 @@
+DROP TABLE IF EXISTS audit_events;
+DROP TABLE IF EXISTS care_tasks;
+DROP TABLE IF EXISTS care_sources;
+DROP TABLE IF EXISTS encounter_events;
+DROP TABLE IF EXISTS bed_occupancy_history;
+DROP TABLE IF EXISTS inpatient_encounters;
+DROP TABLE IF EXISTS beds;
+DROP TABLE IF EXISTS wards;
+DROP TABLE IF EXISTS case_import_candidates;
+DROP TABLE IF EXISTS case_revisions;
+DROP TABLE IF EXISTS inpatient_cases;

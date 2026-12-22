@@ -775,6 +775,522 @@ var fieldIDToName_GetPatientMedicalRecordResp = map[int16]string{
 	2: "record",
 }
 
+type ImportTextField struct {
+	Value string `thrift:"value,1" frugal:"1,default,string" json:"value"`
+	State string `thrift:"state,2" frugal:"2,default,string" json:"state"`
+}
+
+func NewImportTextField() *ImportTextField {
+	return &ImportTextField{}
+}
+
+func (p *ImportTextField) InitDefault() {
+}
+
+func (p *ImportTextField) GetValue() (v string) {
+	return p.Value
+}
+
+func (p *ImportTextField) GetState() (v string) {
+	return p.State
+}
+func (p *ImportTextField) SetValue(val string) {
+	p.Value = val
+}
+func (p *ImportTextField) SetState(val string) {
+	p.State = val
+}
+
+func (p *ImportTextField) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ImportTextField(%+v)", *p)
+}
+
+var fieldIDToName_ImportTextField = map[int16]string{
+	1: "value",
+	2: "state",
+}
+
+type ImportNumberField struct {
+	Value int32  `thrift:"value,1" frugal:"1,default,i32" json:"value"`
+	State string `thrift:"state,2" frugal:"2,default,string" json:"state"`
+}
+
+func NewImportNumberField() *ImportNumberField {
+	return &ImportNumberField{}
+}
+
+func (p *ImportNumberField) InitDefault() {
+}
+
+func (p *ImportNumberField) GetValue() (v int32) {
+	return p.Value
+}
+
+func (p *ImportNumberField) GetState() (v string) {
+	return p.State
+}
+func (p *ImportNumberField) SetValue(val int32) {
+	p.Value = val
+}
+func (p *ImportNumberField) SetState(val string) {
+	p.State = val
+}
+
+func (p *ImportNumberField) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ImportNumberField(%+v)", *p)
+}
+
+var fieldIDToName_ImportNumberField = map[int16]string{
+	1: "value",
+	2: "state",
+}
+
+type ImportStringListField struct {
+	Values []string `thrift:"values,1" frugal:"1,default,list<string>" json:"values"`
+	State  string   `thrift:"state,2" frugal:"2,default,string" json:"state"`
+}
+
+func NewImportStringListField() *ImportStringListField {
+	return &ImportStringListField{}
+}
+
+func (p *ImportStringListField) InitDefault() {
+}
+
+func (p *ImportStringListField) GetValues() (v []string) {
+	return p.Values
+}
+
+func (p *ImportStringListField) GetState() (v string) {
+	return p.State
+}
+func (p *ImportStringListField) SetValues(val []string) {
+	p.Values = val
+}
+func (p *ImportStringListField) SetState(val string) {
+	p.State = val
+}
+
+func (p *ImportStringListField) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ImportStringListField(%+v)", *p)
+}
+
+var fieldIDToName_ImportStringListField = map[int16]string{
+	1: "values",
+	2: "state",
+}
+
+type ImportPastVisit struct {
+	SessionId      string `thrift:"session_id,1" frugal:"1,default,string" json:"session_id"`
+	ConsultMode    string `thrift:"consult_mode,2" frugal:"2,default,string" json:"consult_mode"`
+	DoctorName     string `thrift:"doctor_name,3" frugal:"3,default,string" json:"doctor_name"`
+	ChiefComplaint string `thrift:"chief_complaint,4" frugal:"4,default,string" json:"chief_complaint"`
+	Diagnosis      string `thrift:"diagnosis,5" frugal:"5,default,string" json:"diagnosis"`
+	Advice         string `thrift:"advice,6" frugal:"6,default,string" json:"advice"`
+	CreatedAtMs    int64  `thrift:"created_at_ms,7" frugal:"7,default,i64" json:"created_at_ms"`
+}
+
+func NewImportPastVisit() *ImportPastVisit {
+	return &ImportPastVisit{}
+}
+
+func (p *ImportPastVisit) InitDefault() {
+}
+
+func (p *ImportPastVisit) GetSessionId() (v string) {
+	return p.SessionId
+}
+
+func (p *ImportPastVisit) GetConsultMode() (v string) {
+	return p.ConsultMode
+}
+
+func (p *ImportPastVisit) GetDoctorName() (v string) {
+	return p.DoctorName
+}
+
+func (p *ImportPastVisit) GetChiefComplaint() (v string) {
+	return p.ChiefComplaint
+}
+
+func (p *ImportPastVisit) GetDiagnosis() (v string) {
+	return p.Diagnosis
+}
+
+func (p *ImportPastVisit) GetAdvice() (v string) {
+	return p.Advice
+}
+
+func (p *ImportPastVisit) GetCreatedAtMs() (v int64) {
+	return p.CreatedAtMs
+}
+func (p *ImportPastVisit) SetSessionId(val string) {
+	p.SessionId = val
+}
+func (p *ImportPastVisit) SetConsultMode(val string) {
+	p.ConsultMode = val
+}
+func (p *ImportPastVisit) SetDoctorName(val string) {
+	p.DoctorName = val
+}
+func (p *ImportPastVisit) SetChiefComplaint(val string) {
+	p.ChiefComplaint = val
+}
+func (p *ImportPastVisit) SetDiagnosis(val string) {
+	p.Diagnosis = val
+}
+func (p *ImportPastVisit) SetAdvice(val string) {
+	p.Advice = val
+}
+func (p *ImportPastVisit) SetCreatedAtMs(val int64) {
+	p.CreatedAtMs = val
+}
+
+func (p *ImportPastVisit) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ImportPastVisit(%+v)", *p)
+}
+
+var fieldIDToName_ImportPastVisit = map[int16]string{
+	1: "session_id",
+	2: "consult_mode",
+	3: "doctor_name",
+	4: "chief_complaint",
+	5: "diagnosis",
+	6: "advice",
+	7: "created_at_ms",
+}
+
+type GetInpatientCaseImportSourceReq struct {
+	PatientId string `thrift:"patient_id,1" frugal:"1,default,string" json:"patient_id"`
+}
+
+func NewGetInpatientCaseImportSourceReq() *GetInpatientCaseImportSourceReq {
+	return &GetInpatientCaseImportSourceReq{}
+}
+
+func (p *GetInpatientCaseImportSourceReq) InitDefault() {
+}
+
+func (p *GetInpatientCaseImportSourceReq) GetPatientId() (v string) {
+	return p.PatientId
+}
+func (p *GetInpatientCaseImportSourceReq) SetPatientId(val string) {
+	p.PatientId = val
+}
+
+func (p *GetInpatientCaseImportSourceReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetInpatientCaseImportSourceReq(%+v)", *p)
+}
+
+var fieldIDToName_GetInpatientCaseImportSourceReq = map[int16]string{
+	1: "patient_id",
+}
+
+type GetInpatientCaseImportSourceResp struct {
+	Base             *base.BaseResp         `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	SourceSnapshotId string                 `thrift:"source_snapshot_id,2" frugal:"2,default,string" json:"source_snapshot_id"`
+	SourceVersion    string                 `thrift:"source_version,3" frugal:"3,default,string" json:"source_version"`
+	FetchedAtMs      int64                  `thrift:"fetched_at_ms,4" frugal:"4,default,i64" json:"fetched_at_ms"`
+	DisplayName      *ImportTextField       `thrift:"display_name,5" frugal:"5,default,ImportTextField" json:"display_name"`
+	Gender           *ImportTextField       `thrift:"gender,6" frugal:"6,default,ImportTextField" json:"gender"`
+	Age              *ImportNumberField     `thrift:"age,7" frugal:"7,default,ImportNumberField" json:"age"`
+	IdentityNo       *ImportTextField       `thrift:"identity_no,8" frugal:"8,default,ImportTextField" json:"identity_no"`
+	Contact          *ImportTextField       `thrift:"contact,9" frugal:"9,default,ImportTextField" json:"contact"`
+	Allergies        *ImportStringListField `thrift:"allergies,10" frugal:"10,default,ImportStringListField" json:"allergies"`
+	ChronicDiseases  *ImportStringListField `thrift:"chronic_diseases,11" frugal:"11,default,ImportStringListField" json:"chronic_diseases"`
+	PastHistory      *ImportTextField       `thrift:"past_history,12" frugal:"12,default,ImportTextField" json:"past_history"`
+	PersonalHistory  *ImportTextField       `thrift:"personal_history,13" frugal:"13,default,ImportTextField" json:"personal_history"`
+	FamilyHistory    *ImportTextField       `thrift:"family_history,14" frugal:"14,default,ImportTextField" json:"family_history"`
+	Immunizations    *ImportStringListField `thrift:"immunizations,15" frugal:"15,default,ImportStringListField" json:"immunizations"`
+	HistorySummary   *ImportTextField       `thrift:"history_summary,16" frugal:"16,default,ImportTextField" json:"history_summary"`
+	PastVisits       []*ImportPastVisit     `thrift:"past_visits,17" frugal:"17,default,list<ImportPastVisit>" json:"past_visits"`
+}
+
+func NewGetInpatientCaseImportSourceResp() *GetInpatientCaseImportSourceResp {
+	return &GetInpatientCaseImportSourceResp{}
+}
+
+func (p *GetInpatientCaseImportSourceResp) InitDefault() {
+}
+
+var GetInpatientCaseImportSourceResp_Base_DEFAULT *base.BaseResp
+
+func (p *GetInpatientCaseImportSourceResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return GetInpatientCaseImportSourceResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *GetInpatientCaseImportSourceResp) GetSourceSnapshotId() (v string) {
+	return p.SourceSnapshotId
+}
+
+func (p *GetInpatientCaseImportSourceResp) GetSourceVersion() (v string) {
+	return p.SourceVersion
+}
+
+func (p *GetInpatientCaseImportSourceResp) GetFetchedAtMs() (v int64) {
+	return p.FetchedAtMs
+}
+
+var GetInpatientCaseImportSourceResp_DisplayName_DEFAULT *ImportTextField
+
+func (p *GetInpatientCaseImportSourceResp) GetDisplayName() (v *ImportTextField) {
+	if !p.IsSetDisplayName() {
+		return GetInpatientCaseImportSourceResp_DisplayName_DEFAULT
+	}
+	return p.DisplayName
+}
+
+var GetInpatientCaseImportSourceResp_Gender_DEFAULT *ImportTextField
+
+func (p *GetInpatientCaseImportSourceResp) GetGender() (v *ImportTextField) {
+	if !p.IsSetGender() {
+		return GetInpatientCaseImportSourceResp_Gender_DEFAULT
+	}
+	return p.Gender
+}
+
+var GetInpatientCaseImportSourceResp_Age_DEFAULT *ImportNumberField
+
+func (p *GetInpatientCaseImportSourceResp) GetAge() (v *ImportNumberField) {
+	if !p.IsSetAge() {
+		return GetInpatientCaseImportSourceResp_Age_DEFAULT
+	}
+	return p.Age
+}
+
+var GetInpatientCaseImportSourceResp_IdentityNo_DEFAULT *ImportTextField
+
+func (p *GetInpatientCaseImportSourceResp) GetIdentityNo() (v *ImportTextField) {
+	if !p.IsSetIdentityNo() {
+		return GetInpatientCaseImportSourceResp_IdentityNo_DEFAULT
+	}
+	return p.IdentityNo
+}
+
+var GetInpatientCaseImportSourceResp_Contact_DEFAULT *ImportTextField
+
+func (p *GetInpatientCaseImportSourceResp) GetContact() (v *ImportTextField) {
+	if !p.IsSetContact() {
+		return GetInpatientCaseImportSourceResp_Contact_DEFAULT
+	}
+	return p.Contact
+}
+
+var GetInpatientCaseImportSourceResp_Allergies_DEFAULT *ImportStringListField
+
+func (p *GetInpatientCaseImportSourceResp) GetAllergies() (v *ImportStringListField) {
+	if !p.IsSetAllergies() {
+		return GetInpatientCaseImportSourceResp_Allergies_DEFAULT
+	}
+	return p.Allergies
+}
+
+var GetInpatientCaseImportSourceResp_ChronicDiseases_DEFAULT *ImportStringListField
+
+func (p *GetInpatientCaseImportSourceResp) GetChronicDiseases() (v *ImportStringListField) {
+	if !p.IsSetChronicDiseases() {
+		return GetInpatientCaseImportSourceResp_ChronicDiseases_DEFAULT
+	}
+	return p.ChronicDiseases
+}
+
+var GetInpatientCaseImportSourceResp_PastHistory_DEFAULT *ImportTextField
+
+func (p *GetInpatientCaseImportSourceResp) GetPastHistory() (v *ImportTextField) {
+	if !p.IsSetPastHistory() {
+		return GetInpatientCaseImportSourceResp_PastHistory_DEFAULT
+	}
+	return p.PastHistory
+}
+
+var GetInpatientCaseImportSourceResp_PersonalHistory_DEFAULT *ImportTextField
+
+func (p *GetInpatientCaseImportSourceResp) GetPersonalHistory() (v *ImportTextField) {
+	if !p.IsSetPersonalHistory() {
+		return GetInpatientCaseImportSourceResp_PersonalHistory_DEFAULT
+	}
+	return p.PersonalHistory
+}
+
+var GetInpatientCaseImportSourceResp_FamilyHistory_DEFAULT *ImportTextField
+
+func (p *GetInpatientCaseImportSourceResp) GetFamilyHistory() (v *ImportTextField) {
+	if !p.IsSetFamilyHistory() {
+		return GetInpatientCaseImportSourceResp_FamilyHistory_DEFAULT
+	}
+	return p.FamilyHistory
+}
+
+var GetInpatientCaseImportSourceResp_Immunizations_DEFAULT *ImportStringListField
+
+func (p *GetInpatientCaseImportSourceResp) GetImmunizations() (v *ImportStringListField) {
+	if !p.IsSetImmunizations() {
+		return GetInpatientCaseImportSourceResp_Immunizations_DEFAULT
+	}
+	return p.Immunizations
+}
+
+var GetInpatientCaseImportSourceResp_HistorySummary_DEFAULT *ImportTextField
+
+func (p *GetInpatientCaseImportSourceResp) GetHistorySummary() (v *ImportTextField) {
+	if !p.IsSetHistorySummary() {
+		return GetInpatientCaseImportSourceResp_HistorySummary_DEFAULT
+	}
+	return p.HistorySummary
+}
+
+func (p *GetInpatientCaseImportSourceResp) GetPastVisits() (v []*ImportPastVisit) {
+	return p.PastVisits
+}
+func (p *GetInpatientCaseImportSourceResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetSourceSnapshotId(val string) {
+	p.SourceSnapshotId = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetSourceVersion(val string) {
+	p.SourceVersion = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetFetchedAtMs(val int64) {
+	p.FetchedAtMs = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetDisplayName(val *ImportTextField) {
+	p.DisplayName = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetGender(val *ImportTextField) {
+	p.Gender = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetAge(val *ImportNumberField) {
+	p.Age = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetIdentityNo(val *ImportTextField) {
+	p.IdentityNo = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetContact(val *ImportTextField) {
+	p.Contact = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetAllergies(val *ImportStringListField) {
+	p.Allergies = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetChronicDiseases(val *ImportStringListField) {
+	p.ChronicDiseases = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetPastHistory(val *ImportTextField) {
+	p.PastHistory = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetPersonalHistory(val *ImportTextField) {
+	p.PersonalHistory = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetFamilyHistory(val *ImportTextField) {
+	p.FamilyHistory = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetImmunizations(val *ImportStringListField) {
+	p.Immunizations = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetHistorySummary(val *ImportTextField) {
+	p.HistorySummary = val
+}
+func (p *GetInpatientCaseImportSourceResp) SetPastVisits(val []*ImportPastVisit) {
+	p.PastVisits = val
+}
+
+func (p *GetInpatientCaseImportSourceResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *GetInpatientCaseImportSourceResp) IsSetDisplayName() bool {
+	return p.DisplayName != nil
+}
+
+func (p *GetInpatientCaseImportSourceResp) IsSetGender() bool {
+	return p.Gender != nil
+}
+
+func (p *GetInpatientCaseImportSourceResp) IsSetAge() bool {
+	return p.Age != nil
+}
+
+func (p *GetInpatientCaseImportSourceResp) IsSetIdentityNo() bool {
+	return p.IdentityNo != nil
+}
+
+func (p *GetInpatientCaseImportSourceResp) IsSetContact() bool {
+	return p.Contact != nil
+}
+
+func (p *GetInpatientCaseImportSourceResp) IsSetAllergies() bool {
+	return p.Allergies != nil
+}
+
+func (p *GetInpatientCaseImportSourceResp) IsSetChronicDiseases() bool {
+	return p.ChronicDiseases != nil
+}
+
+func (p *GetInpatientCaseImportSourceResp) IsSetPastHistory() bool {
+	return p.PastHistory != nil
+}
+
+func (p *GetInpatientCaseImportSourceResp) IsSetPersonalHistory() bool {
+	return p.PersonalHistory != nil
+}
+
+func (p *GetInpatientCaseImportSourceResp) IsSetFamilyHistory() bool {
+	return p.FamilyHistory != nil
+}
+
+func (p *GetInpatientCaseImportSourceResp) IsSetImmunizations() bool {
+	return p.Immunizations != nil
+}
+
+func (p *GetInpatientCaseImportSourceResp) IsSetHistorySummary() bool {
+	return p.HistorySummary != nil
+}
+
+func (p *GetInpatientCaseImportSourceResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetInpatientCaseImportSourceResp(%+v)", *p)
+}
+
+var fieldIDToName_GetInpatientCaseImportSourceResp = map[int16]string{
+	1:  "base",
+	2:  "source_snapshot_id",
+	3:  "source_version",
+	4:  "fetched_at_ms",
+	5:  "display_name",
+	6:  "gender",
+	7:  "age",
+	8:  "identity_no",
+	9:  "contact",
+	10: "allergies",
+	11: "chronic_diseases",
+	12: "past_history",
+	13: "personal_history",
+	14: "family_history",
+	15: "immunizations",
+	16: "history_summary",
+	17: "past_visits",
+}
+
 type PatientProfileDTO struct {
 	PatientId       string   `thrift:"patient_id,1" frugal:"1,default,string" json:"patient_id"`
 	IsInitialized   bool     `thrift:"is_initialized,2" frugal:"2,default,bool" json:"is_initialized"`
@@ -1678,6 +2194,8 @@ type RecordService interface {
 
 	GetPatientMedicalRecord(ctx context.Context, req *GetPatientMedicalRecordReq) (r *GetPatientMedicalRecordResp, err error)
 
+	GetInpatientCaseImportSource(ctx context.Context, req *GetInpatientCaseImportSourceReq) (r *GetInpatientCaseImportSourceResp, err error)
+
 	GetPatientProfile(ctx context.Context, req *GetPatientProfileReq) (r *GetPatientProfileResp, err error)
 
 	UpsertPatientProfile(ctx context.Context, req *UpsertPatientProfileReq) (r *UpsertPatientProfileResp, err error)
@@ -2142,6 +2660,82 @@ func (p *RecordServiceGetPatientMedicalRecordResult) String() string {
 }
 
 var fieldIDToName_RecordServiceGetPatientMedicalRecordResult = map[int16]string{
+	0: "success",
+}
+
+type RecordServiceGetInpatientCaseImportSourceArgs struct {
+	Req *GetInpatientCaseImportSourceReq `thrift:"req,1" frugal:"1,default,GetInpatientCaseImportSourceReq" json:"req"`
+}
+
+func NewRecordServiceGetInpatientCaseImportSourceArgs() *RecordServiceGetInpatientCaseImportSourceArgs {
+	return &RecordServiceGetInpatientCaseImportSourceArgs{}
+}
+
+func (p *RecordServiceGetInpatientCaseImportSourceArgs) InitDefault() {
+}
+
+var RecordServiceGetInpatientCaseImportSourceArgs_Req_DEFAULT *GetInpatientCaseImportSourceReq
+
+func (p *RecordServiceGetInpatientCaseImportSourceArgs) GetReq() (v *GetInpatientCaseImportSourceReq) {
+	if !p.IsSetReq() {
+		return RecordServiceGetInpatientCaseImportSourceArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *RecordServiceGetInpatientCaseImportSourceArgs) SetReq(val *GetInpatientCaseImportSourceReq) {
+	p.Req = val
+}
+
+func (p *RecordServiceGetInpatientCaseImportSourceArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *RecordServiceGetInpatientCaseImportSourceArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("RecordServiceGetInpatientCaseImportSourceArgs(%+v)", *p)
+}
+
+var fieldIDToName_RecordServiceGetInpatientCaseImportSourceArgs = map[int16]string{
+	1: "req",
+}
+
+type RecordServiceGetInpatientCaseImportSourceResult struct {
+	Success *GetInpatientCaseImportSourceResp `thrift:"success,0,optional" frugal:"0,optional,GetInpatientCaseImportSourceResp" json:"success,omitempty"`
+}
+
+func NewRecordServiceGetInpatientCaseImportSourceResult() *RecordServiceGetInpatientCaseImportSourceResult {
+	return &RecordServiceGetInpatientCaseImportSourceResult{}
+}
+
+func (p *RecordServiceGetInpatientCaseImportSourceResult) InitDefault() {
+}
+
+var RecordServiceGetInpatientCaseImportSourceResult_Success_DEFAULT *GetInpatientCaseImportSourceResp
+
+func (p *RecordServiceGetInpatientCaseImportSourceResult) GetSuccess() (v *GetInpatientCaseImportSourceResp) {
+	if !p.IsSetSuccess() {
+		return RecordServiceGetInpatientCaseImportSourceResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *RecordServiceGetInpatientCaseImportSourceResult) SetSuccess(x interface{}) {
+	p.Success = x.(*GetInpatientCaseImportSourceResp)
+}
+
+func (p *RecordServiceGetInpatientCaseImportSourceResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *RecordServiceGetInpatientCaseImportSourceResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("RecordServiceGetInpatientCaseImportSourceResult(%+v)", *p)
+}
+
+var fieldIDToName_RecordServiceGetInpatientCaseImportSourceResult = map[int16]string{
 	0: "success",
 }
 

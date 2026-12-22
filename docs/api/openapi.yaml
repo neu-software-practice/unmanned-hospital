@@ -560,6 +560,247 @@ paths:
       security: [{"Admin": []}]
       servers: [{"url": "http://127.0.0.1:8090"}]
       responses: {"200": {"$ref": "#/components/responses/TriggerWarmupResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/cases:
+    get:
+      summary: "分页查询住院病案"
+      operationId: "listCaseAssistantCases"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "patient_id", "in": "query", "schema": {"type": "string"}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/CaseListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    post:
+      summary: "创建患者级住院病案"
+      description: "同一患者重复创建返回已有病案；空列表只有在 field_states 明确为 KNOWN_NONE 时才表示“无”。"
+      operationId: "createCaseAssistantCase"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CaseCreate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CaseResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/cases/{case_no}:
+    get:
+      summary: "读取住院病案"
+      operationId: "getCaseAssistantCase"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "case_no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/CaseResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    put:
+      summary: "按版本修改住院病案字段"
+      operationId: "updateCaseAssistantCase"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "case_no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CaseUpdate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CaseResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/case-imports:
+    post:
+      summary: "从 record 生成病案导入候选"
+      description: "只读外部导入并保存字段差异；record 不可用时保存 IMPORT_FAILED 候选，不修改已有病案。"
+      operationId: "createCaseAssistantImport"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"patient_id": {"type": "string"}}, "required": ["patient_id"]}}}}
+      responses: {"200": {"$ref": "#/components/responses/ImportCandidateResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/case-imports/{candidate_id}:
+    get:
+      summary: "读取导入候选和字段差异"
+      operationId: "getCaseAssistantImport"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "candidate_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/ImportCandidateResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/case-imports/{candidate_id}/accept:
+    post:
+      summary: "接受导入候选中的选定字段"
+      operationId: "acceptCaseAssistantImport"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "candidate_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ImportAccept"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CaseResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/case-imports/{candidate_id}/discard:
+    post:
+      summary: "放弃导入候选"
+      operationId: "discardCaseAssistantImport"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "candidate_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"reason": {"type": "string"}}, "required": ["reason"]}}}}
+      responses: {"200": {"$ref": "#/components/responses/DiscardCandidateResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/wards:
+    get:
+      summary: "查询病区"
+      operationId: "listCaseAssistantWards"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "include_disabled", "in": "query", "schema": {"type": "boolean", "default": false}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/WardListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    post:
+      summary: "创建病区"
+      operationId: "createCaseAssistantWard"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WardCreate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/WardResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/beds:
+    get:
+      summary: "查询床位"
+      operationId: "listCaseAssistantBeds"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "ward_id", "in": "query", "schema": {"type": "string"}}
+        - {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["AVAILABLE", "OCCUPIED", "CLEANING", "DISABLED", "MAINTENANCE"]}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/BedListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    post:
+      summary: "创建床位"
+      operationId: "createCaseAssistantBed"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BedCreate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/BedResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/beds/{bed_id}/status:
+    patch:
+      summary: "更新空闲床位的清洁、停用、维修或恢复状态"
+      description: "不能手工设置 OCCUPIED 或释放已占用床位；这些变更只能由入院、转床和出院流程完成。"
+      operationId: "updateCaseAssistantBedStatus"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "bed_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BedStatusUpdate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/BedResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/encounters:
+    get:
+      summary: "查询住院周期"
+      operationId: "listCaseAssistantEncounters"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "case_no", "in": "query", "schema": {"type": "string"}}
+        - {"name": "ward_id", "in": "query", "schema": {"type": "string"}}
+        - {"name": "status", "in": "query", "schema": {"type": "string"}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/EncounterListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    post:
+      summary: "办理入院并原子占用床位"
+      operationId: "admitCaseAssistantPatient"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmitEncounter"}}}}
+      responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/encounters/{encounter_no}:
+    get:
+      summary: "读取住院周期"
+      operationId: "getCaseAssistantEncounter"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    patch:
+      summary: "按版本更新医护分工、护理级别和病情"
+      operationId: "updateCaseAssistantEncounter"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EncounterUpdate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/encounters/{encounter_no}/transfer-bed:
+    post:
+      summary: "原子转床"
+      operationId: "transferCaseAssistantBed"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransferBed"}}}}
+      responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/encounters/{encounter_no}/discharge:
+    post:
+      summary: "办理出院并释放床位"
+      operationId: "dischargeCaseAssistantEncounter"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DischargeEncounter"}}}}
+      responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/encounters/{encounter_no}/events:
+    get:
+      summary: "查询住院事件时间线"
+      operationId: "listCaseAssistantEncounterEvents"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}
+        - {"name": "event_type", "in": "query", "schema": {"type": "string"}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/EncounterEventListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/care-sources:
+    get:
+      summary: "查询模拟护理执行来源"
+      operationId: "listCaseAssistantCareSources"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "ward_id", "in": "query", "schema": {"type": "string"}}
+        - {"name": "include_disabled", "in": "query", "schema": {"type": "boolean", "default": false}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/CareSourceListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    post:
+      summary: "创建模拟护理执行来源"
+      operationId: "createCaseAssistantCareSource"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CareSourceCreate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CareSourceResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/care-sources/{source_id}:
+    patch:
+      summary: "更新模拟护理执行来源"
+      operationId: "updateCaseAssistantCareSource"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "source_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CareSourceUpdate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CareSourceResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/care-tasks:
+    get:
+      summary: "分页查询护理任务"
+      operationId: "listCaseAssistantCareTasks"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "encounter_no", "in": "query", "schema": {"type": "string"}}
+        - {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["DISPATCHED", "COMPLETED"]}}
+        - {"name": "source_id", "in": "query", "schema": {"type": "string"}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/CareTaskListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    post:
+      summary: "创建护理任务并立即派遣"
+      description: "创建成功后业务状态直接为 DISPATCHED；不提供接单或执行中阶段。"
+      operationId: "createCaseAssistantCareTask"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CareTaskCreate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CareTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/care-tasks/{task_id}/confirm:
+    post:
+      summary: "确认护理任务完成"
+      description: "只把 DISPATCHED 变为 COMPLETED；重复确认返回同一完成结果。"
+      operationId: "confirmCaseAssistantCareTask"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/CareTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
 components:
   securitySchemes:
     Patient: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
@@ -617,6 +858,21 @@ components:
     ScheduleAdminLoginResp: {"description": "排班管理员登录成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ScheduleAdminLogin"}}, "required": ["data"]}]}}}}
     WeeklyScheduleQueryResp: {"description": "按周获取排班总表或单科室排班", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"oneOf": [{"$ref": "#/components/schemas/WeeklyScheduleOverview"}, {"$ref": "#/components/schemas/WeeklyScheduleReply"}]}}, "required": ["data"]}]}}}}
     WeeklyScheduleReplyResp: {"description": "成功或需调整规则和草稿", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/WeeklyScheduleReply"}}, "required": ["data"]}]}}}}
+    CaseResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/CaseEnvelope"}}, "required": ["data"]}]}}}}
+    CaseListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/CaseListEnvelope"}}, "required": ["data"]}]}}}}
+    ImportCandidateResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ImportCandidateEnvelope"}}, "required": ["data"]}]}}}}
+    DiscardCandidateResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "object", "properties": {"candidate_id": {"type": "string"}, "status": {"type": "string"}}}}}]}}}}
+    WardResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/WardEnvelope"}}, "required": ["data"]}]}}}}
+    WardListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/WardListEnvelope"}}, "required": ["data"]}]}}}}
+    BedResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/BedEnvelope"}}, "required": ["data"]}]}}}}
+    BedListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/BedListEnvelope"}}, "required": ["data"]}]}}}}
+    EncounterResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/EncounterEnvelope"}}, "required": ["data"]}]}}}}
+    EncounterListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/EncounterListEnvelope"}}, "required": ["data"]}]}}}}
+    EncounterEventListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/EncounterEventListEnvelope"}}, "required": ["data"]}]}}}}
+    CareSourceResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/CareSourceEnvelope"}}, "required": ["data"]}]}}}}
+    CareSourceListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/CareSourceListEnvelope"}}, "required": ["data"]}]}}}}
+    CareTaskResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/CareTaskEnvelope"}}, "required": ["data"]}]}}}}
+    CareTaskListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/CareTaskListEnvelope"}}, "required": ["data"]}]}}}}
   schemas:
     ScheduleAdminCredentials:
       type: object
@@ -1418,6 +1674,327 @@ components:
         stock: {"type": "integer", "format": "int32", "minimum": 0}
         status: {"type": "integer", "enum": [0, 1]}
       required: ["stock", "status"]
+    CaseFieldState:
+      type: string
+      enum: ["AVAILABLE", "KNOWN_NONE", "NOT_PROVIDED", "IMPORT_FAILED", "CONFLICT"]
+    CaseProfile:
+      type: object
+      properties:
+        patient_id: {"type": "string"}
+        display_name: {"type": "string", "maxLength": 128}
+        gender: {"type": "string", "maxLength": 16}
+        age: {"type": "integer", "minimum": 0, "maximum": 150}
+        identity_no: {"type": "string", "maxLength": 128}
+        contact: {"type": "string", "maxLength": 128}
+        allergies: {"type": "array", "items": {"type": "string"}}
+        chronic_diseases: {"type": "array", "items": {"type": "string"}}
+        past_history: {"type": "string", "maxLength": 4000}
+        personal_history: {"type": "string", "maxLength": 4000}
+        family_history: {"type": "string", "maxLength": 4000}
+        immunizations: {"type": "array", "items": {"type": "string"}}
+        history_summary: {"type": "string", "maxLength": 4000}
+    InpatientCase:
+      type: object
+      properties:
+        case_no: {"type": "string"}
+        patient_id: {"type": "string"}
+        profile: {"$ref": "#/components/schemas/CaseProfile"}
+        field_states: {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/CaseFieldState"}}
+        version: {"type": "integer", "format": "int64", "minimum": 1}
+        demo: {"type": "boolean"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+        updated_at_ms: {"type": "integer", "format": "int64"}
+      required: ["case_no", "patient_id", "profile", "field_states", "version"]
+    CaseCreate:
+      type: object
+      properties:
+        patient_id: {"type": "string", "minLength": 1, "maxLength": 64}
+        profile: {"$ref": "#/components/schemas/CaseProfile"}
+        field_states: {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/CaseFieldState"}}
+        reason: {"type": "string", "maxLength": 500}
+      required: ["patient_id"]
+    CaseUpdate:
+      type: object
+      properties:
+        expected_version: {"type": "integer", "format": "int64", "minimum": 1}
+        profile: {"$ref": "#/components/schemas/CaseProfile"}
+        changed_fields: {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}
+        field_states: {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/CaseFieldState"}}
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+      required: ["expected_version", "changed_fields", "reason"]
+    CaseEnvelope:
+      type: object
+      properties:
+        inpatient_case: {"$ref": "#/components/schemas/InpatientCase"}
+      required: ["inpatient_case"]
+    CaseListEnvelope:
+      type: object
+      properties:
+        cases: {"type": "array", "items": {"$ref": "#/components/schemas/InpatientCase"}}
+      required: ["cases"]
+    ImportCandidate:
+      type: object
+      properties:
+        candidate_id: {"type": "string"}
+        patient_id: {"type": "string"}
+        case_no: {"type": "string"}
+        source_snapshot_id: {"type": "string"}
+        source_version: {"type": "string"}
+        fetched_at_ms: {"type": "integer", "format": "int64"}
+        profile: {"$ref": "#/components/schemas/CaseProfile"}
+        field_states: {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/CaseFieldState"}}
+        current_values: {"type": "object", "additionalProperties": {"type": "string"}}
+        diff_fields: {"type": "object", "additionalProperties": {"type": "string"}}
+        status: {"type": "string", "enum": ["PENDING", "NO_CHANGES", "IMPORT_FAILED", "ACCEPTED", "DISCARDED"]}
+        created_at_ms: {"type": "integer", "format": "int64"}
+        accepted_at_ms: {"type": "integer", "format": "int64"}
+      required: ["candidate_id", "patient_id", "field_states", "diff_fields", "status"]
+    ImportCandidateEnvelope:
+      type: object
+      properties:
+        candidate: {"$ref": "#/components/schemas/ImportCandidate"}
+      required: ["candidate"]
+    ImportAccept:
+      type: object
+      properties:
+        case_no: {"type": "string"}
+        selected_fields: {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+      required: ["selected_fields", "reason"]
+    Ward:
+      type: object
+      properties:
+        ward_id: {"type": "string"}
+        name: {"type": "string"}
+        department: {"type": "string"}
+        enabled: {"type": "boolean"}
+        demo: {"type": "boolean"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+    WardCreate:
+      type: object
+      properties:
+        name: {"type": "string", "minLength": 1, "maxLength": 128}
+        department: {"type": "string", "minLength": 1, "maxLength": 128}
+        demo: {"type": "boolean", "default": false}
+      required: ["name", "department"]
+    WardEnvelope:
+      type: object
+      properties:
+        ward: {"$ref": "#/components/schemas/Ward"}
+      required: ["ward"]
+    WardListEnvelope:
+      type: object
+      properties:
+        wards: {"type": "array", "items": {"$ref": "#/components/schemas/Ward"}}
+      required: ["wards"]
+    Bed:
+      type: object
+      properties:
+        bed_id: {"type": "string"}
+        ward_id: {"type": "string"}
+        room_no: {"type": "string"}
+        bed_no: {"type": "string"}
+        status: {"type": "string", "enum": ["AVAILABLE", "OCCUPIED", "CLEANING", "DISABLED", "MAINTENANCE"]}
+        allowed_gender: {"type": "string", "enum": ["ANY", "MALE", "FEMALE"]}
+        isolation_kind: {"type": "string"}
+        version: {"type": "integer", "format": "int64"}
+        demo: {"type": "boolean"}
+        updated_at_ms: {"type": "integer", "format": "int64"}
+    BedCreate:
+      type: object
+      properties:
+        ward_id: {"type": "string"}
+        room_no: {"type": "string"}
+        bed_no: {"type": "string"}
+        allowed_gender: {"type": "string", "enum": ["ANY", "MALE", "FEMALE"]}
+        isolation_kind: {"type": "string", "maxLength": 64}
+        demo: {"type": "boolean", "default": false}
+      required: ["ward_id", "room_no", "bed_no", "allowed_gender"]
+    BedStatusUpdate:
+      type: object
+      properties:
+        status: {"type": "string", "enum": ["AVAILABLE", "CLEANING", "DISABLED", "MAINTENANCE"]}
+        expected_version: {"type": "integer", "format": "int64", "minimum": 1}
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+      required: ["status", "expected_version", "reason"]
+    BedEnvelope:
+      type: object
+      properties:
+        bed: {"$ref": "#/components/schemas/Bed"}
+      required: ["bed"]
+    BedListEnvelope:
+      type: object
+      properties:
+        beds: {"type": "array", "items": {"$ref": "#/components/schemas/Bed"}}
+      required: ["beds"]
+    Encounter:
+      type: object
+      properties:
+        encounter_no: {"type": "string"}
+        case_no: {"type": "string"}
+        patient_id: {"type": "string"}
+        department: {"type": "string"}
+        ward_id: {"type": "string"}
+        bed_id: {"type": "string"}
+        attending_doctor_id: {"type": "string"}
+        responsible_nursing_resource: {"type": "string"}
+        nursing_level: {"type": "string"}
+        condition_level: {"type": "string"}
+        chief_complaint: {"type": "string"}
+        admission_diagnosis: {"type": "string"}
+        status: {"type": "string", "enum": ["PRE_ADMISSION", "ADMITTED", "IN_HOSPITAL", "DISCHARGE_PENDING", "DISCHARGED", "ARCHIVED"]}
+        admitted_at_ms: {"type": "integer", "format": "int64"}
+        discharged_at_ms: {"type": "integer", "format": "int64"}
+        recorded_at_ms: {"type": "integer", "format": "int64"}
+        version: {"type": "integer", "format": "int64"}
+        demo: {"type": "boolean"}
+        updated_at_ms: {"type": "integer", "format": "int64"}
+    AdmitEncounter:
+      type: object
+      properties:
+        case_no: {"type": "string"}
+        ward_id: {"type": "string"}
+        bed_id: {"type": "string"}
+        attending_doctor_id: {"type": "string"}
+        responsible_nursing_resource: {"type": "string"}
+        nursing_level: {"type": "string"}
+        condition_level: {"type": "string"}
+        chief_complaint: {"type": "string", "minLength": 1}
+        admission_diagnosis: {"type": "string", "minLength": 1}
+        effective_admitted_at_ms: {"type": "integer", "format": "int64", "minimum": 0, "default": 0}
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+      required: ["case_no", "ward_id", "bed_id", "attending_doctor_id", "nursing_level", "condition_level", "chief_complaint", "admission_diagnosis", "reason"]
+    EncounterUpdate:
+      type: object
+      properties:
+        expected_version: {"type": "integer", "format": "int64", "minimum": 1}
+        responsible_nursing_resource: {"type": "string"}
+        nursing_level: {"type": "string"}
+        condition_level: {"type": "string"}
+        chief_complaint: {"type": "string"}
+        admission_diagnosis: {"type": "string"}
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+      required: ["expected_version", "reason"]
+    TransferBed:
+      type: object
+      properties:
+        bed_id: {"type": "string"}
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+        expected_version: {"type": "integer", "format": "int64", "minimum": 1}
+      required: ["bed_id", "reason", "expected_version"]
+    DischargeEncounter:
+      type: object
+      properties:
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+        effective_discharged_at_ms: {"type": "integer", "format": "int64", "minimum": 0, "default": 0}
+        expected_version: {"type": "integer", "format": "int64", "minimum": 1}
+      required: ["reason", "expected_version"]
+    EncounterEnvelope:
+      type: object
+      properties:
+        encounter: {"$ref": "#/components/schemas/Encounter"}
+      required: ["encounter"]
+    EncounterListEnvelope:
+      type: object
+      properties:
+        encounters: {"type": "array", "items": {"$ref": "#/components/schemas/Encounter"}}
+      required: ["encounters"]
+    EncounterEvent:
+      type: object
+      properties:
+        event_id: {"type": "string"}
+        encounter_no: {"type": "string"}
+        event_type: {"type": "string"}
+        payload_json: {"type": "string"}
+        effective_at_ms: {"type": "integer", "format": "int64"}
+        recorded_at_ms: {"type": "integer", "format": "int64"}
+        actor_id: {"type": "string"}
+        request_id: {"type": "string"}
+    EncounterEventListEnvelope:
+      type: object
+      properties:
+        events: {"type": "array", "items": {"$ref": "#/components/schemas/EncounterEvent"}}
+      required: ["events"]
+    CareSource:
+      type: object
+      properties:
+        source_id: {"type": "string"}
+        name: {"type": "string"}
+        source_type: {"type": "string", "enum": ["SIM_NURSE", "ROBOT", "DEVICE", "WARD_DOCTOR"]}
+        ward_id: {"type": "string"}
+        task_categories: {"type": "array", "items": {"type": "string"}}
+        enabled: {"type": "boolean"}
+        demo: {"type": "boolean"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+    CareSourceCreate:
+      type: object
+      properties:
+        name: {"type": "string", "minLength": 1, "maxLength": 128}
+        source_type: {"type": "string", "enum": ["SIM_NURSE", "ROBOT", "DEVICE", "WARD_DOCTOR"]}
+        ward_id: {"type": "string"}
+        task_categories: {"type": "array", "minItems": 1, "items": {"type": "string"}}
+        enabled: {"type": "boolean", "default": true}
+        demo: {"type": "boolean", "default": false}
+      required: ["name", "source_type", "ward_id", "task_categories"]
+    CareSourceUpdate:
+      type: object
+      properties:
+        name: {"type": "string", "minLength": 1, "maxLength": 128}
+        task_categories: {"type": "array", "minItems": 1, "items": {"type": "string"}}
+        enabled: {"type": "boolean"}
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+      required: ["name", "task_categories", "enabled", "reason"]
+    CareSourceEnvelope:
+      type: object
+      properties:
+        source: {"$ref": "#/components/schemas/CareSource"}
+      required: ["source"]
+    CareSourceListEnvelope:
+      type: object
+      properties:
+        sources: {"type": "array", "items": {"$ref": "#/components/schemas/CareSource"}}
+      required: ["sources"]
+    CareTask:
+      type: object
+      properties:
+        task_id: {"type": "string"}
+        encounter_no: {"type": "string"}
+        task_name: {"type": "string"}
+        requirements: {"type": "string"}
+        task_kind: {"type": "string"}
+        priority: {"type": "string", "enum": ["LOW", "NORMAL", "HIGH"]}
+        due_at_ms: {"type": "integer", "format": "int64"}
+        source_id: {"type": "string"}
+        source_name: {"type": "string"}
+        source_type: {"type": "string", "enum": ["SIM_NURSE", "ROBOT", "DEVICE", "WARD_DOCTOR"]}
+        status: {"type": "string", "enum": ["DISPATCHED", "COMPLETED"]}
+        dispatched_by: {"type": "string"}
+        dispatched_at_ms: {"type": "integer", "format": "int64"}
+        completed_by: {"type": "string"}
+        completed_at_ms: {"type": "integer", "format": "int64"}
+        demo: {"type": "boolean"}
+        version: {"type": "integer", "format": "int64"}
+    CareTaskCreate:
+      type: object
+      properties:
+        encounter_no: {"type": "string"}
+        task_name: {"type": "string", "minLength": 1, "maxLength": 128}
+        requirements: {"type": "string", "maxLength": 2000}
+        task_kind: {"type": "string", "minLength": 1, "maxLength": 64}
+        priority: {"type": "string", "enum": ["LOW", "NORMAL", "HIGH"]}
+        due_at_ms: {"type": "integer", "format": "int64", "minimum": 1}
+        source_id: {"type": "string"}
+      required: ["encounter_no", "task_name", "task_kind", "priority", "due_at_ms", "source_id"]
+    CareTaskEnvelope:
+      type: object
+      properties:
+        task: {"$ref": "#/components/schemas/CareTask"}
+      required: ["task"]
+    CareTaskListEnvelope:
+      type: object
+      properties:
+        tasks: {"type": "array", "items": {"$ref": "#/components/schemas/CareTask"}}
+      required: ["tasks"]
     Success:
       type: "object"
       properties:

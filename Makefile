@@ -15,7 +15,7 @@ test:
 
 lint:
 	golangci-lint run ./...
-	golangci-lint run --build-tags=integration ./test ./service/pharmacy/biz ./service/billing/handler ./service/record/handler
+	golangci-lint run --build-tags=integration ./test ./service/pharmacy/biz ./service/billing/handler ./service/record/handler ./service/caseassistant/dal
 
 migrate:
 	@set -e; \
@@ -27,6 +27,9 @@ migrate:
 	done; \
 	for f in migrations/record/*.up.sql; do \
 		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-record-local mysql mysql -urecord hospital_record < "$$f"; \
+	done; \
+	for f in migrations/caseassistant/*.up.sql; do \
+		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-caseassistant-local mysql mysql -ucaseassistant hospital_caseassistant < "$$f"; \
 	done
 
 seed: export GOOS := linux
@@ -34,6 +37,7 @@ seed: build
 	$(COMPOSE) run --rm -T --no-deps pharmacy /app/seed-drugs
 	$(COMPOSE) run --rm -T --no-deps billing /app/seed-billing
 	$(COMPOSE) run --rm -T --no-deps record /app/seed-records
+	$(COMPOSE) run --rm -T --no-deps caseassistant /app/seed-caseassistant
 
 warmup:
 	$(COMPOSE) exec -T gateway sh -ec 'wget -qO- --post-data="" --header="Authorization: Bearer $$ADMIN_TOKEN" http://127.0.0.1:8090/admin/cache/warmup'
@@ -56,7 +60,7 @@ up: deploy/.env.local deploy/.env.local.triage
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events.dlq --partitions 3 --replication-factor 1
 	$(MAKE) migrate
 	$(MAKE) seed
-	$(COMPOSE) up -d --build --force-recreate --wait gateway consult pharmacy billing record pay-mock ai-triage
+	$(COMPOSE) up -d --build --force-recreate --wait gateway consult pharmacy billing record caseassistant pay-mock ai-triage
 	$(MAKE) warmup
 
 down:

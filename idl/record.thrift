@@ -92,6 +92,56 @@ struct GetPatientMedicalRecordResp {
     2: MedicalRecordSummary record
 }
 
+// --- 病例助手住院病案只读导入 ---
+struct ImportTextField {
+    1: string value
+    2: string state                 // AVAILABLE / KNOWN_NONE / NOT_PROVIDED
+}
+
+struct ImportNumberField {
+    1: i32 value
+    2: string state                 // AVAILABLE / KNOWN_NONE / NOT_PROVIDED
+}
+
+struct ImportStringListField {
+    1: list<string> values
+    2: string state                 // AVAILABLE / KNOWN_NONE / NOT_PROVIDED
+}
+
+struct ImportPastVisit {
+    1: string session_id
+    2: string consult_mode
+    3: string doctor_name
+    4: string chief_complaint
+    5: string diagnosis
+    6: string advice
+    7: i64 created_at_ms
+}
+
+struct GetInpatientCaseImportSourceReq {
+    1: string patient_id
+}
+
+struct GetInpatientCaseImportSourceResp {
+    1: base.BaseResp base
+    2: string source_snapshot_id
+    3: string source_version
+    4: i64 fetched_at_ms
+    5: ImportTextField display_name
+    6: ImportTextField gender
+    7: ImportNumberField age
+    8: ImportTextField identity_no
+    9: ImportTextField contact
+    10: ImportStringListField allergies
+    11: ImportStringListField chronic_diseases
+    12: ImportTextField past_history
+    13: ImportTextField personal_history
+    14: ImportTextField family_history
+    15: ImportStringListField immunizations
+    16: ImportTextField history_summary
+    17: list<ImportPastVisit> past_visits
+}
+
 struct PatientProfileDTO {
     1: string patient_id
     2: bool is_initialized          // false=从未点击过“保存档案”（触发前端首次 1 次弹窗提醒）
@@ -195,6 +245,7 @@ service RecordService {
     ListDoctorsResp ListDoctors(1: ListDoctorsReq req)
     UpdateDoctorStatusResp UpdateDoctorStatus(1: UpdateDoctorStatusReq req)
     GetPatientMedicalRecordResp GetPatientMedicalRecord(1: GetPatientMedicalRecordReq req)
+    GetInpatientCaseImportSourceResp GetInpatientCaseImportSource(1: GetInpatientCaseImportSourceReq req)
     GetPatientProfileResp GetPatientProfile(1: GetPatientProfileReq req)
     UpsertPatientProfileResp UpsertPatientProfile(1: UpsertPatientProfileReq req)
     GetSessionDetailResp GetSessionDetail(1: GetSessionDetailReq req)

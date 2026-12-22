@@ -85,3 +85,24 @@ Content-Type: application/json
 | 发布 | `POST /v1/admin/schedules/publish` | 传 `week_start`、`department`、`revision`。发布后可通过患者查号接口验证。 |
 
 成功写入会返回最新 `data.schedule`。遇到规则冲突、过期班次或不符合要求的修改时，响应可为 `code: 0` 且 `data.schedule: null`，具体原因见 `data.issues`。`40901` 表示版本冲突、已发布限制或有预约的时段受影响，刷新数据后再核对。报错字段、鉴权与完整结构见 [OpenAPI](openapi.yaml)。启动配置、演示路径及联合评审事项见[门诊周排班](../modules/weekly-scheduling.md)。
+
+## 病例助手 M1/M2
+
+病例助手 M1/M2 使用医生令牌，公开前缀为 `/v1/case-assistant`。医生身份由网关从 JWT 的 `sub` 注入，请求体不能指定可信操作者。
+
+最短导入闭环：
+
+1. `POST /v1/case-assistant/cases` 创建患者级病案。列表类型字段为空时，只有 `field_states` 为 `KNOWN_NONE` 才表示“明确为无”，`NOT_PROVIDED` 表示未知。
+2. `POST /v1/case-assistant/case-imports` 传 `patient_id`，从 `record` 生成候选和字段差异，不直接覆盖住院病案。
+3. `POST /v1/case-assistant/case-imports/{candidate_id}/accept` 只接受 `selected_fields` 中的字段；`GET .../case-imports/{candidate_id}` 可查看来源值、住院当前值和差异。
+
+住院和模拟护理闭环：
+
+1. 使用 `/wards`、`/beds` 创建病区和床位；非占用床位可通过 `PATCH /beds/{bed_id}/status` 进入清洁、停用、维修或恢复可用；
+2. `POST /encounters` 原子办理入院并占用床位；
+3. 使用 `PATCH /encounters/{encounter_no}`、`POST .../transfer-bed` 和 `POST .../discharge` 推进住院周期；
+4. `GET /encounters/{encounter_no}/events` 查询统一时间线；
+5. `/care-sources` 创建、查询或通过 `PATCH /care-sources/{source_id}` 调整名称、任务类别和启停状态；
+6. `POST /care-tasks` 创建任务后业务状态直接为 `DISPATCHED`，`POST /care-tasks/{task_id}/confirm` 重复调用会把同一任务保持为 `COMPLETED`。
+
+写操作使用 `X-Request-ID` 幂等重试。模拟来源和任务带 `demo` 标识，不代表真实人员或设备已经执行。字段和 Schema 以 [OpenAPI](openapi.yaml) 为准。

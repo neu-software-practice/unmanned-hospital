@@ -1,7 +1,7 @@
 # 无人医院 AI 诊疗系统 — 跨业务接口规范（SSOT 契约 · v3.6）
 
 > **文档定位**：**服务间 RPC 与事件契约**（对外 HTTP 以 [OpenAPI](api/openapi.yaml) 为准），供各业务组及各自 Coding Agent 直接对照实现与 Mock 联调。
-> **适用范围**：`gateway`、`consult`、`pharmacy`、`billing`、`record`、`ai-triage`、`pay-mock` 以及规划中的 `caseassistant` 之间的同步 RPC、内部 HTTP、异步 Kafka 事件、Go 内部注入接口、双端独立 JWT 鉴权与对外 HTTP API。
+> **适用范围**：`gateway`、`consult`、`pharmacy`、`billing`、`record`、`ai-triage`、`pay-mock` 以及 `caseassistant` 之间的同步 RPC、内部 HTTP、异步 Kafka 事件、Go 内部注入接口、双端独立 JWT 鉴权与对外 HTTP API。
 > **关联总纲**：[全局架构与分工总纲](./architecture.md) · **双端交互动线**：[患者端与医生工作台全功能流程](./frontend-user-flow.md)
 > **架构底座分册**：[网关治理](./infra/gateway-and-resilience.md) / [药房 Redis 缓存一致性](./infra/pharmacy-redis-cache.md) / [压测混沌](./infra/loadtest-and-chaos.md)
 > **业务模块手册**：[1. consult](./modules/consult.md) · [2. pharmacy](./modules/pharmacy.md) · [3. billing](./modules/billing.md) · [4. record](./modules/record.md) · [5. client](./modules/client.md) · [6. caseassistant](./modules/case-assistant.md)
@@ -32,16 +32,17 @@
 
 | 服务 | 监听地址 | 数据源及其他配置 | 下游地址 |
 |---|---|---|---|
-| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`MEDIA_DIR`、`TRIAGE_INTERNAL_TOKEN`、`SCHEDULE_ADMIN_USERNAME`、`SCHEDULE_ADMIN_PASSWORD_HASH` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR`、`TRIAGE_HTTP_URL` |
+| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`MEDIA_DIR`、`TRIAGE_INTERNAL_TOKEN`、`SCHEDULE_ADMIN_USERNAME`、`SCHEDULE_ADMIN_PASSWORD_HASH` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR`、`CASEASSISTANT_ADDR`、`TRIAGE_HTTP_URL` |
 | consult | `RPC_ADDR`、`OPS_ADDR` | `REDIS_ADDR`、`KAFKA_BROKERS`、`MEDIA_DIR`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` | `PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR` |
 | pharmacy | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`REDIS_ADDR` | — |
 | billing | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS` | `PHARMACY_ADDR`、`PAY_MOCK_BASE_URL` |
-| record | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS`、`KAFKA_GROUP_ID` | — |
+| record | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS`、`KAFKA_GROUP_ID`、`CASEASSISTANT_IMPORT_TOKEN` | — |
+| caseassistant | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`RECORD_IMPORT_TOKEN` | `RECORD_ADDR` |
 | pay-mock | `HTTP_ADDR` | — | — |
 | ai-triage（Spring Boot） | `TRIAGE_HTTP_PORT`，默认 `8890`（容器内） | `TRIAGE_DB_URL`、`TRIAGE_DB_USER`、`TRIAGE_DB_PASSWORD`、`TRIAGE_INTERNAL_TOKEN`、`TRIAGE_LLM_BASE_URL`、`TRIAGE_LLM_API_KEY`、`TRIAGE_LLM_MODEL`、`TRIAGE_WECHAT_APP_ID`、`TRIAGE_WECHAT_APP_SECRET` | 外部模型与微信登录 HTTPS API |
 
 - 监听端口遵循[架构端口表](architecture.md#22-服务端口规划)。下游 RPC 和 Redis 使用 `host:port`，HTTP 基址带协议。宿主机直跑默认连接回环地址，容器使用 Compose 服务名。媒体目录本地默认 `./data/hospital-media`，容器固定为 `/data/hospital-media`。
-- Go 服务 `pharmacy`、`billing` 和 `record` 分别使用自己的 MySQL 驱动 DSN。Compose 在插值时使用 `PHARMACY_MYSQL_DSN`、`BILLING_MYSQL_DSN`、`RECORD_MYSQL_DSN` 分开覆盖，进程内统一映射到 `MYSQL_DSN`。门诊服务通过 `TRIAGE_DB_URL` 等变量配置本服务的 JDBC 连接。
+- Go 服务 `pharmacy`、`billing`、`record` 和 `caseassistant` 分别使用自己的 MySQL 驱动 DSN。Compose 在插值时使用 `PHARMACY_MYSQL_DSN`、`BILLING_MYSQL_DSN`、`RECORD_MYSQL_DSN`、`CASEASSISTANT_MYSQL_DSN` 分开覆盖，进程内统一映射到 `MYSQL_DSN`。`CASEASSISTANT_INTERNAL_TOKEN` 同时映射到 `record` 的 `CASEASSISTANT_IMPORT_TOKEN` 和病例助手的 `RECORD_IMPORT_TOKEN`，不得传递给正式前端。门诊服务通过 `TRIAGE_DB_URL` 等变量配置本服务的 JDBC 连接。
 - `KAFKA_BROKERS` 为逗号分隔的地址列表，宿主机默认 `127.0.0.1:9092`，容器默认 `kafka:29092`。消费组默认 `hospital-record`，主题固定为 `contract.ConsultTopic`（`consult.events`）。
 - M0 允许鉴权和模型配置留空。M1 启用对应功能前应检查必需配置，禁止使用空密钥签发或验证令牌。配置含凭据，避免整对象写日志。
 
@@ -91,13 +92,13 @@
 | **`consult -> pharmacy`** | `QueryDrugSpecs` | `200ms` | **0 次** | 天然幂等 | **收到 `50301` 立刻返 `code=50301 + S_BUSY`，不覆写原快照，严禁编造药品** |
 | **`consult -> billing`** | `CreateAndSettleOrder` | `3s` | **0 次** | `session_id` + `prescription_id` | AI 与真人医生签发处方**共用**：`auto_deduct && balance>=total` 时自动扣预存直出取药码；`40902` 刚售罄本地回滚预存返错供换药 |
 | **`billing -> pharmacy`** | `DispenseDrugs` / `CancelDispense` / `ConfirmPickup` | `1s` | 1 次（超时） | `order_no` | 正向扣库、未取药退单回库、模拟发药机取药核销（与坐诊模式无关，0 改动复用） |
-| **`caseassistant -> record`**（M1 规划） | `GetInpatientCaseImportSource` | `1s` | 1 次 | `patient_id`（天然幂等） | 只读导入患者身份和健康资料；超时或不可用时住院端标记 `IMPORT_FAILED`，仍允许人工维护，不得清空已有病案资料 |
+| **`caseassistant -> record`** | `GetInpatientCaseImportSource` | `1s` | 1 次 | `patient_id`（天然幂等） | 只读导入患者身份和健康资料；超时或不可用时住院端标记 `IMPORT_FAILED`，仍允许人工维护，不得清空已有病案资料 |
 
-### 2.1 病例助手住院病案导入契约（M1 规划）
+### 2.1 病例助手住院病案导入契约
 
 病例助手拥有导入后的独立住院病案副本。`record` 只提供可选读取，不成为住院业务运行时依赖；本期不实现从住院端向 `record` 回写。
 
-- 导入方法为 `record.GetInpatientCaseImportSource`，M1 以新增 Kitex 方法的方式登记到 `record.thrift`、本文和生成代码；不改变 `GetPatientMedicalRecord` 及其他既有字段语义。
+- 导入方法为 `record.GetInpatientCaseImportSource`，已以新增 Kitex 方法的方式登记到 `record.thrift`、本文和生成代码；不改变 `GetPatientMedicalRecord` 及其他既有字段语义。
 - 请求至少包含目标 `patient_id`。`record` 必须校验病例助手的受信服务凭据、调用者身份和追踪上下文后才返回敏感资料；操作者身份不能由客户端请求体自行声明，日志不记录完整健康资料。
 - 响应包含 `source_snapshot_id`、`source_version`、`fetched_at_ms`、可用身份字段、健康资料和历史就诊摘要。来源不具备某个字段时返回明确的 `NOT_PROVIDED`，不能用空值表示已知阴性。
 - 每个导入字段状态至少区分 `AVAILABLE`、`KNOWN_NONE`、`NOT_PROVIDED`；调用失败状态 `IMPORT_FAILED` 由病例助手记录，字段冲突 `CONFLICT` 在生成候选差异时计算。
@@ -597,6 +598,56 @@ struct GetPatientMedicalRecordResp {
     2: MedicalRecordSummary record
 }
 
+// --- 病例助手住院病案只读导入 ---
+struct ImportTextField {
+    1: string value
+    2: string state                 // AVAILABLE / KNOWN_NONE / NOT_PROVIDED
+}
+
+struct ImportNumberField {
+    1: i32 value
+    2: string state                 // AVAILABLE / KNOWN_NONE / NOT_PROVIDED
+}
+
+struct ImportStringListField {
+    1: list<string> values
+    2: string state                 // AVAILABLE / KNOWN_NONE / NOT_PROVIDED
+}
+
+struct ImportPastVisit {
+    1: string session_id
+    2: string consult_mode
+    3: string doctor_name
+    4: string chief_complaint
+    5: string diagnosis
+    6: string advice
+    7: i64 created_at_ms
+}
+
+struct GetInpatientCaseImportSourceReq {
+    1: string patient_id
+}
+
+struct GetInpatientCaseImportSourceResp {
+    1: base.BaseResp base
+    2: string source_snapshot_id
+    3: string source_version
+    4: i64 fetched_at_ms
+    5: ImportTextField display_name
+    6: ImportTextField gender
+    7: ImportNumberField age
+    8: ImportTextField identity_no
+    9: ImportTextField contact
+    10: ImportStringListField allergies
+    11: ImportStringListField chronic_diseases
+    12: ImportTextField past_history
+    13: ImportTextField personal_history
+    14: ImportTextField family_history
+    15: ImportStringListField immunizations
+    16: ImportTextField history_summary
+    17: list<ImportPastVisit> past_visits
+}
+
 struct PatientProfileDTO {
     1: string patient_id
     2: bool is_initialized          // false=从未点击过“保存档案”（触发前端首次 1 次弹窗提醒）
@@ -700,6 +751,7 @@ service RecordService {
     ListDoctorsResp ListDoctors(1: ListDoctorsReq req)
     UpdateDoctorStatusResp UpdateDoctorStatus(1: UpdateDoctorStatusReq req)
     GetPatientMedicalRecordResp GetPatientMedicalRecord(1: GetPatientMedicalRecordReq req)
+    GetInpatientCaseImportSourceResp GetInpatientCaseImportSource(1: GetInpatientCaseImportSourceReq req)
     GetPatientProfileResp GetPatientProfile(1: GetPatientProfileReq req)
     UpsertPatientProfileResp UpsertPatientProfile(1: UpsertPatientProfileReq req)
     GetSessionDetailResp GetSessionDetail(1: GetSessionDetailReq req)
@@ -709,6 +761,531 @@ service RecordService {
 ```
 
 ---
+
+### 3.6 `idl/caseassistant.thrift`
+```thrift
+include "base.thrift"
+
+namespace go caseassistant
+
+struct CaseProfile {
+    1: string patient_id
+    2: string display_name
+    3: string gender
+    4: i32 age
+    5: string identity_no
+    6: string contact
+    7: list<string> allergies
+    8: list<string> chronic_diseases
+    9: string past_history
+    10: string personal_history
+    11: string family_history
+    12: list<string> immunizations
+    13: string history_summary
+}
+
+struct InpatientCaseDTO {
+    1: string case_no
+    2: string patient_id
+    3: CaseProfile profile
+    4: map<string, string> field_states
+    5: i64 version
+    6: bool demo
+    7: i64 created_at_ms
+    8: i64 updated_at_ms
+}
+
+struct CreateCaseReq {
+    1: string patient_id
+    2: CaseProfile profile
+    3: string reason
+    4: string request_id
+    5: string doctor_id
+    6: map<string, string> field_states
+}
+
+struct CreateCaseResp {
+    1: base.BaseResp base
+    2: InpatientCaseDTO inpatient_case
+}
+
+struct GetCaseReq {
+    1: string case_no
+    2: string doctor_id
+}
+
+struct GetCaseResp {
+    1: base.BaseResp base
+    2: InpatientCaseDTO inpatient_case
+}
+
+struct ListCasesReq {
+    1: string patient_id
+    2: string doctor_id
+    3: i32 limit
+    4: i32 offset
+}
+
+struct ListCasesResp {
+    1: base.BaseResp base
+    2: list<InpatientCaseDTO> cases
+}
+
+struct UpdateCaseReq {
+    1: string case_no
+    2: i64 expected_version
+    3: CaseProfile profile
+    4: list<string> changed_fields
+    5: string reason
+    6: string request_id
+    7: string doctor_id
+    8: map<string, string> field_states
+}
+
+struct UpdateCaseResp {
+    1: base.BaseResp base
+    2: InpatientCaseDTO inpatient_case
+}
+
+struct ImportCandidateDTO {
+    1: string candidate_id
+    2: string patient_id
+    3: string case_no
+    4: string source_snapshot_id
+    5: string source_version
+    6: i64 fetched_at_ms
+    7: CaseProfile profile
+    8: map<string, string> field_states
+    9: map<string, string> current_values
+    10: map<string, string> diff_fields
+    11: string status
+    12: i64 created_at_ms
+    13: i64 accepted_at_ms
+}
+
+struct CreateImportCandidateReq {
+    1: string patient_id
+    2: string request_id
+    3: string doctor_id
+}
+
+struct CreateImportCandidateResp {
+    1: base.BaseResp base
+    2: ImportCandidateDTO candidate
+}
+
+struct GetImportCandidateReq {
+    1: string candidate_id
+    2: string doctor_id
+}
+
+struct GetImportCandidateResp {
+    1: base.BaseResp base
+    2: ImportCandidateDTO candidate
+}
+
+struct AcceptImportCandidateReq {
+    1: string candidate_id
+    2: string case_no
+    3: list<string> selected_fields
+    4: string reason
+    5: string request_id
+    6: string doctor_id
+}
+
+struct AcceptImportCandidateResp {
+    1: base.BaseResp base
+    2: InpatientCaseDTO inpatient_case
+}
+
+struct DiscardImportCandidateReq {
+    1: string candidate_id
+    2: string reason
+    3: string request_id
+    4: string doctor_id
+}
+
+struct DiscardImportCandidateResp {
+    1: base.BaseResp base
+    2: string candidate_id
+    3: string status
+}
+
+struct WardDTO {
+    1: string ward_id
+    2: string name
+    3: string department
+    4: bool enabled
+    5: bool demo
+    6: i64 created_at_ms
+}
+
+struct CreateWardReq {
+    1: string name
+    2: string department
+    3: bool demo
+    4: string request_id
+    5: string doctor_id
+}
+
+struct CreateWardResp {
+    1: base.BaseResp base
+    2: WardDTO ward
+}
+
+struct ListWardsReq {
+    1: bool include_disabled
+    2: string doctor_id
+    3: i32 limit
+    4: i32 offset
+}
+
+struct ListWardsResp {
+    1: base.BaseResp base
+    2: list<WardDTO> wards
+}
+
+struct BedDTO {
+    1: string bed_id
+    2: string ward_id
+    3: string room_no
+    4: string bed_no
+    5: string status
+    6: string allowed_gender
+    7: string isolation_kind
+    8: i64 version
+    9: bool demo
+    10: i64 updated_at_ms
+}
+
+struct CreateBedReq {
+    1: string ward_id
+    2: string room_no
+    3: string bed_no
+    4: string allowed_gender
+    5: string isolation_kind
+    6: bool demo
+    7: string request_id
+    8: string doctor_id
+}
+
+struct CreateBedResp {
+    1: base.BaseResp base
+    2: BedDTO bed
+}
+
+struct ListBedsReq {
+    1: string ward_id
+    2: string status
+    3: string doctor_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListBedsResp {
+    1: base.BaseResp base
+    2: list<BedDTO> beds
+}
+
+struct UpdateBedStatusReq {
+    1: string bed_id
+    2: string status
+    3: i64 expected_version
+    4: string reason
+    5: string request_id
+    6: string doctor_id
+}
+
+struct UpdateBedStatusResp {
+    1: base.BaseResp base
+    2: BedDTO bed
+}
+
+struct EncounterDTO {
+    1: string encounter_no
+    2: string case_no
+    3: string patient_id
+    4: string department
+    5: string ward_id
+    6: string bed_id
+    7: string attending_doctor_id
+    8: string responsible_nursing_resource
+    9: string nursing_level
+    10: string condition_level
+    11: string chief_complaint
+    12: string admission_diagnosis
+    13: string status
+    14: i64 admitted_at_ms
+    15: i64 discharged_at_ms
+    16: i64 recorded_at_ms
+    17: i64 version
+    18: bool demo
+    19: i64 updated_at_ms
+}
+
+struct AdmitPatientReq {
+    1: string case_no
+    2: string ward_id
+    3: string bed_id
+    4: string attending_doctor_id
+    5: string responsible_nursing_resource
+    6: string nursing_level
+    7: string condition_level
+    8: string chief_complaint
+    9: string admission_diagnosis
+    10: i64 effective_admitted_at_ms
+    11: string reason
+    12: string request_id
+    13: string doctor_id
+}
+
+struct AdmitPatientResp {
+    1: base.BaseResp base
+    2: EncounterDTO encounter
+}
+
+struct GetEncounterReq {
+    1: string encounter_no
+    2: string doctor_id
+}
+
+struct GetEncounterResp {
+    1: base.BaseResp base
+    2: EncounterDTO encounter
+}
+
+struct ListEncountersReq {
+    1: string case_no
+    2: string ward_id
+    3: string status
+    4: string doctor_id
+    5: i32 limit
+    6: i32 offset
+}
+
+struct ListEncountersResp {
+    1: base.BaseResp base
+    2: list<EncounterDTO> encounters
+}
+
+struct UpdateEncounterReq {
+    1: string encounter_no
+    2: i64 expected_version
+    3: string responsible_nursing_resource
+    4: string nursing_level
+    5: string condition_level
+    6: string chief_complaint
+    7: string admission_diagnosis
+    8: string reason
+    9: string request_id
+    10: string doctor_id
+}
+
+struct UpdateEncounterResp {
+    1: base.BaseResp base
+    2: EncounterDTO encounter
+}
+
+struct TransferBedReq {
+    1: string encounter_no
+    2: string bed_id
+    3: string reason
+    4: i64 expected_version
+    5: string request_id
+    6: string doctor_id
+}
+
+struct TransferBedResp {
+    1: base.BaseResp base
+    2: EncounterDTO encounter
+}
+
+struct DischargeEncounterReq {
+    1: string encounter_no
+    2: string reason
+    3: i64 effective_discharged_at_ms
+    4: i64 expected_version
+    5: string request_id
+    6: string doctor_id
+}
+
+struct DischargeEncounterResp {
+    1: base.BaseResp base
+    2: EncounterDTO encounter
+}
+
+struct EncounterEventDTO {
+    1: string event_id
+    2: string encounter_no
+    3: string event_type
+    4: string payload_json
+    5: i64 effective_at_ms
+    6: i64 recorded_at_ms
+    7: string actor_id
+    8: string request_id
+}
+
+struct ListEncounterEventsReq {
+    1: string encounter_no
+    2: string event_type
+    3: string doctor_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListEncounterEventsResp {
+    1: base.BaseResp base
+    2: list<EncounterEventDTO> events
+}
+
+struct CareSourceDTO {
+    1: string source_id
+    2: string name
+    3: string source_type
+    4: string ward_id
+    5: list<string> task_categories
+    6: bool enabled
+    7: bool demo
+    8: i64 created_at_ms
+}
+
+struct CreateCareSourceReq {
+    1: string name
+    2: string source_type
+    3: string ward_id
+    4: list<string> task_categories
+    5: bool enabled
+    6: bool demo
+    7: string request_id
+    8: string doctor_id
+}
+
+struct CreateCareSourceResp {
+    1: base.BaseResp base
+    2: CareSourceDTO source
+}
+
+struct UpdateCareSourceReq {
+    1: string source_id
+    2: string name
+    3: list<string> task_categories
+    4: bool enabled
+    5: string reason
+    6: string request_id
+    7: string doctor_id
+}
+
+struct UpdateCareSourceResp {
+    1: base.BaseResp base
+    2: CareSourceDTO source
+}
+
+struct ListCareSourcesReq {
+    1: string ward_id
+    2: bool include_disabled
+    3: string doctor_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListCareSourcesResp {
+    1: base.BaseResp base
+    2: list<CareSourceDTO> sources
+}
+
+struct CareTaskDTO {
+    1: string task_id
+    2: string encounter_no
+    3: string task_name
+    4: string requirements
+    5: string task_kind
+    6: string priority
+    7: i64 due_at_ms
+    8: string source_id
+    9: string source_name
+    10: string source_type
+    11: string status
+    12: string dispatched_by
+    13: i64 dispatched_at_ms
+    14: string completed_by
+    15: i64 completed_at_ms
+    16: bool demo
+    17: i64 version
+}
+
+struct CreateCareTaskReq {
+    1: string encounter_no
+    2: string task_name
+    3: string requirements
+    4: string task_kind
+    5: string priority
+    6: i64 due_at_ms
+    7: string source_id
+    8: string request_id
+    9: string doctor_id
+}
+
+struct CreateCareTaskResp {
+    1: base.BaseResp base
+    2: CareTaskDTO task
+}
+
+struct ConfirmCareTaskReq {
+    1: string task_id
+    2: string request_id
+    3: string doctor_id
+}
+
+struct ConfirmCareTaskResp {
+    1: base.BaseResp base
+    2: CareTaskDTO task
+}
+
+struct ListCareTasksReq {
+    1: string encounter_no
+    2: string status
+    3: string source_id
+    4: string doctor_id
+    5: i32 limit
+    6: i32 offset
+}
+
+struct ListCareTasksResp {
+    1: base.BaseResp base
+    2: list<CareTaskDTO> tasks
+}
+
+service CaseAssistantService {
+    CreateCaseResp CreateCase(1: CreateCaseReq req)
+    GetCaseResp GetCase(1: GetCaseReq req)
+    ListCasesResp ListCases(1: ListCasesReq req)
+    UpdateCaseResp UpdateCase(1: UpdateCaseReq req)
+    CreateImportCandidateResp CreateImportCandidate(1: CreateImportCandidateReq req)
+    GetImportCandidateResp GetImportCandidate(1: GetImportCandidateReq req)
+    AcceptImportCandidateResp AcceptImportCandidate(1: AcceptImportCandidateReq req)
+    DiscardImportCandidateResp DiscardImportCandidate(1: DiscardImportCandidateReq req)
+
+    CreateWardResp CreateWard(1: CreateWardReq req)
+    ListWardsResp ListWards(1: ListWardsReq req)
+    CreateBedResp CreateBed(1: CreateBedReq req)
+    ListBedsResp ListBeds(1: ListBedsReq req)
+    UpdateBedStatusResp UpdateBedStatus(1: UpdateBedStatusReq req)
+    AdmitPatientResp AdmitPatient(1: AdmitPatientReq req)
+    GetEncounterResp GetEncounter(1: GetEncounterReq req)
+    ListEncountersResp ListEncounters(1: ListEncountersReq req)
+    UpdateEncounterResp UpdateEncounter(1: UpdateEncounterReq req)
+    TransferBedResp TransferBed(1: TransferBedReq req)
+    DischargeEncounterResp DischargeEncounter(1: DischargeEncounterReq req)
+    ListEncounterEventsResp ListEncounterEvents(1: ListEncounterEventsReq req)
+
+    CreateCareSourceResp CreateCareSource(1: CreateCareSourceReq req)
+    UpdateCareSourceResp UpdateCareSource(1: UpdateCareSourceReq req)
+    ListCareSourcesResp ListCareSources(1: ListCareSourcesReq req)
+    CreateCareTaskResp CreateCareTask(1: CreateCareTaskReq req)
+    ConfirmCareTaskResp ConfirmCareTask(1: ConfirmCareTaskReq req)
+    ListCareTasksResp ListCareTasks(1: ListCareTasksReq req)
+}
+```
 
 ## 4. 异步 Kafka 事件契约（`consult.events` 唯一协议）
 

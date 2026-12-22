@@ -16,7 +16,7 @@
 
 ## 本地开发（M1 集成版）
 
-当前已接入统一网关、诊疗、药房、缴费、病历、模拟支付和门诊导诊预约服务，并提供数据库迁移、演示数据和双端冒烟测试页面。
+当前已接入统一网关、诊疗、药房、缴费、病历、病例助手 M1/M2、模拟支付和门诊导诊预约服务，并提供数据库迁移、演示数据和双端冒烟测试页面。
 
 需要 Go 1.27、Make、OpenSSL、Docker Compose v2.20+（冒烟页需 Node.js 22.12+；本地跑 `make lint` 需安装 `golangci-lint v2`，如 `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0`）。生成代码已纳入仓库，首次运行无需安装 Kitex CLI。
 
@@ -30,11 +30,11 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 
 - 默认本地演示账号（密码均为 `123456`，由 `make up` 自动写入）：患者 `patient_zhang`（余额 ¥500，青霉素过敏）、`patient_li`（余额 ¥10）；医生 `doc_zhang`（全科/呼吸）、`doc_li` / `doc_zhao`（皮肤科）、`doc_wang`（消化内科）。
 - 冒烟页面联调：在 `frontend/` 执行 `npm ci && GATEWAY=http://127.0.0.1:${GATEWAY_PORT:-8080} npm run dev`，浏览器分别打开 `/patient`（患者端）与 `/doctor`（医生工作台）；也可执行 `npm test` 运行前端单测。
-- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，按服务通过 `pkg/config` 的 `LoadGateway` / `LoadConsult` / `LoadPharmacy` / `LoadBilling` / `LoadRecord` / `LoadPayMock` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
+- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，按服务通过 `pkg/config` 的 `LoadGateway` / `LoadConsult` / `LoadPharmacy` / `LoadBilling` / `LoadRecord` / `LoadCaseAssistant` / `LoadPayMock` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
 - 8080 被占用时，先执行 `export GATEWAY_PORT=18080` 再运行上述命令。修改服务后重新运行 `make up` 即可重建应用容器。
 - 门诊导诊、号源与预约接口和模型配置见[门诊模块手册](docs/modules/ai-triage.md)。
-- [端口表](docs/architecture.md#22-服务端口规划)中的 6060～6064 提供 `/livez`、`/readyz`、`/metrics`。本地可查看 [Prometheus 目标](http://127.0.0.1:9090/targets) 和 [Jaeger](http://127.0.0.1:16686)。
-- MySQL 首次启动通过 [init.sql](deploy/init.sql) 建立三个独立业务库和同名模块账号。默认凭据仅限本机开发。Kafka 在宿主机使用 `127.0.0.1:9092`，容器内使用 `kafka:29092`，启动时幂等创建 `consult.events`。
+- [端口表](docs/architecture.md#22-服务端口规划)中的 6060～6065 提供 `/livez`、`/readyz`、`/metrics`。本地可查看 [Prometheus 目标](http://127.0.0.1:9090/targets) 和 [Jaeger](http://127.0.0.1:16686)。
+- MySQL 首次启动通过 [init.sql](deploy/init.sql) 建立独立业务库和同名模块账号。默认凭据仅限本机开发。Kafka 在宿主机使用 `127.0.0.1:9092`，容器内使用 `kafka:29092`，启动时幂等创建 `consult.events`。
 - 契约变更须同步更新 [接口规范](docs/cross-service-interface-spec.md) 与 `idl/`，执行 `make generate` 并一同提交 `kitex_gen/`。Kitex 为避免命名冲突将 Go 方法生成为 `SubmitExamResult_`、结构体生成为 `ExamItemResult_`，Thrift 原名不变。
 - `pkg/drugcatalog.All()` 返回 30 条独立的联调样例。规格、价格、库存与过敏标签均为模拟数据，不能用于临床判断。
 
@@ -60,7 +60,7 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 - **[业务模块 3：预存钱包账目、自动扣款、补差价结算与模拟支付（`billing` + `pay-mock`）](./docs/modules/billing.md)**
 - **[业务模块 4：双端独立认证、医生信息库与图文病历归档中心（`record`）](./docs/modules/record.md)**
 - **[参考客户端交互（非正式前端交付物）](./docs/modules/client.md)**
-- **[业务模块 6：病例助手（`caseassistant`，规划中）](./docs/modules/case-assistant.md)**
+- **[业务模块 6：病例助手（`caseassistant`，M1/M2 已实现）](./docs/modules/case-assistant.md)**
 
 ---
 

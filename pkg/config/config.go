@@ -11,6 +11,7 @@ type GatewayConfig struct {
 	HTTPAddr, AdminAddr, OpsAddr                       string
 	JWTSecret, AdminToken, MediaDir                    string
 	ConsultAddr, PharmacyAddr, BillingAddr, RecordAddr string
+	CaseAssistantAddr                                  string
 	TriageHTTPURL, TriageInternalToken                 string
 	ScheduleAdminUsername, ScheduleAdminPasswordHash   string
 	RateLimitRate, RateLimitBurst, ConsultMaxInFlight  int
@@ -40,10 +41,18 @@ type BillingConfig struct {
 }
 
 type RecordConfig struct {
-	RPCAddr, OpsAddr string
-	MySQLDSN         string
-	KafkaBrokers     []string
-	KafkaGroupID     string
+	RPCAddr, OpsAddr         string
+	MySQLDSN                 string
+	KafkaBrokers             []string
+	KafkaGroupID             string
+	CaseAssistantImportToken string
+}
+
+type CaseAssistantConfig struct {
+	RPCAddr, OpsAddr  string
+	MySQLDSN          string
+	RecordAddr        string
+	RecordImportToken string
 }
 
 type PayMockConfig struct {
@@ -96,6 +105,7 @@ func LoadGateway() GatewayConfig {
 		PharmacyAddr:              env("PHARMACY_ADDR", "127.0.0.1:8882"),
 		BillingAddr:               env("BILLING_ADDR", "127.0.0.1:8883"),
 		RecordAddr:                env("RECORD_ADDR", "127.0.0.1:8884"),
+		CaseAssistantAddr:         env("CASEASSISTANT_ADDR", "127.0.0.1:8885"),
 		TriageHTTPURL:             os.Getenv("TRIAGE_HTTP_URL"),
 		TriageInternalToken:       os.Getenv("TRIAGE_INTERNAL_TOKEN"),
 		ScheduleAdminUsername:     os.Getenv("SCHEDULE_ADMIN_USERNAME"),
@@ -144,11 +154,22 @@ func LoadBilling() BillingConfig {
 
 func LoadRecord() RecordConfig {
 	return RecordConfig{
-		RPCAddr:      env("RPC_ADDR", ":8884"),
-		OpsAddr:      env("OPS_ADDR", ":6064"),
-		MySQLDSN:     MySQLDSN("record"),
-		KafkaBrokers: kafkaBrokers(),
-		KafkaGroupID: env("KAFKA_GROUP_ID", "hospital-record"),
+		RPCAddr:                  env("RPC_ADDR", ":8884"),
+		OpsAddr:                  env("OPS_ADDR", ":6064"),
+		MySQLDSN:                 MySQLDSN("record"),
+		KafkaBrokers:             kafkaBrokers(),
+		KafkaGroupID:             env("KAFKA_GROUP_ID", "hospital-record"),
+		CaseAssistantImportToken: os.Getenv("CASEASSISTANT_IMPORT_TOKEN"),
+	}
+}
+
+func LoadCaseAssistant() CaseAssistantConfig {
+	return CaseAssistantConfig{
+		RPCAddr:           env("RPC_ADDR", ":8885"),
+		OpsAddr:           env("OPS_ADDR", ":6065"),
+		MySQLDSN:          MySQLDSN("caseassistant"),
+		RecordAddr:        env("RECORD_ADDR", "127.0.0.1:8884"),
+		RecordImportToken: os.Getenv("RECORD_IMPORT_TOKEN"),
 	}
 }
 

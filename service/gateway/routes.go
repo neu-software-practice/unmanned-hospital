@@ -115,6 +115,7 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 	}, clients.Consult.GetLiveSession, keepStepOnError))
 	g.registerPatientTriage(h)
 	g.registerScheduleAdmin(h)
+	g.registerCaseAssistant(h, doctorRole)
 
 	// Patient billing & wallet
 	h.GET("/v1/billing/account", patientRole, route(g, read, 1, func(c *app.RequestContext, q *billing.GetAccountReq) errno.Errno {

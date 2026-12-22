@@ -1,0 +1,474 @@
+package dal
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/jmoiron/sqlx"
+	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/dbx"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+)
+
+type encounterRow struct {
+	EncounterNo                string `db:"encounter_no"`
+	CaseNo                     string `db:"case_no"`
+	PatientId                  string `db:"patient_id"`
+	Department                 string `db:"department"`
+	WardId                     string `db:"ward_id"`
+	BedId                      string `db:"bed_id"`
+	AttendingDoctorId          string `db:"attending_doctor_id"`
+	ResponsibleNursingResource string `db:"responsible_nursing_resource"`
+	NursingLevel               string `db:"nursing_level"`
+	ConditionLevel             string `db:"condition_level"`
+	ChiefComplaint             string `db:"chief_complaint"`
+	AdmissionDiagnosis         string `db:"admission_diagnosis"`
+	Status                     string `db:"status"`
+	AdmittedAtMs               int64  `db:"admitted_at_ms"`
+	DischargedAtMs             int64  `db:"discharged_at_ms"`
+	RecordedAtMs               int64  `db:"recorded_at_ms"`
+	Version                    int64  `db:"version"`
+	Demo                       bool   `db:"demo"`
+	UpdatedAtMs                int64  `db:"updated_at_ms"`
+}
+
+func (r encounterRow) dto() *ca.EncounterDTO {
+	return &ca.EncounterDTO{
+		EncounterNo:                r.EncounterNo,
+		CaseNo:                     r.CaseNo,
+		PatientId:                  r.PatientId,
+		Department:                 r.Department,
+		WardId:                     r.WardId,
+		BedId:                      r.BedId,
+		AttendingDoctorId:          r.AttendingDoctorId,
+		ResponsibleNursingResource: r.ResponsibleNursingResource,
+		NursingLevel:               r.NursingLevel,
+		ConditionLevel:             r.ConditionLevel,
+		ChiefComplaint:             r.ChiefComplaint,
+		AdmissionDiagnosis:         r.AdmissionDiagnosis,
+		Status:                     r.Status,
+		AdmittedAtMs:               r.AdmittedAtMs,
+		DischargedAtMs:             r.DischargedAtMs,
+		RecordedAtMs:               r.RecordedAtMs,
+		Version:                    r.Version,
+		Demo:                       r.Demo,
+		UpdatedAtMs:                r.UpdatedAtMs,
+	}
+}
+
+const encounterSelect = `SELECT encounter_no,case_no,patient_id,department,ward_id,bed_id,
+ attending_doctor_id,responsible_nursing_resource,nursing_level,condition_level,chief_complaint,
+ admission_diagnosis,status,admitted_at_ms,discharged_at_ms,recorded_at_ms,version,demo,updated_at_ms
+ FROM inpatient_encounters`
+
+func getEncounterBy(
+	ctx context.Context, q sqlx.QueryerContext, where string, arg any, lock bool,
+) (*encounterRow, error) {
+	query := encounterSelect + " WHERE " + where
+	if lock {
+		query += " FOR UPDATE"
+	}
+	var row encounterRow
+	if err := sqlx.GetContext(ctx, q, &row, query, arg); err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func (s *Store) encounterByRequest(
+	ctx context.Context, requestID string,
+) (*ca.EncounterDTO, error) {
+	var row encounterRow
+	if err := s.db.GetContext(ctx, &row,
+		encounterSelect+" WHERE request_id=?", requestID); err != nil {
+		return nil, notFound(err)
+	}
+	return row.dto(), nil
+}
+
+func (s *Store) AdmitPatient(
+	ctx context.Context,
+	item *ca.EncounterDTO,
+	actorID, reason, requestID string,
+) (*ca.EncounterDTO, error) {
+	if existing, err := s.encounterByRequest(ctx, requestID); err == nil {
+		return existing, nil
+	} else if !errors.Is(err, errno.ErrNotFound) {
+		return nil, err
+	}
+	now := s.now().UnixMilli()
+	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
+		caseRow, err := getCaseBy(ctx, tx, "case_no=?", item.CaseNo, true)
+		if err != nil {
+			return notFound(err)
+		}
+		caseItem, err := caseRow.dto()
+		if err != nil {
+			return err
+		}
+		var bed struct {
+			WardId        string `db:"ward_id"`
+			Department    string `db:"department"`
+			Status        string `db:"status"`
+			AllowedGender string `db:"allowed_gender"`
+			Demo          bool   `db:"bed_demo"`
+			WardEnabled   bool   `db:"ward_enabled"`
+		}
+		if err := tx.GetContext(ctx, &bed, `SELECT b.ward_id,w.department,b.status,b.allowed_gender,
+ b.demo AS bed_demo,w.enabled AS ward_enabled
+ FROM beds b JOIN wards w ON w.ward_id=b.ward_id WHERE b.bed_id=? FOR UPDATE`, item.BedId); err != nil {
+			return notFound(err)
+		}
+		if !bed.WardEnabled || bed.WardId != item.WardId {
+			return errno.ErrInvalidParam.WithMsg("bed does not belong to an enabled ward")
+		}
+		if bed.Status != "AVAILABLE" {
+			return errno.ErrSessionBusy.WithMsg("bed is unavailable")
+		}
+		if !genderAllowed(bed.AllowedGender, caseItem.Profile) {
+			return errno.ErrInvalidParam.WithMsg("bed is not allowed for this patient")
+		}
+		if result, err := tx.ExecContext(ctx, `UPDATE beds
+ SET status='OCCUPIED',version=version+1,updated_at_ms=? WHERE bed_id=? AND status='AVAILABLE'`,
+			now, item.BedId); err != nil {
+			return err
+		} else if dbx.MustAffectOne(result) != nil {
+			return errno.ErrSessionBusy.WithMsg("bed is unavailable")
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO inpatient_encounters
+ (encounter_no,case_no,patient_id,department,ward_id,bed_id,attending_doctor_id,responsible_nursing_resource,
+ nursing_level,condition_level,chief_complaint,admission_diagnosis,status,admitted_at_ms,discharged_at_ms,
+ recorded_at_ms,version,demo,request_id,active_bed_slot,active_case_slot,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,1,?,?)`,
+			item.EncounterNo, item.CaseNo, caseItem.PatientId, bed.Department, item.WardId, item.BedId,
+			item.AttendingDoctorId, item.ResponsibleNursingResource, item.NursingLevel, item.ConditionLevel,
+			item.ChiefComplaint, item.AdmissionDiagnosis, item.Status, item.AdmittedAtMs, item.DischargedAtMs,
+			item.RecordedAtMs, 1, bed.Demo, requestID, now, now)
+		if err != nil {
+			return duplicateConflict(err, "bed or active encounter conflict")
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO bed_occupancy_history
+ (occupancy_id,encounter_no,bed_id,started_at_ms,ended_at_ms,reason,actor_id,request_id)
+ VALUES(?,?,?,?,0,?,?,?)`,
+			newID("OCC_"), item.EncounterNo, item.BedId, item.AdmittedAtMs,
+			reason, actorID, requestID); err != nil {
+			return err
+		}
+		if err := s.event(
+			ctx, tx, item.EncounterNo, "ADMISSION",
+			map[string]any{"case_no": item.CaseNo, "ward_id": item.WardId, "bed_id": item.BedId, "reason": reason},
+			item.AdmittedAtMs, now, actorID, requestID,
+		); err != nil {
+			return err
+		}
+		return s.audit(
+			ctx, tx, actorID, "ADMISSION", "encounter", item.EncounterNo, requestID,
+			map[string]any{"case_no": item.CaseNo, "bed_id": item.BedId}, now,
+		)
+	})
+	if err != nil {
+		if errno.CodeOf(err) == errno.ErrSessionBusy.Code {
+			if existing, getErr := s.encounterByRequest(ctx, requestID); getErr == nil {
+				return existing, nil
+			}
+		}
+		return nil, err
+	}
+	return s.GetEncounter(ctx, item.EncounterNo)
+}
+
+func genderAllowed(allowed string, profile *ca.CaseProfile) bool {
+	if allowed == "" || allowed == "ANY" || profile == nil {
+		return true
+	}
+	return strings.EqualFold(allowed, profile.Gender)
+}
+
+func (s *Store) GetEncounter(
+	ctx context.Context, encounterNo string,
+) (*ca.EncounterDTO, error) {
+	row, err := getEncounterBy(ctx, s.db, "encounter_no=?", encounterNo, false)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	return row.dto(), nil
+}
+
+func (s *Store) ListEncounters(
+	ctx context.Context, caseNo, wardID, status string, limit, offset int32,
+) ([]*ca.EncounterDTO, error) {
+	query := encounterSelect + " WHERE 1=1"
+	args := []any{}
+	if caseNo != "" {
+		query += " AND case_no=?"
+		args = append(args, caseNo)
+	}
+	if wardID != "" {
+		query += " AND ward_id=?"
+		args = append(args, wardID)
+	}
+	if status != "" {
+		query += " AND status=?"
+		args = append(args, status)
+	}
+	query += " ORDER BY admitted_at_ms DESC,encounter_no DESC LIMIT ? OFFSET ?"
+	args = append(args, limit, offset)
+	var rows []encounterRow
+	if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
+		return nil, err
+	}
+	out := make([]*ca.EncounterDTO, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.dto())
+	}
+	return out, nil
+}
+
+func (s *Store) UpdateEncounter(
+	ctx context.Context,
+	encounterNo string,
+	expectedVersion int64,
+	responsibleNursingResource, nursingLevel, conditionLevel, chiefComplaint, admissionDiagnosis,
+	actorID, reason, requestID string,
+) (*ca.EncounterDTO, error) {
+	now := s.now().UnixMilli()
+	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
+		if applied, err := s.operationApplied(ctx, tx, requestID, "ENCOUNTER_UPDATE", encounterNo); err != nil {
+			return err
+		} else if applied {
+			return nil
+		}
+		row, err := getEncounterBy(ctx, tx, "encounter_no=?", encounterNo, true)
+		if err != nil {
+			return notFound(err)
+		}
+		if row.Version != expectedVersion {
+			return errno.ErrSessionBusy.WithMsg("encounter version conflict")
+		}
+		if row.Status == "DISCHARGED" || row.Status == "ARCHIVED" {
+			return errno.ErrInvalidParam.WithMsg("encounter is closed")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_encounters SET
+ responsible_nursing_resource=?,nursing_level=?,condition_level=?,chief_complaint=?,admission_diagnosis=?,
+ version=?,updated_at_ms=? WHERE encounter_no=? AND version=?`,
+			responsibleNursingResource, nursingLevel, conditionLevel, chiefComplaint, admissionDiagnosis,
+			expectedVersion+1, now, encounterNo, expectedVersion); err != nil {
+			return err
+		}
+		if err := s.event(
+			ctx, tx, encounterNo, "ENCOUNTER_UPDATE",
+			map[string]any{"reason": reason, "version": expectedVersion + 1},
+			now, now, actorID, requestID,
+		); err != nil {
+			return err
+		}
+		return s.audit(
+			ctx, tx, actorID, "ENCOUNTER_UPDATE", "encounter", encounterNo, requestID,
+			map[string]any{"version": expectedVersion + 1}, now,
+		)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetEncounter(ctx, encounterNo)
+}
+
+func (s *Store) TransferBed(
+	ctx context.Context,
+	encounterNo, bedID, reason string,
+	expectedVersion int64,
+	actorID, requestID string,
+) (*ca.EncounterDTO, error) {
+	now := s.now().UnixMilli()
+	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
+		if applied, err := s.operationApplied(ctx, tx, requestID, "BED_TRANSFER", encounterNo); err != nil {
+			return err
+		} else if applied {
+			return nil
+		}
+		row, err := getEncounterBy(ctx, tx, "encounter_no=?", encounterNo, true)
+		if err != nil {
+			return notFound(err)
+		}
+		if row.Version != expectedVersion {
+			return errno.ErrSessionBusy.WithMsg("encounter version conflict")
+		}
+		if row.Status != "ADMITTED" && row.Status != "IN_HOSPITAL" {
+			return errno.ErrInvalidParam.WithMsg("encounter is not active")
+		}
+		if row.BedId == bedID {
+			return errno.ErrInvalidParam.WithMsg("patient already occupies this bed")
+		}
+		var profileRaw []byte
+		if err := tx.GetContext(ctx, &profileRaw,
+			"SELECT profile_json FROM inpatient_cases WHERE case_no=?", row.CaseNo); err != nil {
+			return notFound(err)
+		}
+		profile, err := decodeJSON[*ca.CaseProfile](profileRaw)
+		if err != nil {
+			return err
+		}
+		var bed struct {
+			WardId        string `db:"ward_id"`
+			Department    string `db:"department"`
+			Status        string `db:"status"`
+			AllowedGender string `db:"allowed_gender"`
+			WardEnabled   bool   `db:"ward_enabled"`
+		}
+		if err := tx.GetContext(ctx, &bed, `SELECT b.ward_id,w.department,b.status,b.allowed_gender,
+ w.enabled AS ward_enabled FROM beds b JOIN wards w ON w.ward_id=b.ward_id
+ WHERE b.bed_id=? FOR UPDATE`, bedID); err != nil {
+			return notFound(err)
+		}
+		if !bed.WardEnabled || bed.Status != "AVAILABLE" {
+			return errno.ErrSessionBusy.WithMsg("bed is unavailable")
+		}
+		if !genderAllowed(bed.AllowedGender, profile) {
+			return errno.ErrInvalidParam.WithMsg("bed is not allowed for this patient")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE beds SET status='CLEANING',version=version+1,updated_at_ms=?
+ WHERE bed_id=?`, now, row.BedId); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE bed_occupancy_history SET ended_at_ms=?
+ WHERE encounter_no=? AND bed_id=? AND ended_at_ms=0`, now, encounterNo, row.BedId); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE beds SET status='OCCUPIED',version=version+1,updated_at_ms=?
+ WHERE bed_id=? AND status='AVAILABLE'`, now, bedID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO bed_occupancy_history
+ (occupancy_id,encounter_no,bed_id,started_at_ms,ended_at_ms,reason,actor_id,request_id)
+ VALUES(?,?,?,?,0,?,?,?)`, newID("OCC_"), encounterNo, bedID, now, reason, actorID, requestID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_encounters SET
+ ward_id=?,bed_id=?,department=?,version=?,updated_at_ms=? WHERE encounter_no=? AND version=?`,
+			bed.WardId, bedID, bed.Department, expectedVersion+1, now, encounterNo, expectedVersion); err != nil {
+			return err
+		}
+		if err := s.event(
+			ctx, tx, encounterNo, "BED_TRANSFER",
+			map[string]any{"from_bed_id": row.BedId, "to_bed_id": bedID, "reason": reason},
+			now, now, actorID, requestID,
+		); err != nil {
+			return duplicateConflict(err, "transfer request already applied")
+		}
+		return s.audit(
+			ctx, tx, actorID, "BED_TRANSFER", "encounter", encounterNo, requestID,
+			map[string]any{"from_bed_id": row.BedId, "to_bed_id": bedID}, now,
+		)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetEncounter(ctx, encounterNo)
+}
+
+func (s *Store) DischargeEncounter(
+	ctx context.Context,
+	encounterNo, reason string,
+	effectiveDischargedAtMS, expectedVersion int64,
+	actorID, requestID string,
+) (*ca.EncounterDTO, error) {
+	now := s.now().UnixMilli()
+	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
+		if applied, err := s.operationApplied(ctx, tx, requestID, "DISCHARGE", encounterNo); err != nil {
+			return err
+		} else if applied {
+			return nil
+		}
+		row, err := getEncounterBy(ctx, tx, "encounter_no=?", encounterNo, true)
+		if err != nil {
+			return notFound(err)
+		}
+		if row.Status == "DISCHARGED" {
+			return nil
+		}
+		if row.Version != expectedVersion {
+			return errno.ErrSessionBusy.WithMsg("encounter version conflict")
+		}
+		if row.Status != "ADMITTED" && row.Status != "IN_HOSPITAL" && row.Status != "DISCHARGE_PENDING" {
+			return errno.ErrInvalidParam.WithMsg("encounter cannot be discharged")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_encounters SET
+ status='DISCHARGED',discharged_at_ms=?,version=?,active_bed_slot=NULL,active_case_slot=NULL,updated_at_ms=?
+ WHERE encounter_no=? AND version=?`,
+			effectiveDischargedAtMS, expectedVersion+1, now, encounterNo, expectedVersion); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE beds SET status='CLEANING',version=version+1,updated_at_ms=? WHERE bed_id=?",
+			now, row.BedId); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE bed_occupancy_history SET ended_at_ms=?
+ WHERE encounter_no=? AND bed_id=? AND ended_at_ms=0`, now, encounterNo, row.BedId); err != nil {
+			return err
+		}
+		if err := s.event(
+			ctx, tx, encounterNo, "DISCHARGE",
+			map[string]any{"reason": reason, "effective_discharged_at_ms": effectiveDischargedAtMS},
+			effectiveDischargedAtMS, now, actorID, requestID,
+		); err != nil {
+			return err
+		}
+		return s.audit(
+			ctx, tx, actorID, "DISCHARGE", "encounter", encounterNo, requestID,
+			map[string]any{"reason": reason, "version": expectedVersion + 1}, now,
+		)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetEncounter(ctx, encounterNo)
+}
+
+type eventRow struct {
+	EventId       string `db:"event_id"`
+	EncounterNo   string `db:"encounter_no"`
+	EventType     string `db:"event_type"`
+	PayloadJSON   []byte `db:"payload_json"`
+	EffectiveAtMs int64  `db:"effective_at_ms"`
+	RecordedAtMs  int64  `db:"recorded_at_ms"`
+	ActorId       string `db:"actor_id"`
+	RequestId     string `db:"request_id"`
+}
+
+func (r eventRow) dto() *ca.EncounterEventDTO {
+	return &ca.EncounterEventDTO{
+		EventId:       r.EventId,
+		EncounterNo:   r.EncounterNo,
+		EventType:     r.EventType,
+		PayloadJson:   string(r.PayloadJSON),
+		EffectiveAtMs: r.EffectiveAtMs,
+		RecordedAtMs:  r.RecordedAtMs,
+		ActorId:       r.ActorId,
+		RequestId:     r.RequestId,
+	}
+}
+
+func (s *Store) ListEncounterEvents(
+	ctx context.Context, encounterNo, eventType string, limit, offset int32,
+) ([]*ca.EncounterEventDTO, error) {
+	query := `SELECT event_id,encounter_no,event_type,payload_json,effective_at_ms,recorded_at_ms,actor_id,request_id
+ FROM encounter_events WHERE encounter_no=?`
+	args := []any{encounterNo}
+	if eventType != "" {
+		query += " AND event_type=?"
+		args = append(args, eventType)
+	}
+	query += " ORDER BY effective_at_ms DESC,recorded_at_ms DESC,event_id DESC LIMIT ? OFFSET ?"
+	args = append(args, limit, offset)
+	var rows []eventRow
+	if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
+		return nil, err
+	}
+	out := make([]*ca.EncounterEventDTO, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.dto())
+	}
+	return out, nil
+}

@@ -17,6 +17,7 @@ type Client interface {
 	ListDoctors(ctx context.Context, req *record.ListDoctorsReq, callOptions ...callopt.Option) (r *record.ListDoctorsResp, err error)
 	UpdateDoctorStatus(ctx context.Context, req *record.UpdateDoctorStatusReq, callOptions ...callopt.Option) (r *record.UpdateDoctorStatusResp, err error)
 	GetPatientMedicalRecord(ctx context.Context, req *record.GetPatientMedicalRecordReq, callOptions ...callopt.Option) (r *record.GetPatientMedicalRecordResp, err error)
+	GetInpatientCaseImportSource(ctx context.Context, req *record.GetInpatientCaseImportSourceReq, callOptions ...callopt.Option) (r *record.GetInpatientCaseImportSourceResp, err error)
 	GetPatientProfile(ctx context.Context, req *record.GetPatientProfileReq, callOptions ...callopt.Option) (r *record.GetPatientProfileResp, err error)
 	UpsertPatientProfile(ctx context.Context, req *record.UpsertPatientProfileReq, callOptions ...callopt.Option) (r *record.UpsertPatientProfileResp, err error)
 	GetSessionDetail(ctx context.Context, req *record.GetSessionDetailReq, callOptions ...callopt.Option) (r *record.GetSessionDetailResp, err error)
@@ -81,6 +82,11 @@ func (p *kRecordServiceClient) UpdateDoctorStatus(ctx context.Context, req *reco
 func (p *kRecordServiceClient) GetPatientMedicalRecord(ctx context.Context, req *record.GetPatientMedicalRecordReq, callOptions ...callopt.Option) (r *record.GetPatientMedicalRecordResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.GetPatientMedicalRecord(ctx, req)
+}
+
+func (p *kRecordServiceClient) GetInpatientCaseImportSource(ctx context.Context, req *record.GetInpatientCaseImportSourceReq, callOptions ...callopt.Option) (r *record.GetInpatientCaseImportSourceResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetInpatientCaseImportSource(ctx, req)
 }
 
 func (p *kRecordServiceClient) GetPatientProfile(ctx context.Context, req *record.GetPatientProfileReq, callOptions ...callopt.Option) (r *record.GetPatientProfileResp, err error) {

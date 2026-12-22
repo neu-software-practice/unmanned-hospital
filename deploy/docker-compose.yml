@@ -84,6 +84,7 @@ services:
       PHARMACY_ADDR: "${PHARMACY_ADDR:-pharmacy:8882}"
       BILLING_ADDR: "${BILLING_ADDR:-billing:8883}"
       RECORD_ADDR: "${RECORD_ADDR:-record:8884}"
+      CASEASSISTANT_ADDR: "${CASEASSISTANT_ADDR:-caseassistant:8885}"
       TRIAGE_HTTP_URL: "${TRIAGE_HTTP_URL:-http://ai-triage:8890}"
       TRIAGE_INTERNAL_TOKEN: "${TRIAGE_INTERNAL_TOKEN:-${LOCAL_TRIAGE_INTERNAL_TOKEN:-}}"
       SCHEDULE_ADMIN_USERNAME: "${SCHEDULE_ADMIN_USERNAME:-}"
@@ -180,8 +181,24 @@ services:
       MYSQL_DSN: "${RECORD_MYSQL_DSN:-record:hospital-record-local@tcp(mysql:3306)/hospital_record?parseTime=true&charset=utf8mb4}"
       KAFKA_BROKERS: "${KAFKA_BROKERS:-kafka:29092}"
       KAFKA_GROUP_ID: "${KAFKA_GROUP_ID:-hospital-record}"
+      CASEASSISTANT_IMPORT_TOKEN: "${CASEASSISTANT_INTERNAL_TOKEN:-caseassistant-local-internal}"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-jaeger:4317}"
     ports: ["127.0.0.1:8884:8884", "127.0.0.1:6064:6064"]
+  caseassistant:
+    <<: *app
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:6065/readyz"]
+      interval: 5s
+      retries: 6
+    command: /app/caseassistant
+    environment:
+      RPC_ADDR: ":8885"
+      OPS_ADDR: ":6065"
+      MYSQL_DSN: "${CASEASSISTANT_MYSQL_DSN:-caseassistant:hospital-caseassistant-local@tcp(mysql:3306)/hospital_caseassistant?parseTime=true&charset=utf8mb4}"
+      RECORD_ADDR: "${RECORD_ADDR:-record:8884}"
+      RECORD_IMPORT_TOKEN: "${CASEASSISTANT_INTERNAL_TOKEN:-caseassistant-local-internal}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-jaeger:4317}"
+    ports: ["127.0.0.1:8885:8885", "127.0.0.1:6065:6065"]
   pay-mock:
     <<: *app
     healthcheck:

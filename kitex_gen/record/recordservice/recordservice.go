@@ -55,6 +55,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"GetInpatientCaseImportSource": kitex.NewMethodInfo(
+		getInpatientCaseImportSourceHandler,
+		newRecordServiceGetInpatientCaseImportSourceArgs,
+		newRecordServiceGetInpatientCaseImportSourceResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 	"GetPatientProfile": kitex.NewMethodInfo(
 		getPatientProfileHandler,
 		newRecordServiceGetPatientProfileArgs,
@@ -264,6 +271,24 @@ func newRecordServiceGetPatientMedicalRecordResult() interface{} {
 	return record.NewRecordServiceGetPatientMedicalRecordResult()
 }
 
+func getInpatientCaseImportSourceHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*record.RecordServiceGetInpatientCaseImportSourceArgs)
+	realResult := result.(*record.RecordServiceGetInpatientCaseImportSourceResult)
+	success, err := handler.(record.RecordService).GetInpatientCaseImportSource(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newRecordServiceGetInpatientCaseImportSourceArgs() interface{} {
+	return record.NewRecordServiceGetInpatientCaseImportSourceArgs()
+}
+
+func newRecordServiceGetInpatientCaseImportSourceResult() interface{} {
+	return record.NewRecordServiceGetInpatientCaseImportSourceResult()
+}
+
 func getPatientProfileHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*record.RecordServiceGetPatientProfileArgs)
 	realResult := result.(*record.RecordServiceGetPatientProfileResult)
@@ -419,6 +444,16 @@ func (p *kClient) GetPatientMedicalRecord(ctx context.Context, req *record.GetPa
 	_args.Req = req
 	var _result record.RecordServiceGetPatientMedicalRecordResult
 	if err = p.c.Call(ctx, "GetPatientMedicalRecord", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetInpatientCaseImportSource(ctx context.Context, req *record.GetInpatientCaseImportSourceReq) (r *record.GetInpatientCaseImportSourceResp, err error) {
+	var _args record.RecordServiceGetInpatientCaseImportSourceArgs
+	_args.Req = req
+	var _result record.RecordServiceGetInpatientCaseImportSourceResult
+	if err = p.c.Call(ctx, "GetInpatientCaseImportSource", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

@@ -1,0 +1,120 @@
+package gateway
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/cloudwego/kitex/client/callopt"
+	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant/caseassistantservice"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+)
+
+type caseAssistantCalls struct {
+	caseassistantservice.Client
+	create       *ca.CreateCaseReq
+	bedUpdate    *ca.UpdateBedStatusReq
+	sourceUpdate *ca.UpdateCareSourceReq
+}
+
+func (c *caseAssistantCalls) UpdateBedStatus(
+	_ context.Context, req *ca.UpdateBedStatusReq, _ ...callopt.Option,
+) (*ca.UpdateBedStatusResp, error) {
+	c.bedUpdate = req
+	return &ca.UpdateBedStatusResp{Base: errno.OkBaseResp(), Bed: &ca.BedDTO{BedId: req.BedId, Status: req.Status}}, nil
+}
+
+func (c *caseAssistantCalls) UpdateCareSource(
+	_ context.Context, req *ca.UpdateCareSourceReq, _ ...callopt.Option,
+) (*ca.UpdateCareSourceResp, error) {
+	c.sourceUpdate = req
+	return &ca.UpdateCareSourceResp{
+		Base: errno.OkBaseResp(),
+		Source: &ca.CareSourceDTO{
+			SourceId: req.SourceId, Name: req.Name, Enabled: req.Enabled,
+		},
+	}, nil
+}
+
+func (c *caseAssistantCalls) CreateCase(
+	_ context.Context, req *ca.CreateCaseReq, _ ...callopt.Option,
+) (*ca.CreateCaseResp, error) {
+	c.create = req
+	return &ca.CreateCaseResp{
+		Base:          errno.OkBaseResp(),
+		InpatientCase: &ca.InpatientCaseDTO{CaseNo: "CASE_1", PatientId: req.PatientId, Version: 1},
+	}, nil
+}
+
+func (c *caseAssistantCalls) GetCase(
+	context.Context, *ca.GetCaseReq, ...callopt.Option,
+) (*ca.GetCaseResp, error) {
+	return &ca.GetCaseResp{Base: errno.ToBaseResp(errno.ErrNotFound)}, nil
+}
+
+func TestCaseAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
+	calls := &caseAssistantCalls{}
+	cfg := config.GatewayConfig{JWTSecret: "test-case-secret", MediaDir: t.TempDir()}
+	consult := consultations{t: t}
+	billing := &bills{}
+	g := New(cfg, Clients{
+		Consult: consult, ConsultSlow: consult, Billing: billing, BillingPay: billing,
+		Record: records{}, Pharmacy: drugs{}, PharmacyAdmin: drugs{}, CaseAssistant: calls,
+	})
+	h := g.Public(":8080")
+	token, err := g.sign(roleDoctor, "DOC_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"patient_id":"P1","doctor_id":"DOC_FORGED","profile":{"patient_id":"P1","display_name":"患者"},"reason":"建档"}`
+	resp := send(h, "POST", "/v1/case-assistant/cases", token, body)
+	if resp.Code != 200 ||
+		calls.create == nil ||
+		calls.create.DoctorId != "DOC_1" ||
+		calls.create.RequestId != "req1" {
+		t.Fatalf("response=%s request=%+v", resp.Body.String(), calls.create)
+	}
+	var decoded struct {
+		Data struct {
+			InpatientCase struct {
+				CaseNo string `json:"case_no"`
+			} `json:"inpatient_case"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &decoded); err != nil || decoded.Data.InpatientCase.CaseNo != "CASE_1" {
+		t.Fatalf("decode response: %v %s", err, resp.Body.String())
+	}
+
+	missing := send(h, "GET", "/v1/case-assistant/cases/missing", token, "")
+	if missing.Code != 404 {
+		t.Fatalf("missing response = %s", missing.Body.String())
+	}
+	bed := send(
+		h,
+		"PATCH",
+		"/v1/case-assistant/beds/BED_1/status",
+		token,
+		`{"status":"MAINTENANCE","expected_version":2,"reason":"检修"}`,
+	)
+	if bed.Code != 200 || calls.bedUpdate == nil ||
+		calls.bedUpdate.BedId != "BED_1" ||
+		calls.bedUpdate.DoctorId != "DOC_1" ||
+		calls.bedUpdate.RequestId != "req1" {
+		t.Fatalf("bed update response=%s request=%+v", bed.Body.String(), calls.bedUpdate)
+	}
+	source := send(
+		h,
+		"PATCH",
+		"/v1/case-assistant/care-sources/CARE_1",
+		token,
+		`{"name":"设备","task_categories":["VITAL_SIGNS"],"enabled":false,"reason":"停用"}`,
+	)
+	if source.Code != 200 || calls.sourceUpdate == nil ||
+		calls.sourceUpdate.SourceId != "CARE_1" ||
+		calls.sourceUpdate.DoctorId != "DOC_1" ||
+		calls.sourceUpdate.RequestId != "req1" {
+		t.Fatalf("source update response=%s request=%+v", source.Body.String(), calls.sourceUpdate)
+	}
+}

@@ -16,9 +16,16 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-type Handler struct{ db *sql.DB }
+type Handler struct {
+	db          *sql.DB
+	importToken string
+}
 
 func New(db *sql.DB) *Handler { return &Handler{db: db} }
+
+func NewWithImportToken(db *sql.DB, importToken string) *Handler {
+	return &Handler{db: db, importToken: importToken}
+}
 
 func duplicate(err error) bool {
 	e, ok := errors.AsType[*mysql.MySQLError](err)

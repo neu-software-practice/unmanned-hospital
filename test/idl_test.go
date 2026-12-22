@@ -11,7 +11,7 @@ func TestFrozenIDL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"base", "consult", "pharmacy", "billing", "record"} {
+	for _, name := range []string{"base", "consult", "pharmacy", "billing", "record", "caseassistant"} {
 		file := "idl/" + name + ".thrift"
 		src, err := os.ReadFile("../" + file)
 		if err != nil {
