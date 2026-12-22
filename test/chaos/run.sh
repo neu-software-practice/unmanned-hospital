@@ -6,8 +6,8 @@ SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
 ROOT_DIR=$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd)
 COMPOSE="docker compose -f $ROOT_DIR/deploy/docker-compose.yml"
 GATEWAY_URL=${GATEWAY_URL:-http://127.0.0.1:8080}
-DOCTOR_USERNAME=${DOCTOR_USERNAME:-doc_internal_1}
-DOCTOR_PASSWORD=${DOCTOR_PASSWORD:-doctor123}
+DOCTOR_USERNAME=${DOCTOR_USERNAME:-doc_zhang}
+DOCTOR_PASSWORD=${DOCTOR_PASSWORD:-123456}
 
 cleanup() {
   $COMPOSE unpause redis >/dev/null 2>&1 || true

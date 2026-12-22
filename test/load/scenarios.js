@@ -8,8 +8,8 @@ const SCENARIO = (__ENV.SCENARIO || 'C01').toUpperCase();
 const WARMUP_DURATION = __ENV.WARMUP_DURATION || '15s';
 const STEADY_DURATION = __ENV.STEADY_DURATION || '60s';
 const RUN_ID = __ENV.RUN_ID || String(Date.now());
-const DOCTOR_USERNAME = __ENV.DOCTOR_USERNAME || 'doc_internal_1';
-const DOCTOR_PASSWORD = __ENV.DOCTOR_PASSWORD || 'doctor123';
+const DOCTOR_USERNAME = __ENV.DOCTOR_USERNAME || 'doc_zhang';
+const DOCTOR_PASSWORD = __ENV.DOCTOR_PASSWORD || '123456';
 const PATIENT_PREFIX = __ENV.PATIENT_PREFIX || `load_p_${RUN_ID}`;
 const PATIENT_COUNT = Number(__ENV.PATIENT_COUNT || 20);
 

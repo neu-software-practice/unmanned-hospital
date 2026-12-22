@@ -1,18 +1,81 @@
-# 组员上手指南：业务 CRUD 与 AI 看病调用（Go 后端）
+# 组员上手指南：业务 CRUD 与 AI 看病流程（Go 后端）
 
 本指南面向负责**剩余业务 CRUD** 与 **AI 看病调用（`consult`）** 的小组成员。高并发底层底座（连接池、短事务重试、脱敏 JSON 日志、OTel 追踪、Prometheus 指标、网关鉴权/限流、药房 Redis 镜像、Kafka DLQ 与自动门禁）已全部就位，**组员无需改动基础设施，按模块边界直接上手即可**。
 
 ---
 
-## 0. 基础设施边界（一般不需要碰的目录）
+## 0. 环境准备、目录边界与默认账号
 
+### 0.1 本地一键验通（不启 Docker 也能开发）
+```bash
+# 首次安装 golangci-lint v2（与 CI 同版本）
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+
+# 1. 跑全量静态门禁 + 离线单测（无需启动 MySQL / Redis / Kafka）
+make lint && make test
+
+# 2. 需要本地联调全栈时启动容器
+make up
+```
+
+> 仅调试 Go 6 个核心服务且不想首次构建 Java `ai-triage` 镜像时，可直接用基础编排命令起 Go 服务：
+> `make build && docker compose --env-file deploy/.env.local -f deploy/docker-compose.yml up -d --wait mysql redis kafka gateway consult pharmacy billing record pay-mock`
+
+### 0.2 默认演示账号（`make up` 自动 Seed，密码均为 `123456`）
+| 角色 | 用户名 | ID | 预置数据说明 |
+|---|---|---|---|
+| 患者 | `patient_zhang` | `P10001` | 预存余额 ¥500（开启自动扣款）、过敏史：`青霉素`、慢病：`2型糖尿病`、历史血常规报告 |
+| 患者 | `patient_li` | `P10002` | 预存余额 ¥10（用于测余额不足补差价/手动直付）、无过敏史 |
+| 医生 | `doc_zhang` | `DOC_001` | 全科/呼吸内科（主任医师） |
+| 医生 | `doc_li` / `doc_zhao` | `DOC_002` / `DOC_003` | 皮肤科（用于测同专业空闲度排序） |
+| 医生 | `doc_wang` | `DOC_004` | 消化内科 |
+
+### 0.3 基础设施边界（一般不需要碰的目录）
 - `service/pharmacy/cache/`（药房纯 Redis 读镜像与熔断）
 - `internal/bootstrap/`、`internal/consultevents/`、`pkg/`（统一 RPC 启动、Kafka DLQ、观测与公共库）
 - `service/ai-triage/`、`frontend/`（其他联调小组维护）
 
 ---
 
-## 1. 新增一个 CRUD 接口的标准 5 步
+## 1. 一分钟看懂完整「看病主流程」
+
+全链路统一走 `gateway (:8080)`，内部通过 Kitex RPC 串起 4 个 Go 微服务（详见 [cross-service-interface-spec.md](./cross-service-interface-spec.md)）：
+
+```text
+1. 登录鉴权
+   POST /v1/auth/patient/login (或 /register)     ──► record.AuthPatient  → 签发 Patient JWT
+   POST /v1/auth/doctor/login                     ──► record.AuthDoctor   → 签发 Doctor JWT
+   GET/PUT /v1/records/profile                    ──► record.*            → 读写过敏史/慢病史
+
+2. 上传症状图 / 化验单（可选）
+   POST /v1/media/images                          ──► gateway 存共享卷    → 返回 media_id
+
+3. 诊前分诊（可选）
+   POST /v1/consult/triage                        ──► consult.TriageRecommend
+                                                      (拉在线医生 + Redis 在诊负载 + 模型专业匹配)
+
+4. 开诊与多轮推进（两条线共用同一校验内核 ApplyDecision）
+   POST /v1/consult/sessions                      ──► consult.StartSession (consult_mode: "AI" 或 "HUMAN")
+   POST /v1/consult/sessions/:id/chat             ──► consult.Chat
+   POST /v1/consult/sessions/:id/exam-results     ──► consult.SubmitExamResult_
+   [AI 线]    consult 自动跑 FSM (S0预读病历 → S1追问/建议检查 → S2查药房Redis → S3开方建单)
+   [真人线]   医生 GET /v1/doctor/sessions → GET /v1/doctor/sessions/:id → POST /v1/doctor/sessions/:id/decide
+              患者端轮询 GET /v1/consult/sessions/:id/live
+
+5. 开方结算、取药与退款（均通过 billing + pharmacy）
+   - 预存余额足且开启自动扣款：开方当场扣余额 + pharmacy.DispenseDrugs → 直接返回取药码 PICK-xxxxxx (S5_PAID_DISPENSED)
+   - 余额不足或关自动扣款：生成 UNPAID 账单 (S4_WAIT_PAY) → 患者 POST /v1/billing/orders/:no/pay (支持余额补差价或渠道直付)
+   - 模拟发药机取药：POST /v1/billing/orders/:no/pickup
+   - 未取药退单回库：POST /v1/billing/orders/:no/refund；钱包余额提现：POST /v1/billing/account/withdraw
+
+6. 病历异步归档与复诊预读
+   consult / billing 发 Kafka consult.events ──► record 幂等归档（毒丸/超重试自动进 consult.events.dlq 报警）
+   患者查历史：GET /v1/records/me、GET /v1/consult/sessions/:id（下次开诊自动带入上下文）
+```
+
+---
+
+## 2. 新增一个 CRUD 接口的标准 5 步
 
 ### 第 1 步：如有新表/新字段，追加迁移 SQL
 在对应服务的迁移目录下新建递增编号文件（不要修改已有 `000001_*`）：
@@ -89,7 +152,7 @@ h.GET("/v1/billing/orders", patientRole, route(g, read, 1, func(c *app.RequestCo
 
 ---
 
-## 2. AI 看病调用模块（`service/consult`）上手与调优指南
+## 3. AI 看病调用模块（`service/consult`）上手与调优指南
 
 负责 AI 问诊/大模型调用的同学直接接管 `service/consult/`（详细设计见 [modules/consult.md](./modules/consult.md)），当前已具备可运行的基线与调试工具：
 
@@ -119,13 +182,11 @@ go test -race -count=1 ./service/consult/...
 1. **不绕过状态机与校验内核**：模型只输出工具调用（`engine.Decision`），处方开立必须先查药房 Redis 确认药品在白名单、上架且库存足够，且不能命中患者过敏史。
 2. **不直接碰底层存储/下游库**：通过 `biz.Service` 注入的 `Record` / `Pharmacy` / `Billing` / `SessionStore` 接口交互，不要在 `consult` 里连 MySQL。
 3. **超时与限流映射**：LLM 429 映射 `errno.ErrRateLimited`（`42901`），网络超时映射 `errno.ErrUpstreamTimeout`（`50401`），不要把第三方原始报错直接吐给前端。
-4. **不修改冻结的 `idl/consult.thrift`**（如确需加字段，按第 1 节第 2 步同步改规范并 `make generate`）。
+4. **不修改冻结的 `idl/consult.thrift`**（如确需加字段，按第 2 节第 2 步同步改规范并 `make generate`）。
 
 ---
 
-## 3. 当前可直接认领的任务清单（CRUD + AI 实测）
-
-核心看病-开方-预存自动扣款-发药-取药-退单-病历归档闭环已跑通。以下工作可直接按模块认领：
+## 4. 当前可直接认领的任务清单（CRUD + AI 实测）
 
 | 归属服务 | 待办任务 | 建议接口 / 入口 | 备注 |
 |---|---|---|---|
@@ -137,7 +198,7 @@ go test -race -count=1 ./service/consult/...
 
 ---
 
-## 4. 自动门禁速查（踩到时 CI 会直接报红）
+## 5. 自动门禁速查（踩到时 CI 会直接报红）
 
 | 门禁 | 检查内容 | 怎么修 |
 |---|---|---|

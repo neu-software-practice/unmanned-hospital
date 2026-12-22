@@ -1,6 +1,9 @@
 # unmanned-hospital · 无人医院 AI 诊疗与智能协同高并发微服务系统
 
-> 正式前端从 [API 接入指南](docs/api/README.md) 和 [OpenAPI 3.1](docs/api/openapi.yaml) 开始。**仓库根目录的 `/frontend` 仅供冒烟测试，不是正式前端。**
+> **新加入的 Go 后端组员看这里**：
+> 1. 先读 **[⚡ 组员上手指南（CRUD + AI 看病流程）](docs/crud-onboarding.md)** 与 **[工程红线 AGENTS.md](AGENTS.md)**；
+> 2. 离线开发无需启动 Docker，直接跑 `make lint && make test`；
+> 3. 正式前端从 [API 接入指南](docs/api/README.md) 和 [OpenAPI 3.1](docs/api/openapi.yaml) 开始，**仓库根目录的 `/frontend` 仅供冒烟测试**。
 
 基于 Go 生态（CloudWeGo Hertz / Kitex + Thrift + MySQL + Redis + Kafka）构建的**双擎智能医疗高并发微服务系统**：
 - **双端独立登录与全景病历预读**：患者端（`/patient`）与医生工作台（`/doctor`）独立账号鉴权；新客首次引导完善过敏/慢病（纯手动保存）；开诊自动拉取过敏史与全部过往就诊记录（自动注入 AI 上下文或供医生穿透浏览）。
@@ -13,16 +16,17 @@
 
 当前已接入统一网关、诊疗、药房、缴费、病历、模拟支付和门诊导诊预约服务，并提供数据库迁移、演示数据和双端冒烟测试页面。
 
-需要 Go 1.27、Node.js 22.12+、Make、OpenSSL、Docker Compose v2.20+ 和 Linux 容器。生成代码已纳入仓库，首次运行无需安装 Kitex CLI。
+需要 Go 1.27、Make、OpenSSL、Docker Compose v2.20+（冒烟页需 Node.js 22.12+；本地跑 `make lint` 需安装 `golangci-lint v2`，如 `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0`）。生成代码已纳入仓库，首次运行无需安装 Kitex CLI。
 
 ```bash
 make lint       # golangci-lint v2 静态检查（含 depguard/gosec/noctx/forbidigo）
-make test       # 全量 Go 离线单测 (-race)、IDL 契约比对与短事务 AST 门禁
-make up         # 编译并启动本地全栈，自动执行建表迁移、Seed 初始化与药房 Redis 预热
+make test       # 全量 Go 离线单测 (-race)、IDL 契约比对与短事务 AST 门禁（无需 Docker）
+make up         # 编译并启动本地全栈（含 Java ai-triage），自动建表、Seed 与药房 Redis 预热
 make smoke      # 全链路集成冒烟（鉴权/传图/医生看图/过敏拦截/自动扣预存/取药/补差价退单/Kafka归档）
 make down       # 停止本项目容器，保留 MySQL 和媒体卷
 ```
 
+- 默认本地演示账号（密码均为 `123456`，由 `make up` 自动写入）：患者 `patient_zhang`（余额 ¥500，青霉素过敏）、`patient_li`（余额 ¥10）；医生 `doc_zhang`（全科/呼吸）、`doc_li` / `doc_zhao`（皮肤科）、`doc_wang`（消化内科）。
 - 冒烟页面联调：在 `frontend/` 执行 `npm ci && GATEWAY=http://127.0.0.1:${GATEWAY_PORT:-8080} npm run dev`，浏览器分别打开 `/patient`（患者端）与 `/doctor`（医生工作台）；也可执行 `npm test` 运行前端单测。
 - 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，按服务通过 `pkg/config` 的 `LoadGateway` / `LoadConsult` / `LoadPharmacy` / `LoadBilling` / `LoadRecord` / `LoadPayMock` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
 - 8080 被占用时，先执行 `export GATEWAY_PORT=18080` 再运行上述命令。修改服务后重新运行 `make up` 即可重建应用容器。
