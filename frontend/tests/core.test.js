@@ -88,6 +88,27 @@ test('同科室分流、多人切换、挂起释放负载、回传与历史穿�
   await assert.rejects(() => p2('/consult/sessions/' + a.session_id))
   await assert.rejects(() => p('/doctor/me'))
 })
+test('401 区分令牌失效（WWW-Authenticate）与资源无权', async () => {
+  const expired = gateway('doctor', 'D', async () =>
+    Response.json(
+      { code: 40101, msg: 'unauthorized' },
+      { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } },
+    ),
+  )
+  await assert.rejects(() => expired('/doctor/sessions'), {
+    code: 40101,
+    status: 401,
+    authFailed: true,
+  })
+  const denied = gateway('doctor', 'D', async () =>
+    Response.json({ code: 40101, msg: 'unauthorized' }, { status: 401 }),
+  )
+  await assert.rejects(() => denied('/doctor/patients/P1/sessions/S1'), {
+    code: 40101,
+    status: 401,
+    authFailed: false,
+  })
+})
 test('直付不动余额，取药后拒绝退单，充值按 request_id 幂等', async () => {
   const p = await client(hospital(), 'patient', 'patient_li')
   const req = { amount_cents: 100, request_id: '1', channel: 'mockpay' }

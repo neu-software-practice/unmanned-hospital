@@ -2,6 +2,7 @@ package errno
 
 import (
 	"errors"
+	"net/http"
 
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/base"
 )
@@ -31,6 +32,32 @@ func (e Errno) Is(target error) bool {
 	return ok && other.Code == e.Code
 }
 
+// HTTPStatus maps a domain Errno code to its explicit HTTP status code.
+func (e Errno) HTTPStatus() int {
+	switch e.Code {
+	case OK.Code:
+		return http.StatusOK
+	case ErrInvalidParam.Code:
+		return http.StatusBadRequest
+	case ErrUnauthorized.Code:
+		return http.StatusUnauthorized
+	case ErrNotFound.Code:
+		return http.StatusNotFound
+	case ErrSessionBusy.Code, ErrInsufficientStock.Code:
+		return http.StatusConflict
+	case ErrRateLimited.Code:
+		return http.StatusTooManyRequests
+	case ErrInternal.Code:
+		return http.StatusInternalServerError
+	case ErrCacheUnavailable.Code:
+		return http.StatusServiceUnavailable
+	case ErrUpstreamTimeout.Code:
+		return http.StatusGatewayTimeout
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
 func from(err error) Errno {
 	if err == nil {
 		return OK
@@ -38,10 +65,17 @@ func from(err error) Errno {
 	if e, ok := errors.AsType[Errno](err); ok {
 		return e
 	}
-	if e, ok := errors.AsType[*Errno](err); ok && e != nil {
-		return *e
-	}
 	return ErrInternal
+}
+
+// IsBusiness reports whether err carries an explicit domain Errno rather than
+// an unwrapped infrastructure or transport error.
+func IsBusiness(err error) bool {
+	if err == nil {
+		return false
+	}
+	_, ok := errors.AsType[Errno](err)
+	return ok
 }
 
 func CodeOf(err error) int32 { return from(err).Code }

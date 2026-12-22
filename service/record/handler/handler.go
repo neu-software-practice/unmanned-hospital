@@ -137,7 +137,10 @@ func (h *Handler) ListDoctors(ctx context.Context, r *record.ListDoctorsReq) (*r
 		}
 		out.Doctors = append(out.Doctors, d)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (h *Handler) UpdateDoctorStatus(ctx context.Context, r *record.UpdateDoctorStatusReq) (*record.UpdateDoctorStatusResp, error) {
@@ -160,5 +163,8 @@ func (h *Handler) UpdateDoctorStatus(ctx context.Context, r *record.UpdateDoctor
 	if err != nil {
 		return nil, err
 	}
-	return &record.UpdateDoctorStatusResp{Base: errno.OkBaseResp(), Doctor: d}, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &record.UpdateDoctorStatusResp{Base: errno.OkBaseResp(), Doctor: d}, nil
 }

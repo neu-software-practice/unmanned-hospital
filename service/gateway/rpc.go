@@ -38,8 +38,8 @@ func invoke[T any, R response](ctx context.Context, timeout time.Duration, retri
 func route[T any, R response](g *Gateway, timeout time.Duration, retries int, fn rpc[T, R]) app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
 		req := new(T)
-		if err := g.bind(c, req); err != nil {
-			reply(c, *err, nil)
+		if err := g.bind(c, req); err.Code != 0 {
+			reply(c, err, nil)
 			return
 		}
 		res, err := invoke(ctx, timeout, retries, fn, req)
@@ -75,18 +75,17 @@ func explicitFields(req any, b []byte) bool {
 	return true
 }
 
-func (g *Gateway) bind(c *app.RequestContext, req any) *errno.Errno {
-	invalid := &errno.ErrInvalidParam
+func (g *Gateway) bind(c *app.RequestContext, req any) errno.Errno {
 	if !c.IsGet() {
 		b := bytes.TrimSpace(c.Request.Body())
 		if len(b) == 0 {
 			switch req.(type) {
 			case *pharmacy.TriggerWarmupReq, *billing.RefundOrderReq:
 			default:
-				return invalid
+				return errno.ErrInvalidParam
 			}
 		} else if b[0] != '{' || json.Unmarshal(b, req) != nil || !explicitFields(req, b) {
-			return invalid
+			return errno.ErrInvalidParam
 		}
 	}
 	role, sub := c.GetString("role"), c.GetString("sub")
@@ -104,11 +103,11 @@ func (g *Gateway) bind(c *app.RequestContext, req any) *errno.Errno {
 	}
 	if q, ok := req.(interface{ GetMediaIds() []string }); ok {
 		if len(q.GetMediaIds()) > 3 {
-			return invalid
+			return errno.ErrInvalidParam
 		}
 		for _, id := range q.GetMediaIds() {
 			if !g.owns(sub, id) {
-				return &errno.ErrUnauthorized
+				return errno.ErrUnauthorized
 			}
 		}
 	}
@@ -119,7 +118,7 @@ func (g *Gateway) bind(c *app.RequestContext, req any) *errno.Errno {
 		// A fresh server-generated trace ID cannot deduplicate an HTTP retry.
 		id := string(c.GetHeader("X-Request-ID"))
 		if !requestID.MatchString(id) {
-			return invalid
+			return errno.ErrInvalidParam
 		}
 		q.SetRequestId(id)
 	}
@@ -143,24 +142,24 @@ func (g *Gateway) bind(c *app.RequestContext, req any) *errno.Errno {
 	case *pharmacy.QueryDrugSpecsReq:
 		q.DrugNames = strings.Split(c.Query("names"), ",")
 		if len(q.DrugNames) > 20 {
-			return invalid
+			return errno.ErrInvalidParam
 		}
 		for i, n := range q.DrugNames {
 			q.DrugNames[i] = strings.TrimSpace(n)
 			if q.DrugNames[i] == "" {
-				return invalid
+				return errno.ErrInvalidParam
 			}
 		}
 	case *pharmacy.UpdateDrugStockReq:
 		q.DrugId, err = strconv.ParseInt(c.Param("drug_id"), 10, 64)
 		if q.DrugId <= 0 {
-			return invalid
+			return errno.ErrInvalidParam
 		}
 	}
 	if err != nil {
-		return invalid
+		return errno.ErrInvalidParam
 	}
-	return nil
+	return errno.OK
 }
 
 func number(v string) (int32, error) {
@@ -212,23 +211,5 @@ func (g *Gateway) respond(c *app.RequestContext, res response, err error) {
 		return
 	}
 	delete(data, "base")
-	var role, id string
-	switch r := res.(type) {
-	case *record.AuthPatientResp:
-		role, id = patient, r.PatientId
-	case *record.AuthDoctorResp:
-		role = doctor
-		if r.Doctor != nil {
-			id = r.Doctor.DoctorId
-		}
-	}
-	if role != "" {
-		token, err := g.sign(role, id)
-		if err != nil {
-			reply(c, errno.ErrInternal, nil)
-			return
-		}
-		data[strings.ToLower(role)+"_token"], _ = json.Marshal(token)
-	}
 	reply(c, e, data)
 }

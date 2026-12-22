@@ -13,19 +13,59 @@ import (
 
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/base"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
-	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
+	"github.com/neu-software-practice/unmanned-hospital/service/pharmacy/cache"
 	"github.com/neu-software-practice/unmanned-hospital/service/pharmacy/dal"
 )
 
 type DrugWriter struct {
 	db     *sqlx.DB
-	syncer contract.DrugCacheSyncer
+	syncer cache.DrugCacheSyncer
 }
 
-func NewDrugWriter(db *sqlx.DB, syncer contract.DrugCacheSyncer) *DrugWriter {
+func NewDrugWriter(db *sqlx.DB, syncer cache.DrugCacheSyncer) *DrugWriter {
 	return &DrugWriter{db: db, syncer: syncer}
+}
+
+// writeTx executes a transactional mutation, records outbox snapshots for any
+// changed drugs before commit, and triggers best-effort Redis sync after commit.
+func (w *DrugWriter) writeTx(ctx context.Context, mutate func(*sqlx.Tx) ([]int64, bool, error)) ([]cache.DrugSnapshot, error) {
+	tx, err := w.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	ids, commit, err := mutate(tx)
+	if err != nil || !commit {
+		return nil, err
+	}
+	rows, err := dal.LoadDrugs(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	snaps := make([]cache.DrugSnapshot, len(rows))
+	for i, r := range rows {
+		snaps[i] = cache.DrugSnapshot{
+			DrugID:         r.DrugID,
+			Name:           r.Name,
+			Spec:           r.Spec,
+			UnitPriceCents: r.UnitPriceCents,
+			Stock:          r.Stock,
+			Status:         r.Status,
+			DataVersion:    r.DataVersion,
+		}
+		if err = w.syncer.RecordOutboxInTx(ctx, tx, snaps[i]); err != nil {
+			return nil, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	for _, d := range snaps {
+		w.syncer.SyncAfterCommit(ctx, d)
+	}
+	return snaps, nil
 }
 
 const (
@@ -34,11 +74,8 @@ const (
 	cancelled = "CANCELLED"
 )
 
-// Returning this from the transaction rolls back a read-only replay.
-var errReplay = errors.New("already completed")
-
 func writeResult(err error) (*base.BaseResp, error) {
-	if err == nil || errors.Is(err, errReplay) {
+	if err == nil {
 		return errno.OkBaseResp(), nil
 	}
 	if errors.Is(err, errno.ErrInvalidParam) || errors.Is(err, errno.ErrNotFound) || errors.Is(err, errno.ErrInsufficientStock) {
@@ -97,11 +134,12 @@ func (w *DrugWriter) DispenseDrugs(ctx context.Context, req *pharmacy.DispenseDr
 func (w *DrugWriter) dispense(ctx context.Context, req *pharmacy.DispenseDrugsReq, items []byte) (string, error) {
 	for range 3 {
 		code := idgen.NewPickupCode()
-		_, err := dal.Write(ctx, w.db, w.syncer, func(tx *sqlx.Tx) ([]int64, error) {
+		_, err := w.writeTx(ctx, func(tx *sqlx.Tx) ([]int64, bool, error) {
 			if err := dal.InsertOrder(ctx, tx, req.OrderNo, req.PrescriptionId, items, code); err != nil {
-				return nil, err
+				return nil, false, err
 			}
-			return changeStock(ctx, tx, req.Items, dal.Deduct)
+			ids, err := changeStock(ctx, tx, req.Items, dal.Deduct)
+			return ids, err == nil, err
 		})
 		if err == nil {
 			return code, nil
@@ -143,28 +181,29 @@ func (w *DrugWriter) CancelDispense(ctx context.Context, req *pharmacy.CancelDis
 	if req == nil || !validID(req.OrderNo) {
 		return &pharmacy.CancelDispenseResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
 	}
-	_, err := dal.Write(ctx, w.db, w.syncer, func(tx *sqlx.Tx) ([]int64, error) {
+	_, err := w.writeTx(ctx, func(tx *sqlx.Tx) ([]int64, bool, error) {
 		order, err := dal.LockOrder(ctx, tx, req.OrderNo)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		switch order.Status {
 		case cancelled:
-			return nil, errReplay
+			return nil, false, nil
 		case pickedUp:
-			return nil, errno.ErrInvalidParam.WithMsg("药品已从发药机取出，不可退单")
+			return nil, false, errno.ErrInvalidParam.WithMsg("药品已从发药机取出，不可退单")
 		case ready:
 		default:
-			return nil, errors.New("invalid dispense status")
+			return nil, false, errors.New("invalid dispense status")
 		}
 		items, err := decodeItems(order.Items)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if err := dal.Transition(ctx, tx, req.OrderNo, cancelled); err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		return changeStock(ctx, tx, items, dal.Restore)
+		ids, err := changeStock(ctx, tx, items, dal.Restore)
+		return ids, err == nil, err
 	})
 	b, err := writeResult(err)
 	if err != nil {
@@ -178,28 +217,28 @@ func (w *DrugWriter) ConfirmPickup(ctx context.Context, req *pharmacy.ConfirmPic
 		return &pharmacy.ConfirmPickupResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
 	}
 	var items []*pharmacy.DispenseItem
-	_, err := dal.Write(ctx, w.db, w.syncer, func(tx *sqlx.Tx) ([]int64, error) {
+	_, err := w.writeTx(ctx, func(tx *sqlx.Tx) ([]int64, bool, error) {
 		order, err := dal.LockOrder(ctx, tx, req.OrderNo)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if order.Code != req.PickupCode {
-			return nil, errno.ErrInvalidParam.WithMsg("取药码错误")
+			return nil, false, errno.ErrInvalidParam.WithMsg("取药码错误")
 		}
 		if order.Status == cancelled {
-			return nil, errno.ErrInvalidParam.WithMsg("该取药码已退单作废")
+			return nil, false, errno.ErrInvalidParam.WithMsg("该取药码已退单作废")
 		}
 		items, err = decodeItems(order.Items)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		switch order.Status {
 		case pickedUp:
-			return nil, errReplay
+			return nil, false, nil
 		case ready:
-			return nil, dal.Transition(ctx, tx, req.OrderNo, pickedUp)
+			return nil, true, dal.Transition(ctx, tx, req.OrderNo, pickedUp)
 		default:
-			return nil, errors.New("invalid dispense status")
+			return nil, false, errors.New("invalid dispense status")
 		}
 	})
 	b, err := writeResult(err)

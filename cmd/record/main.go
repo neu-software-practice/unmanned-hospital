@@ -8,8 +8,6 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/cloudwego/kitex/pkg/transmeta"
-	"github.com/cloudwego/kitex/server"
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/neu-software-practice/unmanned-hospital/internal/bootstrap"
 	"github.com/neu-software-practice/unmanned-hospital/internal/consultevents"
@@ -42,13 +40,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := recordservice.NewServer(h, server.WithListener(ln), server.WithMetaHandler(transmeta.ServerTTHeaderHandler))
-	bootstrap.Probes(cfg.OpsAddr, addr)
-	go func() {
-		<-ctx.Done()
-		_ = srv.Stop()
-	}()
-	if err := srv.Run(); err != nil && ctx.Err() == nil {
+	srv := recordservice.NewServer(h, bootstrap.RPCServerOptions(ln)...)
+	bootstrap.Probes(ctx, cfg.OpsAddr, []string{addr}, db.PingContext)
+	if err := bootstrap.RunRPCServer(ctx, srv); err != nil {
 		log.Fatal(err)
 	}
 	stop()

@@ -6,17 +6,27 @@ import (
 	"net/http"
 	"sync"
 	"time"
-
-	"github.com/neu-software-practice/unmanned-hospital/service/billing/payment"
 )
+
+type payRequest struct {
+	OrderNo string `json:"order_no"`
+	Amount  int64  `json:"amount_cents"`
+	Channel string `json:"channel,omitempty"`
+	Patient string `json:"patient_id,omitempty"`
+}
+
+type payResult struct {
+	Status string `json:"status"`
+	Trade  string `json:"trade_no,omitempty"`
+}
 
 type mode struct {
 	Mode  string `json:"mode"`
 	Delay int64  `json:"delay_ms"`
 }
 type transaction struct {
-	payment.Request
-	payment.Result
+	payRequest
+	payResult
 }
 type mock struct {
 	sync.RWMutex
@@ -50,16 +60,16 @@ func reply(w http.ResponseWriter, v any) {
 }
 
 func (m *mock) refund(w http.ResponseWriter, r *http.Request) {
-	var q payment.Request
+	var q payRequest
 	if json.NewDecoder(r.Body).Decode(&q) != nil || q.OrderNo == "" {
 		http.Error(w, "invalid payment", 400)
 		return
 	}
-	reply(w, m.record(m.refunds, q, "REFUNDED").Result)
+	reply(w, m.record(m.refunds, q, "REFUNDED").payResult)
 }
 
 func (m *mock) charge(w http.ResponseWriter, r *http.Request) {
-	var q payment.Request
+	var q payRequest
 	if json.NewDecoder(r.Body).Decode(&q) != nil || q.OrderNo == "" || q.Amount <= 0 {
 		http.Error(w, "invalid payment", 400)
 		return
@@ -79,7 +89,7 @@ func (m *mock) charge(w http.ResponseWriter, r *http.Request) {
 		case <-time.After(delay):
 		}
 		if v.Mode != "SUCCESS" {
-			reply(w, payment.Result{Status: "FAILED"})
+			reply(w, payResult{Status: "FAILED"})
 			return
 		}
 	}
@@ -88,14 +98,14 @@ func (m *mock) charge(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "payment conflict", 409)
 		return
 	}
-	reply(w, t.Result)
+	reply(w, t.payResult)
 }
 
-func (m *mock) record(records map[string]transaction, q payment.Request, status string) transaction {
+func (m *mock) record(records map[string]transaction, q payRequest, status string) transaction {
 	m.Lock()
 	t, exists := records[q.OrderNo]
 	if !exists {
-		t = transaction{q, payment.Result{Status: status, Trade: "TRADE_" + rand.Text()}}
+		t = transaction{q, payResult{Status: status, Trade: "TRADE_" + rand.Text()}}
 		records[q.OrderNo] = t
 	}
 	m.Unlock()

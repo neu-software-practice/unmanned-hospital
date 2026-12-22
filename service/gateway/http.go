@@ -52,13 +52,7 @@ func engine(addr string) *server.Hertz {
 }
 
 func reply(c *app.RequestContext, e errno.Errno, data any) {
-	status := 200
-	if e.Code != 0 {
-		status = int(e.Code / 100)
-	}
-	if status < 200 || status > 599 {
-		status = 500
-	}
+	status := e.HTTPStatus()
 	if status == 429 {
 		c.Header("Retry-After", "1")
 	}
@@ -175,6 +169,7 @@ func (g *Gateway) guard(access string, limit int) app.HandlerFunc {
 			identity, ok := g.authenticate(string(c.GetHeader("Authorization")), access)
 			if !ok {
 				c.Abort()
+				c.Header("WWW-Authenticate", "Bearer")
 				reply(c, errno.ErrUnauthorized, nil)
 				return
 			}

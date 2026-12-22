@@ -8,22 +8,43 @@ import (
 	"fmt"
 	"log"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/jmoiron/sqlx"
-	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/redis/go-redis/v9"
 )
 
 type Syncer struct {
-	db *sqlx.DB
-	r  redis.UniversalClient
+	db           *sqlx.DB
+	r            redis.UniversalClient
+	wake         chan struct{}
+	repairNeeded atomic.Bool
 }
 
-var _ contract.DrugCacheSyncer = (*Syncer)(nil)
+var _ DrugCacheSyncer = (*Syncer)(nil)
 
-func NewSyncer(db *sqlx.DB, r redis.UniversalClient) *Syncer { return &Syncer{db, r} }
+func NewSyncer(db *sqlx.DB, r redis.UniversalClient) *Syncer {
+	return &Syncer{db: db, r: r, wake: make(chan struct{}, 1)}
+}
+
+// NewMirror returns a read-only Mirror wired to this Syncer's internal warmup signal
+// without exposing the database handle or channel plumbing to callers.
+func (s *Syncer) NewMirror(r redis.UniversalClient) *Mirror {
+	return &Mirror{
+		r: r,
+		notify: func(repair bool) {
+			if repair {
+				s.repairNeeded.Store(true)
+			}
+			select {
+			case s.wake <- struct{}{}:
+			default:
+			}
+		},
+	}
+}
 
 // Compare decimal strings to avoid rounding int64 versions in Lua doubles.
 var cas = redis.NewScript(`
@@ -35,16 +56,16 @@ redis.call('HSET',KEYS[1],'data_version',n,'drug_id',ARGV[2],'name',ARGV[3],
  'spec',ARGV[4],'unit_price_cents',ARGV[5],'stock',ARGV[6],'status',ARGV[7])
 return 1`)
 
-func (s *Syncer) apply(ctx context.Context, d contract.DrugSnapshot) error {
+func (s *Syncer) apply(ctx context.Context, d DrugSnapshot) error {
 	if d.DrugID <= 0 || d.DataVersion < 0 || d.Name == "" {
 		return errno.ErrInvalidParam
 	}
 	return cas.Run(ctx, s.r, []string{prefix + strconv.FormatInt(d.DrugID, 10), index}, d.DataVersion, d.DrugID, d.Name, d.Spec, d.UnitPriceCents, d.Stock, d.Status).Err()
 }
 
-func key(d contract.DrugSnapshot) string { return fmt.Sprintf("%d:%d", d.DrugID, d.DataVersion) }
+func key(d DrugSnapshot) string { return fmt.Sprintf("%d:%d", d.DrugID, d.DataVersion) }
 
-func (s *Syncer) RecordOutboxInTx(ctx context.Context, tx *sqlx.Tx, d contract.DrugSnapshot) error {
+func (s *Syncer) RecordOutboxInTx(ctx context.Context, tx *sqlx.Tx, d DrugSnapshot) error {
 	payload, err := json.Marshal(d)
 	if err != nil {
 		return err
@@ -53,7 +74,7 @@ func (s *Syncer) RecordOutboxInTx(ctx context.Context, tx *sqlx.Tx, d contract.D
 	return err
 }
 
-func (s *Syncer) deliver(ctx context.Context, d contract.DrugSnapshot) error {
+func (s *Syncer) deliver(ctx context.Context, d DrugSnapshot) error {
 	if err := s.apply(ctx, d); err != nil {
 		return err
 	}
@@ -61,7 +82,7 @@ func (s *Syncer) deliver(ctx context.Context, d contract.DrugSnapshot) error {
 	return err
 }
 
-func (s *Syncer) SyncAfterCommit(ctx context.Context, d contract.DrugSnapshot) {
+func (s *Syncer) SyncAfterCommit(ctx context.Context, d DrugSnapshot) {
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	if err := s.deliver(ctx, d); err != nil {
@@ -69,7 +90,7 @@ func (s *Syncer) SyncAfterCommit(ctx context.Context, d contract.DrugSnapshot) {
 	}
 }
 
-func (s *Syncer) Replay(ctx context.Context) error {
+func (s *Syncer) replay(ctx context.Context) error {
 	var events []struct {
 		BizKey  string `db:"biz_key"`
 		Payload []byte
@@ -82,7 +103,7 @@ func (s *Syncer) Replay(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		var d contract.DrugSnapshot
+		var d DrugSnapshot
 		if json.Unmarshal(evt.Payload, &d) != nil || evt.BizKey != key(d) {
 			last = errors.New("invalid drug outbox payload")
 			continue
@@ -122,9 +143,9 @@ func (s *Syncer) Warmup(ctx context.Context) (int32, error) {
 		if err != nil {
 			return 0, err
 		}
-		var batch []contract.DrugSnapshot
+		var batch []DrugSnapshot
 		for rows.Next() {
-			var d contract.DrugSnapshot
+			var d DrugSnapshot
 			if err := rows.Scan(&d.DrugID, &d.Name, &d.Spec, &d.UnitPriceCents, &d.Stock, &d.Status, &d.DataVersion); err != nil {
 				rows.Close()
 				return 0, err
@@ -161,9 +182,9 @@ func (s *Syncer) Warmup(ctx context.Context) (int32, error) {
 	return count, nil
 }
 
-// Run separates outbox replay from potentially long warmups. A buffered wake
-// channel coalesces misses; checking the flag again avoids duplicate scans.
-func (s *Syncer) Run(ctx context.Context, wake <-chan struct{}) {
+// Run separates outbox replay from potentially long warmups. A coalesced wake
+// signal repairs both cold starts (cache_ready != "1") and partial hash loss.
+func (s *Syncer) Run(ctx context.Context) {
 	go func() {
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
@@ -173,7 +194,7 @@ func (s *Syncer) Run(ctx context.Context, wake <-chan struct{}) {
 				return
 			case <-tick.C:
 				attempt, stop := context.WithTimeout(ctx, time.Second)
-				if err := s.Replay(attempt); err != nil {
+				if err := s.replay(attempt); err != nil {
 					log.Printf("drug replay: %v", err)
 				}
 				stop()
@@ -181,10 +202,20 @@ func (s *Syncer) Run(ctx context.Context, wake <-chan struct{}) {
 		}
 	}()
 	for {
-		flag, err := s.r.Get(ctx, ready).Result()
-		if errors.Is(err, redis.Nil) || (err == nil && flag != "1") {
+		needRepair := s.repairNeeded.Swap(false)
+		var err error
+		if needRepair {
 			if _, err = s.Warmup(ctx); err != nil {
-				log.Printf("drug warmup: %v", err)
+				log.Printf("drug warmup repair: %v", err)
+				s.repairNeeded.Store(true)
+			}
+		} else {
+			var flag string
+			flag, err = s.r.Get(ctx, ready).Result()
+			if errors.Is(err, redis.Nil) || (err == nil && flag != "1") {
+				if _, err = s.Warmup(ctx); err != nil {
+					log.Printf("drug warmup: %v", err)
+				}
 			}
 		}
 		if err != nil {
@@ -198,7 +229,7 @@ func (s *Syncer) Run(ctx context.Context, wake <-chan struct{}) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-wake:
+		case <-s.wake:
 		}
 	}
 }

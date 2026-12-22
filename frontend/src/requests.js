@@ -3,7 +3,7 @@ import { isLoginPage, role, logout } from './auth'
 export const busy = ref(false),
   error = ref('')
 export function report(e) {
-  if (!isLoginPage && e.status === 401) return logout()
+  if (!isLoginPage && e.status === 401 && e.authFailed) return logout()
   error.value = e.message
   if (e.code === 50301 && role === 'doctor') alert(e.message)
 }

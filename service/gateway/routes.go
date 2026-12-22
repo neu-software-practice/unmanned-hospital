@@ -20,11 +20,11 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 	const sec = time.Second
 	const read = 500 * time.Millisecond
 	const fast = 200 * time.Millisecond
-	h.POST("/v1/auth/patient/register", auth, route(g, sec, 0, clients.Record.RegisterPatient))
-	h.POST("/v1/auth/patient/login", auth, route(g, sec, 0, clients.Record.AuthPatient))
-	h.POST("/v1/auth/doctor/login", auth, route(g, sec, 0, clients.Record.AuthDoctor))
+	h.POST("/v1/auth/patient/register", auth, g.authPatientRegister)
+	h.POST("/v1/auth/patient/login", auth, g.authPatientLogin)
+	h.POST("/v1/auth/doctor/login", auth, g.authDoctorLogin)
 	h.POST("/v1/media/images", g.guard(patient, mediaBodyLimit), g.upload)
-	h.GET("/v1/media/images/:id", g.guard(patientOrDoctor, mediaBodyLimit), g.image)
+	h.GET("/v1/media/images/:id", g.guard(patientOrDoctor, jsonBodyLimit), g.image)
 	h.GET("/v1/records/profile", patientAPI, route(g, read, 1, clients.Record.GetPatientProfile))
 	h.PUT("/v1/records/profile", patientAPI, route(g, sec, 1, clients.Record.UpsertPatientProfile))
 	h.GET("/v1/doctors", patientAPI, route(g, read, 1, clients.Record.ListDoctors))
@@ -59,6 +59,79 @@ func (g *Gateway) Admin(addr string) *server.Hertz {
 	h.PUT("/admin/drugs/:drug_id/stock", adminAPI, route(g, 2*time.Second, 0, g.clients.Admin.UpdateDrugStock))
 	h.POST("/admin/cache/warmup", adminAPI, route(g, 30*time.Second, 0, g.clients.Admin.TriggerWarmup))
 	return h
+}
+
+type patientAuthData struct {
+	PatientID     string `json:"patient_id"`
+	Username      string `json:"username"`
+	IsInitialized bool   `json:"is_initialized"`
+	PatientToken  string `json:"patient_token"`
+}
+
+type doctorAuthData struct {
+	Doctor      *record.DoctorInfoDTO `json:"doctor"`
+	DoctorToken string                `json:"doctor_token"`
+}
+
+func (g *Gateway) finishPatientAuth(c *app.RequestContext, res *record.AuthPatientResp, err error) {
+	if status := rpcStatus(res, err); status.Code != 0 {
+		reply(c, status, nil)
+		return
+	}
+	token, err := g.sign(patient, res.PatientId)
+	if err != nil {
+		reply(c, errno.ErrInternal, nil)
+		return
+	}
+	reply(c, errno.OK, patientAuthData{
+		PatientID:     res.PatientId,
+		Username:      res.Username,
+		IsInitialized: res.IsInitialized,
+		PatientToken:  token,
+	})
+}
+
+func (g *Gateway) authPatientRegister(ctx context.Context, c *app.RequestContext) {
+	req := new(record.RegisterPatientReq)
+	if err := g.bind(c, req); err.Code != 0 {
+		reply(c, err, nil)
+		return
+	}
+	res, err := invoke(ctx, time.Second, 0, g.clients.Record.RegisterPatient, req)
+	g.finishPatientAuth(c, res, err)
+}
+
+func (g *Gateway) authPatientLogin(ctx context.Context, c *app.RequestContext) {
+	req := new(record.AuthPatientReq)
+	if err := g.bind(c, req); err.Code != 0 {
+		reply(c, err, nil)
+		return
+	}
+	res, err := invoke(ctx, time.Second, 0, g.clients.Record.AuthPatient, req)
+	g.finishPatientAuth(c, res, err)
+}
+
+func (g *Gateway) authDoctorLogin(ctx context.Context, c *app.RequestContext) {
+	req := new(record.AuthDoctorReq)
+	if err := g.bind(c, req); err.Code != 0 {
+		reply(c, err, nil)
+		return
+	}
+	res, err := invoke(ctx, time.Second, 0, g.clients.Record.AuthDoctor, req)
+	if status := rpcStatus(res, err); status.Code != 0 {
+		reply(c, status, nil)
+		return
+	}
+	var id string
+	if res.Doctor != nil {
+		id = res.Doctor.DoctorId
+	}
+	token, err := g.sign(doctor, id)
+	if err != nil {
+		reply(c, errno.ErrInternal, nil)
+		return
+	}
+	reply(c, errno.OK, doctorAuthData{Doctor: res.Doctor, DoctorToken: token})
 }
 
 // The record service exposes ListDoctors but no dedicated profile lookup.

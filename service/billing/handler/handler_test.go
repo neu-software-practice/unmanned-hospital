@@ -19,6 +19,7 @@ import (
 
 type mock struct {
 	charges, refunds              []int64
+	chargeKeys                    []string
 	events                        []contract.ConsultEventEnvelope
 	chargeErr, dispErr, cancelErr error
 	calls, cancels                int
@@ -26,6 +27,7 @@ type mock struct {
 
 func (m *mock) Charge(_ context.Context, r payment.Request) (string, error) {
 	m.charges = append(m.charges, r.Amount)
+	m.chargeKeys = append(m.chargeKeys, r.OrderNo)
 	return "trade", m.chargeErr
 }
 
@@ -257,9 +259,9 @@ func TestWallet(t *testing.T) {
 		t.Fatal(a)
 	}
 	for range 2 {
-		a, _ = h.RechargeAccount(t.Context(), &b.RechargeAccountReq{PatientId: "P", RequestId: "r", AmountCents: 1000})
-		if a.BalanceCents != 1000 || len(m.charges) != 1 {
-			t.Fatal(a)
+		a, _ = h.RechargeAccount(t.Context(), &b.RechargeAccountReq{PatientId: "P", RequestId: "ORD_user1", AmountCents: 1000})
+		if a.BalanceCents != 1000 || len(m.charges) != 1 || m.chargeKeys[0] != "RCH_ORD_user1" {
+			t.Fatal(a, m.chargeKeys)
 		}
 	}
 	for range 2 {

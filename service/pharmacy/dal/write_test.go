@@ -11,18 +11,18 @@ import (
 	"github.com/jmoiron/sqlx"
 
 	p "github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
-	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/service/pharmacy/biz"
+	"github.com/neu-software-practice/unmanned-hospital/service/pharmacy/cache"
 )
 
 type mockSyncer struct {
-	recorded, synced []contract.DrugSnapshot
+	recorded, synced []cache.DrugSnapshot
 	fail             error
 	tx               *sqlx.Tx
 	t                *testing.T
 }
 
-func (m *mockSyncer) RecordOutboxInTx(ctx context.Context, tx *sqlx.Tx, d contract.DrugSnapshot) error {
+func (m *mockSyncer) RecordOutboxInTx(ctx context.Context, tx *sqlx.Tx, d cache.DrugSnapshot) error {
 	m.recorded = append(m.recorded, d)
 	m.tx = tx
 	if _, err := tx.ExecContext(ctx, "INSERT INTO mock_outbox VALUES (?,?)", d.DrugID, d.DataVersion); err != nil {
@@ -31,7 +31,7 @@ func (m *mockSyncer) RecordOutboxInTx(ctx context.Context, tx *sqlx.Tx, d contra
 	return m.fail
 }
 
-func (m *mockSyncer) SyncAfterCommit(ctx context.Context, d contract.DrugSnapshot) {
+func (m *mockSyncer) SyncAfterCommit(ctx context.Context, d cache.DrugSnapshot) {
 	if _, err := m.tx.ExecContext(ctx, "SELECT 1"); !errors.Is(err, sql.ErrTxDone) {
 		m.t.Errorf("sync before commit: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestAdminOutbox(t *testing.T) {
 					t.Fatalf("%v %v", r, err)
 				}
 			case "success":
-				want := contract.DrugSnapshot{DrugID: 7, Name: "n", Spec: "s", UnitPriceCents: 100, Stock: 5, DataVersion: 9}
+				want := cache.DrugSnapshot{DrugID: 7, Name: "n", Spec: "s", UnitPriceCents: 100, Stock: 5, DataVersion: 9}
 				if err != nil || r.Base.Code != 0 || r.DataVersion != 9 || len(s.synced) != 1 || s.synced[0] != want || s.recorded[0] != want {
 					t.Fatalf("%v %v %+v", r, err, s)
 				}

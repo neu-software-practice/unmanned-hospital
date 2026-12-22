@@ -15,20 +15,20 @@ import (
 
 	p "github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
-	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
 	"github.com/neu-software-practice/unmanned-hospital/service/pharmacy/biz"
+	"github.com/neu-software-practice/unmanned-hospital/service/pharmacy/cache"
 )
 
 type countingSyncer struct {
 	recorded, synced atomic.Int64
 }
 
-func (s *countingSyncer) RecordOutboxInTx(context.Context, *sqlx.Tx, contract.DrugSnapshot) error {
+func (s *countingSyncer) RecordOutboxInTx(context.Context, *sqlx.Tx, cache.DrugSnapshot) error {
 	s.recorded.Add(1)
 	return nil
 }
-func (s *countingSyncer) SyncAfterCommit(context.Context, contract.DrugSnapshot) { s.synced.Add(1) }
+func (s *countingSyncer) SyncAfterCommit(context.Context, cache.DrugSnapshot) { s.synced.Add(1) }
 
 func concurrent(n int, f func(int)) {
 	var wg sync.WaitGroup

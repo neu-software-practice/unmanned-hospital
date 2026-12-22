@@ -25,6 +25,8 @@ type Handler struct {
 	Warmer Warmer
 }
 
+var _ pharmacy.PharmacyService = (*Handler)(nil)
+
 func (h *Handler) QueryDrugSpecs(ctx context.Context, req *pharmacy.QueryDrugSpecsReq) (*pharmacy.QueryDrugSpecsResp, error) {
 	if h.Reader == nil {
 		return &pharmacy.QueryDrugSpecsResp{Base: errno.ToBaseResp(errno.ErrInternal)}, nil
@@ -60,7 +62,7 @@ func (h *Handler) TriggerWarmup(ctx context.Context, _ *pharmacy.TriggerWarmupRe
 		return &pharmacy.TriggerWarmupResp{Base: errno.ToBaseResp(errno.ErrCacheUnavailable)}, nil
 	}
 	n, err := h.Warmer.Warmup(ctx)
-	if err != nil && errno.CodeOf(err) == errno.ErrInternal.Code {
+	if err != nil && !errno.IsBusiness(err) {
 		err = errno.ErrCacheUnavailable
 	}
 	return &pharmacy.TriggerWarmupResp{Base: errno.ToBaseResp(err), LoadedCount: n}, nil

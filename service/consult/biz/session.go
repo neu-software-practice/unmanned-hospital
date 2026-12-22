@@ -64,7 +64,7 @@ func metadata(ctx context.Context, key string) string {
 
 func decode(snap *contract.SessionSnapshot) (*turn, error) {
 	if snap == nil {
-		return nil, contract.ErrSessionNotFound
+		return nil, errno.ErrNotFound
 	}
 	t := &turn{SessionSnapshot: *snap, original: *snap}
 	if err := json.Unmarshal(t.Transcript, &t.history); err != nil {
@@ -178,6 +178,8 @@ func (s *Service) write(ctx context.Context, id string, req any) (*c.ConsultStep
 	if blank(id) {
 		return nil, errno.ErrInvalidParam
 	}
+	ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
+	defer cancel()
 	unlock, err := s.Locks.TryLock(ctx, id)
 	if err != nil {
 		return nil, err
@@ -187,7 +189,7 @@ func (s *Service) write(ctx context.Context, id string, req any) (*c.ConsultStep
 	}
 	defer unlock()
 	t, err := s.load(ctx, id)
-	if errors.Is(err, contract.ErrSessionNotFound) {
+	if errors.Is(err, errno.ErrNotFound) {
 		switch q := req.(type) {
 		case *c.StartSessionReq:
 			t, err = s.start(ctx, id, q)
@@ -275,7 +277,8 @@ func (s *Service) write(ctx context.Context, id string, req any) (*c.ConsultStep
 	}
 	if errors.Is(err, errno.ErrCacheUnavailable) {
 		t.respond(fsm.Busy, "BUSY", err.Error())
-		return t.Last, err
+		t.Last.Base = errno.ToBaseResp(err)
+		return t.Last, nil
 	}
 	if err != nil {
 		return nil, err

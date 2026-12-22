@@ -278,11 +278,11 @@ function open(r) {
   })
 }
 const ledgerNames = {
-  RECHARGE: 'recharge',
+  RECHARGE: '充值',
   ORDER_PAY: '订单支付',
   ORDER_PAY_ROLLBACK: '支付撤销',
   ORDER_REFUND: '订单退款',
-  BALANCE_WITHDRAW: 'withdraw',
+  BALANCE_WITHDRAW: '退余额',
 }
 </script>
 <template>

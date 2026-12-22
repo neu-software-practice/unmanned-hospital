@@ -19,12 +19,6 @@ const humanTTL = 2 * time.Hour
 
 type Store struct{ r redis.UniversalClient }
 
-var (
-	_ contract.SessionStore     = (*Store)(nil)
-	_ contract.SessionLocker    = (*Store)(nil)
-	_ contract.DoctorQueueStore = (*Store)(nil)
-)
-
 func New(r redis.UniversalClient) *Store { return &Store{r} }
 func session(id string) string           { return "hospital:session:" + id }
 func queue(id string) string             { return "hospital:doctor:active:" + id }
@@ -32,7 +26,7 @@ func queue(id string) string             { return "hospital:doctor:active:" + id
 func (s *Store) Load(ctx context.Context, id string) (*contract.SessionSnapshot, error) {
 	b, err := s.r.Get(ctx, session(id)).Bytes()
 	if errors.Is(err, redis.Nil) {
-		return nil, contract.ErrSessionNotFound
+		return nil, errno.ErrNotFound
 	}
 	if err != nil {
 		return nil, err

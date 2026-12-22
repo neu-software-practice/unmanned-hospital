@@ -10,43 +10,31 @@ import (
 	"github.com/go-sql-driver/mysql"
 	"github.com/jmoiron/sqlx"
 
-	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
-// Write records snapshots for every changed drug before committing. The callback
-// returns the affected IDs in lock order, or nil for a state-only transition.
-func Write(ctx context.Context, db *sqlx.DB, syncer contract.DrugCacheSyncer, mutate func(*sqlx.Tx) ([]int64, error)) ([]contract.DrugSnapshot, error) {
-	tx, err := db.BeginTxx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	ids, err := mutate(tx)
-	if err != nil {
-		return nil, err
-	}
-	snaps := make([]contract.DrugSnapshot, len(ids))
+// DrugRow holds the columns read from the drugs table after a stock mutation.
+type DrugRow struct {
+	DrugID         int64
+	Name           string
+	Spec           string
+	UnitPriceCents int64
+	Stock          int32
+	Status         int32
+	DataVersion    int64
+}
+
+func LoadDrugs(ctx context.Context, tx *sqlx.Tx, ids []int64) ([]DrugRow, error) {
+	rows := make([]DrugRow, len(ids))
 	for i, id := range ids {
-		d := &snaps[i]
-		err = tx.QueryRowContext(ctx, `SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=?`, id).
+		d := &rows[i]
+		err := tx.QueryRowContext(ctx, `SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=?`, id).
 			Scan(&d.DrugID, &d.Name, &d.Spec, &d.UnitPriceCents, &d.Stock, &d.Status, &d.DataVersion)
 		if err != nil {
 			return nil, err
 		}
 	}
-	for _, d := range snaps {
-		if err = syncer.RecordOutboxInTx(ctx, tx, d); err != nil {
-			return nil, err
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		return nil, err
-	}
-	for _, d := range snaps {
-		syncer.SyncAfterCommit(ctx, d)
-	}
-	return snaps, nil
+	return rows, nil
 }
 
 func affected(result sql.Result, err error) (int64, error) {

@@ -4,9 +4,9 @@ import (
 	"context"
 	"log"
 	"net"
+	"os/signal"
+	"syscall"
 
-	"github.com/cloudwego/kitex/pkg/transmeta"
-	"github.com/cloudwego/kitex/server"
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/jmoiron/sqlx"
 	"github.com/neu-software-practice/unmanned-hospital/internal/bootstrap"
@@ -20,6 +20,8 @@ import (
 
 func main() {
 	cfg := config.Load("pharmacy")
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 	addr := cfg.RPCAddr
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -34,16 +36,19 @@ func main() {
 	defer read.Close()
 	write := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, MaxRetries: -1, ContextTimeoutEnabled: true})
 	defer write.Close()
-	wake := make(chan struct{}, 1)
 	syncer := cache.NewSyncer(db, write)
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	go syncer.Run(ctx, wake)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		syncer.Run(ctx)
+	}()
 	writer := biz.NewDrugWriter(db, syncer)
-	h := &handler.Handler{Reader: biz.DrugReader{Cache: cache.NewMirror(read, wake)}, Writer: writer, Warmer: syncer}
-	srv := pharmacyservice.NewServer(h, server.WithListener(ln), server.WithMetaHandler(transmeta.ServerTTHeaderHandler), server.WithEnableContextTimeout(true))
-	bootstrap.Probes(cfg.OpsAddr, addr)
-	if err := srv.Run(); err != nil {
+	h := &handler.Handler{Reader: biz.DrugReader{Cache: syncer.NewMirror(read)}, Writer: writer, Warmer: syncer}
+	srv := pharmacyservice.NewServer(h, bootstrap.RPCServerOptions(ln)...)
+	bootstrap.Probes(ctx, cfg.OpsAddr, []string{addr}, db.PingContext, func(c context.Context) error { return write.Ping(c).Err() })
+	if err := bootstrap.RunRPCServer(ctx, srv); err != nil {
 		log.Fatal(err)
 	}
+	stop()
+	<-done
 }

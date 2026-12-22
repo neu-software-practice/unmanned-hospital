@@ -12,8 +12,6 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
 )
 
-var _ contract.ConsultEventHandler = (*Handler)(nil)
-
 func (h *Handler) HandleConsultEvent(ctx context.Context, e contract.ConsultEventEnvelope) error {
 	if !valid(e.EventID, 64) || !valid(e.PatientID, 64) || !valid(e.SessionID, 64) || e.OccurredAtMs <= 0 {
 		return errors.New("invalid consult envelope")

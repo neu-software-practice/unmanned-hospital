@@ -2,12 +2,10 @@ package handler
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/base"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
-	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/biz"
 )
@@ -26,12 +24,7 @@ func dispatch[Q, T any, P interface {
 	if err == nil {
 		return r, nil
 	}
-	if errors.Is(err, contract.ErrSessionNotFound) {
-		err = errno.ErrNotFound
-	}
-	var business errno.Errno
-	var ptr *errno.Errno
-	if !errors.As(err, &business) && !errors.As(err, &ptr) {
+	if !errno.IsBusiness(err) {
 		return nil, err
 	}
 	if r == nil {

@@ -117,8 +117,10 @@ func TestDoctorStatus(t *testing.T) {
 
 func TestMissingProfileOnWrite(t *testing.T) {
 	h, m := mockDB(t)
+	m.ExpectBegin()
 	m.ExpectExec("UPDATE patient_profiles").WillReturnResult(sqlmock.NewResult(0, 0))
 	m.ExpectQuery("FROM patient_profiles WHERE patient_id=").WithArgs("missing").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	m.ExpectRollback()
 	r, err := h.UpsertPatientProfile(t.Context(), &record.UpsertPatientProfileReq{PatientId: "missing"})
 	if err != nil || r.Base.Code != 40401 {
 		t.Fatal(r, err)
@@ -134,11 +136,13 @@ func TestProfileAndHistory(t *testing.T) {
 	if err != nil || p.Base.Code != 0 || p.Profile.IsInitialized {
 		t.Fatal(p, err)
 	}
+	m.ExpectBegin()
 	m.ExpectExec("UPDATE patient_profiles SET .*is_profile_initialized=1").WithArgs(28, "UNKNOWN", `["青霉素"]`, "[]", anyArg, "P").WillReturnResult(okResult)
 	expectProfile := func() {
 		m.ExpectQuery(profile).WithArgs("P").WillReturnRows(row("init age gender allergies chronic time", 1, 28, "UNKNOWN", `["青霉素"]`, "[]", 123))
 	}
 	expectProfile()
+	m.ExpectCommit()
 	saved, err := h.UpsertPatientProfile(ctx, &record.UpsertPatientProfileReq{PatientId: "P", Age: 28, Allergies: []string{"青霉素"}})
 	if err != nil || !saved.Profile.IsInitialized {
 		t.Fatal(saved, err)
@@ -179,5 +183,9 @@ func TestSessionReads(t *testing.T) {
 	snap, err := h.GetSessionSnapshot(ctx, &record.GetSessionSnapshotReq{PatientId: "P", SessionId: "S"})
 	if err != nil || snap.SnapshotJson != "{}" {
 		t.Fatal(snap, err)
+	}
+	m.ExpectQuery("FROM patient_profiles WHERE patient_id=").WithArgs("P").WillReturnError(errors.New("db down"))
+	if p, err := h.GetPatientProfile(ctx, &record.GetPatientProfileReq{PatientId: "P"}); err == nil || p != nil {
+		t.Fatalf("expected (nil, err) on db error, got (%v, %v)", p, err)
 	}
 }

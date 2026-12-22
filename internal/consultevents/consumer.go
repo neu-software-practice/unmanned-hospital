@@ -10,7 +10,12 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-func Consume(ctx context.Context, brokers []string, group string, h contract.ConsultEventHandler) error {
+// EventHandler processes a single consultation domain event from Kafka.
+type EventHandler interface {
+	HandleConsultEvent(ctx context.Context, evt contract.ConsultEventEnvelope) error
+}
+
+func Consume(ctx context.Context, brokers []string, group string, h EventHandler) error {
 	cl, err := kgo.NewClient(
 		kgo.SeedBrokers(brokers...),
 		kgo.ConsumerGroup(group),
@@ -33,9 +38,9 @@ func Consume(ctx context.Context, brokers []string, group string, h contract.Con
 		// A fetch can contain both errors and valid records from other partitions.
 		errs := fetches.Errors()
 		for _, fe := range errs {
-			log.Printf("record kafka fetch error topic=%s partition=%d: %v", fe.Topic, fe.Partition, fe.Err)
+			log.Printf("consultevents kafka fetch error group=%s topic=%s partition=%d: %v", group, fe.Topic, fe.Partition, fe.Err)
 		}
-		committed, retry := archiveBatch(ctx, h, fetches.Records())
+		committed, retry := processBatch(ctx, h, fetches.Records())
 		if len(retry) > 0 {
 			cl.SetOffsets(map[string]map[int32]kgo.EpochOffset{contract.ConsultTopic: retry})
 		}
@@ -43,7 +48,7 @@ func Consume(ctx context.Context, brokers []string, group string, h contract.Con
 		if len(committed) > 0 {
 			commitErr = cl.CommitRecords(ctx, committed...)
 			if commitErr != nil {
-				log.Printf("record kafka commit error: %v", commitErr)
+				log.Printf("consultevents kafka commit error group=%s: %v", group, commitErr)
 			}
 		}
 		cl.AllowRebalance()
@@ -58,10 +63,10 @@ func Consume(ctx context.Context, brokers []string, group string, h contract.Con
 	return nil
 }
 
-// PollRecords advances local positions before archival. Rewind each failed
+// PollRecords advances local positions before handling. Rewind each failed
 // partition to its first unprocessed record and commit only successful prefixes.
 // The consumer subscribes to a single topic. Duplicate delivery is safe by event_id.
-func archiveBatch(ctx context.Context, h contract.ConsultEventHandler, records []*kgo.Record) ([]*kgo.Record, map[int32]kgo.EpochOffset) {
+func processBatch(ctx context.Context, h EventHandler, records []*kgo.Record) ([]*kgo.Record, map[int32]kgo.EpochOffset) {
 	var committed []*kgo.Record
 	retry := make(map[int32]kgo.EpochOffset)
 	for _, rec := range records {
@@ -76,7 +81,7 @@ func archiveBatch(ctx context.Context, h contract.ConsultEventHandler, records [
 			cancel()
 		}
 		if err != nil {
-			log.Printf("record archive failed partition=%d offset=%d event=%s: %v", rec.Partition, rec.Offset, evt.EventID, err)
+			log.Printf("consultevents handle failed partition=%d offset=%d event=%s: %v", rec.Partition, rec.Offset, evt.EventID, err)
 			retry[rec.Partition] = kgo.EpochOffset{Epoch: rec.LeaderEpoch, Offset: rec.Offset}
 			continue
 		}

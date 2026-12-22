@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/cloudwego/kitex/client/callopt"
+	"github.com/cloudwego/kitex/pkg/kerrors"
+	"github.com/neu-software-practice/unmanned-hospital/internal/mediastore"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/base"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
 	c "github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
@@ -17,6 +19,22 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/engine"
 )
+
+type SessionStore interface {
+	Load(ctx context.Context, sessionID string) (*contract.SessionSnapshot, error)
+	Save(ctx context.Context, snap *contract.SessionSnapshot) error
+}
+
+type SessionLocker interface {
+	TryLock(ctx context.Context, sessionID string) (unlock func(), err error)
+}
+
+type DoctorQueueStore interface {
+	AddActiveSession(ctx context.Context, doctorID, sessionID string, updatedAtMs int64) error
+	RemoveActiveSession(ctx context.Context, doctorID, sessionID string) error
+	ListActiveSessionIDs(ctx context.Context, doctorID string) ([]string, error)
+	CountActiveByDoctors(ctx context.Context, doctorIDs []string) (map[string]int32, error)
+}
 
 type Record interface {
 	ListDoctors(context.Context, *record.ListDoctorsReq, ...callopt.Option) (*record.ListDoctorsResp, error)
@@ -33,15 +51,11 @@ type Pharmacy interface {
 	QueryDrugSpecs(context.Context, *pharmacy.QueryDrugSpecsReq, ...callopt.Option) (*pharmacy.QueryDrugSpecsResp, error)
 }
 
-type Infrastructure struct {
-	Sessions contract.SessionStore
-	Locks    contract.SessionLocker
-	Queue    contract.DoctorQueueStore
-	Events   contract.EventPublisher
-}
-
 type Service struct {
-	Infrastructure
+	Sessions SessionStore
+	Locks    SessionLocker
+	Queue    DoctorQueueStore
+	Events   contract.EventPublisher
 	Record   Record
 	Billing  Billing
 	Pharmacy Pharmacy
@@ -75,9 +89,12 @@ func read[R any, T interface {
 			}
 			return r, check(r.GetBase())
 		}
-		if ctx.Err() != nil || errno.CodeOf(err) != errno.ErrInternal.Code {
+		if ctx.Err() != nil || errno.IsBusiness(err) {
 			break
 		}
+	}
+	if err != nil && (kerrors.IsTimeoutError(err) || errors.Is(err, context.DeadlineExceeded)) {
+		return r, errno.ErrUpstreamTimeout
 	}
 	return r, err
 }
@@ -88,7 +105,7 @@ func validMedia(ids []string) bool {
 		return false
 	}
 	for _, id := range ids {
-		if !strings.HasPrefix(id, "IMG_") || len(id) <= 4 || strings.ContainsAny(id, "/\\. \n\r\t") {
+		if !mediastore.ValidID(id) {
 			return false
 		}
 	}

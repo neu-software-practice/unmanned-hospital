@@ -2,13 +2,44 @@ package biz
 
 import (
 	"context"
-	"encoding/json"
 
 	c "github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/fsm"
 )
+
+func prescriptionPayload(rx *c.PrescriptionDTO) contract.PrescriptionPayload {
+	items := make([]contract.PrescriptionItemPayload, 0, len(rx.Items))
+	for _, it := range rx.Items {
+		if it == nil {
+			continue
+		}
+		items = append(items, contract.PrescriptionItemPayload{
+			DrugID:         it.DrugId,
+			DrugName:       it.DrugName,
+			Spec:           it.Spec,
+			Boxes:          it.Boxes,
+			UnitPriceCents: it.UnitPriceCents,
+			Dosage:         it.Dosage,
+			Frequency:      it.Frequency,
+			Duration:       it.Duration,
+		})
+	}
+	return contract.PrescriptionPayload{
+		PrescriptionID:      rx.PrescriptionId,
+		Diagnosis:           rx.Diagnosis,
+		Basis:               rx.Basis,
+		Items:               items,
+		Advice:              rx.Advice,
+		PayOrderNo:          rx.PayOrderNo,
+		TotalAmountCents:    rx.TotalAmountCents,
+		PayStatus:           rx.PayStatus,
+		BalancePaidCents:    rx.BalancePaidCents,
+		CurrentBalanceCents: rx.CurrentBalanceCents,
+		PickupCode:          rx.PickupCode,
+	}
+}
 
 func examUpload(items []*c.ExamItemResult_, mediaIDs []string) *contract.ExamUploadedPayload {
 	upload := &contract.ExamUploadedPayload{MediaIDs: mediaIDs}
@@ -69,11 +100,7 @@ func (s *Service) commit(ctx context.Context, t *turn) error {
 	}
 	closePayload := contract.SessionClosedPayload{FinalState: t.FSMState, Diagnosis: t.diagnosis, Advice: t.advice}
 	if rx := step.Prescription; rx != nil {
-		var p contract.PrescriptionPayload
-		if err := json.Unmarshal(encode(rx), &p); err != nil {
-			return err
-		}
-		add(contract.EventPrescriptionIssued, contract.PrescriptionIssuedPayload{Prescription: p})
+		add(contract.EventPrescriptionIssued, contract.PrescriptionIssuedPayload{Prescription: prescriptionPayload(rx)})
 		closePayload.OrderNo, closePayload.PrescriptionID, closePayload.PickupCode = rx.PayOrderNo, rx.PrescriptionId, rx.PickupCode
 	}
 	if fsm.Closed(t.FSMState) {

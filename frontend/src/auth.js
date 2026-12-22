@@ -1,5 +1,5 @@
 import { gateway } from './gateway'
-export const role = location.pathname.startsWith('/doctor') ? 'doctor' : 'patient'
+export const role = /^\/doctor(\/|$)/.test(location.pathname) ? 'doctor' : 'patient'
 const tokenKey = role + '_token'
 const token = localStorage.getItem(tokenKey)
 export const isLoginPage = location.pathname === '/' + role + '/login'
@@ -10,7 +10,7 @@ const nameKey = role + '_name'
 export const displayName = localStorage.getItem(nameKey)
 export async function authenticate(action, username, password) {
   const data = await api('/auth/' + role + '/' + action, { username, password })
-  const jwt = data[tokenKey] || data.token
+  const jwt = data[tokenKey]
   if (!jwt) throw Error('未收到登录令牌')
   localStorage.setItem(nameKey, username)
   localStorage.setItem(tokenKey, jwt)

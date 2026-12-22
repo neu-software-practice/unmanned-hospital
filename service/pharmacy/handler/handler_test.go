@@ -6,18 +6,18 @@ import (
 	"testing"
 
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
-	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/service/pharmacy/biz"
+	"github.com/neu-software-practice/unmanned-hospital/service/pharmacy/cache"
 )
 
 type mockCache struct{ offline bool }
 
-func (m mockCache) Query(context.Context, []string) ([]contract.DrugSnapshot, error) {
+func (m mockCache) Query(context.Context, []string) ([]cache.DrugSnapshot, error) {
 	if m.offline {
 		return nil, errors.New("offline")
 	}
-	return []contract.DrugSnapshot{{DrugID: 1, Name: "drug", Status: 0, Stock: 0}}, nil
+	return []cache.DrugSnapshot{{DrugID: 1, Name: "drug", Status: 0, Stock: 0}}, nil
 }
 
 type mockWriter struct{ Writer }

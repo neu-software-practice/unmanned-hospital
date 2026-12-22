@@ -58,7 +58,7 @@ function submit(action, body) {
       ><button :disabled="busy" @click="run(sync)">刷新订单</button>
     </div>
     <template v-if="order">
-      <div class="wrap" v-if="order.status === 'UNPAID'">
+      <div class="wrap" v-if="['UNPAID', 'FAILED'].includes(order.status)">
         <button class="primary" :disabled="busy" @click="pay(true)">
           余额抵扣 + 补差价 {{ money(Math.max(0, rx.total_amount_cents - balance)) }}
         </button>

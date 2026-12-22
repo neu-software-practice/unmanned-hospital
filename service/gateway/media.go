@@ -6,27 +6,15 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
-	"net/http"
-	"os"
-	"path/filepath"
-	"regexp"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/neu-software-practice/unmanned-hospital/internal/mediastore"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
 )
 
-var mediaID = regexp.MustCompile(`^IMG_[A-Za-z0-9]+$`)
-
 func (g *Gateway) ownerOf(id string) (string, bool) {
-	if !mediaID.MatchString(id) {
-		return "", false
-	}
-	owner, err := os.ReadFile(filepath.Join(g.dir, id, "owner"))
-	if err != nil || len(owner) == 0 {
-		return "", false
-	}
-	return string(owner), true
+	return mediastore.Owner(g.dir, id)
 }
 
 func (g *Gateway) owns(sub, id string) bool {
@@ -47,18 +35,17 @@ func readUpload(c *app.RequestContext) []byte {
 	if err != nil || part.FileName() == "" {
 		return nil
 	}
-	b, err := io.ReadAll(io.LimitReader(part, (5<<20)+1))
-	if err != nil || len(b) > 5<<20 {
+	b, err := io.ReadAll(io.LimitReader(part, mediastore.MaxSize+1))
+	if err != nil || len(b) > mediastore.MaxSize {
 		return nil
 	}
 	if _, err := reader.NextPart(); err != io.EOF {
 		return nil
 	}
-	switch http.DetectContentType(b) {
-	case "image/jpeg", "image/png", "image/webp":
-		return b
+	if _, ok := mediastore.DetectAllowedMIME(b); !ok {
+		return nil
 	}
-	return nil
+	return b
 }
 
 func (g *Gateway) upload(_ context.Context, c *app.RequestContext) {
@@ -68,17 +55,7 @@ func (g *Gateway) upload(_ context.Context, c *app.RequestContext) {
 		return
 	}
 	id := idgen.NewMediaID()
-	dir := filepath.Join(g.dir, id)
-	if err := os.MkdirAll(g.dir, 0750); err != nil {
-		reply(c, errno.ErrInternal, nil)
-		return
-	}
-	if err := os.Mkdir(dir, 0750); err != nil {
-		reply(c, errno.ErrInternal, nil)
-		return
-	}
-	if os.WriteFile(filepath.Join(dir, "image"), b, 0640) != nil || os.WriteFile(filepath.Join(dir, "owner"), []byte(c.GetString("sub")), 0600) != nil {
-		os.RemoveAll(dir)
+	if err := mediastore.Save(g.dir, id, c.GetString("sub"), b); err != nil {
 		reply(c, errno.ErrInternal, nil)
 		return
 	}
@@ -109,12 +86,12 @@ func (g *Gateway) image(ctx context.Context, c *app.RequestContext) {
 		reply(c, errno.ErrUnauthorized, nil)
 		return
 	}
-	b, err := os.ReadFile(filepath.Join(g.dir, id, "image"))
+	mimeType, b, err := mediastore.LoadImage(ctx, g.dir, id)
 	if err != nil {
 		reply(c, errno.ErrNotFound, nil)
 		return
 	}
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("X-Content-Type-Options", "nosniff")
-	c.Data(200, http.DetectContentType(b), b)
+	c.Data(200, mimeType, b)
 }

@@ -206,14 +206,15 @@ func lookupLedger(ctx context.Context, db interface {
 }
 
 func (h *Handler) RechargeAccount(ctx context.Context, r *billing.RechargeAccountReq) (*billing.AccountResp, error) {
-	if r == nil || !valid(r.PatientId) || !valid(r.RequestId) || r.AmountCents <= 0 || !channelOK(r.Channel) || strings.HasPrefix(r.RequestId, "ORD_") {
+	if r == nil || !valid(r.PatientId) || !valid(r.RequestId) || r.AmountCents <= 0 || !channelOK(r.Channel) {
 		return accountError(errno.ErrInvalidParam)
 	}
 	entry, err := lookupLedger(ctx, h.db, r.PatientId, r.RequestId, "RECHARGE", r.AmountCents)
 	if err != nil || entry != nil {
 		return h.accountResult(ctx, r.PatientId, err)
 	}
-	trade, err := h.payments.Charge(ctx, payment.Request{OrderNo: r.RequestId, Patient: r.PatientId, Amount: r.AmountCents, Channel: r.Channel})
+	// Namespace recharge charge keys so they never collide with ORD_ order payments in the payment channel.
+	trade, err := h.payments.Charge(ctx, payment.Request{OrderNo: "RCH_" + r.RequestId, Patient: r.PatientId, Amount: r.AmountCents, Channel: r.Channel})
 	if err != nil {
 		return accountError(err)
 	}

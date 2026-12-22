@@ -6,7 +6,6 @@ import (
 	"sort"
 
 	c "github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
-	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/fsm"
 )
@@ -61,7 +60,7 @@ func (s *Service) ListDoctorSessions(ctx context.Context, q *c.ListDoctorSession
 	out := &c.ListDoctorSessionsResp{Base: errno.OkBaseResp(), Sessions: []*c.DoctorSessionBrief{}}
 	for _, id := range ids {
 		t, err := s.load(ctx, id)
-		if errors.Is(err, contract.ErrSessionNotFound) {
+		if errors.Is(err, errno.ErrNotFound) {
 			continue
 		}
 		if err != nil {

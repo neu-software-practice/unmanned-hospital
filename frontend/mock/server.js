@@ -4,8 +4,8 @@ import { active, queue } from '../src/consultation.js'
 import { splitList } from '../src/formats.js'
 const id = (prefix) => prefix + '_' + randomUUID().slice(0, 12)
 const now = () => Date.now()
-function check(ok, msg = '参数有误', code = 40001) {
-  if (!ok) throw Object.assign(Error(msg), { code })
+function check(ok, msg = '参数有误', code = 40001, extra) {
+  if (!ok) throw Object.assign(Error(msg), { code }, extra)
 }
 const doctors = [
   [
@@ -264,7 +264,7 @@ export function hospital() {
           }
     }
     const session = tokens.get(authorization)
-    check(session, '登录已失效', 40101)
+    check(session, '登录已失效', 40101, { authFailed: true })
     const { user: u, role } = session
     if (key.startsWith('GET /media/images/')) {
       const img = images.get(pathname.split('/').at(-1))
@@ -277,7 +277,9 @@ export function hospital() {
       )
       return img.file
     }
-    check((role === 'doctor') === pathname.startsWith('/v1/doctor/'), '身份不符', 40101)
+    check((role === 'doctor') === pathname.startsWith('/v1/doctor/'), '身份不符', 40101, {
+      authFailed: true,
+    })
     if (key === 'POST /media/images') {
       const file = body.get('file')
       check(file?.type.startsWith('image/') && file.size <= 5 * 1024 * 1024)
@@ -513,6 +515,7 @@ export function middleware() {
       } else res.end(JSON.stringify({ code: 0, msg: 'ok', data }))
     } catch (e) {
       res.statusCode = e.code === 40101 ? 401 : 400
+      if (e.authFailed) res.setHeader('WWW-Authenticate', 'Bearer')
       res.end(JSON.stringify({ code: Number(e.code) || 50001, msg: e.message }))
     }
   }

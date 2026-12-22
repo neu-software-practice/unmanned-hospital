@@ -136,20 +136,25 @@ func TestRolesRoutesAndBulkhead(t *testing.T) {
 		h                   *server.Hertz
 		method, path, token string
 		want                int
+		wantChallenge       bool
 	}{
-		{h, "GET", "/v1/doctor/sessions", p, 401},
-		{h, "GET", "/v1/doctor/sessions", d, 200},
-		{h, "GET", "/v1/doctor/patients/P1/sessions/S1", d, 401},
-		{h, "GET", "/v1/billing/account", d, 401},
-		{h, "GET", "/v1/billing/account", p + "bad", 401},
-		{a, "POST", "/admin/cache/warmup", p, 401},
-		{a, "POST", "/admin/cache/warmup", "ops", 200},
-		{h, "POST", "/admin/cache/warmup", "ops", 404},
-		{a, "GET", "/v1/billing/account", p, 404},
+		{h, "GET", "/v1/doctor/sessions", p, 401, true},
+		{h, "GET", "/v1/doctor/sessions", d, 200, false},
+		{h, "GET", "/v1/doctor/patients/P1/sessions/S1", d, 401, false},
+		{h, "GET", "/v1/billing/account", d, 401, true},
+		{h, "GET", "/v1/billing/account", p + "bad", 401, true},
+		{a, "POST", "/admin/cache/warmup", p, 401, true},
+		{a, "POST", "/admin/cache/warmup", "ops", 200, false},
+		{h, "POST", "/admin/cache/warmup", "ops", 404, false},
+		{a, "GET", "/v1/billing/account", p, 404, false},
 	} {
 		r := send(tc.h, tc.method, tc.path, tc.token, "")
 		if r.Code != tc.want {
 			t.Errorf("%s %d %s", tc.path, r.Code, r.Body)
+		}
+		gotChallenge := string(r.Header().Peek("WWW-Authenticate")) == "Bearer"
+		if gotChallenge != tc.wantChallenge {
+			t.Errorf("%s WWW-Authenticate=%q wantChallenge=%v", tc.path, r.Header().Peek("WWW-Authenticate"), tc.wantChallenge)
 		}
 	}
 	const path = "/v1/consult/sessions/S1/chat"

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -17,11 +19,16 @@ type Request struct {
 	Channel string `json:"channel,omitempty"`
 	Patient string `json:"patient_id,omitempty"`
 }
-type Result struct {
+
+type result struct {
 	Status string `json:"status"`
 	Trade  string `json:"trade_no,omitempty"`
 }
-type Client struct{ BaseURL string }
+
+type Client struct {
+	BaseURL    string
+	HTTPClient *http.Client
+}
 
 func (c Client) Charge(ctx context.Context, r Request) (string, error) {
 	trade, err := c.call(ctx, "charge", r, "SUCCESS")
@@ -36,6 +43,16 @@ func (c Client) Refund(ctx context.Context, r Request) error {
 	return err
 }
 
+func isTimeout(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
+		return true
+	}
+	return false
+}
+
 func (c Client) call(ctx context.Context, path string, r Request, want string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -48,20 +65,27 @@ func (c Client) call(ctx context.Context, path string, r Request, want string) (
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	hc := c.HTTPClient
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	resp, err := hc.Do(req)
 	if err != nil {
-		return "", errno.ErrUpstreamTimeout
+		if isTimeout(err) {
+			return "", errno.ErrUpstreamTimeout
+		}
+		return "", errno.ErrInternal
 	}
 	defer resp.Body.Close()
-	var result Result
-	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&result) != nil {
+	var res result
+	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&res) != nil {
 		return "", errno.ErrInternal
 	}
-	if result.Status == "FAILED" {
+	if res.Status == "FAILED" {
 		return "", errno.ErrInvalidParam.WithMsg("payment failed")
 	}
-	if result.Status != want {
+	if res.Status != want {
 		return "", errno.ErrInternal
 	}
-	return result.Trade, nil
+	return res.Trade, nil
 }

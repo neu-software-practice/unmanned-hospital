@@ -30,7 +30,7 @@ func TestSnapshotsLockAndQueue(t *testing.T) {
 		t.Fatal("mode changed", err)
 	}
 	m.FastForward(30 * time.Minute)
-	if _, err := s.Load(ctx, "AI"); !errors.Is(err, contract.ErrSessionNotFound) {
+	if _, err := s.Load(ctx, "AI"); !errors.Is(err, errno.ErrNotFound) {
 		t.Fatal(err)
 	}
 	release, err := s.TryLock(ctx, "S")

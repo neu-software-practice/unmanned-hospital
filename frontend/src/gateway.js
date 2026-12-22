@@ -28,7 +28,11 @@ export function gateway(role, token, send = fetch) {
     if (!res.ok || code)
       throw Object.assign(
         Error(code === 50301 ? busyMessage : json.msg || '请求失败 ' + res.status),
-        { code, status: res.status },
+        {
+          code,
+          status: res.status,
+          authFailed: Boolean(res.headers.get('www-authenticate')?.startsWith('Bearer')),
+        },
       )
     return json.data
   }

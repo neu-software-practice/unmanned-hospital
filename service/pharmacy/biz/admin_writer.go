@@ -14,11 +14,11 @@ func (w *DrugWriter) UpdateDrugStock(ctx context.Context, req *pharmacy.UpdateDr
 	if req == nil || req.Stock < 0 || (req.Status != 0 && req.Status != 1) {
 		return &pharmacy.UpdateDrugStockResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
 	}
-	snaps, err := dal.Write(ctx, w.db, w.syncer, func(tx *sqlx.Tx) ([]int64, error) {
+	snaps, err := w.writeTx(ctx, func(tx *sqlx.Tx) ([]int64, bool, error) {
 		if err := dal.SetStock(ctx, tx, req.DrugId, req.Stock, req.Status); err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		return []int64{req.DrugId}, nil
+		return []int64{req.DrugId}, true, nil
 	})
 	b, err := writeResult(err)
 	if err != nil {

@@ -39,7 +39,7 @@ type mock struct {
 
 func setup() *mock {
 	m := &mock{sessions: map[string]contract.SessionSnapshot{}, active: map[string]string{}}
-	m.Handler = &handler.Handler{Service: &biz.Service{Infrastructure: biz.Infrastructure{Sessions: m, Locks: m, Events: m, Queue: m}, Record: m, Pharmacy: m, Billing: m, Engine: m}}
+	m.Handler = &handler.Handler{Service: &biz.Service{Sessions: m, Locks: m, Events: m, Queue: m, Record: m, Pharmacy: m, Billing: m, Engine: m}}
 	return m
 }
 
@@ -62,7 +62,7 @@ func (m *mock) Save(_ context.Context, s *contract.SessionSnapshot) error {
 func (m *mock) Load(_ context.Context, id string) (*contract.SessionSnapshot, error) {
 	s, ok := m.sessions[id]
 	if !ok {
-		return nil, contract.ErrSessionNotFound
+		return nil, errno.ErrNotFound
 	}
 	return &s, nil
 }

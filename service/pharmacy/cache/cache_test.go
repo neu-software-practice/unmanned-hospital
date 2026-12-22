@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -9,7 +10,6 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/jmoiron/sqlx"
-	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/redis/go-redis/v9"
 )
@@ -34,27 +34,26 @@ func fixture(t *testing.T) (*Syncer, sqlmock.Sqlmock, *miniredis.Miniredis) {
 func TestColdWarmAndOrdering(t *testing.T) {
 	s, mock, m := fixture(t)
 	ctx := t.Context()
-	wake := make(chan struct{}, 1)
 	client := NewReadClient(m.Addr())
 	defer client.Close()
 	if client.Options().MaxRetries != 0 {
 		t.Fatal("read retry")
 	}
-	mirror := NewMirror(client, wake)
+	mirror := s.NewMirror(client)
 	names := []string{"missing", "drug"}
 	for range 2 {
 		if _, err := mirror.Query(ctx, names); !errors.Is(err, errno.ErrCacheUnavailable) {
 			t.Fatal(err)
 		}
 	}
-	if len(wake) != 1 {
+	if len(s.wake) != 1 {
 		t.Fatal("no warmup")
 	}
 	mock.ExpectQuery("SELECT drug_id").WithArgs(0).WillReturnError(errors.New("DB offline"))
 	if _, err := s.Warmup(ctx); err == nil || m.Exists(ready) {
 		t.Fatal("published failed scan")
 	}
-	d := contract.DrugSnapshot{DrugID: 1, Name: "drug", Spec: "box", DataVersion: 9007199254740993}
+	d := DrugSnapshot{DrugID: 1, Name: "drug", Spec: "box", DataVersion: 9007199254740993}
 	if err := s.apply(ctx, d); err != nil {
 		t.Fatal(err)
 	}
@@ -79,10 +78,46 @@ func TestColdWarmAndOrdering(t *testing.T) {
 	}
 }
 
+func TestPartialEvictionRecovery(t *testing.T) {
+	s, mock, m := fixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	client := NewReadClient(m.Addr())
+	defer client.Close()
+	mirror := s.NewMirror(client)
+
+	rows := func() *sqlmock.Rows {
+		return sqlmock.NewRows([]string{"drug_id", "name", "spec", "unit_price_cents", "stock", "status", "data_version"}).
+			AddRow(1, "drug", "box", 20, 7, 1, 3)
+	}
+	mock.ExpectQuery("SELECT drug_id").WithArgs(0).WillReturnRows(rows())
+	if _, err := s.Warmup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Evict a single drug hash while cache_ready remains "1".
+	m.Del(prefix + "1")
+	if _, err := mirror.Query(ctx, []string{"drug"}); !errors.Is(err, errno.ErrCacheUnavailable) {
+		t.Fatalf("expected 50301 on evicted hash, got %v", err)
+	}
+	mock.ExpectQuery("SELECT drug_id").WithArgs(0).WillReturnRows(rows())
+	go s.Run(ctx)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		got, err := mirror.Query(ctx, []string{"drug"})
+		if err == nil && len(got) == 1 && got[0].DrugID == 1 && got[0].Stock == 7 {
+			cancel()
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("mirror remained stuck in 50301 after partial hash eviction")
+}
+
 func TestOutbox(t *testing.T) {
 	s, mock, m := fixture(t)
 	ctx := t.Context()
-	d := contract.DrugSnapshot{DrugID: 1, Name: "drug", Stock: 7, DataVersion: 2}
+	d := DrugSnapshot{DrugID: 1, Name: "drug", Stock: 7, DataVersion: 2}
 	raw, _ := json.Marshal(d)
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO outbox_events").WithArgs("1:2", raw).WillReturnResult(sqlmock.NewResult(1, 1))
@@ -102,7 +137,7 @@ func TestOutbox(t *testing.T) {
 	m.SetError("")
 	mock.ExpectQuery("SELECT biz_key").WillReturnRows(sqlmock.NewRows([]string{"biz_key", "payload"}).AddRow("1:2", raw))
 	mock.ExpectExec("UPDATE outbox_events").WithArgs("1:2").WillReturnResult(sqlmock.NewResult(0, 1))
-	if err = s.Replay(ctx); err != nil || m.HGet(prefix+"1", "stock") != "7" {
+	if err = s.replay(ctx); err != nil || m.HGet(prefix+"1", "stock") != "7" {
 		t.Fatal(err)
 	}
 }

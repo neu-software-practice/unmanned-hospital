@@ -52,9 +52,14 @@ type LLMEngine interface {
 	Evaluate(context.Context, string, []string, []Candidate) (Ranking, error)
 }
 
+// MediaReader loads patient-uploaded images from the shared media volume.
+type MediaReader interface {
+	LoadImage(ctx context.Context, mediaID string) (mimeType string, data []byte, err error)
+}
+
 type Model struct {
 	Client openaicompat.Client
-	Media  contract.MediaReader
+	Media  MediaReader
 }
 
 func (m Model) invoke(ctx context.Context, prompt string, input any, ids []string, tools ...any) (openaicompat.Call, error) {

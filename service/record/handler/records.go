@@ -12,18 +12,22 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
+type rowQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
 func (h *Handler) profileOrDefault(ctx context.Context, id string) (*record.PatientProfileDTO, error) {
-	p, err := h.lookupProfile(ctx, id)
+	p, err := lookupProfile(ctx, h.db, id)
 	if err == sql.ErrNoRows {
 		return &record.PatientProfileDTO{PatientId: id, Gender: "UNKNOWN", Allergies: []string{}, ChronicDiseases: []string{}}, nil
 	}
 	return p, err
 }
 
-func (h *Handler) lookupProfile(ctx context.Context, id string) (*record.PatientProfileDTO, error) {
+func lookupProfile(ctx context.Context, q rowQuerier, id string) (*record.PatientProfileDTO, error) {
 	p := &record.PatientProfileDTO{PatientId: id}
 	var allergies, chronic []byte
-	err := h.db.QueryRowContext(ctx, `SELECT is_profile_initialized=1,age,gender,allergies,chronic_diseases,updated_at_ms
+	err := q.QueryRowContext(ctx, `SELECT is_profile_initialized=1,age,gender,allergies,chronic_diseases,updated_at_ms
  FROM patient_profiles WHERE patient_id=?`, id).Scan(&p.IsInitialized, &p.Age, &p.Gender, &allergies, &chronic, &p.UpdatedAtMs)
 	if err != nil {
 		return nil, err
@@ -39,7 +43,10 @@ func (h *Handler) GetPatientProfile(ctx context.Context, r *record.GetPatientPro
 		return &record.GetPatientProfileResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
 	}
 	p, err := h.profileOrDefault(ctx, r.PatientId)
-	return &record.GetPatientProfileResp{Base: errno.OkBaseResp(), Profile: p}, err
+	if err != nil {
+		return nil, err
+	}
+	return &record.GetPatientProfileResp{Base: errno.OkBaseResp(), Profile: p}, nil
 }
 
 func (h *Handler) UpsertPatientProfile(ctx context.Context, r *record.UpsertPatientProfileReq) (*record.UpsertPatientProfileResp, error) {
@@ -50,17 +57,25 @@ func (h *Handler) UpsertPatientProfile(ctx context.Context, r *record.UpsertPati
 	if gender == "" {
 		gender = "UNKNOWN"
 	}
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	// Registration owns the account. A profile save cannot create credentials.
-	_, err := h.db.ExecContext(ctx, `UPDATE patient_profiles SET age=?,gender=?,allergies=?,chronic_diseases=?,
+	_, err = tx.ExecContext(ctx, `UPDATE patient_profiles SET age=?,gender=?,allergies=?,chronic_diseases=?,
  is_profile_initialized=1,updated_at_ms=? WHERE patient_id=?`, r.Age, gender, listJSON(r.Allergies), listJSON(r.ChronicDiseases), time.Now().UnixMilli(), r.PatientId)
 	if err != nil {
 		return nil, err
 	}
-	p, err := h.lookupProfile(ctx, r.PatientId)
+	p, err := lookupProfile(ctx, tx, r.PatientId)
 	if err == sql.ErrNoRows {
 		return &record.UpsertPatientProfileResp{Base: errno.ToBaseResp(errno.ErrNotFound)}, nil
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return &record.UpsertPatientProfileResp{Base: errno.OkBaseResp(), Profile: p}, nil
@@ -121,7 +136,10 @@ func (h *Handler) GetPatientMedicalRecord(ctx context.Context, r *record.GetPati
 		}
 		m.PastDiagnoses = append(m.PastDiagnoses, d)
 	}
-	return &record.GetPatientMedicalRecordResp{Base: errno.OkBaseResp(), Record: m}, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return &record.GetPatientMedicalRecordResp{Base: errno.OkBaseResp(), Record: m}, nil
 }
 
 func (h *Handler) ListPatientRecords(ctx context.Context, r *record.ListPatientRecordsReq) (*record.ListPatientRecordsResp, error) {
@@ -136,7 +154,10 @@ func (h *Handler) ListPatientRecords(ctx context.Context, r *record.ListPatientR
 		return row.Scan(&s.SessionId, &s.ConsultMode, &s.DoctorName, &s.ChiefComplaint, &s.FinalState, &s.DiagnosisSummary, &s.CreatedAtMs)
 	}, "SELECT session_id,consult_mode,doctor_name,chief_complaint,fsm_state,diagnosis,"+timeMS+
 		" FROM consult_sessions WHERE patient_id=?"+historyOrder+"? OFFSET ?", r.PatientId, limit, r.Offset)
-	return &record.ListPatientRecordsResp{Base: errno.OkBaseResp(), Sessions: sessions}, err
+	if err != nil {
+		return nil, err
+	}
+	return &record.ListPatientRecordsResp{Base: errno.OkBaseResp(), Sessions: sessions}, nil
 }
 
 func (h *Handler) GetSessionSnapshot(ctx context.Context, r *record.GetSessionSnapshotReq) (*record.GetSessionSnapshotResp, error) {
@@ -149,7 +170,10 @@ func (h *Handler) GetSessionSnapshot(ctx context.Context, r *record.GetSessionSn
 	if err == sql.ErrNoRows {
 		return &record.GetSessionSnapshotResp{Base: errno.ToBaseResp(errno.ErrNotFound)}, nil
 	}
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (h *Handler) GetSessionDetail(ctx context.Context, r *record.GetSessionDetailReq) (*record.GetSessionDetailResp, error) {
@@ -188,5 +212,8 @@ func (h *Handler) GetSessionDetail(ctx context.Context, r *record.GetSessionDeta
 		return json.Unmarshal(ids, &m.MediaIds)
 	}, `SELECT turn_no,role,fsm_state,content,COALESCE(tool_call_json,''),created_at_ms,media_ids_json
  FROM consult_messages WHERE session_id=? ORDER BY turn_no,id`, r.SessionId)
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
