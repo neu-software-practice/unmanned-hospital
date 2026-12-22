@@ -25,7 +25,7 @@ import (
 )
 
 func main() {
-	cfg := config.Load("consult")
+	cfg := config.LoadConsult()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, ContextTimeoutEnabled: true})

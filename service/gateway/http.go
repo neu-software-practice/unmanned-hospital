@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,13 +24,13 @@ import (
 )
 
 const (
-	patient         = "PATIENT"
-	doctor          = "DOCTOR"
-	patientOrDoctor = "PATIENT|DOCTOR"
-	login           = "LOGIN"
-	jsonBodyLimit   = 64 << 10
-	mediaBodyLimit  = 6 << 20
-	admin           = "ADMIN"
+	rolePatient = "PATIENT"
+	roleDoctor  = "DOCTOR"
+)
+
+const (
+	jsonBodyLimit  = 64 << 10
+	mediaBodyLimit = 6 << 20
 )
 
 type Gateway struct {
@@ -41,12 +42,23 @@ type Gateway struct {
 	sweep           atomic.Int64
 }
 
-func New(cfg config.Config, clients Clients) *Gateway {
-	return &Gateway{clients: clients, secret: []byte(cfg.JWTSecret), adminToken: cfg.AdminToken, dir: cfg.MediaDir, slow: make(chan struct{}, 200)}
+func New(cfg config.GatewayConfig, clients Clients) *Gateway {
+	return &Gateway{
+		clients:    clients,
+		secret:     []byte(cfg.JWTSecret),
+		adminToken: cfg.AdminToken,
+		dir:        cfg.MediaDir,
+		slow:       make(chan struct{}, 200),
+	}
 }
 
-func engine(addr string) *server.Hertz {
-	h := server.New(server.WithHostPorts(addr), server.WithMaxRequestBodySize(mediaBodyLimit), server.WithDisablePreParseMultipartForm(true))
+func (g *Gateway) engine(addr string) *server.Hertz {
+	h := server.New(
+		server.WithHostPorts(addr),
+		server.WithMaxRequestBodySize(mediaBodyLimit),
+		server.WithDisablePreParseMultipartForm(true),
+	)
+	h.Use(g.common)
 	h.NoRoute(func(_ context.Context, c *app.RequestContext) { reply(c, errno.ErrNotFound, nil) })
 	return h
 }
@@ -73,27 +85,29 @@ func (g *Gateway) sign(role, id string) (string, error) {
 	if id == "" || len(g.secret) == 0 {
 		return "", errno.ErrInternal
 	}
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims{Role: role, RegisteredClaims: jwt.RegisteredClaims{Subject: id, ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour))}}).SignedString(g.secret)
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims{
+		Role: role,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   id,
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
+		},
+	}).SignedString(g.secret)
 }
 
-func (g *Gateway) authenticate(header, access string) (claims, bool) {
+func (g *Gateway) parseJWT(header string, allowedRoles []string) (claims, bool) {
 	token, ok := strings.CutPrefix(header, "Bearer ")
-	if !ok || token == "" {
-		return claims{}, false
-	}
-	if access == admin {
-		return claims{Role: admin}, g.adminToken != "" && hmac.Equal([]byte(g.adminToken), []byte(token))
-	}
-	if len(g.secret) == 0 {
+	if !ok || token == "" || len(g.secret) == 0 {
 		return claims{}, false
 	}
 	var cl claims
-	t, err := jwt.ParseWithClaims(token, &cl, func(*jwt.Token) (any, error) { return g.secret, nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
-	allowed := cl.Role == access
-	if access == patientOrDoctor {
-		allowed = cl.Role == patient || cl.Role == doctor
-	}
-	return cl, err == nil && t.Valid && allowed && cl.Subject != ""
+	t, err := jwt.ParseWithClaims(token, &cl, func(*jwt.Token) (any, error) { return g.secret, nil },
+		jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
+	return cl, err == nil && t.Valid && cl.Subject != "" && slices.Contains(allowedRoles, cl.Role)
+}
+
+func (g *Gateway) validAdmin(header string) bool {
+	token, ok := strings.CutPrefix(header, "Bearer ")
+	return ok && token != "" && g.adminToken != "" && hmac.Equal([]byte(g.adminToken), []byte(token))
 }
 
 type bucket struct {
@@ -125,68 +139,101 @@ func (g *Gateway) allow(key string) bool {
 var requestID = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 var traceID = regexp.MustCompile(`^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$`)
 
-func (g *Gateway) guard(access string, limit int) app.HandlerFunc {
+func clientIPKey(c *app.RequestContext) string {
+	addr := c.RemoteAddr().String()
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		return "ip:" + host
+	}
+	return "ip:" + addr
+}
+
+// common installs panic recovery, request/trace IDs, metainfo propagation, and access logging.
+func (g *Gateway) common(ctx context.Context, c *app.RequestContext) {
+	defer func() {
+		if recover() != nil {
+			c.Abort()
+			reply(c, errno.ErrInternal, nil)
+		}
+	}()
+	id := string(c.GetHeader("X-Request-ID"))
+	if !requestID.MatchString(id) {
+		id = rand.Text()
+	}
+	c.Set("request_id", id)
+	c.Header("X-Request-ID", id)
+	trace := string(c.GetHeader("traceparent"))
+	if !traceID.MatchString(trace) {
+		var buf [24]byte
+		_, _ = rand.Read(buf[:])
+		trace = "00-" + hex.EncodeToString(buf[:16]) + "-" + hex.EncodeToString(buf[16:]) + "-01"
+	}
+	ctx = metainfo.WithPersistentValues(ctx, "x-request-id", id, "traceparent", trace)
+	start := time.Now()
+	defer func() {
+		log.Printf("request_id=%s path=%s status=%d elapsed=%s", id, c.FullPath(), c.Response.StatusCode(), time.Since(start))
+	}()
+	c.Next(ctx)
+}
+
+func maxBody(limit int) app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
 		if len(c.Request.Body()) > limit {
 			c.Abort()
 			reply(c, errno.ErrInvalidParam, nil)
 			return
 		}
-		defer func() {
-			if recover() != nil {
-				c.Abort()
-				reply(c, errno.ErrInternal, nil)
-			}
-		}()
-		id := string(c.GetHeader("X-Request-ID"))
-		if !requestID.MatchString(id) {
-			id = rand.Text()
+		c.Next(ctx)
+	}
+}
+
+func (g *Gateway) requireLoginReady(ctx context.Context, c *app.RequestContext) {
+	if len(g.secret) == 0 {
+		c.Abort()
+		reply(c, errno.ErrInternal, nil)
+		return
+	}
+	if !g.allow(clientIPKey(c)) {
+		c.Abort()
+		reply(c, errno.ErrRateLimited, nil)
+		return
+	}
+	c.Next(ctx)
+}
+
+func (g *Gateway) requireRoles(roles ...string) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
+		identity, ok := g.parseJWT(string(c.GetHeader("Authorization")), roles)
+		if !ok {
+			c.Abort()
+			c.Header("WWW-Authenticate", "Bearer")
+			reply(c, errno.ErrUnauthorized, nil)
+			return
 		}
-		c.Set("request_id", id)
-		c.Header("X-Request-ID", id)
-		trace := string(c.GetHeader("traceparent"))
-		if !traceID.MatchString(trace) {
-			var buf [24]byte
-			rand.Read(buf[:])
-			trace = "00-" + hex.EncodeToString(buf[:16]) + "-" + hex.EncodeToString(buf[16:]) + "-01"
-		}
-		ctx = metainfo.WithPersistentValues(ctx, "x-request-id", id, "traceparent", trace)
-		start := time.Now()
-		defer func() {
-			log.Printf("request_id=%s path=%s status=%d elapsed=%s", id, c.FullPath(), c.Response.StatusCode(), time.Since(start))
-		}()
-		key := "ip:" + c.RemoteAddr().String()
-		if host, _, err := net.SplitHostPort(c.RemoteAddr().String()); err == nil {
-			key = "ip:" + host
-		}
-		if access == login {
-			if len(g.secret) == 0 {
-				c.Abort()
-				reply(c, errno.ErrInternal, nil)
-				return
-			}
-		} else {
-			identity, ok := g.authenticate(string(c.GetHeader("Authorization")), access)
-			if !ok {
-				c.Abort()
-				c.Header("WWW-Authenticate", "Bearer")
-				reply(c, errno.ErrUnauthorized, nil)
-				return
-			}
-			if identity.Role != admin {
-				key = identity.Role + ":" + identity.Subject
-				c.Set("role", identity.Role)
-				c.Set("sub", identity.Subject)
-				ctx = metainfo.WithPersistentValue(ctx, "x-"+strings.ToLower(identity.Role)+"-id", identity.Subject)
-			}
-		}
-		if !g.allow(key) {
+		if !g.allow(identity.Role + ":" + identity.Subject) {
 			c.Abort()
 			reply(c, errno.ErrRateLimited, nil)
 			return
 		}
+		c.Set("role", identity.Role)
+		c.Set("sub", identity.Subject)
+		ctx = metainfo.WithPersistentValue(ctx, "x-"+strings.ToLower(identity.Role)+"-id", identity.Subject)
 		c.Next(ctx)
 	}
+}
+
+func (g *Gateway) requireAdmin(ctx context.Context, c *app.RequestContext) {
+	if !g.validAdmin(string(c.GetHeader("Authorization"))) {
+		c.Abort()
+		c.Header("WWW-Authenticate", "Bearer")
+		reply(c, errno.ErrUnauthorized, nil)
+		return
+	}
+	if !g.allow(clientIPKey(c)) {
+		c.Abort()
+		reply(c, errno.ErrRateLimited, nil)
+		return
+	}
+	c.Next(ctx)
 }
 
 // Only routes that can invoke the model consume a consultation slot.

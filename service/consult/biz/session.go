@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bytedance/gopkg/cloud/metainfo"
 	c "github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
@@ -54,14 +53,6 @@ func encode(v any) json.RawMessage {
 	return b
 }
 
-func metadata(ctx context.Context, key string) string {
-	v, _ := metainfo.GetPersistentValue(ctx, key)
-	if v == "" {
-		v, _ = metainfo.GetValue(ctx, key)
-	}
-	return v
-}
-
 func decode(snap *contract.SessionSnapshot) (*turn, error) {
 	if snap == nil {
 		return nil, errno.ErrNotFound
@@ -78,11 +69,7 @@ func (s *Service) load(ctx context.Context, id string) (*turn, error) {
 	if err != nil {
 		return nil, err
 	}
-	t, err := decode(snap)
-	if err == nil && t.SessionID != id {
-		return nil, errors.New("inconsistent session")
-	}
-	return t, err
+	return decode(snap)
 }
 
 func (s *Service) restore(ctx context.Context, id, p string) (*turn, error) {
@@ -99,7 +86,7 @@ func (s *Service) restore(ctx context.Context, id, p string) (*turn, error) {
 	if snap.SessionID != id || snap.PatientID != p {
 		return nil, errno.ErrUnauthorized
 	}
-	if snap.FSMState != fsm.Exam || r.FsmState != fsm.Exam {
+	if snap.FSMState != fsm.StateWaitExam || r.FsmState != fsm.StateWaitExam {
 		return nil, errno.ErrInvalidParam
 	}
 	return decode(&snap)
@@ -109,30 +96,83 @@ func (s *Service) StartSession(ctx context.Context, q *c.StartSessionReq) (*c.Co
 	if q == nil || !validComplaint(q.PatientId, q.ChiefComplaint, q.MediaIds) || !validExams(q.InitialExams) {
 		return nil, errno.ErrInvalidParam
 	}
-	if q.ConsultMode != "" && q.ConsultMode != fsm.AI && q.ConsultMode != fsm.Human {
+	if q.ConsultMode != "" && q.ConsultMode != fsm.ModeAI && q.ConsultMode != fsm.ModeHuman {
 		return nil, errno.ErrInvalidParam
 	}
 	id := idgen.NewSessionID()
 	// Start has no session_id in Thrift. A gateway retry with the same request ID
 	// must find the same lock and snapshot on every process.
-	if rid := metadata(ctx, "x-request-id"); rid != "" {
+	if rid := requestMeta(ctx).RequestID; rid != "" {
 		id = fmt.Sprintf("SES_%x", sha256.Sum256([]byte(q.PatientId+"\x00"+rid)))[:30]
 	}
-	return s.write(ctx, id, q)
+	return s.withSession(ctx, id, "start", q,
+		func(ctx context.Context) (*turn, error) {
+			t, err := s.load(ctx, id)
+			if errors.Is(err, errno.ErrNotFound) {
+				return s.start(ctx, id, q)
+			}
+			return t, err
+		},
+		func(ctx context.Context, t *turn) error {
+			if q.PatientId != t.PatientID {
+				return errno.ErrUnauthorized
+			}
+			if t.FSMState != fsm.StateLoad {
+				return errno.ErrInvalidParam
+			}
+			if len(q.InitialExams) > 0 {
+				t.upload = examUpload(q.InitialExams, q.MediaIds)
+			}
+			t.add("patient", q.ChiefComplaint, q.MediaIds, q.InitialExams)
+			return s.advancePatientTurn(ctx, t)
+		},
+	)
 }
 
 func (s *Service) Chat(ctx context.Context, q *c.ChatReq) (*c.ConsultStepResp, error) {
 	if q == nil || !validMedia(q.MediaIds) || (blank(q.Message) && len(q.MediaIds) == 0) || blank(q.PatientId) {
 		return nil, errno.ErrInvalidParam
 	}
-	return s.write(ctx, q.SessionId, q)
+	return s.withSession(ctx, q.SessionId, "chat", q,
+		func(ctx context.Context) (*turn, error) { return s.load(ctx, q.SessionId) },
+		func(ctx context.Context, t *turn) error {
+			if q.PatientId != t.PatientID {
+				return errno.ErrUnauthorized
+			}
+			if t.FSMState != fsm.StateConsulting {
+				return errno.ErrInvalidParam
+			}
+			t.add("patient", q.Message, q.MediaIds, nil)
+			return s.advancePatientTurn(ctx, t)
+		},
+	)
 }
 
-func (s *Service) SubmitExamResult_(ctx context.Context, q *c.SubmitExamResultReq) (*c.ConsultStepResp, error) {
+func (s *Service) SubmitExamResult(ctx context.Context, q *c.SubmitExamResultReq) (*c.ConsultStepResp, error) {
 	if q == nil || !validMedia(q.MediaIds) || !validExams(q.ExamResults) || len(q.ExamResults)+len(q.MediaIds) == 0 || blank(q.PatientId) {
 		return nil, errno.ErrInvalidParam
 	}
-	return s.write(ctx, q.SessionId, q)
+	return s.withSession(ctx, q.SessionId, "exam", q,
+		func(ctx context.Context) (*turn, error) {
+			t, err := s.load(ctx, q.SessionId)
+			if errors.Is(err, errno.ErrNotFound) {
+				return s.restore(ctx, q.SessionId, q.PatientId)
+			}
+			return t, err
+		},
+		func(ctx context.Context, t *turn) error {
+			if q.PatientId != t.PatientID {
+				return errno.ErrUnauthorized
+			}
+			if t.FSMState != fsm.StateWaitExam {
+				return errno.ErrInvalidParam
+			}
+			t.upload = examUpload(q.ExamResults, q.MediaIds)
+			t.add("exam_upload", "", q.MediaIds, q.ExamResults)
+			t.Bonus += 2
+			return s.advancePatientTurn(ctx, t)
+		},
+	)
 }
 
 func (s *Service) DoctorDecide(ctx context.Context, q *c.DoctorDecideReq) (*c.ConsultStepResp, error) {
@@ -141,7 +181,35 @@ func (s *Service) DoctorDecide(ctx context.Context, q *c.DoctorDecideReq) (*c.Co
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	return s.write(ctx, q.SessionId, q)
+	return s.withSession(ctx, q.SessionId, "decide", q,
+		func(ctx context.Context) (*turn, error) { return s.load(ctx, q.SessionId) },
+		func(ctx context.Context, t *turn) error {
+			if t.ConsultMode != fsm.ModeHuman || q.DoctorId != t.DoctorID {
+				return errno.ErrUnauthorized
+			}
+			if t.FSMState != fsm.StateWaitDoctor {
+				return errno.ErrInvalidParam
+			}
+			if t.Settlement != nil {
+				t.audit = t.Settlement.Audit
+				return s.settle(ctx, t, t.Settlement.Rx)
+			}
+			return s.applyDecision(ctx, t, decisionFromDoctor(q), nil)
+		},
+	)
+}
+
+func (s *Service) advancePatientTurn(ctx context.Context, t *turn) error {
+	if t.Settlement != nil {
+		t.audit = t.Settlement.Audit
+		return s.settle(ctx, t, t.Settlement.Rx)
+	}
+	if t.ConsultMode == fsm.ModeHuman {
+		t.respond(fsm.StateWaitDoctor, "WAIT_DOCTOR", "等待医生回复")
+		return nil
+	}
+	t.FSMState = fsm.StateConsulting
+	return s.infer(ctx, t)
 }
 
 func (s *Service) start(ctx context.Context, id string, q *c.StartSessionReq) (*turn, error) {
@@ -158,12 +226,12 @@ func (s *Service) start(ctx context.Context, id string, q *c.StartSessionReq) (*
 		SessionID:            id,
 		PatientID:            q.PatientId,
 		ChiefComplaint:       q.ChiefComplaint,
-		FSMState:             fsm.Load,
-		ConsultMode:          fsm.AI,
+		FSMState:             fsm.StateLoad,
+		ConsultMode:          fsm.ModeAI,
 		PatientRecordSummary: encode(r.Record),
 	}}
-	if q.ConsultMode == fsm.Human {
-		t.ConsultMode = fsm.Human
+	if q.ConsultMode == fsm.ModeHuman {
+		t.ConsultMode = fsm.ModeHuman
 		t.DoctorID, t.DoctorName, err = s.assign(ctx, q)
 		if err != nil {
 			return nil, err
@@ -174,7 +242,13 @@ func (s *Service) start(ctx context.Context, id string, q *c.StartSessionReq) (*
 	return t, nil
 }
 
-func (s *Service) write(ctx context.Context, id string, req any) (*c.ConsultStepResp, error) {
+func (s *Service) withSession(
+	ctx context.Context,
+	id, op string,
+	req any,
+	loadFn func(context.Context) (*turn, error),
+	applyFn func(context.Context, *turn) error,
+) (*c.ConsultStepResp, error) {
 	if blank(id) {
 		return nil, errno.ErrInvalidParam
 	}
@@ -184,41 +258,14 @@ func (s *Service) write(ctx context.Context, id string, req any) (*c.ConsultStep
 	if err != nil {
 		return nil, err
 	}
-	if unlock == nil {
-		return nil, errno.ErrSessionBusy
-	}
 	defer unlock()
-	t, err := s.load(ctx, id)
-	if errors.Is(err, errno.ErrNotFound) {
-		switch q := req.(type) {
-		case *c.StartSessionReq:
-			t, err = s.start(ctx, id, q)
-		case *c.SubmitExamResultReq:
-			t, err = s.restore(ctx, id, q.PatientId)
-		}
-	}
+
+	t, err := loadFn(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var decision *c.DoctorDecideReq
-	switch q := req.(type) {
-	case *c.DoctorDecideReq:
-		if t.ConsultMode != fsm.Human || q.DoctorId != t.DoctorID {
-			return nil, errno.ErrUnauthorized
-		}
-		decision = q
-	case interface{ GetPatientId() string }:
-		if q.GetPatientId() != t.PatientID {
-			return nil, errno.ErrUnauthorized
-		}
-	default:
-		return nil, errno.ErrInvalidParam
-	}
-	if t.ConsultMode != fsm.Human && t.ConsultMode != fsm.AI {
-		return nil, errno.ErrInvalidParam
-	}
-	t.requestID = metadata(ctx, "x-request-id")
-	t.fingerprint = fmt.Sprintf("%x", sha256.Sum256(append([]byte(fmt.Sprintf("%T", req)), encode(req)...)))
+	t.requestID = requestMeta(ctx).RequestID
+	t.fingerprint = fmt.Sprintf("%x", sha256.Sum256(append([]byte(op+":"), encode(req)...)))
 	if len(t.Pending) > 0 {
 		if err = s.flush(ctx, t); err != nil {
 			return nil, err
@@ -236,47 +283,11 @@ func (s *Service) write(ctx context.Context, id string, req any) (*c.ConsultStep
 	}
 	now := time.Now().UnixMilli()
 	t.UpdatedAtMs = max(now, t.UpdatedAtMs+1)
-	switch q := req.(type) {
-	case *c.StartSessionReq:
-		if t.FSMState != fsm.Load {
-			return nil, errno.ErrInvalidParam
-		}
-		if len(q.InitialExams) > 0 {
-			t.upload = examUpload(q.InitialExams, q.MediaIds)
-		}
-		t.add("patient", q.ChiefComplaint, q.MediaIds, q.InitialExams)
-	case *c.ChatReq:
-		if t.FSMState != fsm.Consulting {
-			return nil, errno.ErrInvalidParam
-		}
-		t.add("patient", q.Message, q.MediaIds, nil)
-	case *c.SubmitExamResultReq:
-		if t.FSMState != fsm.Exam {
-			return nil, errno.ErrInvalidParam
-		}
-		t.upload = examUpload(q.ExamResults, q.MediaIds)
-		t.add("exam_upload", "", q.MediaIds, q.ExamResults)
-		t.Bonus += 2
-	case *c.DoctorDecideReq:
-		if t.FSMState != fsm.Doctor {
-			return nil, errno.ErrInvalidParam
-		}
-	}
 	t.TurnCount++
-	switch {
-	case t.Settlement != nil:
-		t.audit = t.Settlement.Audit
-		err = s.settle(ctx, t, t.Settlement.Rx)
-	case decision != nil:
-		err = s.ApplyDecision(ctx, t, decision, nil)
-	case t.ConsultMode == fsm.Human:
-		t.respond(fsm.Doctor, "WAIT_DOCTOR", "等待医生回复")
-	default:
-		t.FSMState = fsm.Consulting
-		err = s.infer(ctx, t)
-	}
+
+	err = applyFn(ctx, t)
 	if errors.Is(err, errno.ErrCacheUnavailable) {
-		t.respond(fsm.Busy, "BUSY", err.Error())
+		t.respond(fsm.StateBusy, "BUSY", err.Error())
 		t.Last.Base = errno.ToBaseResp(err)
 		return t.Last, nil
 	}

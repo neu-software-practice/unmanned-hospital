@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	cfg := config.Load("pay-mock")
+	cfg := config.LoadPayMock()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	s := &http.Server{Addr: cfg.HTTPAddr, Handler: newMux(), ReadHeaderTimeout: 3 * time.Second}

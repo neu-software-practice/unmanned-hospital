@@ -5,10 +5,13 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/jmoiron/sqlx"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
-	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/service/pharmacy/biz"
 	"github.com/neu-software-practice/unmanned-hospital/service/pharmacy/cache"
+	"github.com/redis/go-redis/v9"
 )
 
 type mockCache struct{ offline bool }
@@ -20,15 +23,19 @@ func (m mockCache) Query(context.Context, []string) ([]cache.DrugSnapshot, error
 	return []cache.DrugSnapshot{{DrugID: 1, Name: "drug", Status: 0, Stock: 0}}, nil
 }
 
-type mockWriter struct{ Writer }
-
-func (mockWriter) ConfirmPickup(_ context.Context, req *pharmacy.ConfirmPickupReq) (*pharmacy.ConfirmPickupResp, error) {
-	return &pharmacy.ConfirmPickupResp{Base: errno.OkBaseResp()}, nil
-}
-
-func TestReadAndInjection(t *testing.T) {
+func TestReadWriteAndWarmup(t *testing.T) {
 	ctx := t.Context()
-	h := &Handler{Writer: mockWriter{}}
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	mr := miniredis.RunT(t)
+	r := redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: -1})
+	defer r.Close()
+	syncer := cache.NewSyncer(sqlx.NewDb(db, "mysql"), r)
+	h := &Handler{Writer: biz.NewDrugWriter(sqlx.NewDb(db, "mysql"), syncer), Syncer: syncer}
+
 	for _, tc := range []struct {
 		names   []string
 		offline bool
@@ -45,7 +52,23 @@ func TestReadAndInjection(t *testing.T) {
 			t.Fatal(res)
 		}
 	}
-	if res, err := h.ConfirmPickup(ctx, &pharmacy.ConfirmPickupReq{}); err != nil || res.Base.Code != 0 {
+	// Invalid pickup request fails validation cleanly through the concrete DrugWriter.
+	if res, err := h.ConfirmPickup(ctx, &pharmacy.ConfirmPickupReq{}); err != nil || res.Base.Code != 40001 {
 		t.Fatal(res, err)
+	}
+	// TriggerWarmup maps infrastructure errors to 50301 and succeeds with LoadedCount on healthy scan.
+	mock.ExpectQuery("SELECT drug_id").WithArgs(0).WillReturnError(errors.New("db down"))
+	if res, err := h.TriggerWarmup(ctx, &pharmacy.TriggerWarmupReq{}); err != nil || res.Base.Code != 50301 {
+		t.Fatal(res, err)
+	}
+	mock.ExpectQuery("SELECT drug_id").WithArgs(0).WillReturnRows(
+		sqlmock.NewRows([]string{"drug_id", "name", "spec", "unit_price_cents", "stock", "status", "data_version"}).
+			AddRow(1, "drug", "box", 100, 5, 1, 1),
+	)
+	if res, err := h.TriggerWarmup(ctx, &pharmacy.TriggerWarmupReq{}); err != nil || res.Base.Code != 0 || res.LoadedCount != 1 {
+		t.Fatal(res, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

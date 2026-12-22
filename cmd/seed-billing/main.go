@@ -10,7 +10,7 @@ import (
 )
 
 func main() {
-	db, err := sql.Open("mysql", config.Load("billing").MySQLDSN)
+	db, err := sql.Open("mysql", config.MySQLDSN("billing"))
 	if err != nil {
 		log.Fatal(err)
 	}

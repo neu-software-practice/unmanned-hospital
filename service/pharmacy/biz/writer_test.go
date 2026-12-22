@@ -1,4 +1,4 @@
-package dal_test
+package biz_test
 
 import (
 	"context"

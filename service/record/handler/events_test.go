@@ -22,12 +22,13 @@ func beginEvent(m sqlmock.Sqlmock) *sqlmock.ExpectedExec {
 
 func expectSession(m sqlmock.Sqlmock, state, owner string) {
 	beginEvent(m).WillReturnResult(okResult)
-	ts := int64(occurred)
 	if state == "" {
-		ts = 0
+		m.ExpectExec("INSERT INTO consult_sessions.*'S0_LOAD_RECORD',0.*ON DUPLICATE KEY UPDATE created_at=LEAST").
+			WithArgs("S", "P", occurred).WillReturnResult(okResult)
+	} else {
+		m.ExpectExec("INSERT INTO consult_sessions.*ON DUPLICATE KEY UPDATE .*fsm_state=CASE WHEN fsm_state IN .'S5_PAID_DISPENSED','S4_COMPLETED','S_EMERGENCY'. THEN fsm_state").
+			WithArgs("S", "P", state, occurred, occurred).WillReturnResult(okResult)
 	}
-	m.ExpectExec("INSERT INTO consult_sessions.*ON DUPLICATE KEY UPDATE .*fsm_state=CASE WHEN fsm_state IN .'S5_PAID_DISPENSED','S4_COMPLETED','S_EMERGENCY'. THEN fsm_state").
-		WithArgs("S", "P", state, ts, occurred).WillReturnResult(okResult)
 	m.ExpectQuery("SELECT patient_id FROM consult_sessions").WithArgs("S").WillReturnRows(row("patient", owner))
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/bytedance/gopkg/cloud/metainfo"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/base"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
@@ -14,12 +15,24 @@ type Handler struct{ Service *biz.Service }
 
 var _ consult.ConsultService = (*Handler)(nil)
 
+func metaValue(ctx context.Context, key string) string {
+	v, _ := metainfo.GetPersistentValue(ctx, key)
+	if v == "" {
+		v, _ = metainfo.GetValue(ctx, key)
+	}
+	return v
+}
+
 func dispatch[Q, T any, P interface {
 	*T
 	SetBase(*base.BaseResp)
 }](ctx context.Context, service *biz.Service, q Q, fn func(*biz.Service, context.Context, Q) (P, error)) (P, error) {
 	ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
 	defer cancel()
+	ctx = biz.WithRequestMeta(ctx, biz.RequestMeta{
+		RequestID: metaValue(ctx, "x-request-id"),
+		TraceID:   metaValue(ctx, "traceparent"),
+	})
 	r, err := fn(service, ctx, q)
 	if err == nil {
 		return r, nil
@@ -47,7 +60,7 @@ func (h *Handler) Chat(ctx context.Context, q *consult.ChatReq) (*consult.Consul
 }
 
 func (h *Handler) SubmitExamResult_(ctx context.Context, q *consult.SubmitExamResultReq) (*consult.ConsultStepResp, error) {
-	return dispatch(ctx, h.Service, q, (*biz.Service).SubmitExamResult_)
+	return dispatch(ctx, h.Service, q, (*biz.Service).SubmitExamResult)
 }
 
 func (h *Handler) GetLiveSession(ctx context.Context, q *consult.GetLiveSessionReq) (*consult.ConsultStepResp, error) {

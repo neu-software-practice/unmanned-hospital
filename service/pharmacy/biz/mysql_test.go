@@ -1,6 +1,6 @@
 //go:build integration
 
-package dal_test
+package biz_test
 
 import (
 	"context"
@@ -43,7 +43,7 @@ func concurrent(n int, f func(int)) {
 // Run with -tags=integration and MYSQL_DSN pointing at a migrated MySQL test DB.
 func TestMySQLConcurrency(t *testing.T) {
 	ctx := t.Context()
-	db, err := sqlx.ConnectContext(ctx, "mysql", config.Load("pharmacy").MySQLDSN)
+	db, err := sqlx.ConnectContext(ctx, "mysql", config.MySQLDSN("pharmacy"))
 	if err != nil {
 		t.Fatal(err)
 	}

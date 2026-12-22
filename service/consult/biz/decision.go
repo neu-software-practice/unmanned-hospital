@@ -19,79 +19,216 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/fsm"
 )
 
+type clinicalDecision struct {
+	kind       string
+	question   string
+	diagnosis  string
+	basis      string
+	advice     string
+	examAdvice *c.ExamAdviceDTO
+	rxItems    []engine.RxItem
+}
+
+func decisionFromDoctor(q *c.DoctorDecideReq) clinicalDecision {
+	items := make([]engine.RxItem, 0, len(q.RxItems))
+	for _, x := range q.RxItems {
+		if x == nil {
+			items = append(items, engine.RxItem{})
+			continue
+		}
+		items = append(items, engine.RxItem{
+			DrugID:    x.DrugId,
+			Boxes:     x.Boxes,
+			Dosage:    x.Dosage,
+			Frequency: x.Frequency,
+			Duration:  x.Duration,
+		})
+	}
+	return clinicalDecision{
+		kind:       q.ActionKind,
+		question:   q.Question,
+		diagnosis:  q.Diagnosis,
+		basis:      q.Basis,
+		advice:     q.Advice,
+		examAdvice: q.ExamAdvice,
+		rxItems:    items,
+	}
+}
+
+func decisionFromEngine(d engine.Decision) clinicalDecision {
+	out := clinicalDecision{
+		kind:      d.Kind,
+		question:  d.Question,
+		diagnosis: d.Diagnosis,
+		basis:     d.Basis,
+		advice:    d.Advice,
+		rxItems:   d.RxItems,
+	}
+	if d.ExamAdvice != nil {
+		out.examAdvice = &c.ExamAdviceDTO{
+			PreliminaryJudgment: d.ExamAdvice.PreliminaryJudgment,
+			SuggestedExams:      d.ExamAdvice.SuggestedExams,
+			Advice:              d.ExamAdvice.Advice,
+		}
+	}
+	return out
+}
+
+func toEngineMessages(msgs []*c.DoctorSessionMessage) []engine.Message {
+	out := make([]engine.Message, 0, len(msgs))
+	for _, m := range msgs {
+		if m == nil {
+			continue
+		}
+		out = append(out, engine.Message{
+			Role:        m.Role,
+			Content:     m.Content,
+			MediaIDs:    m.MediaIds,
+			CreatedAtMs: m.CreatedAtMs,
+		})
+	}
+	return out
+}
+
+func toEngineDrugs(drugs []*pharmacy.DrugSpecInfo) []engine.DrugSpec {
+	out := make([]engine.DrugSpec, 0, len(drugs))
+	for _, x := range drugs {
+		if x == nil {
+			continue
+		}
+		out = append(out, engine.DrugSpec{
+			DrugID:         x.DrugId,
+			Name:           x.Name,
+			Spec:           x.Spec,
+			UnitPriceCents: x.UnitPriceCents,
+			Stock:          x.Stock,
+			Status:         x.Status,
+		})
+	}
+	return out
+}
+
+func validateDecision(d clinicalDecision) error {
+	switch d.kind {
+	case engine.KindAsk:
+		if !blank(d.question) {
+			return nil
+		}
+	case engine.KindAdviseExam:
+		a := d.examAdvice
+		if a != nil && len(a.SuggestedExams) > 0 && !blank(a.PreliminaryJudgment) && !blank(a.Advice) {
+			for _, e := range a.SuggestedExams {
+				if blank(e) {
+					return errno.ErrInvalidParam
+				}
+			}
+			return nil
+		}
+	case engine.KindAdviceOnly:
+		if !blank(d.diagnosis) && !blank(d.advice) {
+			return nil
+		}
+	case engine.KindPrescribe:
+		if blank(d.diagnosis) || blank(d.advice) || len(d.rxItems) == 0 || len(d.rxItems) > 20 {
+			return errno.ErrInvalidParam
+		}
+		seen := map[int64]bool{}
+		for _, x := range d.rxItems {
+			if x.DrugID <= 0 || seen[x.DrugID] || x.Boxes <= 0 || blank(x.Dosage) || blank(x.Duration) || blank(x.Frequency) {
+				return errno.ErrInvalidParam
+			}
+			seen[x.DrugID] = true
+		}
+		return nil
+	}
+	return errno.ErrInvalidParam
+}
+
 func (s *Service) infer(ctx context.Context, t *turn) error {
-	in := engine.Input{Record: t.PatientRecordSummary, Messages: t.Messages, Remaining: 8 + t.Bonus - t.Questions}
+	var turnMedia []string
+	if t.input != nil {
+		turnMedia = t.input.MediaIds
+	}
+	in := engine.Input{
+		Record:    t.PatientRecordSummary,
+		Messages:  toEngineMessages(t.Messages),
+		MediaIDs:  turnMedia,
+		Remaining: 8 + t.Bonus - t.Questions,
+	}
+	var verified []*pharmacy.DrugSpecInfo
 	for swaps := 0; ; {
 		step, err := s.Engine.Step(ctx, in)
 		if err != nil {
-			return err
+			return mapLLMError(err)
 		}
-		if step.Action == nil {
+		if step.Kind == "" {
 			return errors.New("missing model decision")
 		}
 		t.audit = append(t.audit, step.Audit)
-		if step.Action.ActionKind == "QUERY" {
+		if step.Kind == engine.KindQuery {
 			if in.DrugQueryUsed {
 				return errno.ErrInvalidParam
 			}
 			in.DrugQueryUsed = true
-			in.Drugs, err = s.query(ctx, t, step.DrugNames)
+			verified, err = s.query(ctx, t, step.DrugNames)
 			if err != nil {
 				return err
 			}
+			in.Drugs = toEngineDrugs(verified)
+			in.DrugsVerified = true
 			t.audit[len(t.audit)-1].ResultJSON = string(t.VerifiedDrugs)
 			continue
 		}
-		err = s.ApplyDecision(ctx, t, step.Action, in.Drugs)
+		if step.Kind == engine.KindEmergency {
+			t.respond(fsm.StateEmergency, engine.KindEmergency, "可能存在紧急情况，请立即联系当地急救服务。")
+			t.advice = t.Last.ReplyText
+			return nil
+		}
+		err = s.applyDecision(ctx, t, decisionFromEngine(step), verified)
 		if !errors.Is(err, errno.ErrInsufficientStock) || swaps >= 2 {
 			return err
 		}
 		swaps++
-		in.Feedback = "库存不足，请从已核实的其他药品中换药，或重新查询，失败处方：" + string(encode(step.Action.RxItems))
+		in.Feedback = "库存不足，请从已核实的其他药品中换药，或重新查询，失败处方：" + string(encode(step.RxItems))
 		t.audit[len(t.audit)-1].ResultJSON = string(encode(errno.ToBaseResp(err)))
 		in.DrugQueryUsed = false
-		t.FSMState = fsm.Prescribing
+		t.FSMState = fsm.StatePrescribing
 	}
 }
 
-// ApplyDecision is shared by model tool calls and doctor actions under the session lock.
-func (s *Service) ApplyDecision(ctx context.Context, t *turn, d *c.DoctorDecideReq, drugs []*pharmacy.DrugSpecInfo) error {
-	if t.ConsultMode == fsm.AI && d.ActionKind == "EMERGENCY" {
-		t.respond(fsm.Emergency, "EMERGENCY", "可能存在紧急情况，请立即联系当地急救服务。")
-		t.advice = t.Last.ReplyText
-		return nil
-	}
-	if err := fsm.Validate(d); err != nil {
+// applyDecision is shared by model tool calls and human doctor actions under the session lock.
+func (s *Service) applyDecision(ctx context.Context, t *turn, d clinicalDecision, drugs []*pharmacy.DrugSpecInfo) error {
+	if err := validateDecision(d); err != nil {
 		return err
 	}
-	switch d.ActionKind {
-	case "ASK":
-		if t.ConsultMode == fsm.AI {
+	switch d.kind {
+	case engine.KindAsk:
+		if t.ConsultMode == fsm.ModeAI {
 			if t.Questions >= 8+t.Bonus {
 				return errno.ErrInvalidParam.WithMsg("追问次数已达上限")
 			}
 			t.Questions++
 		}
-		t.respond(fsm.Consulting, "ASK", d.Question)
-	case "ADVISE_EXAM":
-		a := d.ExamAdvice
-		t.respond(fsm.Exam, "ADVISE_EXAM", a.PreliminaryJudgment+"\n"+strings.Join(a.SuggestedExams, "、")+"\n"+a.Advice)
+		t.respond(fsm.StateConsulting, engine.KindAsk, d.question)
+	case engine.KindAdviseExam:
+		a := d.examAdvice
+		t.respond(fsm.StateWaitExam, engine.KindAdviseExam, a.PreliminaryJudgment+"\n"+strings.Join(a.SuggestedExams, "、")+"\n"+a.Advice)
 		t.Last.ExamAdvice = a
-	case "ADVICE_ONLY":
-		t.diagnosis, t.advice = d.Diagnosis, d.Advice
-		t.respond(fsm.Completed, d.ActionKind, d.Diagnosis+"\n"+d.Advice)
-	case "PRESCRIBE":
-		if t.ConsultMode == fsm.Human {
+	case engine.KindAdviceOnly:
+		t.diagnosis, t.advice = d.diagnosis, d.advice
+		t.respond(fsm.StateCompleted, d.kind, d.diagnosis+"\n"+d.advice)
+	case engine.KindPrescribe:
+		if t.ConsultMode == fsm.ModeHuman {
 			var names []string
-			for _, x := range d.RxItems {
-				names = append(names, catalogByID[x.DrugId].Name)
+			for _, x := range d.rxItems {
+				names = append(names, catalogByID[x.DrugID].Name)
 			}
 			var err error
 			drugs, err = s.query(ctx, t, names)
 			if err != nil {
 				return err
 			}
-		} else if t.FSMState != fsm.Prescribing {
+		} else if t.FSMState != fsm.StatePrescribing {
 			return errno.ErrInvalidParam
 		}
 		return s.prescribe(ctx, t, d, drugs)
@@ -120,7 +257,6 @@ func (s *Service) query(ctx context.Context, t *turn, names []string) ([]*pharma
 		}
 		requested[n] = true
 	}
-	t.FSMState = fsm.Query
 	ctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer cancel()
 	r, err := s.Pharmacy.QueryDrugSpecs(ctx, &pharmacy.QueryDrugSpecsReq{DrugNames: names})
@@ -141,11 +277,11 @@ func (s *Service) query(ctx context.Context, t *turn, names []string) ([]*pharma
 		drugs = append(drugs, x)
 	}
 	t.VerifiedDrugs = encode(drugs)
-	t.FSMState = fsm.Prescribing
+	t.FSMState = fsm.StatePrescribing
 	return drugs, nil
 }
 
-func (s *Service) prescribe(ctx context.Context, t *turn, d *c.DoctorDecideReq, drugs []*pharmacy.DrugSpecInfo) error {
+func (s *Service) prescribe(ctx context.Context, t *turn, d clinicalDecision, drugs []*pharmacy.DrugSpecInfo) error {
 	r, err := read(ctx, func(ctx context.Context) (*record.GetPatientProfileResp, error) {
 		return s.Record.GetPatientProfile(ctx, &record.GetPatientProfileReq{PatientId: t.PatientID})
 	})
@@ -167,9 +303,9 @@ func (s *Service) prescribe(ctx context.Context, t *turn, d *c.DoctorDecideReq, 
 	for _, x := range drugs {
 		specs[x.DrugId] = x
 	}
-	rx := &c.PrescriptionDTO{PrescriptionId: idgen.NewPrescriptionID(), Diagnosis: d.Diagnosis, Basis: d.Basis, Advice: d.Advice}
-	for _, item := range d.RxItems {
-		x := specs[item.DrugId]
+	rx := &c.PrescriptionDTO{PrescriptionId: idgen.NewPrescriptionID(), Diagnosis: d.diagnosis, Basis: d.basis, Advice: d.advice}
+	for _, item := range d.rxItems {
+		x := specs[item.DrugID]
 		if x == nil || x.Status != 1 || x.Stock < item.Boxes {
 			return errno.ErrInsufficientStock
 		}
@@ -240,13 +376,13 @@ func (s *Service) settle(ctx context.Context, t *turn, rx *c.PrescriptionDTO) er
 	if order.OrderNo == "" || order.SessionId != t.SessionID || order.PrescriptionId != rx.PrescriptionId || order.TotalAmountCents != rx.TotalAmountCents {
 		return errors.New("inconsistent billing result")
 	}
-	state := fsm.WaitPay
+	state := fsm.StateWaitPay
 	switch order.Status {
 	case "PAID":
 		if order.PickupCode == "" {
 			return errors.New("missing pickup code")
 		}
-		state = fsm.Paid
+		state = fsm.StatePaid
 		rx.PickupCode = order.PickupCode
 	case "UNPAID":
 	default:
@@ -256,7 +392,7 @@ func (s *Service) settle(ctx context.Context, t *turn, rx *c.PrescriptionDTO) er
 	rx.BalancePaidCents, rx.CurrentBalanceCents = order.BalancePaidCents, order.CurrentBalanceCents
 	t.Settlement = nil
 	t.diagnosis, t.advice = rx.Diagnosis, rx.Advice
-	t.respond(state, "PRESCRIBE", rx.Diagnosis+"\n"+rx.Advice)
+	t.respond(state, engine.KindPrescribe, rx.Diagnosis+"\n"+rx.Advice)
 	t.Last.Prescription = rx
 	return nil
 }

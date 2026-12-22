@@ -71,12 +71,12 @@ func (g *Gateway) image(ctx context.Context, c *app.RequestContext) {
 	}
 	sub := c.GetString("sub")
 	switch c.GetString("role") {
-	case patient:
+	case rolePatient:
 		if owner != sub {
 			reply(c, errno.ErrUnauthorized, nil)
 			return
 		}
-	case doctor:
+	case roleDoctor:
 		// Do not disclose an image's existence or the underlying RPC failure.
 		if g.doctorAccess(ctx, sub, owner).Code != 0 {
 			reply(c, errno.ErrUnauthorized, nil)

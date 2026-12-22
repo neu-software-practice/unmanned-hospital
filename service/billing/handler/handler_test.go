@@ -100,8 +100,7 @@ func setup(t *testing.T, balance int64) (*Handler, *mock) {
 	}
 	m := &mock{db: db, t: t}
 	h := New(db, m, m, m)
-	h.upsert = " ON CONFLICT(patient_id) DO NOTHING"
-	h.lock = ""
+	h.useSQLiteForTesting()
 	return h, m
 }
 
@@ -209,7 +208,7 @@ func TestDispenseRecovery(t *testing.T) {
 	h, m := setup(t, 1000)
 	m.dispErr = errno.ErrUpstreamTimeout
 	p := pay(t, h, create(t, h), true)
-	if p.Status != pending || p.ChannelTradeNo == "" || p.PaidAtMs == 0 {
+	if p.Status != dispensePending || p.ChannelTradeNo == "" || p.PaidAtMs == 0 {
 		t.Fatal(p)
 	}
 	m.dispErr = nil
@@ -230,7 +229,7 @@ func TestAutoDispenseRecovery(t *testing.T) {
 	h, m := setup(t, 5000)
 	m.dispErr = errno.ErrUpstreamTimeout
 	o := create(t, h)
-	if o.Status != pending || o.CurrentBalanceCents != 1500 || len(m.events) != 0 {
+	if o.Status != dispensePending || o.CurrentBalanceCents != 1500 || len(m.events) != 0 {
 		t.Fatal(o)
 	}
 	m.dispErr = nil

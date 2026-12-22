@@ -35,7 +35,7 @@ func (s *Service) GetDoctorSessionView(ctx context.Context, q *c.GetDoctorSessio
 	if err != nil {
 		return nil, err
 	}
-	if t.ConsultMode != fsm.Human || t.DoctorID != q.DoctorId {
+	if t.ConsultMode != fsm.ModeHuman || t.DoctorID != q.DoctorId {
 		return nil, errno.ErrUnauthorized
 	}
 	return &c.GetDoctorSessionViewResp{
@@ -66,7 +66,7 @@ func (s *Service) ListDoctorSessions(ctx context.Context, q *c.ListDoctorSession
 		if err != nil {
 			return nil, err
 		}
-		if t.ConsultMode != fsm.Human || t.DoctorID != q.DoctorId || !fsm.Active(t.FSMState) {
+		if t.ConsultMode != fsm.ModeHuman || t.DoctorID != q.DoctorId || !fsm.Active(t.FSMState) {
 			continue
 		}
 		b := &c.DoctorSessionBrief{SessionId: id, PatientId: t.PatientID, FsmState: t.FSMState, ChiefComplaint: t.ChiefComplaint, UpdatedAtMs: t.UpdatedAtMs}
@@ -79,7 +79,7 @@ func (s *Service) ListDoctorSessions(ctx context.Context, q *c.ListDoctorSession
 	sort.SliceStable(out.Sessions, func(i, j int) bool {
 		a, b := out.Sessions[i], out.Sessions[j]
 		if a.FsmState != b.FsmState {
-			return a.FsmState == fsm.Doctor
+			return a.FsmState == fsm.StateWaitDoctor
 		}
 		return a.UpdatedAtMs > b.UpdatedAtMs
 	})

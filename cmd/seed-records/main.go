@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	db, err := sql.Open("mysql", config.Load("record").MySQLDSN)
+	db, err := sql.Open("mysql", config.MySQLDSN("record"))
 	if err != nil {
 		log.Fatal(err)
 	}

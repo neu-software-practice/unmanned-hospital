@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	cfg := config.Load("gateway")
+	cfg := config.LoadGateway()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	public := cfg.HTTPAddr

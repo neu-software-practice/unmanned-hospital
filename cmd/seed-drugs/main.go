@@ -15,7 +15,7 @@ import (
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	db, err := sql.Open("mysql", config.Load("pharmacy").MySQLDSN)
+	db, err := sql.Open("mysql", config.MySQLDSN("pharmacy"))
 	if err != nil {
 		log.Fatal(err)
 	}

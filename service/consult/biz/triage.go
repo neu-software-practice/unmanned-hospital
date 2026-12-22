@@ -55,7 +55,7 @@ func (s *Service) TriageRecommend(ctx context.Context, q *c.TriageRecommendReq) 
 	}
 	ranks, err := s.Engine.Evaluate(ctx, q.ChiefComplaint, q.MediaIds, candidates)
 	if err != nil {
-		return nil, err
+		return nil, mapLLMError(err)
 	}
 	out.TriageDepartment = ranks.Department
 	out.TriageSummary = ranks.Summary

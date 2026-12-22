@@ -7,26 +7,72 @@ import (
 	"fmt"
 	"strings"
 
-	c "github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
-	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/openaicompat"
 )
 
+// Decision kinds produced by the LLM engine.
+const (
+	KindQuery      = "QUERY"
+	KindEmergency  = "EMERGENCY"
+	KindAsk        = "ASK"
+	KindAdviseExam = "ADVISE_EXAM"
+	KindPrescribe  = "PRESCRIBE"
+	KindAdviceOnly = "ADVICE_ONLY"
+)
+
+type Message struct {
+	Role        string   `json:"role"`
+	Content     string   `json:"content"`
+	MediaIDs    []string `json:"media_ids,omitempty"`
+	CreatedAtMs int64    `json:"created_at_ms"`
+}
+
+type DrugSpec struct {
+	DrugID         int64  `json:"drug_id"`
+	Name           string `json:"name"`
+	Spec           string `json:"spec"`
+	UnitPriceCents int64  `json:"unit_price_cents"`
+	Stock          int32  `json:"stock"`
+	Status         int32  `json:"status"`
+}
+
+type ExamAdvice struct {
+	PreliminaryJudgment string   `json:"preliminary_judgment"`
+	SuggestedExams      []string `json:"suggested_exams"`
+	Advice              string   `json:"advice"`
+}
+
+type RxItem struct {
+	DrugID    int64  `json:"drug_id"`
+	Boxes     int32  `json:"boxes"`
+	Dosage    string `json:"dosage"`
+	Frequency string `json:"frequency"`
+	Duration  string `json:"duration"`
+}
+
 type Input struct {
-	Record    json.RawMessage           `json:"-"`
-	Messages  []*c.DoctorSessionMessage `json:"messages"`
-	Remaining int                       `json:"remaining_questions"`
-	Drugs     []*pharmacy.DrugSpecInfo  `json:"verified_drugs"`
-	Feedback  string                    `json:"feedback,omitempty"`
+	Record        json.RawMessage `json:"-"`
+	Messages      []Message       `json:"messages"`
+	MediaIDs      []string        `json:"-"`
+	Remaining     int             `json:"remaining_questions"`
+	Drugs         []DrugSpec      `json:"verified_drugs"`
+	DrugsVerified bool            `json:"-"`
+	Feedback      string          `json:"feedback,omitempty"`
 	// One drug lookup is permitted per prescription attempt, including stock replacements.
 	DrugQueryUsed bool `json:"-"`
 }
 
 type Decision struct {
-	Action    *c.DoctorDecideReq
-	DrugNames []string
-	Audit     contract.ToolCallAudit
+	Kind       string
+	Question   string
+	Diagnosis  string
+	Basis      string
+	Advice     string
+	ExamAdvice *ExamAdvice
+	RxItems    []RxItem
+	DrugNames  []string
+	Audit      contract.ToolCallAudit
 }
 
 type Candidate struct {
@@ -95,26 +141,21 @@ func (m Model) Evaluate(ctx context.Context, complaint string, ids []string, doc
 }
 
 func (m Model) Step(ctx context.Context, in Input) (Decision, error) {
-	var ids []string
-	if len(in.Messages) > 0 {
-		ids = in.Messages[len(in.Messages)-1].MediaIds
-	}
 	tools := []any{emergencyTool, adviceTool, examTool}
-	if in.Remaining > 0 && in.Drugs == nil {
+	if in.Remaining > 0 && !in.DrugsVerified {
 		tools = append(tools, questionTool)
 	}
 	if !in.DrugQueryUsed {
 		tools = append(tools, drugQueryTool)
 	}
-	if in.Drugs != nil {
+	if in.DrugsVerified {
 		tools = append(tools, prescriptionTool)
 	}
-	call, err := m.invoke(ctx, consultPrompt+"\n既往就诊及档案："+string(in.Record), in, ids, tools...)
+	call, err := m.invoke(ctx, consultPrompt+"\n既往就诊及档案："+string(in.Record), in, in.MediaIDs, tools...)
 	if err != nil {
 		return Decision{}, err
 	}
-	d := &c.DoctorDecideReq{}
-	out := Decision{Action: d, Audit: contract.ToolCallAudit{ToolName: call.Name, ArgumentsJSON: call.Arguments}}
+	out := Decision{Audit: contract.ToolCallAudit{ToolName: call.Name, ArgumentsJSON: call.Arguments}}
 	raw := []byte(call.Arguments)
 	switch call.Name {
 	case "ready_to_prescribe":
@@ -122,18 +163,40 @@ func (m Model) Step(ctx context.Context, in Input) (Decision, error) {
 			Names []string `json:"drug_names"`
 		}
 		err = json.Unmarshal(raw, &v)
+		out.Kind = KindQuery
 		out.DrugNames = v.Names
-		d.ActionKind = "QUERY"
-	case "advise_exam":
-		d.ActionKind = "ADVISE_EXAM"
-		err = json.Unmarshal(raw, &d.ExamAdvice)
-	default:
-		action, ok := toolActions[call.Name]
-		if !ok {
-			return Decision{}, fmt.Errorf("unexpected consult tool")
+	case "emergency":
+		out.Kind = KindEmergency
+	case "ask_patient":
+		var v struct {
+			Question string `json:"question"`
 		}
-		err = json.Unmarshal(raw, d)
-		d.ActionKind = action
+		err = json.Unmarshal(raw, &v)
+		out.Kind = KindAsk
+		out.Question = v.Question
+	case "advise_exam":
+		out.Kind = KindAdviseExam
+		err = json.Unmarshal(raw, &out.ExamAdvice)
+	case "finish_advice_only":
+		var v struct {
+			Diagnosis string `json:"diagnosis"`
+			Advice    string `json:"advice"`
+		}
+		err = json.Unmarshal(raw, &v)
+		out.Kind = KindAdviceOnly
+		out.Diagnosis, out.Advice = v.Diagnosis, v.Advice
+	case "prescribe":
+		var v struct {
+			Diagnosis string   `json:"diagnosis"`
+			Basis     string   `json:"basis"`
+			Advice    string   `json:"advice"`
+			RxItems   []RxItem `json:"rx_items"`
+		}
+		err = json.Unmarshal(raw, &v)
+		out.Kind = KindPrescribe
+		out.Diagnosis, out.Basis, out.Advice, out.RxItems = v.Diagnosis, v.Basis, v.Advice, v.RxItems
+	default:
+		return Decision{}, fmt.Errorf("unexpected consult tool")
 	}
 	return out, err
 }

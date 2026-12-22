@@ -19,7 +19,7 @@ func TestMySQLArchive(t *testing.T) {
 	if os.Getenv("MYSQL_DSN") == "" {
 		t.Skip("requires disposable MYSQL_DSN")
 	}
-	db, err := sql.Open("mysql", config.Load("record").MySQLDSN)
+	db, err := sql.Open("mysql", config.MySQLDSN("record"))
 	if err != nil {
 		t.Fatal(err)
 	}

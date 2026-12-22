@@ -25,21 +25,35 @@ type Pharmacy interface {
 	Cancel(context.Context, string) error
 	Pickup(context.Context, string, string) error
 }
-type Handler struct {
-	db           *sql.DB
-	payments     Payments
-	pharmacy     Pharmacy
-	events       contract.EventPublisher
-	lock, upsert string
+type sqlDialect struct {
+	lock   string
+	upsert string
 }
 
-func New(db *sql.DB, p Payments, ph Pharmacy, events contract.EventPublisher) *Handler {
-	return &Handler{db, p, ph, events, " FOR UPDATE", " ON DUPLICATE KEY UPDATE patient_id=patient_id"}
+var (
+	mysqlDialect  = sqlDialect{lock: " FOR UPDATE", upsert: " ON DUPLICATE KEY UPDATE patient_id=patient_id"}
+	sqliteDialect = sqlDialect{lock: "", upsert: " ON CONFLICT(patient_id) DO NOTHING"}
+)
+
+type Handler struct {
+	db       *sql.DB
+	payments Payments
+	pharmacy Pharmacy
+	events   contract.EventPublisher
+	dialect  sqlDialect
 }
+
+var _ billing.BillingService = (*Handler)(nil)
+
+func New(db *sql.DB, p Payments, ph Pharmacy, events contract.EventPublisher) *Handler {
+	return &Handler{db: db, payments: p, pharmacy: ph, events: events, dialect: mysqlDialect}
+}
+
+func (h *Handler) useSQLiteForTesting() { h.dialect = sqliteDialect }
 
 func now() int64 { return time.Now().UnixMilli() }
 
-func valid(id string) bool { return len(id) <= 64 && id != "" && strings.TrimSpace(id) == id }
+func validID(id string) bool { return len(id) <= 64 && id != "" && strings.TrimSpace(id) == id }
 
 func channelOK(c string) bool { return c == "" || c == "mockpay" || c == "wxpay" || c == "alipay" }
 
@@ -53,7 +67,7 @@ type wallet struct {
 // Always lock the account before the order. Even a first-time patient has a
 // stable row to serialize concurrent creation, payment and withdrawal.
 func (h *Handler) transact(ctx context.Context, patient string, run func(*wallet) error) error {
-	if !valid(patient) {
+	if !validID(patient) {
 		return errno.ErrInvalidParam
 	}
 	tx, err := h.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -61,12 +75,12 @@ func (h *Handler) transact(ctx context.Context, patient string, run func(*wallet
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, "INSERT INTO patient_accounts(patient_id,updated_at_ms) VALUES(?,?)"+h.upsert, patient, now())
+	_, err = tx.ExecContext(ctx, "INSERT INTO patient_accounts(patient_id,updated_at_ms) VALUES(?,?)"+h.dialect.upsert, patient, now())
 	if err != nil {
 		return err
 	}
 	a := &wallet{Tx: tx, patient: patient}
-	err = tx.QueryRowContext(ctx, "SELECT balance_cents,auto_deduct FROM patient_accounts WHERE patient_id=?"+h.lock, patient).Scan(&a.balance, &a.auto)
+	err = tx.QueryRowContext(ctx, "SELECT balance_cents,auto_deduct FROM patient_accounts WHERE patient_id=?"+h.dialect.lock, patient).Scan(&a.balance, &a.auto)
 	if err != nil {
 		return err
 	}
@@ -112,7 +126,7 @@ func report(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return errno.ErrUpstreamTimeout
 	}
-	if err != nil && errno.CodeOf(err) == errno.ErrInternal.Code {
+	if err != nil && (!errno.IsBusiness(err) || errors.Is(err, errno.ErrInternal)) {
 		log.Printf("billing: %v", err)
 	}
 	return err
@@ -123,7 +137,7 @@ func accountError(err error) (*billing.AccountResp, error) {
 }
 
 func (h *Handler) GetAccount(ctx context.Context, r *billing.GetAccountReq) (*billing.AccountResp, error) {
-	if r == nil || !valid(r.PatientId) || r.LedgerLimit < 0 {
+	if r == nil || !validID(r.PatientId) || r.LedgerLimit < 0 {
 		return accountError(errno.ErrInvalidParam)
 	}
 	resp := &billing.AccountResp{Base: errno.OkBaseResp(), PatientId: r.PatientId, AutoDeduct: true, RecentLedgers: []*billing.LedgerItem{}}
@@ -206,7 +220,7 @@ func lookupLedger(ctx context.Context, db interface {
 }
 
 func (h *Handler) RechargeAccount(ctx context.Context, r *billing.RechargeAccountReq) (*billing.AccountResp, error) {
-	if r == nil || !valid(r.PatientId) || !valid(r.RequestId) || r.AmountCents <= 0 || !channelOK(r.Channel) {
+	if r == nil || !validID(r.PatientId) || !validID(r.RequestId) || r.AmountCents <= 0 || !channelOK(r.Channel) {
 		return accountError(errno.ErrInvalidParam)
 	}
 	entry, err := lookupLedger(ctx, h.db, r.PatientId, r.RequestId, "RECHARGE", r.AmountCents)
@@ -231,7 +245,7 @@ func (h *Handler) RechargeAccount(ctx context.Context, r *billing.RechargeAccoun
 }
 
 func (h *Handler) WithdrawAccount(ctx context.Context, r *billing.WithdrawAccountReq) (*billing.AccountResp, error) {
-	if r == nil || !valid(r.RequestId) || r.AmountCents < 0 {
+	if r == nil || !validID(r.RequestId) || r.AmountCents < 0 {
 		return accountError(errno.ErrInvalidParam)
 	}
 	var refund *payment.Request

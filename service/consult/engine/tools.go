@@ -44,7 +44,6 @@ var (
 			"drug_id": integer, "boxes": integer, "dosage": str, "frequency": str, "duration": str,
 		})),
 	})
-	toolActions = map[string]string{"ask_patient": "ASK", "finish_advice_only": "ADVICE_ONLY", "prescribe": "PRESCRIBE", "emergency": "EMERGENCY"}
 )
 
 var consultPrompt = func() string {

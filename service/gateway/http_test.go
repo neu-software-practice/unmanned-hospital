@@ -42,7 +42,7 @@ func (records) ListDoctors(context.Context, *record.ListDoctorsReq, ...callopt.O
 
 func TestDoctorProfileReadsAuthenticatedIdentity(t *testing.T) {
 	g, h, _ := setup(t)
-	token, _ := g.sign(doctor, "D1")
+	token, _ := g.sign(roleDoctor, "D1")
 	r := send(h, "GET", "/v1/doctor/me?doctor_id=D2", token, "")
 	var result struct {
 		Data struct{ Doctor record.DoctorInfoDTO }
@@ -106,7 +106,7 @@ func (drugs) TriggerWarmup(context.Context, *pharmacy.TriggerWarmupReq, ...callo
 func setup(t *testing.T) (*Gateway, *server.Hertz, *bills) {
 	c := consultations{t: t}
 	b := &bills{}
-	g := New(config.Config{MediaDir: t.TempDir(), JWTSecret: "testing", AdminToken: "ops"}, Clients{Consult: c, Slow: c, Billing: b, Payments: b, Record: records{}, Pharmacy: drugs{}, Admin: drugs{}})
+	g := New(config.GatewayConfig{MediaDir: t.TempDir(), JWTSecret: "testing", AdminToken: "ops"}, Clients{Consult: c, ConsultSlow: c, Billing: b, BillingPay: b, Record: records{}, Pharmacy: drugs{}, PharmacyAdmin: drugs{}})
 	return g, g.Public(":8080"), b
 }
 
@@ -185,8 +185,8 @@ func TestRolesRoutesAndBulkhead(t *testing.T) {
 
 func TestMediaOwnership(t *testing.T) {
 	g, h, _ := setup(t)
-	p, _ := g.sign(patient, "P1")
-	other, _ := g.sign(patient, "P2")
+	p, _ := g.sign(rolePatient, "P1")
+	other, _ := g.sign(rolePatient, "P2")
 	upload := func(content string) *ut.ResponseRecorder {
 		var b bytes.Buffer
 		w := multipart.NewWriter(&b)
@@ -207,14 +207,14 @@ func TestMediaOwnership(t *testing.T) {
 	if r := send(h, "GET", path, other, ""); r.Code != 401 {
 		t.Fatal(r.Body)
 	}
-	dOther, _ := g.sign(doctor, "D2")
+	dOther, _ := g.sign(roleDoctor, "D2")
 	if r := send(h, "GET", path, dOther, ""); r.Code != 401 {
 		t.Fatal(r.Body)
 	}
 	activeClients := g.clients
 	activeClients.Consult = consultations{t: t, sessions: []*consult.DoctorSessionBrief{{SessionId: "S1", PatientId: "P1"}}}
-	gActive := New(config.Config{MediaDir: g.dir, JWTSecret: "testing", AdminToken: "ops"}, activeClients)
-	dActive, _ := gActive.sign(doctor, "D1")
+	gActive := New(config.GatewayConfig{MediaDir: g.dir, JWTSecret: "testing", AdminToken: "ops"}, activeClients)
+	dActive, _ := gActive.sign(roleDoctor, "D1")
 	if r := send(gActive.Public(":8080"), "GET", path, dActive, ""); r.Code != 200 || r.Body.String() != png {
 		t.Fatal(r.Code, r.Body)
 	}
@@ -229,11 +229,11 @@ func TestMediaOwnership(t *testing.T) {
 
 func TestExplicitZeroAndLimits(t *testing.T) {
 	for _, body := range []string{"{}", `{"amount_cents":null}`} {
-		if explicitFields(&billing.WithdrawAccountReq{}, []byte(body)) {
+		if requireJSONFields([]byte(body), "amount_cents") {
 			t.Fatal(body)
 		}
 	}
-	if !explicitFields(&billing.WithdrawAccountReq{}, []byte(`{"amount_cents":0}`)) {
+	if !requireJSONFields([]byte(`{"amount_cents":0}`), "amount_cents") {
 		t.Fatal("explicit zero rejected")
 	}
 	g, _, _ := setup(t)
@@ -246,7 +246,7 @@ func TestExplicitZeroAndLimits(t *testing.T) {
 		t.Fatal("bucket isolation")
 	}
 	g.secret = nil
-	if _, err := g.sign(patient, "P"); err == nil {
+	if _, err := g.sign(rolePatient, "P"); err == nil {
 		t.Fatal("empty signing secret accepted")
 	}
 }

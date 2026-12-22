@@ -46,27 +46,27 @@ func (a archive) exec(q string, args ...any) error {
 	return err
 }
 
-// Status-only events carry no FSM transition. Late events may still fill in
-// first-turn metadata and move the session start back to its actual time.
-const upsertSession = `INSERT INTO consult_sessions(session_id,patient_id,fsm_state,state_at_ms,created_at)
- VALUES (?,?,COALESCE(NULLIF(?,''),'S0_LOAD_RECORD'),?,FROM_UNIXTIME(?/1000.000))
+// ensureSession creates a session placeholder (or backdates created_at on out-of-order
+// events) without altering FSM state, then verifies patient ownership under the row lock.
+const ensureSessionSQL = `INSERT INTO consult_sessions(session_id,patient_id,fsm_state,state_at_ms,created_at)
+ VALUES (?,?,'S0_LOAD_RECORD',0,FROM_UNIXTIME(?/1000.000))
+ ON DUPLICATE KEY UPDATE
+ created_at=LEAST(created_at,VALUES(created_at))`
+
+// advanceSessionSQL upserts a session and monotonically advances fsm_state by timestamp,
+// preserving terminal states once reached.
+const advanceSessionSQL = `INSERT INTO consult_sessions(session_id,patient_id,fsm_state,state_at_ms,created_at)
+ VALUES (?,?,?,?,FROM_UNIXTIME(?/1000.000))
  ON DUPLICATE KEY UPDATE
  created_at=LEAST(created_at,VALUES(created_at)),
  fsm_state=CASE
  WHEN fsm_state IN ('S5_PAID_DISPENSED','S4_COMPLETED','S_EMERGENCY') THEN fsm_state
  WHEN VALUES(fsm_state) IN ('S5_PAID_DISPENSED','S4_COMPLETED','S_EMERGENCY') THEN VALUES(fsm_state)
- WHEN VALUES(state_at_ms)=0 OR VALUES(state_at_ms)<state_at_ms THEN fsm_state
+ WHEN VALUES(state_at_ms)<state_at_ms THEN fsm_state
  ELSE VALUES(fsm_state) END,
  state_at_ms=GREATEST(state_at_ms,VALUES(state_at_ms))`
 
-func (a archive) session(state string) error {
-	ts := a.OccurredAtMs
-	if state == "" {
-		ts = 0
-	}
-	if err := a.exec(upsertSession, a.SessionID, a.PatientID, state, ts, a.OccurredAtMs); err != nil {
-		return err
-	}
+func (a archive) verifySessionOwner() error {
 	// The upsert holds an exclusive lock until commit. Reject mismatched
 	// ownership before attaching any patient data to an existing session.
 	var owner string
@@ -77,6 +77,20 @@ func (a archive) session(state string) error {
 		return fmt.Errorf("session patient mismatch: %w", contract.ErrNonRetryable)
 	}
 	return nil
+}
+
+func (a archive) ensureSession() error {
+	if err := a.exec(ensureSessionSQL, a.SessionID, a.PatientID, a.OccurredAtMs); err != nil {
+		return err
+	}
+	return a.verifySessionOwner()
+}
+
+func (a archive) advanceSessionState(state string) error {
+	if err := a.exec(advanceSessionSQL, a.SessionID, a.PatientID, state, a.OccurredAtMs, a.OccurredAtMs); err != nil {
+		return err
+	}
+	return a.verifySessionOwner()
 }
 
 func (a archive) apply() error {
@@ -92,7 +106,7 @@ func (a archive) apply() error {
 		if p.TurnNo < 1 || !valid(p.FSMState, 32) {
 			return errors.New("invalid turn")
 		}
-		if err := a.session(p.FSMState); err != nil {
+		if err := a.advanceSessionState(p.FSMState); err != nil {
 			return err
 		}
 		return a.turn(p)
@@ -104,7 +118,7 @@ func (a archive) apply() error {
 		if p.TurnNo < 1 || len(p.Exams)+len(p.MediaIDs) == 0 {
 			return errors.New("empty exam upload")
 		}
-		if err := a.session(""); err != nil {
+		if err := a.ensureSession(); err != nil {
 			return err
 		}
 		return a.exams(p)
@@ -120,7 +134,7 @@ func (a archive) apply() error {
 		if snap.PatientID != "" && snap.PatientID != a.PatientID || snap.SessionID != "" && snap.SessionID != a.SessionID {
 			return fmt.Errorf("snapshot identity mismatch: %w", contract.ErrNonRetryable)
 		}
-		if err := a.session("S_WAIT_EXAM"); err != nil {
+		if err := a.advanceSessionState("S_WAIT_EXAM"); err != nil {
 			return err
 		}
 		advice, err := json.Marshal(p.ExamAdvice)
@@ -142,7 +156,7 @@ func (a archive) apply() error {
 		if rx.PayStatus == "PAID" && rx.PickupCode != "" {
 			state = "S5_PAID_DISPENSED"
 		}
-		if err := a.session(state); err != nil {
+		if err := a.advanceSessionState(state); err != nil {
 			return err
 		}
 		raw, err := json.Marshal(rx)
@@ -166,7 +180,7 @@ func (a archive) apply() error {
 		if !valid(p.FinalState, 32) {
 			return errors.New("missing final state")
 		}
-		if err := a.session(p.FinalState); err != nil {
+		if err := a.advanceSessionState(p.FinalState); err != nil {
 			return err
 		}
 		return a.exec(`UPDATE consult_sessions SET diagnosis=COALESCE(NULLIF(?,''),diagnosis),
@@ -181,7 +195,7 @@ func (a archive) apply() error {
 		if !valid(p.OrderStatus, 32) {
 			return errors.New("missing order status")
 		}
-		if err := a.session(""); err != nil {
+		if err := a.ensureSession(); err != nil {
 			return err
 		}
 		return a.exec(`UPDATE consult_sessions SET order_status=?,pickup_code=COALESCE(NULLIF(?,''),pickup_code),

@@ -5,13 +5,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+)
 
-	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+var (
+	ErrNotConfigured = errors.New("LLM not configured")
+	ErrRateLimited   = errors.New("LLM rate limited")
 )
 
 type Client struct {
@@ -26,7 +30,7 @@ type Call struct {
 
 func (c Client) Invoke(ctx context.Context, system string, content, tools []any) (Call, error) {
 	if c.BaseURL == "" || c.Key == "" || c.Model == "" {
-		return Call{}, errno.ErrInternal.WithMsg("LLM 未配置")
+		return Call{}, ErrNotConfigured
 	}
 	data, err := json.Marshal(map[string]any{
 		"model": c.Model,
@@ -56,10 +60,10 @@ func (c Client) Invoke(ctx context.Context, system string, content, tools []any)
 		return Call{}, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == 429 {
-		return Call{}, errno.ErrRateLimited
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return Call{}, ErrRateLimited
 	}
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		return Call{}, fmt.Errorf("LLM HTTP %d", resp.StatusCode)
 	}
 	var result struct {

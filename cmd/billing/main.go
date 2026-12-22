@@ -22,7 +22,7 @@ import (
 )
 
 func main() {
-	cfg := config.Load("billing")
+	cfg := config.LoadBilling()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	db, err := sql.Open("mysql", cfg.MySQLDSN)

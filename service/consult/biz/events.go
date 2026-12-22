@@ -78,7 +78,7 @@ func (s *Service) commit(ctx context.Context, t *turn) error {
 			PatientID:    t.PatientID,
 			SessionID:    t.SessionID,
 			OccurredAtMs: t.UpdatedAtMs,
-			TraceID:      metadata(ctx, "traceparent"),
+			TraceID:      requestMeta(ctx).TraceID,
 			Payload:      encode(v),
 		})
 	}
@@ -121,7 +121,7 @@ func (s *Service) save(ctx context.Context, t *turn) error {
 // Queue updates are idempotent. On interruption a subsequent write replays
 // the same event IDs, including any prefix already delivered to record.
 func (s *Service) flush(ctx context.Context, t *turn) error {
-	if t.ConsultMode == fsm.Human {
+	if t.ConsultMode == fsm.ModeHuman {
 		var err error
 		if fsm.Active(t.FSMState) {
 			err = s.Queue.AddActiveSession(ctx, t.DoctorID, t.SessionID, t.UpdatedAtMs)

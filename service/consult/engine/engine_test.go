@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	c "github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
-	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/openaicompat"
 )
 
@@ -22,6 +20,7 @@ func (imageStore) LoadImage(context.Context, string) (string, []byte, error) {
 type transport func(*http.Request) (*http.Response, error)
 
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func TestModelToolsAndImages(t *testing.T) {
 	var requests []string
 	calls := []openaicompat.Call{
@@ -54,24 +53,30 @@ func TestModelToolsAndImages(t *testing.T) {
 	if e != nil || ranks.Matches[0].Score != 80 || !strings.Contains(requests[0], "data:image/png;base64,bW9jaw==") || hasTool(t, requests[0], "ask_patient") {
 		t.Fatal(ranks, e)
 	}
-	in := Input{Remaining: 1, Record: json.RawMessage(`{"past_visits":[{"diagnosis":"过往诊断"}]}`), Messages: []*c.DoctorSessionMessage{{Role: "patient", MediaIds: []string{"IMG_1"}}}}
+	in := Input{
+		Remaining: 1,
+		Record:    json.RawMessage(`{"past_visits":[{"diagnosis":"过往诊断"}]}`),
+		Messages:  []Message{{Role: "patient", MediaIDs: []string{"IMG_1"}}},
+		MediaIDs:  []string{"IMG_1"},
+	}
 	d, e := m.Step(ctx, in)
-	if e != nil || d.Action.Question != "追问" || !strings.Contains(requests[1], "过往诊断") || !strings.Contains(requests[1], "data:image/png") || !strings.Contains(requests[1], "阿莫西林胶囊") {
+	if e != nil || d.Kind != KindAsk || d.Question != "追问" || !strings.Contains(requests[1], "过往诊断") || !strings.Contains(requests[1], "data:image/png") || !strings.Contains(requests[1], "阿莫西林胶囊") {
 		t.Fatal(d, e)
 	}
 	in.Remaining = 0
 	d, e = m.Step(ctx, in)
-	if e != nil || d.DrugNames[0] != "氯雷他定片" || hasTool(t, requests[2], "ask_patient") || !hasTool(t, requests[2], "ready_to_prescribe") {
+	if e != nil || d.Kind != KindQuery || d.DrugNames[0] != "氯雷他定片" || hasTool(t, requests[2], "ask_patient") || !hasTool(t, requests[2], "ready_to_prescribe") {
 		t.Fatal(d, e)
 	}
 	in.Feedback = "库存不足"
-	in.Drugs = []*pharmacy.DrugSpecInfo{{DrugId: 2}}
+	in.Drugs = []DrugSpec{{DrugID: 2}}
+	in.DrugsVerified = true
 	in.DrugQueryUsed = true
 	d, e = m.Step(ctx, in)
-	if hasTool(t, requests[3], "ready_to_prescribe") || !hasTool(t, requests[3], "prescribe") || strings.Contains(requests[3], "DrugQueryUsed") {
+	if hasTool(t, requests[3], "ready_to_prescribe") || !hasTool(t, requests[3], "prescribe") || strings.Contains(requests[3], "DrugQueryUsed") || strings.Contains(requests[3], "DrugsVerified") {
 		t.Fatal("stock feedback must not enable a second query or expose internal state")
 	}
-	if e != nil || d.Action.ExamAdvice.SuggestedExams[0] != "检查" {
+	if e != nil || d.Kind != KindAdviseExam || d.ExamAdvice.SuggestedExams[0] != "检查" {
 		t.Fatal(d, e)
 	}
 	for range 2 {

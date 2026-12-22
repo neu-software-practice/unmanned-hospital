@@ -19,7 +19,7 @@ import (
 )
 
 func main() {
-	cfg := config.Load("pharmacy")
+	cfg := config.LoadPharmacy()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	addr := cfg.RPCAddr
@@ -43,7 +43,7 @@ func main() {
 		syncer.Run(ctx)
 	}()
 	writer := biz.NewDrugWriter(db, syncer)
-	h := &handler.Handler{Reader: biz.DrugReader{Cache: syncer.NewMirror(read)}, Writer: writer, Warmer: syncer}
+	h := &handler.Handler{Reader: biz.DrugReader{Cache: syncer.NewMirror(read)}, Writer: writer, Syncer: syncer}
 	srv := pharmacyservice.NewServer(h, bootstrap.RPCServerOptions(ln)...)
 	bootstrap.Probes(ctx, cfg.OpsAddr, []string{addr}, db.PingContext, func(c context.Context) error { return write.Ping(c).Err() })
 	if err := bootstrap.RunRPCServer(ctx, srv); err != nil {

@@ -17,7 +17,7 @@ import (
 )
 
 func main() {
-	cfg := config.Load("record")
+	cfg := config.LoadRecord()
 	db, err := sql.Open("mysql", cfg.MySQLDSN)
 	if err != nil {
 		log.Fatal(err)

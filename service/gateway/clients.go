@@ -9,22 +9,25 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
 )
 
-// Separate clients keep long-running operations out of the read pools.
+// Separate client pools isolate long-running operations from low-latency reads.
 type Clients struct {
-	Consult, Slow     consultservice.Client
-	Billing, Payments billingservice.Client
-	Record            recordservice.Client
-	Pharmacy, Admin   pharmacyservice.Client
+	Consult       consultservice.Client
+	ConsultSlow   consultservice.Client
+	Billing       billingservice.Client
+	BillingPay    billingservice.Client
+	Record        recordservice.Client
+	Pharmacy      pharmacyservice.Client
+	PharmacyAdmin pharmacyservice.Client
 }
 
-func NewClients(cfg config.Config) Clients {
+func NewClients(cfg config.GatewayConfig) Clients {
 	return Clients{
-		Consult:  consultservice.MustNewClient("consult", bootstrap.RPCClientOptions(cfg.ConsultAddr)...),
-		Slow:     consultservice.MustNewClient("consult", bootstrap.RPCClientOptions(cfg.ConsultAddr)...),
-		Billing:  billingservice.MustNewClient("billing", bootstrap.RPCClientOptions(cfg.BillingAddr)...),
-		Payments: billingservice.MustNewClient("billing", bootstrap.RPCClientOptions(cfg.BillingAddr)...),
-		Record:   recordservice.MustNewClient("record", bootstrap.RPCClientOptions(cfg.RecordAddr)...),
-		Pharmacy: pharmacyservice.MustNewClient("pharmacy", bootstrap.RPCClientOptions(cfg.PharmacyAddr)...),
-		Admin:    pharmacyservice.MustNewClient("pharmacy", bootstrap.RPCClientOptions(cfg.PharmacyAddr)...),
+		Consult:       consultservice.MustNewClient("consult", bootstrap.RPCClientOptions(cfg.ConsultAddr)...),
+		ConsultSlow:   consultservice.MustNewClient("consult", bootstrap.RPCClientOptions(cfg.ConsultAddr)...),
+		Billing:       billingservice.MustNewClient("billing", bootstrap.RPCClientOptions(cfg.BillingAddr)...),
+		BillingPay:    billingservice.MustNewClient("billing", bootstrap.RPCClientOptions(cfg.BillingAddr)...),
+		Record:        recordservice.MustNewClient("record", bootstrap.RPCClientOptions(cfg.RecordAddr)...),
+		Pharmacy:      pharmacyservice.MustNewClient("pharmacy", bootstrap.RPCClientOptions(cfg.PharmacyAddr)...),
+		PharmacyAdmin: pharmacyservice.MustNewClient("pharmacy", bootstrap.RPCClientOptions(cfg.PharmacyAddr)...),
 	}
 }

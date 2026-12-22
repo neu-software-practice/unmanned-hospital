@@ -123,7 +123,7 @@ func (m *mock) GetPatientProfile(_ context.Context, q *record.GetPatientProfileR
 }
 
 func (m *mock) GetSessionSnapshot(_ context.Context, q *record.GetSessionSnapshotReq, _ ...callopt.Option) (*record.GetSessionSnapshotResp, error) {
-	return &record.GetSessionSnapshotResp{Base: errno.OkBaseResp(), SessionId: q.SessionId, FsmState: fsm.Exam, SnapshotJson: m.archived}, nil
+	return &record.GetSessionSnapshotResp{Base: errno.OkBaseResp(), SessionId: q.SessionId, FsmState: fsm.StateWaitExam, SnapshotJson: m.archived}, nil
 }
 
 func (m *mock) Evaluate(context.Context, string, []string, []engine.Candidate) (engine.Ranking, error) {
@@ -179,7 +179,15 @@ func action(id, kind string) *c.DoctorDecideReq {
 }
 
 func step(kind string) engine.Decision {
-	return engine.Decision{Action: action("", kind), DrugNames: []string{"阿莫西林胶囊", "氯雷他定片"}}
+	return engine.Decision{
+		Kind:       kind,
+		Question:   "追问",
+		Diagnosis:  "模拟",
+		Advice:     "建议",
+		ExamAdvice: &engine.ExamAdvice{PreliminaryJudgment: "初步", SuggestedExams: []string{"检查"}, Advice: "说明"},
+		RxItems:    []engine.RxItem{{DrugID: 1, Boxes: 2, Dosage: "模拟", Frequency: "模拟", Duration: "模拟"}},
+		DrugNames:  []string{"阿莫西林胶囊", "氯雷他定片"},
+	}
 }
 
 func expect(t *testing.T, r *c.ConsultStepResp, e error, state string, code int32) {
@@ -196,8 +204,8 @@ func TestHumanWorkflow(t *testing.T) {
 	if err != nil || len(tri.Doctors) != 3 || tri.Doctors[0].DoctorId != "B" || tri.Doctors[0].FinalScore != 87 || !tri.Doctors[0].Recommended || tri.Doctors[1].LoadLevel != "BUSY" || tri.Doctors[2].FinalScore != 27 {
 		t.Fatal(tri, err)
 	}
-	r, e := m.StartSession(ctx, start(fsm.Human))
-	expect(t, r, e, fsm.Doctor, 0)
+	r, e := m.StartSession(ctx, start(fsm.ModeHuman))
+	expect(t, r, e, fsm.StateWaitDoctor, 0)
 	id := r.SessionId
 	if m.active[id] != "B" || len(m.events) != 1 || !strings.Contains(string(m.events[0].Payload), `"turn_no":1`) {
 		t.Fatal(m.events)
@@ -213,23 +221,23 @@ func TestHumanWorkflow(t *testing.T) {
 	r, e = m.Chat(ctx, &c.ChatReq{PatientId: "P", SessionId: id, Message: "重复"})
 	expect(t, r, e, "", 40001)
 	r, e = m.DoctorDecide(ctx, action(id, "ASK"))
-	expect(t, r, e, fsm.Consulting, 0)
-	second, e := m.StartSession(ctx, start(fsm.Human))
-	expect(t, second, e, fsm.Doctor, 0)
+	expect(t, r, e, fsm.StateConsulting, 0)
+	second, e := m.StartSession(ctx, start(fsm.ModeHuman))
+	expect(t, second, e, fsm.StateWaitDoctor, 0)
 	list, e := m.ListDoctorSessions(ctx, &c.ListDoctorSessionsReq{DoctorId: "B"})
 	if e != nil || list.ActiveCount != 2 || list.Sessions[0].SessionId != second.SessionId || !list.Sessions[1].HasImages {
 		t.Fatal(list, e)
 	}
 	r, e = m.Chat(ctx, &c.ChatReq{PatientId: "P", SessionId: id, MediaIds: []string{"IMG_2"}})
-	expect(t, r, e, fsm.Doctor, 0)
+	expect(t, r, e, fsm.StateWaitDoctor, 0)
 	r, e = m.DoctorDecide(ctx, action(id, "ADVISE_EXAM"))
-	expect(t, r, e, fsm.Exam, 0)
+	expect(t, r, e, fsm.StateWaitExam, 0)
 	if m.active[id] != "" || m.archived == "" {
 		t.Fatal("exam not archived or still active")
 	}
 	delete(m.sessions, id)
 	r, e = m.SubmitExamResult_(ctx, &c.SubmitExamResultReq{SessionId: id, PatientId: "P", MediaIds: []string{"IMG_3"}})
-	expect(t, r, e, fsm.Doctor, 0)
+	expect(t, r, e, fsm.StateWaitDoctor, 0)
 	if m.active[id] != "B" {
 		t.Fatal(m.active)
 	}
@@ -239,7 +247,7 @@ func TestHumanWorkflow(t *testing.T) {
 		t.Fatalf("missing image-only exam upload: %+v", evt)
 	}
 	r, e = m.DoctorDecide(ctx, action(id, "ADVICE_ONLY"))
-	expect(t, r, e, fsm.Completed, 0)
+	expect(t, r, e, fsm.StateCompleted, 0)
 	if m.active[id] != "" || len(m.inputs) != 0 || m.reads != 2 || m.events[len(m.events)-1].EventType != contract.EventSessionClosed {
 		t.Fatal("mode or queue")
 	}
@@ -248,8 +256,8 @@ func TestHumanWorkflow(t *testing.T) {
 func TestHumanGuardsAndSettlementReplay(t *testing.T) {
 	ctx := t.Context()
 	m := setup()
-	r, e := m.StartSession(ctx, start(fsm.Human))
-	expect(t, r, e, fsm.Doctor, 0)
+	r, e := m.StartSession(ctx, start(fsm.ModeHuman))
+	expect(t, r, e, fsm.StateWaitDoctor, 0)
 	id := r.SessionId
 	d := action(id, "PRESCRIBE")
 	d.DoctorId = "A"
@@ -263,7 +271,7 @@ func TestHumanGuardsAndSettlementReplay(t *testing.T) {
 	before := string(m.sessions[id].Transcript)
 	m.busy = true
 	r, e = m.DoctorDecide(ctx, d)
-	expect(t, r, e, fsm.Busy, 50301)
+	expect(t, r, e, fsm.StateBusy, 50301)
 	if before != string(m.sessions[id].Transcript) || m.queries != 1 {
 		t.Fatal("busy mutated snapshot")
 	}
@@ -291,14 +299,14 @@ func TestHumanGuardsAndSettlementReplay(t *testing.T) {
 	}
 	m.timeout = false
 	r, e = m.DoctorDecide(ctx, d)
-	expect(t, r, e, fsm.Paid, 0)
+	expect(t, r, e, fsm.StatePaid, 0)
 	if m.orders[1].PrescriptionId != m.orders[2].PrescriptionId || r.Prescription.TotalAmountCents != 246 || r.Prescription.PickupCode != "PICK-123456" || m.active[id] != "" {
 		t.Fatal(r)
 	}
 	r, e = m.GetLiveSession(ctx, &c.GetLiveSessionReq{SessionId: id, PatientId: "X"})
 	expect(t, r, e, "", 40101)
 	r, e = m.GetLiveSession(ctx, &c.GetLiveSessionReq{SessionId: id, PatientId: "P"})
-	expect(t, r, e, fsm.Paid, 0)
+	expect(t, r, e, fsm.StatePaid, 0)
 	if r.Prescription.Items[0].Spec != "实时规格" {
 		t.Fatal(r)
 	}
@@ -311,7 +319,7 @@ func TestAIStockReplacement(t *testing.T) {
 		m.unpaid = true
 		for i := range 3 {
 			d := step("PRESCRIBE")
-			d.Action.RxItems[0].DrugId = int64(i%2 + 1)
+			d.RxItems[0].DrugID = int64(i%2 + 1)
 			m.steps = append(m.steps, step("QUERY"), d)
 		}
 		r, e := m.StartSession(t.Context(), start(""))
@@ -327,7 +335,7 @@ func TestAIStockReplacement(t *testing.T) {
 			}
 			continue
 		}
-		expect(t, r, e, fsm.WaitPay, 0)
+		expect(t, r, e, fsm.StateWaitPay, 0)
 		if len(m.orders) != 2 || m.inputs[2].Feedback == "" || !strings.Contains(string(m.inputs[0].Record), "上次主诉") || r.Prescription.Items[0].DrugId != 2 || m.events[1].EventType != contract.EventPrescriptionIssued {
 			t.Fatal(r)
 		}
@@ -341,23 +349,23 @@ func TestQuestionBudget(t *testing.T) {
 		m.steps = append(m.steps, step("ASK"))
 	}
 	r, e := m.StartSession(ctx, start(""))
-	expect(t, r, e, fsm.Consulting, 0)
+	expect(t, r, e, fsm.StateConsulting, 0)
 	chat := &c.ChatReq{SessionId: r.SessionId, PatientId: "P", Message: "回复"}
 	for range 7 {
 		r, e = m.Chat(ctx, chat)
-		expect(t, r, e, fsm.Consulting, 0)
+		expect(t, r, e, fsm.StateConsulting, 0)
 	}
 	r, e = m.Chat(ctx, chat)
 	expect(t, r, e, "", 40001)
 	m.steps = []engine.Decision{step("ADVISE_EXAM"), step("ASK"), step("ASK"), step("EMERGENCY")}
 	r, e = m.Chat(ctx, chat)
-	expect(t, r, e, fsm.Exam, 0)
+	expect(t, r, e, fsm.StateWaitExam, 0)
 	r, e = m.SubmitExamResult_(ctx, &c.SubmitExamResultReq{SessionId: chat.SessionId, PatientId: "P", ExamResults: []*c.ExamItemResult_{{ExamName: "检查", Summary: "结果", ReportedAt: "2026-01-01"}}})
-	expect(t, r, e, fsm.Consulting, 0)
+	expect(t, r, e, fsm.StateConsulting, 0)
 	r, e = m.Chat(ctx, chat)
-	expect(t, r, e, fsm.Consulting, 0)
+	expect(t, r, e, fsm.StateConsulting, 0)
 	r, e = m.Chat(ctx, chat)
-	expect(t, r, e, fsm.Emergency, 0)
+	expect(t, r, e, fsm.StateEmergency, 0)
 	if m.inputs[len(m.inputs)-1].Remaining != 0 {
 		t.Fatal("budget")
 	}
@@ -367,12 +375,12 @@ func TestPublishReplay(t *testing.T) {
 	m := setup()
 	ctx := metainfo.WithPersistentValue(t.Context(), "x-request-id", "request1")
 	m.failPublish = true
-	if _, e := m.StartSession(ctx, start(fsm.Human)); e == nil {
+	if _, e := m.StartSession(ctx, start(fsm.ModeHuman)); e == nil {
 		t.Fatal("expected failure")
 	}
 	m.failPublish = false
-	r, e := m.StartSession(ctx, start(fsm.Human))
-	expect(t, r, e, fsm.Doctor, 0)
+	r, e := m.StartSession(ctx, start(fsm.ModeHuman))
+	expect(t, r, e, fsm.StateWaitDoctor, 0)
 	if len(m.events) != 2 || m.events[0].EventID != m.events[1].EventID || m.reads != 1 {
 		t.Fatal("event replay")
 	}
@@ -398,11 +406,11 @@ func TestAIPharmacyBusy(t *testing.T) {
 	m := setup()
 	m.steps = []engine.Decision{step("ASK"), step("QUERY")}
 	r, e := m.StartSession(t.Context(), start(""))
-	expect(t, r, e, fsm.Consulting, 0)
+	expect(t, r, e, fsm.StateConsulting, 0)
 	m.busy = true
 	before := m.sessions[r.SessionId]
 	r, e = m.Chat(t.Context(), &c.ChatReq{SessionId: r.SessionId, PatientId: "P", Message: "回复"})
-	expect(t, r, e, fsm.Busy, 50301)
+	expect(t, r, e, fsm.StateBusy, 50301)
 	if string(m.sessions[r.SessionId].Transcript) != string(before.Transcript) || len(m.events) != 1 {
 		t.Fatal("changed snapshot on 50301")
 	}

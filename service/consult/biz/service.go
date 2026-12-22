@@ -18,7 +18,27 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/engine"
+	"github.com/neu-software-practice/unmanned-hospital/service/consult/openaicompat"
 )
+
+type requestMetaKey struct{}
+
+// RequestMeta carries request-scoped correlation IDs extracted at the RPC transport boundary.
+type RequestMeta struct {
+	RequestID string
+	TraceID   string
+}
+
+func WithRequestMeta(ctx context.Context, meta RequestMeta) context.Context {
+	return context.WithValue(ctx, requestMetaKey{}, meta)
+}
+
+func requestMeta(ctx context.Context) RequestMeta {
+	if m, ok := ctx.Value(requestMetaKey{}).(RequestMeta); ok {
+		return m
+	}
+	return RequestMeta{}
+}
 
 type SessionStore interface {
 	Load(ctx context.Context, sessionID string) (*contract.SessionSnapshot, error)
@@ -70,6 +90,17 @@ func check(b *base.BaseResp) error {
 		return errno.Errno{Code: b.Code, Msg: b.Msg}
 	}
 	return nil
+}
+
+func mapLLMError(err error) error {
+	switch {
+	case errors.Is(err, openaicompat.ErrNotConfigured):
+		return errno.ErrInternal.WithMsg("LLM 未配置")
+	case errors.Is(err, openaicompat.ErrRateLimited):
+		return errno.ErrRateLimited
+	default:
+		return err
+	}
 }
 
 // Only idempotent record reads retry transport failures.
