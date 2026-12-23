@@ -1,0 +1,29 @@
+server:
+  port: ${SERVER_PORT:8891}
+spring:
+  application:
+    name: member-a-exam-scheduling
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3307/hospital_triage?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+    username: triage
+    password: hospital-triage-local
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  sql:
+    init:
+      mode: never
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: always
+      show-components: always
+app:
+  internal-token: ${TRIAGE_INTERNAL_TOKEN:local-dev-only-change-me}
+  exact-search-max-tasks: ${SCHEDULING_EXACT_MAX_TASKS:8}
+  exact-search-max-states: ${SCHEDULING_MAX_STATES:250000}
+logging:
+  level:
+    org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping: TRACE
