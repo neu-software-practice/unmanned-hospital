@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -118,6 +119,26 @@ func notFound(err error) error {
 func duplicateConflict(err error, message string) error {
 	if dbx.IsDuplicate(err) {
 		return errno.ErrSessionBusy.WithMsg(message)
+	}
+	return err
+}
+
+func (s *Store) deadLetter(
+	ctx context.Context, tx *sqlx.Tx, kind, taskID, code, message string,
+	payload any, atMS int64,
+) error {
+	raw, err := jsonValue(payload)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO work_dead_letters
+ (dead_letter_id,task_kind,task_id,error_code,error_message,payload_json,created_at_ms)
+ VALUES(?,?,?,?,?,?,?)
+ ON DUPLICATE KEY UPDATE error_code=VALUES(error_code),error_message=VALUES(error_message),
+ payload_json=VALUES(payload_json),created_at_ms=VALUES(created_at_ms)`,
+		newID("DLT_"), kind, taskID, code, message, raw, atMS)
+	if err == nil {
+		log.Printf("ALERT [CASEASSISTANT_DLQ] kind=%s task_id=%s error_code=%s", kind, taskID, code)
 	}
 	return err
 }

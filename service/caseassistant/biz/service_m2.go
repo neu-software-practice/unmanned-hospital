@@ -51,6 +51,16 @@ func (s *Service) ListWards(
 	if err != nil {
 		return nil, err
 	}
+	visible := make([]*ca.WardDTO, 0, len(items))
+	for _, item := range items {
+		if err := s.requireWardAccess(ctx, req.DoctorId, item.WardId); err == nil {
+			visible = append(visible, item)
+		}
+	}
+	items = visible
+	if err := s.auditRead(ctx, req.DoctorId, "WARD_LIST", "ward", "list"); err != nil {
+		return nil, err
+	}
 	return &ca.ListWardsResp{Base: errno.OkBaseResp(), Wards: items}, nil
 }
 
@@ -66,6 +76,9 @@ func (s *Service) CreateBed(
 		!validText(req.DoctorId, 64) ||
 		len(req.IsolationKind) > 64 {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid bed request")
+	}
+	if err := s.requireWardAccess(ctx, req.DoctorId, req.WardId); err != nil {
+		return nil, err
 	}
 	bed, err := s.facilities.CreateBed(ctx, &ca.BedDTO{
 		BedId:         s.id("BED_"),
@@ -101,6 +114,16 @@ func (s *Service) ListBeds(
 	if err != nil {
 		return nil, err
 	}
+	visible := make([]*ca.BedDTO, 0, len(items))
+	for _, item := range items {
+		if err := s.requireWardAccess(ctx, req.DoctorId, item.WardId); err == nil {
+			visible = append(visible, item)
+		}
+	}
+	items = visible
+	if err := s.auditRead(ctx, req.DoctorId, "BED_LIST", "bed", "list"); err != nil {
+		return nil, err
+	}
 	return &ca.ListBedsResp{Base: errno.OkBaseResp(), Beds: items}, nil
 }
 
@@ -118,6 +141,9 @@ func (s *Service) UpdateBedStatus(
 	}
 	current, err := s.facilities.GetBed(ctx, req.BedId)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.requireWardAccess(ctx, req.DoctorId, current.WardId); err != nil {
 		return nil, err
 	}
 	if err := validateBedStatusChange(current.Status, req.Status); err != nil {
@@ -154,6 +180,17 @@ func (s *Service) AdmitPatient(
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid admission request")
+	}
+	if err := s.requireCaseAccess(ctx, req.DoctorId, req.CaseNo); err != nil {
+		return nil, err
+	}
+	if err := s.requireWardAccess(ctx, req.DoctorId, req.WardId); err != nil {
+		return nil, err
+	}
+	if req.AttendingDoctorId != req.DoctorId {
+		if err := s.requireWardAccess(ctx, req.AttendingDoctorId, req.WardId); err != nil {
+			return nil, err
+		}
 	}
 	now := s.now().UnixMilli()
 	admittedAt := req.EffectiveAdmittedAtMs
@@ -196,6 +233,9 @@ func (s *Service) GetEncounter(
 	if err != nil {
 		return nil, err
 	}
+	if err := s.auditRead(ctx, req.DoctorId, "ENCOUNTER_READ", "encounter", req.EncounterNo); err != nil {
+		return nil, err
+	}
 	return &ca.GetEncounterResp{
 		Base:      errno.OkBaseResp(),
 		Encounter: encounter,
@@ -219,6 +259,16 @@ func (s *Service) ListEncounters(
 	if err != nil {
 		return nil, err
 	}
+	visible := make([]*ca.EncounterDTO, 0, len(items))
+	for _, item := range items {
+		if err := s.requireEncounterAccess(ctx, req.DoctorId, item.EncounterNo); err == nil {
+			visible = append(visible, item)
+		}
+	}
+	items = visible
+	if err := s.auditRead(ctx, req.DoctorId, "ENCOUNTER_LIST", "encounter", "list"); err != nil {
+		return nil, err
+	}
 	return &ca.ListEncountersResp{
 		Base:       errno.OkBaseResp(),
 		Encounters: items,
@@ -235,6 +285,9 @@ func (s *Service) UpdateEncounter(
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid encounter update")
+	}
+	if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
+		return nil, err
 	}
 	encounter, err := s.encounters.UpdateEncounter(
 		ctx,
@@ -270,6 +323,9 @@ func (s *Service) TransferBed(
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid bed transfer")
 	}
+	if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
+		return nil, err
+	}
 	encounter, err := s.encounters.TransferBed(
 		ctx,
 		req.EncounterNo,
@@ -299,6 +355,9 @@ func (s *Service) DischargeEncounter(
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid discharge request")
 	}
+	if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
+		return nil, err
+	}
 	now := s.now().UnixMilli()
 	effective := req.EffectiveDischargedAtMs
 	if effective <= 0 {
@@ -314,6 +373,11 @@ func (s *Service) DischargeEncounter(
 		req.RequestId,
 	)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.startAutomaticQualityRun(
+		ctx, encounter.EncounterNo, "", req.DoctorId, "discharge:"+req.RequestId,
+	); err != nil {
 		return nil, err
 	}
 	return &ca.DischargeEncounterResp{
@@ -332,10 +396,16 @@ func (s *Service) ListEncounterEvents(
 		(req.EventType != "" && !validText(req.EventType, 64)) {
 		return nil, errno.ErrInvalidParam
 	}
+	if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
+		return nil, err
+	}
 	events, err := s.encounters.ListEncounterEvents(
 		ctx, req.EncounterNo, req.EventType, normalizedLimit(req.Limit), req.Offset,
 	)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.auditRead(ctx, req.DoctorId, "ENCOUNTER_EVENT_LIST", "encounter_event", req.EncounterNo); err != nil {
 		return nil, err
 	}
 	return &ca.ListEncounterEventsResp{
@@ -355,6 +425,9 @@ func (s *Service) CreateCareSource(
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid care source request")
+	}
+	if err := s.requireWardAccess(ctx, req.DoctorId, req.WardId); err != nil {
+		return nil, err
 	}
 	categories := cleanList(req.TaskCategories)
 	if len(categories) == 0 {
@@ -391,6 +464,23 @@ func (s *Service) UpdateCareSource(
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid care source update")
 	}
+	sources, err := s.care.ListCareSources(ctx, "", true, 1000, 0)
+	if err != nil {
+		return nil, err
+	}
+	foundSource := false
+	for _, item := range sources {
+		if item.SourceId == req.SourceId {
+			if err := s.requireWardAccess(ctx, req.DoctorId, item.WardId); err != nil {
+				return nil, err
+			}
+			foundSource = true
+			break
+		}
+	}
+	if !foundSource {
+		return nil, errno.ErrNotFound
+	}
 	source, err := s.care.UpdateCareSource(
 		ctx,
 		req.SourceId,
@@ -422,6 +512,16 @@ func (s *Service) ListCareSources(
 	if err != nil {
 		return nil, err
 	}
+	visible := make([]*ca.CareSourceDTO, 0, len(items))
+	for _, item := range items {
+		if err := s.requireWardAccess(ctx, req.DoctorId, item.WardId); err == nil {
+			visible = append(visible, item)
+		}
+	}
+	items = visible
+	if err := s.auditRead(ctx, req.DoctorId, "CARE_SOURCE_LIST", "care_source", "list"); err != nil {
+		return nil, err
+	}
 	return &ca.ListCareSourcesResp{
 		Base:    errno.OkBaseResp(),
 		Sources: items,
@@ -432,6 +532,9 @@ func (s *Service) CreateCareTask(
 	ctx context.Context, req *ca.CreateCareTaskReq,
 ) (*ca.CreateCareTaskResp, error) {
 	if err := validateCareTask(req); err != nil {
+		return nil, err
+	}
+	if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
 		return nil, err
 	}
 	now := s.now().UnixMilli()
@@ -463,6 +566,9 @@ func (s *Service) ConfirmCareTask(
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam
+	}
+	if err := s.requireCareTaskAccess(ctx, req.DoctorId, req.TaskId); err != nil {
+		return nil, err
 	}
 	task, err := s.care.ConfirmCareTask(
 		ctx, req.TaskId, req.DoctorId, req.RequestId,
@@ -496,6 +602,16 @@ func (s *Service) ListCareTasks(
 		req.Offset,
 	)
 	if err != nil {
+		return nil, err
+	}
+	visible := make([]*ca.CareTaskDTO, 0, len(items))
+	for _, item := range items {
+		if err := s.requireCareTaskAccess(ctx, req.DoctorId, item.TaskId); err == nil {
+			visible = append(visible, item)
+		}
+	}
+	items = visible
+	if err := s.auditRead(ctx, req.DoctorId, "CARE_TASK_LIST", "care_task", "list"); err != nil {
 		return nil, err
 	}
 	return &ca.ListCareTasksResp{Base: errno.OkBaseResp(), Tasks: items}, nil

@@ -3,7 +3,6 @@ package biz
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -129,8 +128,14 @@ type DocumentStore interface {
 	ListDocumentTemplates(
 		context.Context, string, int32, int32,
 	) ([]*ca.DocumentTemplateDTO, error)
+	SetDocumentTemplatePublished(
+		context.Context, string, bool, string, string, string,
+	) (*ca.DocumentTemplateDTO, error)
+	RollbackDocumentTemplate(
+		context.Context, string, int32, string, string, string,
+	) (*ca.DocumentTemplateDTO, error)
 	CreateDocument(
-		context.Context, string, string, string, string, string, string,
+		context.Context, string, string, string, string, string, string, int64,
 	) (*ca.DocumentDTO, error)
 	GetDocument(context.Context, string) (*ca.DocumentDTO, error)
 	ListDocuments(
@@ -170,15 +175,101 @@ type DocumentStore interface {
 		*ca.DocumentGenerationTaskDTO, *engine.GenerationInput, error,
 	)
 	CompleteGenerationTask(
-		context.Context, string, engine.DraftResult,
+		context.Context, string, int32, engine.DraftResult,
 	) (*ca.DocumentGenerationTaskDTO, error)
 	FailGenerationTask(
-		context.Context, string, string, string,
+		context.Context, string, int32, string, string,
 	) (*ca.DocumentGenerationTaskDTO, error)
 }
 
 type DocumentGenerator interface {
 	GenerateDraft(context.Context, engine.GenerationInput) (engine.DraftResult, error)
+}
+
+type QualityAnalyzer interface {
+	AnalyzeQuality(context.Context, engine.QualityInput) (engine.QualityAIResult, error)
+}
+
+type QualityStore interface {
+	CreateQualityRun(
+		context.Context, string, string, string, string, string,
+	) (*ca.QualityRunDTO, error)
+	GetQualityRun(context.Context, string, string) (*ca.QualityRunDTO, error)
+	ListQualityDefects(
+		context.Context, string, string, string, string, int32, int32,
+	) ([]*ca.QualityDefectDTO, error)
+	SubmitDefectRemediation(
+		context.Context, string, string, string, string, string,
+	) (*ca.QualityDefectDTO, error)
+	AdjudicateQualityDefect(
+		context.Context, string, string, string, int64, string, string,
+	) (*ca.QualityDefectDTO, error)
+	ClaimQualityAITask(context.Context) (string, *engine.QualityInput, error)
+	CompleteQualityAITask(
+		context.Context, string, int32, engine.QualityAIResult,
+	) (*ca.QualityRunDTO, error)
+	FailQualityAITask(context.Context, string, int32, string, string) (*ca.QualityRunDTO, error)
+}
+
+type StandardsStore interface {
+	GetHomepage(context.Context, string, string) (*ca.HomepageDTO, error)
+	RefreshHomepage(
+		context.Context, string, string, string, string, string,
+	) (*ca.HomepageDTO, error)
+	UpdateHomepage(
+		context.Context, *ca.HomepageDTO, int32, []string, string, string, string,
+	) (*ca.HomepageDTO, error)
+	ConfirmHomepage(
+		context.Context, string, int32, string, []string, string, string, string,
+	) (*ca.HomepageDTO, error)
+	ImportStandardPackage(
+		context.Context, *ca.StandardPackageDTO, string, string, string,
+	) (*ca.StandardPackageDTO, error)
+	ListStandardPackages(
+		context.Context, string, bool, int32, int32,
+	) ([]*ca.StandardPackageDTO, error)
+	SuggestTerminology(context.Context, string, string, int32) ([]*ca.CatalogTermDTO, error)
+	SuggestIcdMappings(
+		context.Context, string, string, string, string, string, string,
+	) ([]*ca.IcdSuggestionDTO, error)
+	ConfirmIcdMapping(
+		context.Context, string, string, string, string, string, string,
+	) (*ca.IcdSuggestionDTO, error)
+}
+
+type ArchiveStore interface {
+	CreateArchive(
+		context.Context, string, string, string, string, string,
+	) (*ca.ArchiveDTO, error)
+	GetArchive(context.Context, string, string) (*ca.ArchiveDTO, error)
+	SearchArchives(
+		context.Context, string, string, string, string, int64, int64, int32, int32,
+	) ([]*ca.ArchiveSearchResultDTO, error)
+	CreateExportTask(
+		context.Context, string, string, string, string, string,
+	) (*ca.ExportTaskDTO, error)
+	GetExportTask(context.Context, string, string) (*ca.ExportTaskDTO, error)
+	GetExportContent(context.Context, string, string) (string, string, string, []byte, error)
+	ProcessOneExport(context.Context) (bool, error)
+	GetStatistics(context.Context, int64, int64, string) ([]*ca.StatisticRowDTO, error)
+	ListPatientArchives(context.Context, string, int32, int32) ([]*ca.ArchiveDTO, error)
+	RebuildArchiveSearchIndex(context.Context, string, string) (int32, error)
+}
+
+type AccessStore interface {
+	RequireWardAccess(context.Context, string, string) error
+	RequirePatientAccess(context.Context, string, string) error
+	RequireCaseAccess(context.Context, string, string) error
+	RequireEncounterAccess(context.Context, string, string) error
+	RequireDocumentAccess(context.Context, string, string) error
+	RequireCareTaskAccess(context.Context, string, string) error
+	UpsertDoctorWardAssignment(
+		context.Context, string, string, string, bool, int64, int64, string, string, string,
+	) (*ca.DoctorWardAssignmentDTO, error)
+	UpsertDoctorPatientGrant(
+		context.Context, string, string, bool, int64, string, string, string,
+	) error
+	AuditAccess(context.Context, string, string, string, string, string) error
 }
 
 type Dependencies struct {
@@ -188,6 +279,11 @@ type Dependencies struct {
 	Care         CareStore
 	Documents    DocumentStore
 	Generator    DocumentGenerator
+	Quality      QualityStore
+	QualityAI    QualityAnalyzer
+	Standards    StandardsStore
+	Archives     ArchiveStore
+	Access       AccessStore
 	ImportSource ImportSource
 }
 
@@ -198,6 +294,11 @@ type Service struct {
 	care         CareStore
 	documents    DocumentStore
 	generator    DocumentGenerator
+	quality      QualityStore
+	qualityAI    QualityAnalyzer
+	standards    StandardsStore
+	archives     ArchiveStore
+	access       AccessStore
 	importSource ImportSource
 	now          func() time.Time
 	id           func(string) string
@@ -211,6 +312,11 @@ func NewService(deps Dependencies) *Service {
 		care:         deps.Care,
 		documents:    deps.Documents,
 		generator:    deps.Generator,
+		quality:      deps.Quality,
+		qualityAI:    deps.QualityAI,
+		standards:    deps.Standards,
+		archives:     deps.Archives,
+		access:       deps.Access,
 		importSource: deps.ImportSource,
 		now:          time.Now,
 		id:           func(prefix string) string { return prefix + idgenNewText() },
@@ -229,6 +335,9 @@ func (s *Service) CreateCase(
 		!validText(req.DoctorId, 64) ||
 		!validText(req.RequestId, 128) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid create case request")
+	}
+	if err := s.requirePatientAccess(ctx, req.DoctorId, req.PatientId); err != nil {
+		return nil, err
 	}
 	profile := normalizeProfile(req.Profile, req.PatientId)
 	if err := validateCaseProfile(profile); err != nil {
@@ -263,8 +372,14 @@ func (s *Service) GetCase(
 	if req == nil || !validText(req.CaseNo, 64) || !validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam
 	}
+	if err := s.requireCaseAccess(ctx, req.DoctorId, req.CaseNo); err != nil {
+		return nil, err
+	}
 	item, err := s.cases.GetCase(ctx, req.CaseNo)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.auditRead(ctx, req.DoctorId, "CASE_READ", "inpatient_case", req.CaseNo); err != nil {
 		return nil, err
 	}
 	return &ca.GetCaseResp{Base: errno.OkBaseResp(), InpatientCase: item}, nil
@@ -284,6 +399,16 @@ func (s *Service) ListCases(
 	if err != nil {
 		return nil, err
 	}
+	visible := make([]*ca.InpatientCaseDTO, 0, len(items))
+	for _, item := range items {
+		if err := s.requireCaseAccess(ctx, req.DoctorId, item.CaseNo); err == nil {
+			visible = append(visible, item)
+		}
+	}
+	items = visible
+	if err := s.auditRead(ctx, req.DoctorId, "CASE_LIST", "inpatient_case", "list"); err != nil {
+		return nil, err
+	}
 	return &ca.ListCasesResp{Base: errno.OkBaseResp(), Cases: items}, nil
 }
 
@@ -298,6 +423,9 @@ func (s *Service) UpdateCase(
 		!validText(req.DoctorId, 64) ||
 		len(req.ChangedFields) == 0 {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid update case request")
+	}
+	if err := s.requireCaseAccess(ctx, req.DoctorId, req.CaseNo); err != nil {
+		return nil, err
 	}
 	current, err := s.cases.GetCase(ctx, req.CaseNo)
 	if err != nil {
@@ -362,6 +490,13 @@ func (s *Service) CreateImportCandidate(
 	if errors.Is(currentErr, errno.ErrNotFound) {
 		current = nil
 	}
+	if current == nil {
+		if err := s.requirePatientAccess(ctx, req.DoctorId, req.PatientId); err != nil {
+			return nil, err
+		}
+	} else if err := s.requireCaseAccess(ctx, req.DoctorId, current.CaseNo); err != nil {
+		return nil, err
+	}
 
 	now := s.now().UnixMilli()
 	candidate := &ca.ImportCandidateDTO{
@@ -394,6 +529,9 @@ func (s *Service) CreateImportCandidate(
 		}
 		candidate.Profile = profile
 		candidate.FieldStates = states
+		candidate.PastVisits = pastVisitsFromImportSource(
+			resp, resp.SourceSnapshotId, resp.SourceVersion,
+		)
 		var currentProfile *ca.CaseProfile
 		if current != nil {
 			currentProfile = current.Profile
@@ -419,6 +557,34 @@ func (s *Service) CreateImportCandidate(
 	}, nil
 }
 
+func pastVisitsFromImportSource(
+	resp *record.GetInpatientCaseImportSourceResp,
+	sourceSnapshotID, sourceVersion string,
+) []*ca.CasePastVisitDTO {
+	if resp == nil || len(resp.PastVisits) == 0 {
+		return []*ca.CasePastVisitDTO{}
+	}
+	result := make([]*ca.CasePastVisitDTO, 0, len(resp.PastVisits))
+	for _, visit := range resp.PastVisits {
+		if visit == nil || strings.TrimSpace(visit.SessionId) == "" {
+			continue
+		}
+		result = append(result, &ca.CasePastVisitDTO{
+			PastVisitId:      "PV_" + idgenNewText(),
+			SessionId:        strings.TrimSpace(visit.SessionId),
+			ConsultMode:      strings.TrimSpace(visit.ConsultMode),
+			DoctorName:       strings.TrimSpace(visit.DoctorName),
+			ChiefComplaint:   strings.TrimSpace(visit.ChiefComplaint),
+			Diagnosis:        strings.TrimSpace(visit.Diagnosis),
+			Advice:           strings.TrimSpace(visit.Advice),
+			CreatedAtMs:      visit.CreatedAtMs,
+			SourceSnapshotId: sourceSnapshotID,
+			SourceVersion:    sourceVersion,
+		})
+	}
+	return result
+}
+
 func (s *Service) GetImportCandidate(
 	ctx context.Context, req *ca.GetImportCandidateReq,
 ) (*ca.GetImportCandidateResp, error) {
@@ -427,6 +593,16 @@ func (s *Service) GetImportCandidate(
 	}
 	item, err := s.cases.GetImportCandidate(ctx, req.CandidateId)
 	if err != nil {
+		return nil, err
+	}
+	if item.CaseNo != "" {
+		if err := s.requireCaseAccess(ctx, req.DoctorId, item.CaseNo); err != nil {
+			return nil, err
+		}
+	} else if err := s.requirePatientAccess(ctx, req.DoctorId, item.PatientId); err != nil {
+		return nil, err
+	}
+	if err := s.auditRead(ctx, req.DoctorId, "CASE_IMPORT_READ", "import_candidate", req.CandidateId); err != nil {
 		return nil, err
 	}
 	return &ca.GetImportCandidateResp{
@@ -448,6 +624,13 @@ func (s *Service) AcceptImportCandidate(
 	}
 	candidate, err := s.cases.GetImportCandidate(ctx, req.CandidateId)
 	if err != nil {
+		return nil, err
+	}
+	if candidate.CaseNo != "" {
+		if err := s.requireCaseAccess(ctx, req.DoctorId, candidate.CaseNo); err != nil {
+			return nil, err
+		}
+	} else if err := s.requirePatientAccess(ctx, req.DoctorId, candidate.PatientId); err != nil {
 		return nil, err
 	}
 	caseNo := strings.TrimSpace(req.CaseNo)
@@ -531,6 +714,17 @@ func (s *Service) DiscardImportCandidate(
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam
 	}
+	item, err := s.cases.GetImportCandidate(ctx, req.CandidateId)
+	if err != nil {
+		return nil, err
+	}
+	if item.CaseNo != "" {
+		if err := s.requireCaseAccess(ctx, req.DoctorId, item.CaseNo); err != nil {
+			return nil, err
+		}
+	} else if err := s.requirePatientAccess(ctx, req.DoctorId, item.PatientId); err != nil {
+		return nil, err
+	}
 	if err := s.cases.DiscardImportCandidate(
 		ctx,
 		req.CandidateId,
@@ -594,14 +788,6 @@ func profileFromImportSource(
 		if state == "" {
 			states[field] = stateNotProvided
 		}
-	}
-	if len(resp.PastVisits) > 0 && states[fieldHistorySummary] == stateNotProvided {
-		lines := make([]string, 0, len(resp.PastVisits))
-		for _, visit := range resp.PastVisits {
-			lines = append(lines, fmt.Sprintf("%s %s %s %s", visit.SessionId, visit.ConsultMode, visit.ChiefComplaint, visit.Diagnosis))
-		}
-		profile.HistorySummary = strings.TrimSpace(strings.Join(lines, "\n"))
-		states[fieldHistorySummary] = stateAvailable
 	}
 	return profile, states
 }

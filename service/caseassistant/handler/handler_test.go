@@ -14,6 +14,18 @@ type handlerCaseStore struct {
 	actor string
 }
 
+type patientArchiveStore struct {
+	biz.ArchiveStore
+	patientID string
+}
+
+func (s *patientArchiveStore) ListPatientArchives(
+	_ context.Context, patientID string, _, _ int32,
+) ([]*ca.ArchiveDTO, error) {
+	s.patientID = patientID
+	return []*ca.ArchiveDTO{{ArchiveId: "ARC_1"}}, nil
+}
+
 func (s *handlerCaseStore) CreateCase(
 	_ context.Context, item *ca.InpatientCaseDTO, actor, _, _ string,
 ) (*ca.InpatientCaseDTO, error) {
@@ -21,6 +33,16 @@ func (s *handlerCaseStore) CreateCase(
 	out := *item
 	out.CaseNo = "CASE_STORED"
 	return &out, nil
+}
+
+func TestPatientArchiveHandlerUsesTrustedPatientIdentity(t *testing.T) {
+	archives := &patientArchiveStore{}
+	h := New(biz.NewService(biz.Dependencies{Archives: archives}))
+	ctx := metainfo.WithPersistentValue(context.Background(), "x-patient-id", "P_TRUSTED")
+	resp, err := h.ListPatientArchives(ctx, &ca.ListPatientArchivesReq{PatientId: "P_FORGED"})
+	if err != nil || resp.Base.Code != 0 || archives.patientID != "P_TRUSTED" {
+		t.Fatalf("patient archives = %+v, %v; patient=%q", resp, err, archives.patientID)
+	}
 }
 func (*handlerCaseStore) GetCase(context.Context, string) (*ca.InpatientCaseDTO, error) {
 	return nil, errno.ErrNotFound

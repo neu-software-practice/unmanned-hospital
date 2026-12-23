@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 
 	"github.com/jmoiron/sqlx"
 	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
@@ -13,15 +12,16 @@ import (
 )
 
 type templateRow struct {
-	TemplateId      string `db:"template_id"`
-	DocType         string `db:"doc_type"`
-	Name            string `db:"name"`
-	StandardProfile string `db:"standard_profile"`
-	Version         int32  `db:"version"`
-	SectionsJSON    []byte `db:"sections_json"`
-	DueMinutes      int32  `db:"due_minutes"`
-	Published       bool   `db:"published"`
-	CreatedAtMs     int64  `db:"created_at_ms"`
+	TemplateId          string `db:"template_id"`
+	DocType             string `db:"doc_type"`
+	Name                string `db:"name"`
+	StandardProfile     string `db:"standard_profile"`
+	Version             int32  `db:"version"`
+	SectionsJSON        []byte `db:"sections_json"`
+	DefaultSectionsJSON []byte `db:"default_sections_json"`
+	DueMinutes          int32  `db:"due_minutes"`
+	Published           bool   `db:"published"`
+	CreatedAtMs         int64  `db:"created_at_ms"`
 }
 
 func (r templateRow) dto() (*ca.DocumentTemplateDTO, error) {
@@ -46,7 +46,7 @@ func (r templateRow) dto() (*ca.DocumentTemplateDTO, error) {
 }
 
 const templateSelect = `SELECT template_id,doc_type,name,standard_profile,version,sections_json,
- due_minutes,published,created_at_ms FROM document_templates`
+ default_sections_json,due_minutes,published,created_at_ms FROM document_templates`
 
 func (s *Store) templateByRequest(ctx context.Context, requestID string) (*ca.DocumentTemplateDTO, error) {
 	var row templateRow
@@ -135,15 +135,70 @@ func (s *Store) ListDocumentTemplates(
 	return out, nil
 }
 
+func (s *Store) SetDocumentTemplatePublished(
+	ctx context.Context, templateID string, published bool,
+	reason, actorID, requestID string,
+) (*ca.DocumentTemplateDTO, error) {
+	nowMS := s.now().UnixMilli()
+	var row templateRow
+	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
+		if err := tx.GetContext(ctx, &row,
+			templateSelect+" WHERE template_id=? FOR UPDATE", templateID); err != nil {
+			return notFound(err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE document_templates SET published=?
+ WHERE template_id=?`, published, templateID); err != nil {
+			return err
+		}
+		row.Published = published
+		return s.audit(ctx, tx, actorID, "DOCUMENT_TEMPLATE_PUBLISH", "document_template",
+			templateID, requestID,
+			map[string]any{"published": published, "reason": reason}, nowMS)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return row.dto()
+}
+
+func (s *Store) RollbackDocumentTemplate(
+	ctx context.Context, docType string, targetVersion int32,
+	reason, actorID, requestID string,
+) (*ca.DocumentTemplateDTO, error) {
+	nowMS := s.now().UnixMilli()
+	var target templateRow
+	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
+		if err := tx.GetContext(ctx, &target,
+			templateSelect+" WHERE doc_type=? AND version=? FOR UPDATE",
+			docType, targetVersion); err != nil {
+			return notFound(err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE document_templates SET
+ published=IF(version=?,1,0) WHERE doc_type=?`, targetVersion, docType); err != nil {
+			return err
+		}
+		target.Published = true
+		return s.audit(ctx, tx, actorID, "DOCUMENT_TEMPLATE_ROLLBACK", "document_template",
+			target.TemplateId, requestID,
+			map[string]any{"doc_type": docType, "target_version": targetVersion, "reason": reason}, nowMS)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return target.dto()
+}
+
 func latestTemplate(
-	ctx context.Context, q sqlx.QueryerContext, docType string, lock bool,
+	ctx context.Context, q sqlx.QueryerContext, docType, department string, lock bool,
 ) (*templateRow, error) {
-	query := templateSelect + " WHERE doc_type=? AND published=1 ORDER BY version DESC LIMIT 1"
+	query := templateSelect + ` WHERE doc_type=? AND published=1
+ AND (department_name='' OR department_name=?)
+ ORDER BY CASE WHEN department_name=? THEN 0 ELSE 1 END,version DESC LIMIT 1`
 	if lock {
 		query += " FOR UPDATE"
 	}
 	var row templateRow
-	if err := sqlx.GetContext(ctx, q, &row, query, docType); err != nil {
+	if err := sqlx.GetContext(ctx, q, &row, query, docType, department, department); err != nil {
 		return nil, err
 	}
 	return &row, nil
@@ -172,9 +227,6 @@ func insertDeadlinesForEncounter(
 			return err
 		}
 	}
-	if len(templates) != 2 {
-		return fmt.Errorf("expected two active document templates, got %d", len(templates))
-	}
 	return nil
 }
 
@@ -190,10 +242,10 @@ func deadlineTemplatesForAdmission(
  FROM document_templates t
  JOIN (
    SELECT doc_type,MAX(version) AS version
-   FROM document_templates WHERE published=1 AND doc_type IN ('ADMISSION_RECORD','FIRST_PROGRESS_NOTE')
+   FROM document_templates WHERE published=1 AND due_minutes>0
    GROUP BY doc_type
  ) latest ON latest.doc_type=t.doc_type AND latest.version=t.version
- WHERE t.published=1`)
+ WHERE t.published=1 AND t.due_minutes>0`)
 	if err != nil {
 		return nil, err
 	}
@@ -218,6 +270,8 @@ type documentRow struct {
 	CaseNo          string `db:"case_no"`
 	PatientId       string `db:"patient_id"`
 	DocType         string `db:"doc_type"`
+	SequenceNo      int32  `db:"sequence_no"`
+	OccurredAtMs    int64  `db:"occurred_at_ms"`
 	Title           string `db:"title"`
 	TemplateId      string `db:"template_id"`
 	TemplateVersion int32  `db:"template_version"`
@@ -228,7 +282,7 @@ type documentRow struct {
 	UpdatedAtMs     int64  `db:"updated_at_ms"`
 }
 
-const documentSelect = `SELECT document_id,encounter_no,case_no,patient_id,doc_type,title,template_id,
+const documentSelect = `SELECT document_id,encounter_no,case_no,patient_id,doc_type,sequence_no,occurred_at_ms,title,template_id,
  template_version,current_version,status,created_by,created_at_ms,updated_at_ms FROM inpatient_documents`
 
 func (s *Store) documentByRequest(ctx context.Context, requestID string) (*ca.DocumentDTO, error) {
@@ -262,6 +316,7 @@ func getDocumentByArgs(
 func (s *Store) CreateDocument(
 	ctx context.Context,
 	encounterNo, docType, title, actorID, reason, requestID string,
+	occurredAtMS int64,
 ) (*ca.DocumentDTO, error) {
 	if existing, err := s.documentByRequest(ctx, requestID); err == nil {
 		return existing, nil
@@ -269,30 +324,40 @@ func (s *Store) CreateDocument(
 		return nil, err
 	}
 	now := s.now().UnixMilli()
+	if occurredAtMS <= 0 {
+		occurredAtMS = now
+	}
 	documentID := newID("DOC_")
 	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
 		var encounter struct {
-			CaseNo    string `db:"case_no"`
-			PatientId string `db:"patient_id"`
-			Status    string `db:"status"`
+			CaseNo     string `db:"case_no"`
+			PatientId  string `db:"patient_id"`
+			Status     string `db:"status"`
+			Department string `db:"department"`
 		}
-		if err := tx.GetContext(ctx, &encounter, `SELECT case_no,patient_id,status
+		if err := tx.GetContext(ctx, &encounter, `SELECT case_no,patient_id,status,department
  FROM inpatient_encounters WHERE encounter_no=? FOR UPDATE`, encounterNo); err != nil {
 			return notFound(err)
 		}
 		if encounter.Status == "ARCHIVED" || encounter.Status == "DISCHARGED" {
 			return errno.ErrInvalidParam.WithMsg("encounter does not allow new documents")
 		}
-		template, err := latestTemplate(ctx, tx, docType, true)
+		template, err := latestTemplate(ctx, tx, docType, encounter.Department, true)
 		if err != nil {
 			return notFound(err)
 		}
+		var nextSequence int32
+		if err := tx.GetContext(ctx, &nextSequence, `SELECT COALESCE(MAX(sequence_no),0)+1
+ FROM inpatient_documents WHERE encounter_no=? AND doc_type=?`, encounterNo, docType); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO inpatient_documents
- (document_id,encounter_no,case_no,patient_id,doc_type,title,template_id,template_version,
+ (document_id,encounter_no,case_no,patient_id,doc_type,sequence_no,occurred_at_ms,title,template_id,template_version,
  current_version,status,created_by,request_id,created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,?,?,?,1,'DRAFT',?,?,?,?)`,
-			documentID, encounterNo, encounter.CaseNo, encounter.PatientId, docType, title,
-			template.TemplateId, template.Version, actorID, requestID, now, now); err != nil {
+ VALUES(?,?,?,?,?,?,?,?,?,?,1,'DRAFT',?,?,?,?)`,
+			documentID, encounterNo, encounter.CaseNo, encounter.PatientId, docType,
+			nextSequence, occurredAtMS, title, template.TemplateId, template.Version,
+			actorID, requestID, now, now); err != nil {
 			if dbx.IsDuplicate(err) {
 				return errno.ErrInvalidParam.WithMsg("document already exists for this encounter and type")
 			}
@@ -305,6 +370,15 @@ func (s *Store) CreateDocument(
 		}
 		for _, section := range templateDTO.Sections {
 			sections[section] = ""
+		}
+		defaults, defaultErr := decodeJSON[map[string]string](template.DefaultSectionsJSON)
+		if defaultErr != nil {
+			return defaultErr
+		}
+		for section, value := range defaults {
+			if _, exists := sections[section]; exists {
+				sections[section] = value
+			}
 		}
 		if err := s.insertDocumentVersion(
 			ctx, tx, documentID, 1, sections, "", "MANUAL", actorID,
@@ -454,6 +528,8 @@ func (s *Store) documentDTO(
 		CaseNo:          row.CaseNo,
 		PatientId:       row.PatientId,
 		DocType:         row.DocType,
+		SequenceNo:      row.SequenceNo,
+		OccurredAtMs:    row.OccurredAtMs,
 		Title:           row.Title,
 		TemplateId:      row.TemplateId,
 		TemplateVersion: row.TemplateVersion,
@@ -544,7 +620,8 @@ func (s *Store) UpdateDocumentVersion(
 		if int64(row.CurrentVersion) != expectedVersion {
 			return errno.ErrSessionBusy.WithMsg("document version conflict")
 		}
-		if row.Status != "DRAFT" && row.Status != "GENERATED" {
+		if row.Status != "DRAFT" && row.Status != "GENERATED" &&
+			row.Status != "QC_BLOCKED" && row.Status != "READY_TO_SUBMIT" {
 			return errno.ErrInvalidParam.WithMsg("document is not editable")
 		}
 		next := row.CurrentVersion + 1
@@ -595,8 +672,26 @@ func (s *Store) SubmitDocument(
 		if int64(row.CurrentVersion) != expectedVersion {
 			return errno.ErrSessionBusy.WithMsg("document version conflict")
 		}
-		if row.Status != "DRAFT" && row.Status != "GENERATED" {
+		if row.Status != "DRAFT" && row.Status != "GENERATED" && row.Status != "READY_TO_SUBMIT" {
 			return errno.ErrInvalidParam.WithMsg("document cannot be submitted")
+		}
+		blockers, err := s.blockingDefectCount(ctx, tx, row.EncounterNo, documentID)
+		if err != nil {
+			return err
+		}
+		if blockers > 0 {
+			return errno.ErrInvalidParam.WithMsg("blocking quality defects must be closed before submission")
+		}
+		versionRow, err := getVersionBy(
+			ctx, tx, "document_id=? AND version_no=?", documentID, row.CurrentVersion,
+		)
+		if err != nil {
+			return notFound(err)
+		}
+		if err := validateDocumentQualityGate(
+			ctx, tx, documentID, versionRow.VersionId, versionRow.SourceType,
+		); err != nil {
+			return err
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE inpatient_documents
  SET status='SUBMITTED',updated_at_ms=? WHERE document_id=? AND current_version=?`,
@@ -706,7 +801,8 @@ func (s *Store) ReviseDocument(
 		if err != nil {
 			return notFound(err)
 		}
-		if row.Status != "SIGNED" || int64(row.CurrentVersion) != expectedVersion {
+		if (row.Status != "SIGNED" && row.Status != "ARCHIVED") ||
+			int64(row.CurrentVersion) != expectedVersion {
 			return errno.ErrInvalidParam.WithMsg("only the signed current version can be revised")
 		}
 		current, err := getVersionBy(ctx, tx, "document_id=? AND version_no=?", documentID, row.CurrentVersion)

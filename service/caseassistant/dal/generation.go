@@ -33,6 +33,9 @@ type generationTaskRow struct {
 	StartedAtMs         int64  `db:"started_at_ms"`
 	CompletedAtMs       int64  `db:"completed_at_ms"`
 	UpdatedAtMs         int64  `db:"updated_at_ms"`
+	Attempts            int32  `db:"attempts"`
+	MaxAttempts         int32  `db:"max_attempts"`
+	LeaseExpiresAtMs    int64  `db:"lease_expires_at_ms"`
 }
 
 func (r generationTaskRow) dto() *ca.DocumentGenerationTaskDTO {
@@ -62,6 +65,7 @@ func (r generationTaskRow) dto() *ca.DocumentGenerationTaskDTO {
 const generationTaskSelect = `SELECT task_id,encounter_no,document_id,base_document_version,doc_type,
  template_id,template_version,prompt_version,status,requested_by,model_provider,model_name,error_code,
  error_message,result_document_id,result_version_id,created_at_ms,started_at_ms,completed_at_ms,updated_at_ms
+ ,attempts,max_attempts,lease_expires_at_ms
  FROM document_generation_tasks`
 
 func getGenerationTaskBy(
@@ -95,6 +99,9 @@ func (s *Store) CreateGenerationTask(
 	clinicianNotes, requestID string,
 ) (*ca.DocumentGenerationTaskDTO, error) {
 	if existing, err := s.generationTaskByRequest(ctx, requestID); err == nil {
+		if existing.EncounterNo != item.EncounterNo || existing.DocType != item.DocType {
+			return nil, errno.ErrSessionBusy.WithMsg("request id already belongs to another generation task")
+		}
 		return existing, nil
 	} else if !errors.Is(err, errno.ErrNotFound) {
 		return nil, err
@@ -102,10 +109,11 @@ func (s *Store) CreateGenerationTask(
 	now := s.now().UnixMilli()
 	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
 		var encounter struct {
-			CaseNo string `db:"case_no"`
-			Status string `db:"status"`
+			CaseNo     string `db:"case_no"`
+			Status     string `db:"status"`
+			Department string `db:"department"`
 		}
-		if err := tx.GetContext(ctx, &encounter, `SELECT case_no,status
+		if err := tx.GetContext(ctx, &encounter, `SELECT case_no,status,department
  FROM inpatient_encounters WHERE encounter_no=?`, item.EncounterNo); err != nil {
 			return notFound(err)
 		}
@@ -128,7 +136,7 @@ func (s *Store) CreateGenerationTask(
 			}
 			templateID, templateVersion = document.TemplateId, document.TemplateVersion
 		} else {
-			template, err := latestTemplate(ctx, tx, item.DocType, false)
+			template, err := latestTemplate(ctx, tx, item.DocType, encounter.Department, false)
 			if err != nil {
 				return notFound(err)
 			}
@@ -175,7 +183,37 @@ func (s *Store) ClaimGenerationTask(
 	var claimed *generationTaskRow
 	var input *engine.GenerationInput
 	now := s.now().UnixMilli()
+	leaseUntil := now + 5*60*1000
 	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE document_generation_tasks
+ SET status='PENDING',lease_expires_at_ms=0,updated_at_ms=?,error_code='LEASE_RECOVERED',
+ error_message='expired processing lease was reclaimed'
+ WHERE status='PROCESSING' AND lease_expires_at_ms>0 AND lease_expires_at_ms<?
+   AND attempts<max_attempts`, now, now); err != nil {
+			return err
+		}
+		var exhausted []struct {
+			TaskId string `db:"task_id"`
+		}
+		if err := sqlx.SelectContext(ctx, tx, &exhausted, `SELECT task_id FROM document_generation_tasks
+ WHERE status='PROCESSING' AND lease_expires_at_ms>0 AND lease_expires_at_ms<?
+   AND attempts>=max_attempts FOR UPDATE`, now); err != nil {
+			return err
+		}
+		for _, item := range exhausted {
+			if err := s.deadLetter(ctx, tx, "DOCUMENT_GENERATION", item.TaskId,
+				"LEASE_EXHAUSTED", "processing lease expired after maximum attempts",
+				map[string]any{"reason": "lease_exhausted"}, now); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE document_generation_tasks
+ SET status='FAILED',lease_expires_at_ms=0,error_code='LEASE_EXHAUSTED',
+ error_message='processing lease expired after maximum attempts',completed_at_ms=?,updated_at_ms=?
+ WHERE status='PROCESSING' AND lease_expires_at_ms>0 AND lease_expires_at_ms<?
+   AND attempts>=max_attempts`, now, now, now); err != nil {
+			return err
+		}
 		var row generationTaskRow
 		err := tx.GetContext(ctx, &row, generationTaskSelect+`
  WHERE status='PENDING' ORDER BY created_at_ms,task_id LIMIT 1 FOR UPDATE SKIP LOCKED`)
@@ -186,8 +224,9 @@ func (s *Store) ClaimGenerationTask(
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE document_generation_tasks
- SET status='PROCESSING',attempts=attempts+1,started_at_ms=?,updated_at_ms=? WHERE task_id=?`,
-			now, now, row.TaskId); err != nil {
+ SET status='PROCESSING',attempts=attempts+1,started_at_ms=?,updated_at_ms=?,
+ lease_expires_at_ms=?,error_code='',error_message='' WHERE task_id=? AND status='PENDING'`,
+			now, now, leaseUntil, row.TaskId); err != nil {
 			return err
 		}
 		var notes string
@@ -218,6 +257,8 @@ func (s *Store) ClaimGenerationTask(
 		}
 		row.Status = "PROCESSING"
 		row.StartedAtMs = now
+		row.Attempts++
+		row.LeaseExpiresAtMs = leaseUntil
 		claimed = &row
 		input = &engine.GenerationInput{
 			DocType:        row.DocType,
@@ -227,6 +268,7 @@ func (s *Store) ClaimGenerationTask(
 			Encounter:      encounterRow.dto(),
 			ClinicianNotes: notes,
 			NowMS:          now,
+			Attempt:        row.Attempts,
 		}
 		return nil
 	})
@@ -242,6 +284,7 @@ func (s *Store) ClaimGenerationTask(
 func (s *Store) CompleteGenerationTask(
 	ctx context.Context,
 	taskID string,
+	attempt int32,
 	result engine.DraftResult,
 ) (*ca.DocumentGenerationTaskDTO, error) {
 	now := s.now().UnixMilli()
@@ -252,6 +295,9 @@ func (s *Store) CompleteGenerationTask(
 		}
 		if task.Status != "PROCESSING" {
 			return errno.ErrInvalidParam.WithMsg("generation task is not processing")
+		}
+		if task.Attempts != attempt {
+			return errno.ErrSessionBusy.WithMsg("generation task lease was taken over")
 		}
 		if result.PromptVersion != task.PromptVersion ||
 			len(result.Draft.Sections) == 0 ||
@@ -276,10 +322,11 @@ func (s *Store) CompleteGenerationTask(
 			}
 			documentID = newID("DOC_")
 			if _, err := tx.ExecContext(ctx, `INSERT INTO inpatient_documents
- (document_id,encounter_no,case_no,patient_id,doc_type,title,template_id,template_version,
+ (document_id,encounter_no,case_no,patient_id,doc_type,sequence_no,occurred_at_ms,title,template_id,template_version,
  current_version,status,created_by,request_id,created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,?,?,?,1,'GENERATED',?,?,?,?)`,
-				documentID, task.EncounterNo, "", "", task.DocType, generatedDocumentTitle(task.DocType),
+ VALUES(?,?,?,?,?,1,?,?,?,?,1,'GENERATED',?,?,?,?)`,
+				documentID, task.EncounterNo, "", "", task.DocType, now,
+				generatedDocumentTitle(task.DocType),
 				task.TemplateId, task.TemplateVersion, task.RequestedBy, "GEN:"+task.TaskId, now, now); err != nil {
 				return err
 			}
@@ -331,8 +378,8 @@ func (s *Store) CompleteGenerationTask(
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE document_generation_tasks SET
  status='READY',model_provider=?,model_name=?,output_json=?,result_document_id=?,result_version_id=?,
- completed_at_ms=?,updated_at_ms=? WHERE task_id=?`,
-			result.Provider, result.Model, outputJSON, documentID, versionID, now, now, taskID); err != nil {
+ completed_at_ms=?,updated_at_ms=?,lease_expires_at_ms=0 WHERE task_id=? AND attempts=?`,
+			result.Provider, result.Model, outputJSON, documentID, versionID, now, now, taskID, attempt); err != nil {
 			return err
 		}
 		if err := s.event(
@@ -366,8 +413,13 @@ func (s *Store) failGenerationInTx(
 ) error {
 	outputJSON, _ := jsonValue(result.Draft)
 	if _, err := tx.ExecContext(ctx, `UPDATE document_generation_tasks SET
- status='FAILED',output_json=?,error_code=?,error_message=?,completed_at_ms=?,updated_at_ms=?
+ status='FAILED',output_json=?,error_code=?,error_message=?,completed_at_ms=?,updated_at_ms=?,
+ lease_expires_at_ms=0
  WHERE task_id=?`, outputJSON, code, message, now, now, task.TaskId); err != nil {
+		return err
+	}
+	if err := s.deadLetter(ctx, tx, "DOCUMENT_GENERATION", task.TaskId, code, message,
+		map[string]any{"doc_type": task.DocType, "encounter_no": task.EncounterNo, "attempts": task.Attempts}, now); err != nil {
 		return err
 	}
 	return s.audit(
@@ -378,7 +430,7 @@ func (s *Store) failGenerationInTx(
 
 func (s *Store) FailGenerationTask(
 	ctx context.Context,
-	taskID, code, message string,
+	taskID string, attempt int32, code, message string,
 ) (*ca.DocumentGenerationTaskDTO, error) {
 	now := s.now().UnixMilli()
 	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
@@ -389,9 +441,24 @@ func (s *Store) FailGenerationTask(
 		if task.Status == "READY" || task.Status == "FAILED" {
 			return nil
 		}
+		if task.Attempts != attempt {
+			return errno.ErrSessionBusy.WithMsg("generation task lease was taken over")
+		}
+		retry := generationRetryable(code) && task.Attempts < task.MaxAttempts
+		if retry {
+			_, err := tx.ExecContext(ctx, `UPDATE document_generation_tasks SET
+ status='PENDING',error_code=?,error_message=?,completed_at_ms=0,updated_at_ms=?,lease_expires_at_ms=0
+ WHERE task_id=?`, code, message, now, taskID)
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE document_generation_tasks SET
- status='FAILED',error_code=?,error_message=?,completed_at_ms=?,updated_at_ms=? WHERE task_id=?`,
+ status='FAILED',error_code=?,error_message=?,completed_at_ms=?,updated_at_ms=?,
+ lease_expires_at_ms=0 WHERE task_id=?`,
 			code, message, now, now, taskID); err != nil {
+			return err
+		}
+		if err := s.deadLetter(ctx, tx, "DOCUMENT_GENERATION", taskID, code, message,
+			map[string]any{"attempts": task.Attempts, "encounter_no": task.EncounterNo}, now); err != nil {
 			return err
 		}
 		return s.audit(
@@ -405,9 +472,30 @@ func (s *Store) FailGenerationTask(
 	return s.GetGenerationTask(ctx, taskID)
 }
 
-func generatedDocumentTitle(docType string) string {
-	if docType == "FIRST_PROGRESS_NOTE" {
-		return "首次病程记录"
+func generationRetryable(code string) bool {
+	switch code {
+	case "MODEL_RATE_LIMITED", "MODEL_TIMEOUT", "MODEL_FAILED":
+		return true
+	default:
+		return false
 	}
-	return "入院记录"
+}
+
+func generatedDocumentTitle(docType string) string {
+	switch docType {
+	case "FIRST_PROGRESS_NOTE":
+		return "首次病程记录"
+	case "DAILY_PROGRESS_NOTE":
+		return "日常病程记录"
+	case "DISCHARGE_SUMMARY":
+		return "出院小结"
+	case "NURSING_RECORD":
+		return "护理记录"
+	case "HANDOVER_RECORD":
+		return "交接班记录"
+	case "RESCUE_RECORD":
+		return "抢救记录"
+	default:
+		return "入院记录"
+	}
 }

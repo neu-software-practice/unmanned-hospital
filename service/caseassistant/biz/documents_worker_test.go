@@ -26,14 +26,14 @@ func (s *workerDocumentStore) ClaimGenerationTask(
 	return s.task, s.input, nil
 }
 func (s *workerDocumentStore) CompleteGenerationTask(
-	_ context.Context, _ string, result engine.DraftResult,
+	_ context.Context, _ string, _ int32, result engine.DraftResult,
 ) (*ca.DocumentGenerationTaskDTO, error) {
 	s.completed = result
 	s.task.Status = "READY"
 	return s.task, nil
 }
 func (s *workerDocumentStore) FailGenerationTask(
-	_ context.Context, _, code, _ string,
+	_ context.Context, _ string, _ int32, code, _ string,
 ) (*ca.DocumentGenerationTaskDTO, error) {
 	s.failCalled = true
 	s.failCode = code

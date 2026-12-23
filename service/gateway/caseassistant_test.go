@@ -14,10 +14,47 @@ import (
 
 type caseAssistantCalls struct {
 	caseassistantservice.Client
-	create       *ca.CreateCaseReq
-	bedUpdate    *ca.UpdateBedStatusReq
-	sourceUpdate *ca.UpdateCareSourceReq
-	generation   *ca.CreateDocumentGenerationTaskReq
+	create          *ca.CreateCaseReq
+	bedUpdate       *ca.UpdateBedStatusReq
+	sourceUpdate    *ca.UpdateCareSourceReq
+	generation      *ca.CreateDocumentGenerationTaskReq
+	packageImport   *ca.ImportStandardPackageReq
+	wardAssignment  *ca.UpsertDoctorWardAssignmentReq
+	patientArchives *ca.ListPatientArchivesReq
+}
+
+func (c *caseAssistantCalls) UpsertDoctorWardAssignment(
+	_ context.Context, req *ca.UpsertDoctorWardAssignmentReq, _ ...callopt.Option,
+) (*ca.UpsertDoctorWardAssignmentResp, error) {
+	c.wardAssignment = req
+	return &ca.UpsertDoctorWardAssignmentResp{
+		Base: errno.OkBaseResp(),
+		Assignment: &ca.DoctorWardAssignmentDTO{
+			AssignmentId: "DWA_1", DoctorId: req.TargetDoctorId, WardId: req.WardId,
+			AssignmentRole: req.AssignmentRole, Active: req.Active,
+		},
+	}, nil
+}
+
+func (c *caseAssistantCalls) ListPatientArchives(
+	_ context.Context, req *ca.ListPatientArchivesReq, _ ...callopt.Option,
+) (*ca.ListPatientArchivesResp, error) {
+	c.patientArchives = req
+	return &ca.ListPatientArchivesResp{
+		Base: errno.OkBaseResp(), Archives: []*ca.ArchiveDTO{},
+	}, nil
+}
+
+func (c *caseAssistantCalls) ImportStandardPackage(
+	_ context.Context, req *ca.ImportStandardPackageReq, _ ...callopt.Option,
+) (*ca.ImportStandardPackageResp, error) {
+	c.packageImport = req
+	return &ca.ImportStandardPackageResp{
+		Base: errno.OkBaseResp(),
+		Package: &ca.StandardPackageDTO{
+			PackageId: "PKG_1", PackageKind: req.PackageKind, Version: req.Version,
+		},
+	}, nil
 }
 
 func (c *caseAssistantCalls) UpdateBedStatus(
@@ -67,7 +104,9 @@ func (c *caseAssistantCalls) GetCase(
 
 func TestCaseAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
 	calls := &caseAssistantCalls{}
-	cfg := config.GatewayConfig{JWTSecret: "test-case-secret", MediaDir: t.TempDir()}
+	cfg := config.GatewayConfig{
+		JWTSecret: "test-case-secret", AdminToken: "admin-secret", MediaDir: t.TempDir(),
+	}
 	consult := consultations{t: t}
 	billing := &bills{}
 	g := New(cfg, Clients{
@@ -86,6 +125,35 @@ func TestCaseAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
 		calls.create.DoctorId != "DOC_1" ||
 		calls.create.RequestId != "req1" {
 		t.Fatalf("response=%s request=%+v", resp.Body.String(), calls.create)
+	}
+	packageBody := `{"package_kind":"ICD10","name":"测试词表","version":"V1","source":"test","content_json":"{}"}`
+	doctorImport := send(h, "POST", "/v1/case-assistant/standard-packages", token, packageBody)
+	if doctorImport.Code != 401 {
+		t.Fatalf("doctor standard package import = %s, want 401", doctorImport.Body.String())
+	}
+	adminImport := send(h, "POST", "/v1/case-assistant/standard-packages", "admin-secret", packageBody)
+	if adminImport.Code != 200 || calls.packageImport == nil ||
+		calls.packageImport.DoctorId != "TECH_ADMIN" || calls.packageImport.Version != "V1" {
+		t.Fatalf("admin import response=%s request=%+v", adminImport.Body.String(), calls.packageImport)
+	}
+	patientToken, err := g.sign(rolePatient, "P_PATIENT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	patientArchives := send(h, "GET", "/v1/patient/case-assistant/archives?limit=5", patientToken, "")
+	if patientArchives.Code != 200 || calls.patientArchives == nil || calls.patientArchives.Limit != 5 {
+		t.Fatalf("patient archives response=%s request=%+v", patientArchives.Body.String(), calls.patientArchives)
+	}
+	doctorAdmin := send(h, "POST", "/admin/case-assistant/doctor-ward-assignments", token,
+		`{"target_doctor_id":"DOC_2","ward_id":"WARD_1","assignment_role":"COVERING","active":true,"reason":"测试"}`)
+	if doctorAdmin.Code != 401 {
+		t.Fatalf("doctor admin assignment response=%s", doctorAdmin.Body.String())
+	}
+	adminAssignment := send(h, "POST", "/admin/case-assistant/doctor-ward-assignments", "admin-secret",
+		`{"target_doctor_id":"DOC_2","ward_id":"WARD_1","assignment_role":"COVERING","active":true,"reason":"测试"}`)
+	if adminAssignment.Code != 200 || calls.wardAssignment == nil ||
+		calls.wardAssignment.DoctorId != "TECH_ADMIN" {
+		t.Fatalf("admin assignment response=%s request=%+v", adminAssignment.Body.String(), calls.wardAssignment)
 	}
 	var decoded struct {
 		Data struct {

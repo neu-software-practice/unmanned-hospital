@@ -1,19 +1,19 @@
 package biz
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/canonical"
 )
 
 const (
 	documentDraft     = "DRAFT"
 	documentGenerated = "GENERATED"
+	documentQcBlocked = "QC_BLOCKED"
+	documentReady     = "READY_TO_SUBMIT"
 	documentSubmitted = "SUBMITTED"
 	documentSigned    = "SIGNED"
 	documentArchived  = "ARCHIVED"
@@ -53,25 +53,7 @@ func normalizeDocumentSections(
 }
 
 func documentContentHash(sections map[string]string, narrative string) string {
-	keys := make([]string, 0, len(sections))
-	for key := range sections {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	type pair struct {
-		Key   string `json:"key"`
-		Value string `json:"value"`
-	}
-	payload := struct {
-		Sections  []pair `json:"sections"`
-		Narrative string `json:"narrative"`
-	}{Narrative: narrative}
-	for _, key := range keys {
-		payload.Sections = append(payload.Sections, pair{Key: key, Value: sections[key]})
-	}
-	raw, _ := json.Marshal(payload)
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
+	return canonical.DocumentContentHash(sections, narrative)
 }
 
 func documentDeadlineStatus(dueAtMS, completedAtMS, nowMS int64) string {

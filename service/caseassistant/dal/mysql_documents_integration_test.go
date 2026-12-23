@@ -32,6 +32,10 @@ func TestMySQLDocumentsSigningAndGenerationTask(t *testing.T) {
 
 	t.Cleanup(func() {
 		cleanup := context.Background()
+		_, _ = db.ExecContext(cleanup, "DELETE FROM work_dead_letters WHERE payload_json->>'$.encounter_no' IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
+		_, _ = db.ExecContext(cleanup, "DELETE FROM quality_ai_tasks WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
+		_, _ = db.ExecContext(cleanup, "DELETE FROM quality_defects WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
+		_, _ = db.ExecContext(cleanup, "DELETE FROM quality_runs WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM document_generation_tasks WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM document_deadlines WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM document_signatures WHERE document_id IN (SELECT document_id FROM inpatient_documents WHERE patient_id=?)", patientID)
@@ -93,7 +97,7 @@ func TestMySQLDocumentsSigningAndGenerationTask(t *testing.T) {
 	}
 
 	deadlines, err := store.ListDocumentDeadlines(ctx, "ENC_DOC_"+suffix, "", 20, 0)
-	if err != nil || len(deadlines) != 2 {
+	if err != nil || len(deadlines) < 2 {
 		t.Fatalf("deadlines = %v, %v", deadlines, err)
 	}
 	templates, err := store.ListDocumentTemplates(ctx, "ADMISSION_RECORD", 20, 0)
@@ -101,7 +105,7 @@ func TestMySQLDocumentsSigningAndGenerationTask(t *testing.T) {
 		t.Fatalf("templates = %v, %v", templates, err)
 	}
 	document, err := store.CreateDocument(
-		ctx, "ENC_DOC_"+suffix, "ADMISSION_RECORD", "入院记录", "DOC_1", "创建草稿", "REQ_DOC_"+suffix,
+		ctx, "ENC_DOC_"+suffix, "ADMISSION_RECORD", "入院记录", "DOC_1", "创建草稿", "REQ_DOC_"+suffix, 0,
 	)
 	if err != nil || document.CurrentVersion != 1 || document.Status != "DRAFT" {
 		t.Fatalf("document = %+v, %v", document, err)
@@ -123,6 +127,12 @@ func TestMySQLDocumentsSigningAndGenerationTask(t *testing.T) {
 	)
 	if err != nil || updated.CurrentVersion != 2 || updated.Current.SourceType != "MANUAL" {
 		t.Fatalf("updated document = %+v, %v", updated, err)
+	}
+	if _, err := store.CreateQualityRun(
+		ctx, "QRUN_DOC_"+suffix, "ENC_DOC_"+suffix, updated.DocumentId,
+		"DOC_1", "REQ_DOC_QC_"+suffix,
+	); err != nil {
+		t.Fatalf("create document quality run: %v", err)
 	}
 	submitted, err := store.SubmitDocument(
 		ctx, updated.DocumentId, 2, "提交签署", "DOC_1", "REQ_DOC_SUBMIT_"+suffix,
@@ -164,12 +174,17 @@ func TestMySQLDocumentsSigningAndGenerationTask(t *testing.T) {
 	if err != nil || generation.TaskId == "" || generation.TemplateId == "" {
 		t.Fatalf("generation task = %+v, %v", generation, err)
 	}
+	if _, err := db.ExecContext(ctx, `UPDATE document_generation_tasks SET
+ status='PROCESSING',attempts=1,lease_expires_at_ms=? WHERE task_id=?`,
+		now-1, generation.TaskId); err != nil {
+		t.Fatal(err)
+	}
 	claimed, input, err := store.ClaimGenerationTask(ctx)
 	if err != nil || claimed == nil || claimed.TaskId != generation.TaskId ||
-		input == nil || input.DocType != "FIRST_PROGRESS_NOTE" {
+		input == nil || input.DocType != "FIRST_PROGRESS_NOTE" || input.Attempt != 2 {
 		t.Fatalf("claimed = %+v input=%+v err=%v", claimed, input, err)
 	}
-	completedTask, err := store.CompleteGenerationTask(ctx, claimed.TaskId, engine.DraftResult{
+	completedTask, err := store.CompleteGenerationTask(ctx, claimed.TaskId, input.Attempt, engine.DraftResult{
 		PromptVersion: engine.PromptVersionFirstProgress,
 		Provider:      "test-provider",
 		Model:         "test-model",
@@ -193,5 +208,72 @@ func TestMySQLDocumentsSigningAndGenerationTask(t *testing.T) {
 	if err != nil || generated.Status != "GENERATED" || generated.Current.SourceType != "AI" ||
 		generated.Current.GenerationTaskId != claimed.TaskId {
 		t.Fatalf("generated document = %+v, %v", generated, err)
+	}
+	qualityRun, err := store.CreateQualityRun(
+		ctx, "QRUN_GENERATED_"+suffix, "ENC_DOC_"+suffix, generated.DocumentId,
+		"DOC_1", "REQ_QC_GENERATED_"+suffix,
+	)
+	if err != nil || qualityRun.DeterministicStatus != "PASS" || qualityRun.AiStatus != "PENDING" {
+		t.Fatalf("generated document quality run = %+v, %v", qualityRun, err)
+	}
+	if _, err := store.SubmitDocument(
+		ctx, generated.DocumentId, int64(generated.CurrentVersion), "过早提交",
+		"DOC_1", "REQ_SUBMIT_GENERATED_EARLY_"+suffix,
+	); err == nil {
+		t.Fatal("AI-generated document submitted before AI quality control completed")
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE quality_ai_tasks SET status='PROCESSING',attempts=1
+ WHERE task_id=?`, qualityRun.AiTaskId); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CompleteQualityAITask(
+		ctx, qualityRun.AiTaskId, 1, engine.QualityAIResult{
+			Provider: "test", Model: "quality-test",
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SubmitDocument(
+		ctx, generated.DocumentId, int64(generated.CurrentVersion), "AI质控通过",
+		"DOC_1", "REQ_SUBMIT_GENERATED_"+suffix,
+	); err != nil {
+		t.Fatalf("AI-generated document did not submit after QC: %v", err)
+	}
+	retryTask, err := store.CreateGenerationTask(ctx, &ca.DocumentGenerationTaskDTO{
+		TaskId: "GEN_RETRY_" + suffix, EncounterNo: "ENC_DOC_" + suffix,
+		DocType: "DAILY_PROGRESS_NOTE", Status: "PENDING",
+		PromptVersion: engine.PromptVersionDailyProgress,
+		RequestedBy:   "DOC_1", CreatedAtMs: now,
+	}, "重试测试", "REQ_GEN_RETRY_"+suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstAttempt, firstInput, err := store.ClaimGenerationTask(ctx)
+	if err != nil || firstAttempt == nil || firstAttempt.TaskId != retryTask.TaskId ||
+		firstInput == nil || firstInput.Attempt != 1 {
+		t.Fatalf("first retry claim=%+v input=%+v err=%v", firstAttempt, firstInput, err)
+	}
+	retried, err := store.FailGenerationTask(
+		ctx, firstAttempt.TaskId, firstInput.Attempt, "MODEL_RATE_LIMITED", "limited",
+	)
+	if err != nil || retried.Status != "PENDING" {
+		t.Fatalf("retryable failure=%+v err=%v", retried, err)
+	}
+	secondAttempt, secondInput, err := store.ClaimGenerationTask(ctx)
+	if err != nil || secondAttempt == nil || secondAttempt.TaskId != retryTask.TaskId ||
+		secondInput == nil || secondInput.Attempt != 2 {
+		t.Fatalf("second retry claim=%+v input=%+v err=%v", secondAttempt, secondInput, err)
+	}
+	terminated, err := store.FailGenerationTask(
+		ctx, secondAttempt.TaskId, secondInput.Attempt, "INVALID_MODEL_OUTPUT", "bad",
+	)
+	if err != nil || terminated.Status != "FAILED" {
+		t.Fatalf("terminal failure=%+v err=%v", terminated, err)
+	}
+	var deadLetters int
+	if err := db.GetContext(ctx, &deadLetters,
+		`SELECT COUNT(*) FROM work_dead_letters WHERE task_kind='DOCUMENT_GENERATION' AND task_id=?`,
+		retryTask.TaskId); err != nil || deadLetters != 1 {
+		t.Fatalf("dead letters=%d err=%v", deadLetters, err)
 	}
 }

@@ -18,6 +18,11 @@ import (
 const (
 	PromptVersionAdmissionRecord = "caseassistant.admission_record.zh-CN.v1"
 	PromptVersionFirstProgress   = "caseassistant.first_progress_note.zh-CN.v1"
+	PromptVersionDailyProgress   = "caseassistant.daily_progress_note.zh-CN.v1"
+	PromptVersionDischarge       = "caseassistant.discharge_summary.zh-CN.v1"
+	PromptVersionNursing         = "caseassistant.nursing_record.zh-CN.v1"
+	PromptVersionHandover        = "caseassistant.handover_record.zh-CN.v1"
+	PromptVersionRescue          = "caseassistant.rescue_record.zh-CN.v1"
 )
 
 //go:embed prompts/*.txt
@@ -31,6 +36,7 @@ type GenerationInput struct {
 	Encounter      *ca.EncounterDTO
 	ClinicianNotes string
 	NowMS          int64
+	Attempt        int32
 }
 
 type Evidence struct {
@@ -61,6 +67,16 @@ func PromptVersionFor(docType string) (string, error) {
 		return PromptVersionAdmissionRecord, nil
 	case "FIRST_PROGRESS_NOTE":
 		return PromptVersionFirstProgress, nil
+	case "DAILY_PROGRESS_NOTE":
+		return PromptVersionDailyProgress, nil
+	case "DISCHARGE_SUMMARY":
+		return PromptVersionDischarge, nil
+	case "NURSING_RECORD":
+		return PromptVersionNursing, nil
+	case "HANDOVER_RECORD":
+		return PromptVersionHandover, nil
+	case "RESCUE_RECORD":
+		return PromptVersionRescue, nil
 	default:
 		return "", fmt.Errorf("unsupported document type %q", docType)
 	}
@@ -118,8 +134,18 @@ func docTypeFile(docType string) string {
 	switch docType {
 	case "ADMISSION_RECORD":
 		return "admission_record.zh-CN.v1.txt"
-	default:
+	case "FIRST_PROGRESS_NOTE":
 		return "first_progress_note.zh-CN.v1.txt"
+	case "DAILY_PROGRESS_NOTE":
+		return "daily_progress_note.zh-CN.v1.txt"
+	case "DISCHARGE_SUMMARY":
+		return "discharge_summary.zh-CN.v1.txt"
+	case "NURSING_RECORD":
+		return "nursing_record.zh-CN.v1.txt"
+	case "HANDOVER_RECORD":
+		return "handover_record.zh-CN.v1.txt"
+	default:
+		return "rescue_record.zh-CN.v1.txt"
 	}
 }
 

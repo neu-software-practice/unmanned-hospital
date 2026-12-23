@@ -16,14 +16,15 @@
 | 内容 | 唯一位置 | 规则 |
 |---|---|---|
 | 对外 HTTP API 机器契约 | [docs/api/openapi.yaml](../api/openapi.yaml) | OpenAPI 3.1，正式前端和第三方联调的唯一 SSOT |
-| 对外 API 人类阅读指南 | [docs/api/README.md](../api/README.md) | 登录、典型流程、测试账号和联调步骤；不得另写一套冲突字段 |
+| 对外 API 通用接入指南与索引 | [docs/api/README.md](../api/README.md) | 登录、通用响应、错误码、测试账号和模块指南索引；不得另写一套冲突字段 |
+| 独立模块的前端接入指南 | `docs/api/<module>-api.md` | 模块较多或独立交付时，分别说明能力范围、调用顺序、鉴权和限制；字段、枚举和 Schema 仍只引用 OpenAPI，不复制第二套定义 |
 | 服务间同步 RPC、Kafka 事件、环境变量 | [docs/cross-service-interface-spec.md](../cross-service-interface-spec.md) | 内部契约 SSOT |
 | 全局服务边界和架构 | [docs/architecture.md](../architecture.md) | 只描述真实存在的服务；规划内容必须标明“规划中” |
 | 模块职责与开发手册 | `docs/modules/<module>.md` | 病例助手固定为 [case-assistant.md](../modules/case-assistant.md) |
 | 代码与接口写作规范 | 本文件 | 后端成员共同遵守 |
 | 测试和运行命令 | [README.md](../../README.md) | 命令必须可复制执行 |
 
-不得把正式 API 文档放进模块目录、前端仓库或代码注释中，也不得在多个文件维护相互独立的字段表。
+不得把正式 API 文档放进模块职责目录（`docs/modules/`）、前端仓库或代码注释中，也不得在多个文件维护相互独立的字段表。
 
 ## 3. 微服务边界
 
@@ -37,7 +38,7 @@
 | `billing` | Kitex RPC | `hospital_billing` | 钱包、订单、支付、退款和资金状态机 |
 | `record` | Kitex RPC + Kafka 消费 | `hospital_record` | 认证、医生、健康档案、在线问诊归档与病历主数据 |
 | `ai-triage` | 容器内 HTTP，仅由 gateway 调用 | `hospital_triage` | 门诊导诊、预约、门诊记录、排班、随访和微信绑定 |
-| `caseassistant`（M1-M4 已实现） | Kitex RPC，仅由 gateway 调用 | 独立 `hospital_caseassistant` | 已实现病案、导入、住院周期、模拟护理、版本化文书、医生签署、服务器时限和异步 AI 草稿；质控、编码、归档和统计按后续里程碑实现 |
+| `caseassistant`（M1-M8 已实现） | Kitex RPC，仅由 gateway 调用 | 独立 `hospital_caseassistant` | 已实现病案、导入、住院周期、模拟护理、版本化文书、签署、证据约束 AI 草稿、确定性与独立 AI 质控、整改裁决、病案首页与 ICD、不可变归档、权限检索、异步 PDF/数据包、隔离统计及恢复验证 |
 | `pay-mock` | HTTP | 无业务数据库 | 仅用于支付联调模拟，不是正式支付系统 |
 
 ### 3.1 强制边界

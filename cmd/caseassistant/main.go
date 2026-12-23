@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"log"
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/fault"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/logx"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/obs"
+	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/backupcrypto"
 	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/biz"
 	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/dal"
 	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/engine"
@@ -24,6 +27,27 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 {
+		keyText := strings.TrimSpace(os.Getenv("CASEASSISTANT_BACKUP_KEY"))
+		key, decodeErr := base64.StdEncoding.DecodeString(keyText)
+		if decodeErr != nil || len(key) != 32 {
+			log.Fatal("CASEASSISTANT_BACKUP_KEY must be Base64-encoded 32-byte key")
+		}
+		switch os.Args[1] {
+		case "backup-encrypt":
+			if err := backupcrypto.Encrypt(os.Stdout, os.Stdin, key); err != nil {
+				log.Fatal(err)
+			}
+			return
+		case "backup-decrypt":
+			if err := backupcrypto.Decrypt(os.Stdout, os.Stdin, key); err != nil {
+				log.Fatal(err)
+			}
+			return
+		default:
+			log.Fatal("unknown caseassistant command")
+		}
+	}
 	logx.SetDefault("caseassistant", os.Stdout)
 	if err := fault.Init(os.Getenv("FAULT_POINTS")); err != nil {
 		log.Fatal(err)
@@ -59,6 +83,14 @@ func main() {
 		Provider: "openai-compatible",
 		Timeout:  time.Duration(cfg.LLMTimeoutMS) * time.Millisecond,
 	})
+	qualityGenerator := engine.NewModelClient(engine.ModelConfig{
+		Enabled:  cfg.QCEnabled,
+		BaseURL:  cfg.QCBaseURL,
+		APIKey:   cfg.QCAPIKey,
+		Model:    cfg.QCModel,
+		Provider: "openai-compatible-qc",
+		Timeout:  time.Duration(cfg.QCTimeoutMS) * time.Millisecond,
+	})
 	service := biz.NewService(biz.Dependencies{
 		Cases:        store,
 		Facilities:   store,
@@ -66,6 +98,11 @@ func main() {
 		Care:         store,
 		Documents:    store,
 		Generator:    generator,
+		Quality:      store,
+		QualityAI:    qualityGenerator,
+		Standards:    store,
+		Archives:     store,
+		Access:       store,
 		ImportSource: handler.NewRecordImportClient(recordClient, cfg.RecordImportToken),
 	})
 	h := handler.New(service)
@@ -82,6 +119,38 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-time.After(2 * time.Second):
+			}
+		}
+	}()
+	go func() {
+		for {
+			processed, err := service.RunQualityAIOnce(ctx)
+			if err != nil {
+				log.Printf("caseassistant quality worker: %v", err)
+			}
+			if processed {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+		}
+	}()
+	go func() {
+		for {
+			processed, err := service.RunExportOnce(ctx)
+			if err != nil {
+				log.Printf("caseassistant export worker: %v", err)
+			}
+			if processed {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(1 * time.Second):
 			}
 		}
 	}()

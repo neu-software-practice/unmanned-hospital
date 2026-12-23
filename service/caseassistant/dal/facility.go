@@ -53,6 +53,11 @@ func (s *Store) CreateWard(
 		if err := tx.GetContext(ctx, &row, wardSelect+" WHERE ward_id=?", item.WardId); err != nil {
 			return err
 		}
+		if err := grantWardScopeTx(
+			ctx, tx, actorID, item.WardId, actorID, requestID, item.CreatedAtMs,
+		); err != nil {
+			return err
+		}
 		return s.audit(
 			ctx, tx, actorID, "WARD_CREATE", "ward", item.WardId, requestID,
 			map[string]any{"name": item.Name, "department": item.Department}, item.CreatedAtMs,

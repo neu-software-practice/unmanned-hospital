@@ -21,6 +21,11 @@ func TestTypedServiceLoaders(t *testing.T) {
 	t.Setenv("CASEASSISTANT_LLM_API_KEY", "doc-llm-key")
 	t.Setenv("CASEASSISTANT_LLM_MODEL", "doc-model")
 	t.Setenv("CASEASSISTANT_LLM_TIMEOUT_MS", "45000")
+	t.Setenv("CASEASSISTANT_QC_LLM_ENABLED", "true")
+	t.Setenv("CASEASSISTANT_QC_LLM_BASE_URL", "https://qc.example/v1")
+	t.Setenv("CASEASSISTANT_QC_LLM_API_KEY", "qc-llm-key")
+	t.Setenv("CASEASSISTANT_QC_LLM_MODEL", "qc-model")
+	t.Setenv("CASEASSISTANT_QC_LLM_TIMEOUT_MS", "50000")
 	t.Setenv("TRIAGE_HTTP_URL", "http://ai-triage:8890")
 	t.Setenv("TRIAGE_INTERNAL_TOKEN", "test-triage-token")
 
@@ -50,12 +55,18 @@ func TestTypedServiceLoaders(t *testing.T) {
 	}
 	assistant := LoadCaseAssistant()
 	if assistant.RPCAddr != ":1234" || assistant.OpsAddr != ":6065" || !strings.Contains(assistant.MySQLDSN, "/hospital_caseassistant?") || assistant.RecordAddr != "127.0.0.1:8884" || assistant.RecordImportToken != "record-import-test" ||
-		!assistant.LLMEnabled || assistant.LLMBaseURL != "https://llm.example/v1" || assistant.LLMAPIKey != "doc-llm-key" || assistant.LLMModel != "doc-model" || assistant.LLMTimeoutMS != 45000 {
+		!assistant.LLMEnabled || assistant.LLMBaseURL != "https://llm.example/v1" || assistant.LLMAPIKey != "doc-llm-key" || assistant.LLMModel != "doc-model" || assistant.LLMTimeoutMS != 45000 ||
+		!assistant.QCEnabled || assistant.QCBaseURL != "https://qc.example/v1" || assistant.QCAPIKey != "qc-llm-key" || assistant.QCModel != "qc-model" || assistant.QCTimeoutMS != 50000 ||
+		assistant.QCBaseURL == assistant.LLMBaseURL || assistant.QCAPIKey == assistant.LLMAPIKey {
 		t.Fatalf("unexpected caseassistant config: %+v", assistant)
 	}
 	t.Setenv("CASEASSISTANT_LLM_ENABLED", "")
 	if LoadCaseAssistant().LLMEnabled {
 		t.Fatal("caseassistant LLM must be disabled by default")
+	}
+	t.Setenv("CASEASSISTANT_QC_LLM_ENABLED", "")
+	if LoadCaseAssistant().QCEnabled {
+		t.Fatal("caseassistant QC model must be disabled independently by default")
 	}
 	pm := LoadPayMock()
 	if pm.HTTPAddr != ":9080" {

@@ -9,15 +9,20 @@ import (
 
 	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/obs"
 	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/engine"
 )
 
-var supportedDocumentTypes = []string{"ADMISSION_RECORD", "FIRST_PROGRESS_NOTE"}
+var supportedDocumentTypes = []string{
+	"ADMISSION_RECORD", "FIRST_PROGRESS_NOTE", "DAILY_PROGRESS_NOTE",
+	"DISCHARGE_SUMMARY", "NURSING_RECORD", "HANDOVER_RECORD", "RESCUE_RECORD",
+}
 
 func (s *Service) CreateDocumentTemplate(
 	ctx context.Context, req *ca.CreateDocumentTemplateReq,
 ) (*ca.CreateDocumentTemplateResp, error) {
 	if req == nil ||
+		req.DoctorId != "TECH_ADMIN" ||
 		!slices.Contains(supportedDocumentTypes, req.DocType) ||
 		!validText(req.Name, 128) ||
 		req.DueMinutes <= 0 ||
@@ -64,10 +69,52 @@ func (s *Service) ListDocumentTemplates(
 	if err != nil {
 		return nil, err
 	}
+	if err := s.auditRead(ctx, req.DoctorId, "DOCUMENT_TEMPLATE_LIST", "document_template", "list"); err != nil {
+		return nil, err
+	}
 	return &ca.ListDocumentTemplatesResp{
 		Base:      errno.OkBaseResp(),
 		Templates: items,
 	}, nil
+}
+
+func (s *Service) SetDocumentTemplatePublished(
+	ctx context.Context, req *ca.SetDocumentTemplatePublishedReq,
+) (*ca.SetDocumentTemplatePublishedResp, error) {
+	if req == nil ||
+		req.DoctorId != "TECH_ADMIN" ||
+		!validText(req.TemplateId, 64) ||
+		!validText(req.Reason, 500) ||
+		!validText(req.RequestId, 128) {
+		return nil, errno.ErrInvalidParam
+	}
+	item, err := s.documents.SetDocumentTemplatePublished(
+		ctx, req.TemplateId, req.Published, req.Reason, req.DoctorId, req.RequestId,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &ca.SetDocumentTemplatePublishedResp{Base: errno.OkBaseResp(), Template: item}, nil
+}
+
+func (s *Service) RollbackDocumentTemplate(
+	ctx context.Context, req *ca.RollbackDocumentTemplateReq,
+) (*ca.RollbackDocumentTemplateResp, error) {
+	if req == nil ||
+		req.DoctorId != "TECH_ADMIN" ||
+		!slices.Contains(supportedDocumentTypes, req.DocType) ||
+		req.TargetVersion <= 0 ||
+		!validText(req.Reason, 500) ||
+		!validText(req.RequestId, 128) {
+		return nil, errno.ErrInvalidParam
+	}
+	item, err := s.documents.RollbackDocumentTemplate(
+		ctx, req.DocType, req.TargetVersion, req.Reason, req.DoctorId, req.RequestId,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &ca.RollbackDocumentTemplateResp{Base: errno.OkBaseResp(), Template: item}, nil
 }
 
 func (s *Service) CreateDocumentDraft(
@@ -88,9 +135,12 @@ func (s *Service) CreateDocumentDraft(
 	if !validText(title, 128) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document title")
 	}
+	if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
+		return nil, err
+	}
 	item, err := s.documents.CreateDocument(
 		ctx, req.EncounterNo, req.DocType, title, req.DoctorId,
-		strings.TrimSpace(req.Reason), req.RequestId,
+		strings.TrimSpace(req.Reason), req.RequestId, req.OccurredAtMs,
 	)
 	if err != nil {
 		return nil, err
@@ -102,10 +152,22 @@ func (s *Service) CreateDocumentDraft(
 }
 
 func defaultDocumentTitle(docType string) string {
-	if docType == "FIRST_PROGRESS_NOTE" {
+	switch docType {
+	case "FIRST_PROGRESS_NOTE":
 		return "首次病程记录"
+	case "DISCHARGE_SUMMARY":
+		return "出院小结"
+	case "NURSING_RECORD":
+		return "护理记录"
+	case "DAILY_PROGRESS_NOTE":
+		return "日常病程记录"
+	case "HANDOVER_RECORD":
+		return "交接班记录"
+	case "RESCUE_RECORD":
+		return "抢救记录"
+	default:
+		return "入院记录"
 	}
-	return "入院记录"
 }
 
 func (s *Service) GetDocument(
@@ -114,8 +176,14 @@ func (s *Service) GetDocument(
 	if req == nil || !validText(req.DocumentId, 64) || !validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam
 	}
+	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
+		return nil, err
+	}
 	item, err := s.documents.GetDocument(ctx, req.DocumentId)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.auditRead(ctx, req.DoctorId, "DOCUMENT_READ", "document", req.DocumentId); err != nil {
 		return nil, err
 	}
 	return &ca.GetDocumentResp{Base: errno.OkBaseResp(), Document: item}, nil
@@ -139,6 +207,16 @@ func (s *Service) ListDocuments(
 	if err != nil {
 		return nil, err
 	}
+	visible := make([]*ca.DocumentDTO, 0, len(items))
+	for _, item := range items {
+		if err := s.requireDocumentAccess(ctx, req.DoctorId, item.DocumentId); err == nil {
+			visible = append(visible, item)
+		}
+	}
+	items = visible
+	if err := s.auditRead(ctx, req.DoctorId, "DOCUMENT_LIST", "document", "list"); err != nil {
+		return nil, err
+	}
 	return &ca.ListDocumentsResp{
 		Base:      errno.OkBaseResp(),
 		Documents: items,
@@ -156,6 +234,9 @@ func (s *Service) UpdateDocumentVersion(
 		!validText(req.DoctorId, 64) ||
 		utf8.RuneCountInString(req.Narrative) > 50000 {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document update")
+	}
+	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
+		return nil, err
 	}
 	template, err := s.documents.TemplateForDocument(ctx, req.DocumentId)
 	if err != nil {
@@ -178,6 +259,15 @@ func (s *Service) UpdateDocumentVersion(
 	if err != nil {
 		return nil, err
 	}
+	if err := s.startAutomaticQualityRun(
+		ctx, item.EncounterNo, item.DocumentId, req.DoctorId,
+		"document-update:"+item.DocumentId+":"+req.RequestId,
+	); err != nil {
+		return nil, err
+	}
+	if refreshed, getErr := s.documents.GetDocument(ctx, item.DocumentId); getErr == nil {
+		item = refreshed
+	}
 	return &ca.UpdateDocumentVersionResp{
 		Base:     errno.OkBaseResp(),
 		Document: item,
@@ -195,6 +285,9 @@ func (s *Service) SubmitDocument(
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document submission")
 	}
+	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
+		return nil, err
+	}
 	current, err := s.documents.GetDocument(ctx, req.DocumentId)
 	if err != nil {
 		return nil, err
@@ -202,7 +295,8 @@ func (s *Service) SubmitDocument(
 	if current.CurrentVersion != int32(req.ExpectedVersion) {
 		return nil, errno.ErrSessionBusy.WithMsg("document version conflict")
 	}
-	if current.Status != documentDraft && current.Status != documentGenerated {
+	if current.Status != documentDraft && current.Status != documentGenerated &&
+		current.Status != documentReady {
 		return nil, errno.ErrInvalidParam.WithMsg("document cannot be submitted")
 	}
 	if current.Current == nil || !documentHasContent(current.Current.Sections) {
@@ -232,6 +326,9 @@ func (s *Service) SignDocument(
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document signature")
+	}
+	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
+		return nil, err
 	}
 	current, err := s.documents.GetDocument(ctx, req.DocumentId)
 	if err != nil {
@@ -284,11 +381,15 @@ func (s *Service) ReviseDocument(
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam
 	}
+	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
+		return nil, err
+	}
 	current, err := s.documents.GetDocument(ctx, req.DocumentId)
 	if err != nil {
 		return nil, err
 	}
-	if current.Status != documentSigned || current.CurrentVersion != int32(req.ExpectedVersion) {
+	if (current.Status != documentSigned && current.Status != documentArchived) ||
+		current.CurrentVersion != int32(req.ExpectedVersion) {
 		return nil, errno.ErrInvalidParam.WithMsg("only the signed current version can be revised")
 	}
 	item, err := s.documents.ReviseDocument(
@@ -314,10 +415,16 @@ func (s *Service) ListDocumentVersions(
 		req.Offset < 0 {
 		return nil, errno.ErrInvalidParam
 	}
+	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
+		return nil, err
+	}
 	items, err := s.documents.ListDocumentVersions(
 		ctx, req.DocumentId, normalizedLimit(req.Limit), req.Offset,
 	)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.auditRead(ctx, req.DoctorId, "DOCUMENT_VERSIONS_READ", "document", req.DocumentId); err != nil {
 		return nil, err
 	}
 	return &ca.ListDocumentVersionsResp{
@@ -336,6 +443,9 @@ func (s *Service) ListDocumentDeadlines(
 		(req.Status != "" && !slices.Contains([]string{"PENDING", "OVERDUE", "COMPLETED"}, req.Status)) {
 		return nil, errno.ErrInvalidParam
 	}
+	if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
+		return nil, err
+	}
 	items, err := s.documents.ListDocumentDeadlines(
 		ctx, req.EncounterNo, req.Status, normalizedLimit(req.Limit), req.Offset,
 	)
@@ -350,6 +460,9 @@ func (s *Service) ListDocumentDeadlines(
 		} else {
 			item.RemainingSeconds = (item.DueAtMs - now) / 1000
 		}
+	}
+	if err := s.auditRead(ctx, req.DoctorId, "DOCUMENT_DEADLINES_READ", "encounter", req.EncounterNo); err != nil {
+		return nil, err
 	}
 	return &ca.ListDocumentDeadlinesResp{
 		Base:      errno.OkBaseResp(),
@@ -367,6 +480,9 @@ func (s *Service) CreateDocumentGenerationTask(
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document generation request")
+	}
+	if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
+		return nil, err
 	}
 	promptVersion, err := engine.PromptVersionFor(req.DocType)
 	if err != nil {
@@ -396,7 +512,8 @@ func (s *Service) CreateDocumentGenerationTask(
 		if document.EncounterNo != req.EncounterNo || document.DocType != req.DocType {
 			return nil, errno.ErrInvalidParam.WithMsg("document does not match encounter or type")
 		}
-		if document.Status != documentDraft && document.Status != documentGenerated {
+		if document.Status != documentDraft && document.Status != documentGenerated &&
+			document.Status != documentQcBlocked && document.Status != documentReady {
 			return nil, errno.ErrInvalidParam.WithMsg("only a draft or generated document can be edited by AI")
 		}
 		baseVersion = document.CurrentVersion
@@ -432,6 +549,14 @@ func (s *Service) GetDocumentGenerationTask(
 	if err != nil {
 		return nil, err
 	}
+	if err := s.requireEncounterAccess(ctx, req.DoctorId, task.EncounterNo); err != nil {
+		return nil, err
+	}
+	if err := s.auditRead(
+		ctx, req.DoctorId, "GENERATION_TASK_READ", "document_generation_task", req.TaskId,
+	); err != nil {
+		return nil, err
+	}
 	return &ca.GetDocumentGenerationTaskResp{
 		Base: errno.OkBaseResp(),
 		Task: task,
@@ -445,21 +570,40 @@ func (s *Service) RunGenerationOnce(ctx context.Context) (bool, error) {
 	}
 	if s.generator == nil {
 		_, failErr := s.documents.FailGenerationTask(
-			ctx, task.TaskId, "MODEL_DISABLED", "document model is disabled",
+			ctx, task.TaskId, input.Attempt, "MODEL_DISABLED", "document model is disabled",
 		)
+		if failErr != nil {
+			obs.AddCaseAssistantJob("document_generation", "error")
+		} else {
+			obs.AddCaseAssistantJob("document_generation", "model_disabled")
+		}
 		return true, failErr
 	}
 	result, err := s.generator.GenerateDraft(ctx, *input)
 	if err != nil {
 		code, message := generationFailure(err)
-		if _, failErr := s.documents.FailGenerationTask(ctx, task.TaskId, code, message); failErr != nil {
+		if _, failErr := s.documents.FailGenerationTask(
+			ctx, task.TaskId, input.Attempt, code, message,
+		); failErr != nil {
+			obs.AddCaseAssistantJob("document_generation", "error")
 			return true, failErr
 		}
+		obs.AddCaseAssistantJob("document_generation", "model_failed")
 		return true, nil
 	}
-	if _, err := s.documents.CompleteGenerationTask(ctx, task.TaskId, result); err != nil {
+	completed, err := s.documents.CompleteGenerationTask(ctx, task.TaskId, input.Attempt, result)
+	if err != nil {
+		obs.AddCaseAssistantJob("document_generation", "error")
 		return true, err
 	}
+	if err := s.startAutomaticQualityRun(
+		ctx, completed.EncounterNo, completed.ResultDocumentId,
+		completed.RequestedBy, "generation:"+completed.TaskId,
+	); err != nil {
+		obs.AddCaseAssistantJob("document_generation", "error")
+		return true, err
+	}
+	obs.AddCaseAssistantJob("document_generation", "ready")
 	return true, nil
 }
 

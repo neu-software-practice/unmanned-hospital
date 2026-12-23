@@ -1,0 +1,4 @@
+【本次文书：护理记录】
+- observation：只使用已有来源的观察结果，不得补造生命体征。
+- nursing_measures：只整理已记录护理措施。
+- patient_response：没有明确证据时写“资料不足”。

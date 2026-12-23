@@ -59,6 +59,10 @@ var (
 		Name: "hospital_kafka_dlq_total",
 		Help: "Total Kafka messages routed to consult.events.dlq.",
 	})
+	caseAssistantJobsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "hospital_caseassistant_jobs_total",
+		Help: "Case-assistant background jobs processed by kind and outcome.",
+	}, []string{"kind", "outcome"})
 )
 
 func init() {
@@ -73,7 +77,15 @@ func init() {
 		pharmacyCacheQueries,
 		pharmacyWarmupTotal,
 		kafkaDLQTotal,
+		caseAssistantJobsTotal,
 	)
+	for _, kind := range []string{"document_generation", "quality_ai", "export"} {
+		for _, outcome := range []string{
+			"ready", "error", "model_disabled", "model_failed", "self_qc_forbidden",
+		} {
+			caseAssistantJobsTotal.WithLabelValues(kind, outcome)
+		}
+	}
 }
 
 // Handler serves Prometheus metrics including Go runtime, process, DB pool, and hospital metrics.
@@ -134,6 +146,11 @@ func AddPharmacyWarmup(result string) {
 // AddKafkaDLQ increments hospital_kafka_dlq_total for Prometheus alerting.
 func AddKafkaDLQ() {
 	kafkaDLQTotal.Inc()
+}
+
+// AddCaseAssistantJob records a case-assistant background worker outcome.
+func AddCaseAssistantJob(kind, outcome string) {
+	caseAssistantJobsTotal.WithLabelValues(label(kind), label(outcome)).Inc()
 }
 
 func label(v string) string {

@@ -577,6 +577,7 @@ paths:
       operationId: "createCaseAssistantCase"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CaseCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/CaseResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/cases/{case_no}:
@@ -592,7 +593,7 @@ paths:
       operationId: "updateCaseAssistantCase"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "case_no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      parameters: [{"name": "case_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CaseUpdate"}}}}
       responses: {"200": {"$ref": "#/components/responses/CaseResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/case-imports:
@@ -602,6 +603,7 @@ paths:
       operationId: "createCaseAssistantImport"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"patient_id": {"type": "string"}}, "required": ["patient_id"]}}}}
       responses: {"200": {"$ref": "#/components/responses/ImportCandidateResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/case-imports/{candidate_id}:
@@ -618,7 +620,7 @@ paths:
       operationId: "acceptCaseAssistantImport"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "candidate_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      parameters: [{"name": "candidate_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ImportAccept"}}}}
       responses: {"200": {"$ref": "#/components/responses/CaseResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/case-imports/{candidate_id}/discard:
@@ -627,7 +629,7 @@ paths:
       operationId: "discardCaseAssistantImport"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "candidate_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      parameters: [{"name": "candidate_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"reason": {"type": "string"}}, "required": ["reason"]}}}}
       responses: {"200": {"$ref": "#/components/responses/DiscardCandidateResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/wards:
@@ -646,6 +648,7 @@ paths:
       operationId: "createCaseAssistantWard"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WardCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/WardResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/beds:
@@ -665,6 +668,7 @@ paths:
       operationId: "createCaseAssistantBed"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BedCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/BedResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/beds/{bed_id}/status:
@@ -674,7 +678,7 @@ paths:
       operationId: "updateCaseAssistantBedStatus"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "bed_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      parameters: [{"name": "bed_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BedStatusUpdate"}}}}
       responses: {"200": {"$ref": "#/components/responses/BedResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/encounters:
@@ -695,6 +699,7 @@ paths:
       operationId: "admitCaseAssistantPatient"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmitEncounter"}}}}
       responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/encounters/{encounter_no}:
@@ -710,7 +715,7 @@ paths:
       operationId: "updateCaseAssistantEncounter"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EncounterUpdate"}}}}
       responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/encounters/{encounter_no}/transfer-bed:
@@ -719,7 +724,7 @@ paths:
       operationId: "transferCaseAssistantBed"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransferBed"}}}}
       responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/encounters/{encounter_no}/discharge:
@@ -728,7 +733,7 @@ paths:
       operationId: "dischargeCaseAssistantEncounter"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DischargeEncounter"}}}}
       responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/encounters/{encounter_no}/events:
@@ -760,6 +765,7 @@ paths:
       operationId: "createCaseAssistantCareSource"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CareSourceCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/CareSourceResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/care-sources/{source_id}:
@@ -768,7 +774,7 @@ paths:
       operationId: "updateCaseAssistantCareSource"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "source_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      parameters: [{"name": "source_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CareSourceUpdate"}}}}
       responses: {"200": {"$ref": "#/components/responses/CareSourceResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/care-tasks:
@@ -790,6 +796,7 @@ paths:
       operationId: "createCaseAssistantCareTask"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CareTaskCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/CareTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/care-tasks/{task_id}/confirm:
@@ -799,7 +806,7 @@ paths:
       operationId: "confirmCaseAssistantCareTask"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       responses: {"200": {"$ref": "#/components/responses/CareTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/document-templates:
     get:
@@ -808,7 +815,7 @@ paths:
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
       parameters:
-        - {"name": "doc_type", "in": "query", "schema": {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE"]}}
+        - {"name": "doc_type", "in": "query", "schema": {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE", "DAILY_PROGRESS_NOTE", "DISCHARGE_SUMMARY", "NURSING_RECORD", "HANDOVER_RECORD", "RESCUE_RECORD"]}}
         - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
         - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
       responses: {"200": {"$ref": "#/components/responses/DocumentTemplateListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
@@ -816,7 +823,8 @@ paths:
       summary: "创建新的不可变文书模板版本"
       operationId: "createCaseAssistantDocumentTemplate"
       tags: ["case-assistant"]
-      security: [{"Doctor": []}]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentTemplateCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentTemplateResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/documents:
@@ -837,6 +845,7 @@ paths:
       operationId: "createCaseAssistantDocumentDraft"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentDraftCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/documents/{document_id}:
@@ -863,7 +872,7 @@ paths:
       operationId: "updateCaseAssistantDocumentVersion"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentVersionUpdate"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/documents/{document_id}/submit:
@@ -872,7 +881,7 @@ paths:
       operationId: "submitCaseAssistantDocument"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentVersionReason"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/documents/{document_id}/sign:
@@ -881,7 +890,7 @@ paths:
       operationId: "signCaseAssistantDocument"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentSign"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/documents/{document_id}/revise:
@@ -890,7 +899,7 @@ paths:
       operationId: "reviseCaseAssistantDocument"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentVersionReason"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/document-deadlines:
@@ -912,6 +921,7 @@ paths:
       operationId: "createCaseAssistantDocumentGenerationTask"
       tags: ["case-assistant"]
       security: [{"Doctor": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentGenerationCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentGenerationTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/case-assistant/document-generation-tasks/{task_id}:
@@ -922,14 +932,281 @@ paths:
       security: [{"Doctor": []}]
       parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/DocumentGenerationTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/quality-runs:
+    post:
+      summary: "创建质控运行"
+      description: "先同步执行版本化确定性规则，再创建独立 AI_QC 任务；模型不可用时保留确定性结果且 AI 状态失败，智能体不能关闭确定性缺陷。"
+      operationId: "createCaseAssistantQualityRun"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/QualityRunCreate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/QualityRunResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/quality-runs/{run_id}:
+    get:
+      summary: "查询质控运行"
+      operationId: "getCaseAssistantQualityRun"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "run_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/QualityRunResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/quality-defects:
+    get:
+      summary: "查询授权住院的质控缺陷"
+      operationId: "listCaseAssistantQualityDefects"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "encounter_no", "in": "query", "schema": {"type": "string"}}
+        - {"name": "document_id", "in": "query", "schema": {"type": "string"}}
+        - {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["OPEN", "NEEDS_DOCTOR_DECISION", "REMEDIATION_SUBMITTED", "RESOLVED", "DISMISSED", "WAIVED"]}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/QualityDefectListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/quality-defects/{defect_id}/remediation:
+    post:
+      summary: "提交缺陷整改证据"
+      description: "整改证据进入复核，不直接关闭确定性缺陷；重新质控通过后才能关闭。"
+      operationId: "submitCaseAssistantDefectRemediation"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "defect_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/QualityDefectRemediation"}}}}
+      responses: {"200": {"$ref": "#/components/responses/QualityDefectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/quality-defects/{defect_id}/adjudicate:
+    post:
+      summary: "医生裁决 AI 不确定性缺陷"
+      description: "仅 AI 语义缺陷可裁决；理由和主体进入审计，确定性缺陷必须修正后复检。"
+      operationId: "adjudicateCaseAssistantQualityDefect"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "defect_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/QualityDefectAdjudication"}}}}
+      responses: {"200": {"$ref": "#/components/responses/QualityDefectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/encounters/{encounter_no}/homepage:
+    get:
+      summary: "查询病案首页"
+      operationId: "getCaseAssistantHomepage"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/HomepageResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    put:
+      summary: "修订病案首页字段"
+      description: "版本冲突返回 40901；未接入的手术、操作、处方和费用必须标记 NOT_CONNECTED，人工导入使用 MANUAL_IMPORT。"
+      operationId: "updateCaseAssistantHomepage"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomepageUpdate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/HomepageResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/encounters/{encounter_no}/homepage/refresh:
+    post:
+      summary: "从已确认住院数据刷新病案首页"
+      operationId: "refreshCaseAssistantHomepage"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReasonRequest"}}}}
+      responses: {"200": {"$ref": "#/components/responses/HomepageResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/encounters/{encounter_no}/homepage/confirm:
+    post:
+      summary: "医生确认主要诊断和出院诊断"
+      operationId: "confirmCaseAssistantHomepage"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomepageConfirm"}}}}
+      responses: {"200": {"$ref": "#/components/responses/HomepageResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/standard-packages:
+    post:
+      summary: "导入版本化标准数据包"
+      description: "仅技术管理员可导入；支持 ICD10、TERMINOLOGY、TEMPLATE、QC_RULE 和 CLINICAL_RULE，版本不可覆盖。"
+      operationId: "importCaseAssistantStandardPackage"
+      tags: ["case-assistant"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StandardPackageImport"}}}}
+      responses: {"200": {"$ref": "#/components/responses/StandardPackageResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    get:
+      summary: "查询标准数据包版本"
+      operationId: "listCaseAssistantStandardPackages"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "package_kind", "in": "query", "schema": {"type": "string", "enum": ["ICD10", "TERMINOLOGY", "TEMPLATE", "QC_RULE", "CLINICAL_RULE"]}}
+        - {"name": "include_disabled", "in": "query", "schema": {"type": "boolean", "default": false}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/StandardPackageListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/encounters/{encounter_no}/icd-suggestions:
+    post:
+      summary: "从指定 ICD-10 词表建议编码"
+      description: "只返回词表命中；未命中保持 UNMAPPED，不构造编码。"
+      operationId: "suggestCaseAssistantIcdMappings"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IcdSuggestionCreate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/IcdSuggestionListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/icd-mappings/{mapping_id}/confirm:
+    post:
+      summary: "人工确认 ICD-10 映射"
+      operationId: "confirmCaseAssistantIcdMapping"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "mapping_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IcdMappingConfirm"}}}}
+      responses: {"200": {"$ref": "#/components/responses/IcdSuggestionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/encounters/{encounter_no}/archive:
+    post:
+      summary: "执行受控归档"
+      description: "出院、必需文书签署、时限、首页确认及阻断缺陷全部门禁通过后生成不可变快照；重试返回同一归档。"
+      operationId: "createCaseAssistantArchive"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReasonRequest"}}}}
+      responses: {"200": {"$ref": "#/components/responses/ArchiveResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    get:
+      summary: "查询住院归档"
+      operationId: "getCaseAssistantArchive"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/ArchiveResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/archives/search:
+    get:
+      summary: "按主治医生权限全文检索归档"
+      operationId: "searchCaseAssistantArchives"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 500}}
+        - {"name": "department", "in": "query", "schema": {"type": "string"}}
+        - {"name": "doc_type", "in": "query", "schema": {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE", "DAILY_PROGRESS_NOTE", "DISCHARGE_SUMMARY", "NURSING_RECORD", "HANDOVER_RECORD", "RESCUE_RECORD"]}}
+        - {"name": "from_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
+        - {"name": "to_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/ArchiveSearchResultListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/export-tasks:
+    post:
+      summary: "创建 PDF、打印、数据包或导出清单任务"
+      operationId: "createCaseAssistantExportTask"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ExportTaskCreate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/ExportTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/export-tasks/{task_id}:
+    get:
+      summary: "查询归档导出任务"
+      operationId: "getCaseAssistantExportTask"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/ExportTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/export-tasks/{task_id}/content:
+    get:
+      summary: "下载已完成且有权访问的导出文件"
+      description: "返回 JSON 中的 Base64 content、文件哈希和内容类型；无权限返回 404，避免泄露对象存在性。"
+      operationId: "getCaseAssistantExportContent"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/ExportContentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/statistics:
+    get:
+      summary: "查询主治医生范围内的去标识统计"
+      description: "REAL 与 DEMO 必分行返回；未确认、演示混入真实指标均被禁止。"
+      operationId: "getCaseAssistantStatistics"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "from_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
+        - {"name": "to_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
+      responses: {"200": {"$ref": "#/components/responses/CaseAssistantStatisticsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/statistics.csv:
+    get:
+      summary: "导出授权医生范围内的 CSV 统计"
+      operationId: "getCaseAssistantStatisticsCsv"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "from_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
+        - {"name": "to_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
+      responses: {"200": {"$ref": "#/components/responses/CaseAssistantCsvResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/case-assistant/terminology-suggestions:
+    post:
+      summary: "根据已导入术语版本提供标准词建议"
+      operationId: "suggestCaseAssistantTerminology"
+      tags: ["case-assistant"]
+      security: [{"Doctor": []}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TerminologySuggestionCreate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CaseAssistantTerminologyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/case-assistant/doctor-ward-assignments:
+    post:
+      summary: "授权医生访问病区"
+      operationId: "upsertCaseAssistantDoctorWardAssignment"
+      tags: ["case-assistant"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DoctorWardAssignmentUpsert"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CaseAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/case-assistant/doctor-patient-grants:
+    post:
+      summary: "授权医生处理指定患者"
+      operationId: "upsertCaseAssistantDoctorPatientGrant"
+      tags: ["case-assistant"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DoctorPatientGrantUpsert"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CaseAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/case-assistant/document-templates/{template_id}/publish:
+    patch:
+      summary: "发布或停用文书模板版本"
+      operationId: "setCaseAssistantTemplatePublished"
+      tags: ["case-assistant"]
+      security: [{"Admin": []}]
+      parameters: [{"name": "template_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TemplatePublishUpdate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CaseAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/case-assistant/document-templates/rollback:
+    post:
+      summary: "回滚某类文书模板的发布版本"
+      operationId: "rollbackCaseAssistantTemplate"
+      tags: ["case-assistant"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TemplateRollback"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CaseAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/case-assistant/archive-search-index/rebuild:
+    post:
+      summary: "重建病例助手归档检索索引"
+      operationId: "rebuildCaseAssistantArchiveSearchIndex"
+      tags: ["case-assistant"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      responses: {"200": {"$ref": "#/components/responses/CaseAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/patient/case-assistant/archives:
+    get:
+      summary: "患者只读查看本人已归档病案"
+      operationId: "listPatientCaseAssistantArchives"
+      tags: ["case-assistant"]
+      security: [{"Patient": []}]
+      parameters:
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/CaseAssistantArchiveListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
 components:
   securitySchemes:
     Patient: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
     Doctor: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
-    Admin: {"type": "http", "scheme": "bearer", "bearerFormat": "ADMIN_TOKEN"}
+    Admin: {"type": "http", "scheme": "bearer", "bearerFormat": "ADMIN_TOKEN", "description": "仅限运维或受控管理端使用的部署令牌；不得配置到正式浏览器。"}
     ScheduleAdmin: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "联合演示排班管理员。令牌角色为 SCHEDULE_ADMIN。"}
   parameters:
-    RequestId: {"name": "X-Request-ID", "in": "header", "description": "每次新操作用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
+    RequestId: {"name": "X-Request-ID", "in": "header", "required": true, "description": "每次新操作用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
     TriageBookingRequestId: {"name": "X-Request-ID", "in": "header", "required": true, "description": "每次手动预约用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
     TriageAppointmentId: {"name": "id", "in": "path", "required": true, "description": "预约编号", "schema": {"type": "string", "pattern": "^APPT_[A-Za-z0-9_-]{1,64}$", "example": "APPT_1234"}}
     TriageCareId: {"name": "id", "in": "path", "required": true, "description": "接口返回的记录编号", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}}
@@ -1001,6 +1278,23 @@ components:
     DocumentVersionListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentVersionListEnvelope"}}, "required": ["data"]}]}}}}
     DocumentDeadlineListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentDeadlineListEnvelope"}}, "required": ["data"]}]}}}}
     DocumentGenerationTaskResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentGenerationTaskEnvelope"}}, "required": ["data"]}]}}}}
+    QualityRunResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QualityRunEnvelope"}}, "required": ["data"]}]}}}}
+    QualityDefectResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QualityDefectEnvelope"}}, "required": ["data"]}]}}}}
+    QualityDefectListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QualityDefectListEnvelope"}}, "required": ["data"]}]}}}}
+    HomepageResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/HomepageEnvelope"}}, "required": ["data"]}]}}}}
+    StandardPackageResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/StandardPackageEnvelope"}}, "required": ["data"]}]}}}}
+    StandardPackageListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/StandardPackageListEnvelope"}}, "required": ["data"]}]}}}}
+    IcdSuggestionResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/IcdSuggestionEnvelope"}}, "required": ["data"]}]}}}}
+    IcdSuggestionListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/IcdSuggestionListEnvelope"}}, "required": ["data"]}]}}}}
+    ArchiveResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ArchiveEnvelope"}}, "required": ["data"]}]}}}}
+    ArchiveSearchResultListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ArchiveSearchResultListEnvelope"}}, "required": ["data"]}]}}}}
+    ExportTaskResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ExportTaskEnvelope"}}, "required": ["data"]}]}}}}
+    ExportContentResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ExportContentEnvelope"}}, "required": ["data"]}]}}}}
+    CaseAssistantStatisticsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/StatisticsEnvelope"}}, "required": ["data"]}]}}}}
+    CaseAssistantCsvResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "object", "properties": {"file_name": {"type": "string"}, "content_type": {"type": "string"}, "content": {"type": "string", "format": "byte"}}}}}]}}}}
+    CaseAssistantTerminologyResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TerminologySuggestionEnvelope"}}, "required": ["data"]}]}}}}
+    CaseAssistantObjectResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "object", "additionalProperties": true}}}]}}}}
+    CaseAssistantArchiveListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ArchiveListEnvelope"}}, "required": ["data"]}]}}}}
   schemas:
     ScheduleAdminCredentials:
       type: object
@@ -2127,7 +2421,7 @@ components:
       type: object
       properties:
         template_id: {"type": "string"}
-        doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE"]}
+        doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE", "DAILY_PROGRESS_NOTE", "DISCHARGE_SUMMARY", "NURSING_RECORD", "HANDOVER_RECORD", "RESCUE_RECORD"]}
         name: {"type": "string"}
         standard_profile: {"type": "string"}
         version: {"type": "integer"}
@@ -2138,7 +2432,7 @@ components:
     DocumentTemplateCreate:
       type: object
       properties:
-        doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE"]}
+        doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE", "DAILY_PROGRESS_NOTE", "DISCHARGE_SUMMARY", "NURSING_RECORD", "HANDOVER_RECORD", "RESCUE_RECORD"]}
         name: {"type": "string", "minLength": 1, "maxLength": 128}
         sections: {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}
         due_minutes: {"type": "integer", "minimum": 1, "maximum": 527040}
@@ -2197,11 +2491,13 @@ components:
         case_no: {"type": "string"}
         patient_id: {"type": "string"}
         doc_type: {"type": "string"}
+        sequence_no: {"type": "integer", "minimum": 1}
+        occurred_at_ms: {"type": "integer", "format": "int64"}
         title: {"type": "string"}
         template_id: {"type": "string"}
         template_version: {"type": "integer"}
         current_version: {"type": "integer"}
-        status: {"type": "string", "enum": ["DRAFT", "GENERATED", "SUBMITTED", "SIGNED", "REVISED", "ARCHIVED"]}
+        status: {"type": "string", "enum": ["DRAFT", "GENERATED", "QC_BLOCKED", "READY_TO_SUBMIT", "SUBMITTED", "SIGNED", "REVISED", "ARCHIVED"]}
         created_by: {"type": "string"}
         created_at_ms: {"type": "integer", "format": "int64"}
         updated_at_ms: {"type": "integer", "format": "int64"}
@@ -2210,9 +2506,10 @@ components:
       type: object
       properties:
         encounter_no: {"type": "string"}
-        doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE"]}
+        doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE", "DAILY_PROGRESS_NOTE", "DISCHARGE_SUMMARY", "NURSING_RECORD", "HANDOVER_RECORD", "RESCUE_RECORD"]}
         title: {"type": "string", "maxLength": 128}
         reason: {"type": "string", "minLength": 1, "maxLength": 500}
+        occurred_at_ms: {"type": "integer", "format": "int64", "minimum": 0}
       required: ["encounter_no", "doc_type", "reason"]
     DocumentVersionUpdate:
       type: object
@@ -2273,7 +2570,7 @@ components:
       properties:
         encounter_no: {"type": "string"}
         document_id: {"type": "string", "description": "省略时若同类文书已存在则基于其当前 DRAFT/GENERATED 版本生成下一版本，否则创建新文书；指定时只能指向该住院周期和文书类型"}
-        doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE"]}
+        doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE", "DAILY_PROGRESS_NOTE", "DISCHARGE_SUMMARY", "NURSING_RECORD", "HANDOVER_RECORD", "RESCUE_RECORD"]}
         clinician_notes: {"type": "string", "maxLength": 8000}
       required: ["encounter_no", "doc_type"]
     DocumentGenerationTask:
@@ -2303,6 +2600,292 @@ components:
       properties:
         task: {"$ref": "#/components/schemas/DocumentGenerationTask"}
       required: ["task"]
+    QualityRunCreate:
+      type: object
+      properties:
+        encounter_no: {"type": "string"}
+        document_id: {"type": "string", "description": "省略时执行出院完整性、时限、签署与病案首页规则"}
+      required: ["encounter_no"]
+    QualityDefect:
+      type: object
+      properties:
+        defect_id: {"type": "string"}
+        run_id: {"type": "string"}
+        encounter_no: {"type": "string"}
+        document_id: {"type": "string"}
+        document_version_id: {"type": "string"}
+        rule_code: {"type": "string"}
+        rule_version: {"type": "integer"}
+        source: {"type": "string", "enum": ["DETERMINISTIC", "AI"]}
+        category: {"type": "string"}
+        location: {"type": "string"}
+        severity: {"type": "string", "enum": ["BLOCKER", "WARNING", "INFO"]}
+        status: {"type": "string", "enum": ["OPEN", "NEEDS_DOCTOR_DECISION", "REMEDIATION_SUBMITTED", "RESOLVED", "DISMISSED", "WAIVED"]}
+        blocking: {"type": "boolean"}
+        message: {"type": "string"}
+        suggestion: {"type": "string"}
+        evidence_json: {"type": "string"}
+        assigned_to: {"type": "string"}
+        due_at_ms: {"type": "integer", "format": "int64"}
+        closure_evidence: {"type": "string"}
+        doctor_decision: {"type": "string"}
+        doctor_reason: {"type": "string"}
+        decided_by: {"type": "string"}
+        decided_at_ms: {"type": "integer", "format": "int64"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+        closed_at_ms: {"type": "integer", "format": "int64"}
+        waiver_expires_at_ms: {"type": "integer", "format": "int64"}
+    QualityRun:
+      type: object
+      properties:
+        run_id: {"type": "string"}
+        encounter_no: {"type": "string"}
+        document_id: {"type": "string"}
+        document_version_id: {"type": "string"}
+        document_version: {"type": "integer"}
+        status: {"type": "string"}
+        deterministic_status: {"type": "string", "enum": ["PASS", "FAIL"]}
+        ai_status: {"type": "string", "enum": ["NOT_REQUESTED", "PENDING", "PROCESSING", "READY", "FAILED"]}
+        ai_task_id: {"type": "string"}
+        blocker_count: {"type": "integer"}
+        defect_count: {"type": "integer"}
+        requested_by: {"type": "string"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+        completed_at_ms: {"type": "integer", "format": "int64"}
+    QualityRunEnvelope: {"type": "object", "properties": {"run": {"$ref": "#/components/schemas/QualityRun"}}, "required": ["run"]}
+    QualityDefectEnvelope: {"type": "object", "properties": {"defect": {"$ref": "#/components/schemas/QualityDefect"}}, "required": ["defect"]}
+    QualityDefectListEnvelope: {"type": "object", "properties": {"defects": {"type": "array", "items": {"$ref": "#/components/schemas/QualityDefect"}}}, "required": ["defects"]}
+    QualityDefectRemediation:
+      type: object
+      properties:
+        evidence: {"type": "string", "minLength": 1, "maxLength": 2000}
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+      required: ["evidence", "reason"]
+    QualityDefectAdjudication:
+      type: object
+      properties:
+        decision: {"type": "string", "enum": ["CONFIRM", "DISMISS", "WAIVE", "RESOLVE"]}
+        reason: {"type": "string", "minLength": 1, "maxLength": 1000}
+        waiver_expires_at_ms: {"type": "integer", "format": "int64"}
+      required: ["decision", "reason"]
+    ReasonRequest:
+      type: object
+      properties:
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+      required: ["reason"]
+    Homepage:
+      type: object
+      properties:
+        encounter_no: {"type": "string"}
+        version: {"type": "integer", "minimum": 1}
+        status: {"type": "string", "enum": ["DRAFT", "CONFIRMED", "STALE"]}
+        fields: {"type": "object", "additionalProperties": {"type": "string"}}
+        field_states: {"type": "object", "additionalProperties": {"type": "string"}}
+        field_updated_at_ms: {"type": "object", "additionalProperties": {"type": "integer", "format": "int64"}}
+        diagnoses: {"type": "array", "items": {"type": "string"}}
+        primary_diagnosis: {"type": "string"}
+        confirmed_by: {"type": "string"}
+        confirmed_at_ms: {"type": "integer", "format": "int64"}
+        generated_at_ms: {"type": "integer", "format": "int64"}
+        updated_at_ms: {"type": "integer", "format": "int64"}
+    HomepageEnvelope: {"type": "object", "properties": {"homepage": {"$ref": "#/components/schemas/Homepage"}}, "required": ["homepage"]}
+    HomepageUpdate:
+      type: object
+      properties:
+        expected_version: {"type": "integer", "minimum": 1}
+        fields: {"type": "object", "additionalProperties": {"type": "string"}}
+        field_states: {"type": "object", "additionalProperties": {"type": "string"}}
+        changed_fields: {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+        reason: {"type": "string"}
+      required: ["expected_version", "fields", "changed_fields", "reason"]
+    HomepageConfirm:
+      type: object
+      properties:
+        expected_version: {"type": "integer", "minimum": 1}
+        primary_diagnosis: {"type": "string"}
+        diagnoses: {"type": "array", "minItems": 1, "maxItems": 100, "items": {"type": "string"}}
+        reason: {"type": "string"}
+      required: ["expected_version", "primary_diagnosis", "diagnoses", "reason"]
+    StandardPackage:
+      type: object
+      properties:
+        package_id: {"type": "string"}
+        package_kind: {"type": "string", "enum": ["ICD10", "TERMINOLOGY", "TEMPLATE", "QC_RULE", "CLINICAL_RULE"]}
+        name: {"type": "string"}
+        version: {"type": "string"}
+        standard_profile: {"type": "string"}
+        source: {"type": "string"}
+        status: {"type": "string", "enum": ["ACTIVE", "DISABLED"]}
+        demo: {"type": "boolean"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+    StandardPackageEnvelope: {"type": "object", "properties": {"package": {"$ref": "#/components/schemas/StandardPackage"}}, "required": ["package"]}
+    StandardPackageListEnvelope: {"type": "object", "properties": {"packages": {"type": "array", "items": {"$ref": "#/components/schemas/StandardPackage"}}}, "required": ["packages"]}
+    StandardPackageImport:
+      type: object
+      properties:
+        package_kind: {"type": "string", "enum": ["ICD10", "TERMINOLOGY", "TEMPLATE", "QC_RULE", "CLINICAL_RULE"]}
+        name: {"type": "string", "maxLength": 128}
+        version: {"type": "string", "maxLength": 64}
+        source: {"type": "string", "maxLength": 256}
+        content_json: {"type": "string", "description": "严格 JSON 文本；ICD10 使用 {\"items\":[{\"code\",\"term\",\"synonyms\"}]}"}
+        demo: {"type": "boolean", "default": false}
+      required: ["package_kind", "name", "version", "source", "content_json"]
+    IcdSuggestion:
+      type: object
+      properties:
+        mapping_id: {"type": "string"}
+        encounter_no: {"type": "string"}
+        diagnosis: {"type": "string"}
+        diagnosis_role: {"type": "string", "enum": ["PRIMARY", "OTHER"]}
+        code: {"type": "string"}
+        catalog_version: {"type": "string"}
+        confidence: {"type": "number", "minimum": 0, "maximum": 1}
+        source: {"type": "string", "enum": ["DETERMINISTIC", "AI", "DOCTOR"]}
+        status: {"type": "string", "enum": ["SUGGESTED", "CONFIRMED", "UNMAPPED"]}
+        evidence: {"type": "string"}
+        confirmed_by: {"type": "string"}
+        confirmed_at_ms: {"type": "integer", "format": "int64"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+    IcdSuggestionEnvelope: {"type": "object", "properties": {"mapping": {"$ref": "#/components/schemas/IcdSuggestion"}}, "required": ["mapping"]}
+    IcdSuggestionListEnvelope: {"type": "object", "properties": {"suggestions": {"type": "array", "items": {"$ref": "#/components/schemas/IcdSuggestion"}}}, "required": ["suggestions"]}
+    IcdSuggestionCreate:
+      type: object
+      properties:
+        diagnosis: {"type": "string", "maxLength": 1000}
+        diagnosis_role: {"type": "string", "enum": ["PRIMARY", "OTHER"]}
+        catalog_version: {"type": "string", "maxLength": 64}
+      required: ["diagnosis", "diagnosis_role"]
+    IcdMappingConfirm:
+      type: object
+      properties:
+        code: {"type": "string", "maxLength": 64}
+        catalog_version: {"type": "string", "maxLength": 64}
+        reason: {"type": "string", "maxLength": 500}
+      required: ["code", "reason"]
+    Archive:
+      type: object
+      properties:
+        archive_id: {"type": "string"}
+        encounter_no: {"type": "string"}
+        case_no: {"type": "string"}
+        snapshot_hash: {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        snapshot_version: {"type": "integer"}
+        status: {"type": "string", "enum": ["READY", "SUPERSEDED"]}
+        manifest_json: {"type": "string"}
+        created_by: {"type": "string"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+    ArchiveEnvelope: {"type": "object", "properties": {"archive": {"$ref": "#/components/schemas/Archive"}}, "required": ["archive"]}
+    ArchiveSearchResult:
+      type: object
+      properties:
+        archive_id: {"type": "string"}
+        encounter_no: {"type": "string"}
+        case_no: {"type": "string"}
+        patient_id: {"type": "string"}
+        department: {"type": "string"}
+        attending_doctor_id: {"type": "string"}
+        match_location: {"type": "string"}
+        snippet: {"type": "string"}
+        snapshot_hash: {"type": "string"}
+        archived_at_ms: {"type": "integer", "format": "int64"}
+    ArchiveSearchResultListEnvelope: {"type": "object", "properties": {"results": {"type": "array", "items": {"$ref": "#/components/schemas/ArchiveSearchResult"}}}, "required": ["results"]}
+    ExportTask:
+      type: object
+      properties:
+        task_id: {"type": "string"}
+        archive_id: {"type": "string"}
+        export_kind: {"type": "string", "enum": ["PDF", "PRINT", "STANDARD_PACKAGE", "EXPORT_MANIFEST"]}
+        status: {"type": "string", "enum": ["PENDING", "PROCESSING", "READY", "FAILED"]}
+        file_name: {"type": "string"}
+        content_type: {"type": "string"}
+        content_hash: {"type": "string"}
+        content_size: {"type": "integer", "format": "int64"}
+        error_code: {"type": "string"}
+        requested_by: {"type": "string"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+        completed_at_ms: {"type": "integer", "format": "int64"}
+    ExportTaskEnvelope: {"type": "object", "properties": {"task": {"$ref": "#/components/schemas/ExportTask"}}, "required": ["task"]}
+    ExportTaskCreate:
+      type: object
+      properties:
+        archive_id: {"type": "string"}
+        export_kind: {"type": "string", "enum": ["PDF", "PRINT", "STANDARD_PACKAGE", "EXPORT_MANIFEST"]}
+      required: ["archive_id", "export_kind"]
+    ExportContentEnvelope:
+      type: object
+      properties:
+        file_name: {"type": "string"}
+        content_type: {"type": "string"}
+        content_hash: {"type": "string"}
+        content: {"type": "string", "format": "byte"}
+      required: ["file_name", "content_type", "content_hash", "content"]
+    StatisticRow:
+      type: object
+      properties:
+        dataset: {"type": "string", "enum": ["REAL", "DEMO"]}
+        grouping: {"type": "string"}
+        dimension: {"type": "string"}
+        metric: {"type": "string"}
+        value: {"type": "integer", "format": "int64"}
+    StatisticsEnvelope:
+      type: object
+      properties:
+        rows: {"type": "array", "items": {"$ref": "#/components/schemas/StatisticRow"}}
+        generated_at_ms: {"type": "integer", "format": "int64"}
+      required: ["rows", "generated_at_ms"]
+    TerminologySuggestionCreate:
+      type: object
+      properties:
+        term: {"type": "string", "maxLength": 256}
+        catalog_version: {"type": "string"}
+        limit: {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}
+      required: ["term"]
+    CatalogTerm:
+      type: object
+      properties:
+        code: {"type": "string"}
+        term: {"type": "string"}
+        synonyms: {"type": "array", "items": {"type": "string"}}
+        catalog_version: {"type": "string"}
+    TerminologySuggestionEnvelope: {"type": "object", "properties": {"matches": {"type": "array", "items": {"$ref": "#/components/schemas/CatalogTerm"}}}, "required": ["matches"]}
+    DoctorWardAssignmentUpsert:
+      type: object
+      properties:
+        target_doctor_id: {"type": "string"}
+        ward_id: {"type": "string"}
+        assignment_role: {"type": "string", "enum": ["ATTENDING", "COVERING", "CONSULTANT"]}
+        active: {"type": "boolean"}
+        valid_from_ms: {"type": "integer", "format": "int64"}
+        valid_until_ms: {"type": "integer", "format": "int64"}
+        reason: {"type": "string", "maxLength": 500}
+      required: ["target_doctor_id", "ward_id", "assignment_role", "reason"]
+    DoctorPatientGrantUpsert:
+      type: object
+      properties:
+        target_doctor_id: {"type": "string"}
+        patient_id: {"type": "string"}
+        active: {"type": "boolean"}
+        valid_until_ms: {"type": "integer", "format": "int64"}
+        reason: {"type": "string", "maxLength": 500}
+      required: ["target_doctor_id", "patient_id", "reason"]
+    TemplatePublishUpdate:
+      type: object
+      properties:
+        published: {"type": "boolean"}
+        reason: {"type": "string"}
+      required: ["published", "reason"]
+    TemplateRollback:
+      type: object
+      properties:
+        doc_type: {"type": "string"}
+        target_version: {"type": "integer", "minimum": 1}
+        reason: {"type": "string"}
+      required: ["doc_type", "target_version", "reason"]
+    ArchiveListEnvelope:
+      type: object
+      properties:
+        archives: {"type": "array", "items": {"$ref": "#/components/schemas/Archive"}}
+      required: ["archives"]
     Success:
       type: "object"
       properties:

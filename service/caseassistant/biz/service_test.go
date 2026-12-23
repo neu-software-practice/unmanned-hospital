@@ -277,6 +277,11 @@ func TestCreateImportCandidateStoresOnlySelectableDiffs(t *testing.T) {
 			State:  stateAvailable,
 		},
 		Gender: &record.ImportTextField{State: stateNotProvided},
+		PastVisits: []*record.ImportPastVisit{{
+			SessionId: "S1", ConsultMode: "HUMAN", DoctorName: "医生甲",
+			ChiefComplaint: "咳嗽", Diagnosis: "上呼吸道感染", Advice: "观察",
+			CreatedAtMs: 1_600_000_000_000,
+		}},
 	}}
 	s := newCaseService(store, source)
 
@@ -292,7 +297,10 @@ func TestCreateImportCandidateStoresOnlySelectableDiffs(t *testing.T) {
 		resp.Candidate.CaseNo != "CASE_1" ||
 		len(resp.Candidate.DiffFields) != 1 ||
 		resp.Candidate.DiffFields[fieldAllergies] == "" ||
-		resp.Candidate.FieldStates[fieldGender] != stateNotProvided {
+		resp.Candidate.FieldStates[fieldGender] != stateNotProvided ||
+		len(resp.Candidate.PastVisits) != 1 ||
+		resp.Candidate.PastVisits[0].SessionId != "S1" ||
+		resp.Candidate.PastVisits[0].SourceSnapshotId != "SRC_1" {
 		t.Fatalf("unexpected candidate: %+v", resp.Candidate)
 	}
 }

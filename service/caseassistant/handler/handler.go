@@ -74,88 +74,8 @@ func isNil(value any) bool {
 
 func newResponse[P baseResponse]() P {
 	var zero P
-	switch any(zero).(type) {
-	case *ca.CreateCaseResp:
-		return any(&ca.CreateCaseResp{}).(P)
-	case *ca.GetCaseResp:
-		return any(&ca.GetCaseResp{}).(P)
-	case *ca.ListCasesResp:
-		return any(&ca.ListCasesResp{}).(P)
-	case *ca.UpdateCaseResp:
-		return any(&ca.UpdateCaseResp{}).(P)
-	case *ca.CreateImportCandidateResp:
-		return any(&ca.CreateImportCandidateResp{}).(P)
-	case *ca.GetImportCandidateResp:
-		return any(&ca.GetImportCandidateResp{}).(P)
-	case *ca.AcceptImportCandidateResp:
-		return any(&ca.AcceptImportCandidateResp{}).(P)
-	case *ca.DiscardImportCandidateResp:
-		return any(&ca.DiscardImportCandidateResp{}).(P)
-	case *ca.CreateWardResp:
-		return any(&ca.CreateWardResp{}).(P)
-	case *ca.ListWardsResp:
-		return any(&ca.ListWardsResp{}).(P)
-	case *ca.CreateBedResp:
-		return any(&ca.CreateBedResp{}).(P)
-	case *ca.ListBedsResp:
-		return any(&ca.ListBedsResp{}).(P)
-	case *ca.UpdateBedStatusResp:
-		return any(&ca.UpdateBedStatusResp{}).(P)
-	case *ca.AdmitPatientResp:
-		return any(&ca.AdmitPatientResp{}).(P)
-	case *ca.GetEncounterResp:
-		return any(&ca.GetEncounterResp{}).(P)
-	case *ca.ListEncountersResp:
-		return any(&ca.ListEncountersResp{}).(P)
-	case *ca.UpdateEncounterResp:
-		return any(&ca.UpdateEncounterResp{}).(P)
-	case *ca.TransferBedResp:
-		return any(&ca.TransferBedResp{}).(P)
-	case *ca.DischargeEncounterResp:
-		return any(&ca.DischargeEncounterResp{}).(P)
-	case *ca.ListEncounterEventsResp:
-		return any(&ca.ListEncounterEventsResp{}).(P)
-	case *ca.CreateCareSourceResp:
-		return any(&ca.CreateCareSourceResp{}).(P)
-	case *ca.UpdateCareSourceResp:
-		return any(&ca.UpdateCareSourceResp{}).(P)
-	case *ca.ListCareSourcesResp:
-		return any(&ca.ListCareSourcesResp{}).(P)
-	case *ca.CreateCareTaskResp:
-		return any(&ca.CreateCareTaskResp{}).(P)
-	case *ca.ConfirmCareTaskResp:
-		return any(&ca.ConfirmCareTaskResp{}).(P)
-	case *ca.ListCareTasksResp:
-		return any(&ca.ListCareTasksResp{}).(P)
-	case *ca.CreateDocumentTemplateResp:
-		return any(&ca.CreateDocumentTemplateResp{}).(P)
-	case *ca.ListDocumentTemplatesResp:
-		return any(&ca.ListDocumentTemplatesResp{}).(P)
-	case *ca.CreateDocumentDraftResp:
-		return any(&ca.CreateDocumentDraftResp{}).(P)
-	case *ca.GetDocumentResp:
-		return any(&ca.GetDocumentResp{}).(P)
-	case *ca.ListDocumentsResp:
-		return any(&ca.ListDocumentsResp{}).(P)
-	case *ca.UpdateDocumentVersionResp:
-		return any(&ca.UpdateDocumentVersionResp{}).(P)
-	case *ca.SubmitDocumentResp:
-		return any(&ca.SubmitDocumentResp{}).(P)
-	case *ca.SignDocumentResp:
-		return any(&ca.SignDocumentResp{}).(P)
-	case *ca.ReviseDocumentResp:
-		return any(&ca.ReviseDocumentResp{}).(P)
-	case *ca.ListDocumentVersionsResp:
-		return any(&ca.ListDocumentVersionsResp{}).(P)
-	case *ca.ListDocumentDeadlinesResp:
-		return any(&ca.ListDocumentDeadlinesResp{}).(P)
-	case *ca.CreateDocumentGenerationTaskResp:
-		return any(&ca.CreateDocumentGenerationTaskResp{}).(P)
-	case *ca.GetDocumentGenerationTaskResp:
-		return any(&ca.GetDocumentGenerationTaskResp{}).(P)
-	default:
-		panic("unsupported caseassistant response type")
-	}
+	responseType := reflect.TypeOf(zero).Elem()
+	return reflect.New(responseType).Interface().(P)
 }
 
 func (h *Handler) CreateCase(ctx context.Context, req *ca.CreateCaseReq) (*ca.CreateCaseResp, error) {
@@ -242,6 +162,12 @@ func (h *Handler) CreateDocumentTemplate(ctx context.Context, req *ca.CreateDocu
 func (h *Handler) ListDocumentTemplates(ctx context.Context, req *ca.ListDocumentTemplatesReq) (*ca.ListDocumentTemplatesResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).ListDocumentTemplates)
 }
+func (h *Handler) SetDocumentTemplatePublished(ctx context.Context, req *ca.SetDocumentTemplatePublishedReq) (*ca.SetDocumentTemplatePublishedResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).SetDocumentTemplatePublished)
+}
+func (h *Handler) RollbackDocumentTemplate(ctx context.Context, req *ca.RollbackDocumentTemplateReq) (*ca.RollbackDocumentTemplateResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).RollbackDocumentTemplate)
+}
 func (h *Handler) CreateDocumentDraft(ctx context.Context, req *ca.CreateDocumentDraftReq) (*ca.CreateDocumentDraftResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).CreateDocumentDraft)
 }
@@ -274,4 +200,103 @@ func (h *Handler) CreateDocumentGenerationTask(ctx context.Context, req *ca.Crea
 }
 func (h *Handler) GetDocumentGenerationTask(ctx context.Context, req *ca.GetDocumentGenerationTaskReq) (*ca.GetDocumentGenerationTaskResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).GetDocumentGenerationTask)
+}
+func (h *Handler) CreateQualityRun(ctx context.Context, req *ca.CreateQualityRunReq) (*ca.CreateQualityRunResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).CreateQualityRun)
+}
+func (h *Handler) GetQualityRun(ctx context.Context, req *ca.GetQualityRunReq) (*ca.GetQualityRunResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).GetQualityRun)
+}
+func (h *Handler) ListQualityDefects(ctx context.Context, req *ca.ListQualityDefectsReq) (*ca.ListQualityDefectsResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).ListQualityDefects)
+}
+func (h *Handler) SubmitDefectRemediation(ctx context.Context, req *ca.SubmitDefectRemediationReq) (*ca.SubmitDefectRemediationResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).SubmitDefectRemediation)
+}
+func (h *Handler) AdjudicateQualityDefect(ctx context.Context, req *ca.AdjudicateQualityDefectReq) (*ca.AdjudicateQualityDefectResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).AdjudicateQualityDefect)
+}
+func (h *Handler) GetHomepage(ctx context.Context, req *ca.GetHomepageReq) (*ca.GetHomepageResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).GetHomepage)
+}
+func (h *Handler) RefreshHomepage(ctx context.Context, req *ca.RefreshHomepageReq) (*ca.RefreshHomepageResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).RefreshHomepage)
+}
+func (h *Handler) UpdateHomepage(ctx context.Context, req *ca.UpdateHomepageReq) (*ca.UpdateHomepageResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).UpdateHomepage)
+}
+func (h *Handler) ConfirmHomepage(ctx context.Context, req *ca.ConfirmHomepageReq) (*ca.ConfirmHomepageResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).ConfirmHomepage)
+}
+func (h *Handler) ImportStandardPackage(ctx context.Context, req *ca.ImportStandardPackageReq) (*ca.ImportStandardPackageResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).ImportStandardPackage)
+}
+func (h *Handler) ListStandardPackages(ctx context.Context, req *ca.ListStandardPackagesReq) (*ca.ListStandardPackagesResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).ListStandardPackages)
+}
+func (h *Handler) SuggestIcdMappings(ctx context.Context, req *ca.SuggestIcdMappingsReq) (*ca.SuggestIcdMappingsResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).SuggestIcdMappings)
+}
+func (h *Handler) ConfirmIcdMapping(ctx context.Context, req *ca.ConfirmIcdMappingReq) (*ca.ConfirmIcdMappingResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).ConfirmIcdMapping)
+}
+func (h *Handler) CreateArchive(ctx context.Context, req *ca.CreateArchiveReq) (*ca.CreateArchiveResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).CreateArchive)
+}
+func (h *Handler) GetArchive(ctx context.Context, req *ca.GetArchiveReq) (*ca.GetArchiveResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).GetArchive)
+}
+func (h *Handler) SearchArchives(ctx context.Context, req *ca.SearchArchivesReq) (*ca.SearchArchivesResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).SearchArchives)
+}
+func (h *Handler) CreateExportTask(ctx context.Context, req *ca.CreateExportTaskReq) (*ca.CreateExportTaskResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).CreateExportTask)
+}
+func (h *Handler) GetExportTask(ctx context.Context, req *ca.GetExportTaskReq) (*ca.GetExportTaskResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).GetExportTask)
+}
+func (h *Handler) GetExportContent(ctx context.Context, req *ca.GetExportContentReq) (*ca.GetExportContentResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).GetExportContent)
+}
+func (h *Handler) GetStatistics(ctx context.Context, req *ca.GetStatisticsReq) (*ca.GetStatisticsResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).GetStatistics)
+}
+func (h *Handler) GetStatisticsCsv(ctx context.Context, req *ca.GetStatisticsReq) (*ca.GetStatisticsCsvResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).GetStatisticsCsv)
+}
+func (h *Handler) UpsertDoctorWardAssignment(ctx context.Context, req *ca.UpsertDoctorWardAssignmentReq) (*ca.UpsertDoctorWardAssignmentResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).UpsertDoctorWardAssignment)
+}
+func (h *Handler) UpsertDoctorPatientGrant(ctx context.Context, req *ca.UpsertDoctorPatientGrantReq) (*ca.UpsertDoctorPatientGrantResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).UpsertDoctorPatientGrant)
+}
+func (h *Handler) RebuildArchiveSearchIndex(ctx context.Context, req *ca.RebuildArchiveSearchIndexReq) (*ca.RebuildArchiveSearchIndexResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).RebuildArchiveSearchIndex)
+}
+func (h *Handler) SuggestTerminology(ctx context.Context, req *ca.SuggestTerminologyReq) (*ca.SuggestTerminologyResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).SuggestTerminology)
+}
+
+func (h *Handler) ListPatientArchives(
+	ctx context.Context, req *ca.ListPatientArchivesReq,
+) (*ca.ListPatientArchivesResp, error) {
+	patientID := metaValue(ctx, "x-patient-id")
+	if patientID == "" || isNil(req) {
+		return &ca.ListPatientArchivesResp{
+			Base: errno.ToBaseResp(errno.ErrUnauthorized),
+		}, nil
+	}
+	req.PatientId = patientID
+	resp, err := h.service.ListPatientArchives(ctx, req)
+	if err == nil {
+		return resp, nil
+	}
+	if !errno.IsBusiness(err) {
+		return nil, err
+	}
+	if isNil(resp) {
+		resp = &ca.ListPatientArchivesResp{}
+	}
+	resp.Base = errno.ToBaseResp(err)
+	return resp, nil
 }

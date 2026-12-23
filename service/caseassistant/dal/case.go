@@ -123,9 +123,9 @@ func (s *Store) CreateCase(
 	slices.Sort(fields)
 	err = dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO inpatient_cases
- (case_no,patient_id,profile_json,field_states_json,version,demo,created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,?,?,?)`,
-			item.CaseNo, item.PatientId, profileJSON, statesJSON, item.Version, item.Demo,
+ (case_no,patient_id,owner_doctor_id,profile_json,field_states_json,version,demo,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,?,?,?,?,?,?)`,
+			item.CaseNo, item.PatientId, actorID, profileJSON, statesJSON, item.Version, item.Demo,
 			item.CreatedAtMs, item.UpdatedAtMs)
 		if err != nil {
 			return err
@@ -134,6 +134,15 @@ func (s *Store) CreateCase(
 			ctx, tx, item.CaseNo, item.Version, "MANUAL", actorID, reason, fields,
 			&ca.CaseProfile{PatientId: item.PatientId}, item.Profile, requestID, item.CreatedAtMs,
 		); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO doctor_patient_grants
+ (grant_id,doctor_id,patient_id,active,valid_until_ms,reason,created_by,request_id,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,1,0,'case owner',?,?,?,?)
+ ON DUPLICATE KEY UPDATE active=1,valid_until_ms=0,reason=VALUES(reason),
+ updated_at_ms=VALUES(updated_at_ms)`,
+			newID("DPG_"), actorID, item.PatientId, actorID, "OWNER:"+requestID,
+			item.CreatedAtMs, item.UpdatedAtMs); err != nil {
 			return err
 		}
 		return s.audit(
@@ -156,7 +165,12 @@ func (s *Store) GetCase(ctx context.Context, caseNo string) (*ca.InpatientCaseDT
 	if err != nil {
 		return nil, notFound(err)
 	}
-	return row.dto()
+	item, err := row.dto()
+	if err != nil {
+		return nil, err
+	}
+	item.PastVisits, err = listPastVisits(ctx, s.db, caseNo)
+	return item, err
 }
 
 func (s *Store) GetCaseByPatient(ctx context.Context, patientID string) (*ca.InpatientCaseDTO, error) {
@@ -165,6 +179,82 @@ func (s *Store) GetCaseByPatient(ctx context.Context, patientID string) (*ca.Inp
 		return nil, notFound(err)
 	}
 	return row.dto()
+}
+
+func listPastVisits(
+	ctx context.Context, q sqlx.QueryerContext, caseNo string,
+) ([]*ca.CasePastVisitDTO, error) {
+	var rows []struct {
+		PastVisitId      string `db:"past_visit_id"`
+		SessionId        string `db:"session_id"`
+		ConsultMode      string `db:"consult_mode"`
+		DoctorName       string `db:"doctor_name"`
+		ChiefComplaint   string `db:"chief_complaint"`
+		Diagnosis        string `db:"diagnosis"`
+		Advice           string `db:"advice"`
+		CreatedAtMs      int64  `db:"created_at_ms"`
+		SourceSnapshotId string `db:"source_snapshot_id"`
+		SourceVersion    string `db:"source_version"`
+	}
+	if err := sqlx.SelectContext(ctx, q, &rows, `SELECT past_visit_id,session_id,consult_mode,
+ doctor_name,chief_complaint,diagnosis,advice,created_at_ms,source_snapshot_id,source_version
+ FROM case_past_visits WHERE case_no=? ORDER BY created_at_ms DESC,past_visit_id`, caseNo); err != nil {
+		return nil, err
+	}
+	result := make([]*ca.CasePastVisitDTO, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, &ca.CasePastVisitDTO{
+			PastVisitId: row.PastVisitId, SessionId: row.SessionId,
+			ConsultMode: row.ConsultMode, DoctorName: row.DoctorName,
+			ChiefComplaint: row.ChiefComplaint, Diagnosis: row.Diagnosis,
+			Advice: row.Advice, CreatedAtMs: row.CreatedAtMs,
+			SourceSnapshotId: row.SourceSnapshotId, SourceVersion: row.SourceVersion,
+		})
+	}
+	return result, nil
+}
+
+func insertPastVisitsTx(
+	ctx context.Context, tx *sqlx.Tx,
+	caseNo, patientID, sourceSnapshotID, sourceVersion, requestID string,
+	visits []*ca.CasePastVisitDTO, nowMS int64,
+) error {
+	for _, visit := range visits {
+		if visit == nil || strings.TrimSpace(visit.SessionId) == "" {
+			continue
+		}
+		visitID := visit.PastVisitId
+		if visitID == "" {
+			visitID = "PV_" + strings.TrimPrefix(idgen.NewAuditID(), "AUD_")
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO case_past_visits
+ (past_visit_id,case_no,patient_id,session_id,consult_mode,doctor_name,chief_complaint,
+ diagnosis,advice,created_at_ms,source_snapshot_id,source_version,request_id,indexed_at_ms)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ ON DUPLICATE KEY UPDATE
+ consult_mode=VALUES(consult_mode),doctor_name=VALUES(doctor_name),
+ chief_complaint=VALUES(chief_complaint),diagnosis=VALUES(diagnosis),advice=VALUES(advice),
+ created_at_ms=VALUES(created_at_ms),source_snapshot_id=VALUES(source_snapshot_id),
+ source_version=VALUES(source_version),indexed_at_ms=VALUES(indexed_at_ms)`,
+			visitID, caseNo, patientID, strings.TrimSpace(visit.SessionId),
+			strings.TrimSpace(visit.ConsultMode), strings.TrimSpace(visit.DoctorName),
+			strings.TrimSpace(visit.ChiefComplaint), strings.TrimSpace(visit.Diagnosis),
+			strings.TrimSpace(visit.Advice), visit.CreatedAtMs,
+			firstNonEmpty(visit.SourceSnapshotId, sourceSnapshotID),
+			firstNonEmpty(visit.SourceVersion, sourceVersion), requestID, nowMS); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func (s *Store) ListCases(
@@ -258,6 +348,7 @@ type candidateRow struct {
 	SourceVersion     string `db:"source_version"`
 	FetchedAtMs       int64  `db:"fetched_at_ms"`
 	ProfileJSON       []byte `db:"profile_json"`
+	PastVisitsJSON    []byte `db:"past_visits_json"`
 	FieldStatesJSON   []byte `db:"field_states_json"`
 	CurrentValuesJSON []byte `db:"current_values_json"`
 	DiffFieldsJSON    []byte `db:"diff_fields_json"`
@@ -267,7 +358,7 @@ type candidateRow struct {
 }
 
 const candidateSelect = `SELECT candidate_id,patient_id,case_no,source_snapshot_id,source_version,fetched_at_ms,
- profile_json,field_states_json,current_values_json,diff_fields_json,status,created_at_ms,accepted_at_ms
+ profile_json,past_visits_json,field_states_json,current_values_json,diff_fields_json,status,created_at_ms,accepted_at_ms
  FROM case_import_candidates`
 
 func (r candidateRow) dto() (*ca.ImportCandidateDTO, error) {
@@ -296,6 +387,13 @@ func (r candidateRow) dto() (*ca.ImportCandidateDTO, error) {
 	if diff == nil {
 		diff = map[string]string{}
 	}
+	pastVisits, err := decodeJSON[[]*ca.CasePastVisitDTO](r.PastVisitsJSON)
+	if err != nil {
+		return nil, err
+	}
+	if pastVisits == nil {
+		pastVisits = []*ca.CasePastVisitDTO{}
+	}
 	return &ca.ImportCandidateDTO{
 		CandidateId:      r.CandidateId,
 		PatientId:        r.PatientId,
@@ -310,6 +408,7 @@ func (r candidateRow) dto() (*ca.ImportCandidateDTO, error) {
 		Status:           r.Status,
 		CreatedAtMs:      r.CreatedAtMs,
 		AcceptedAtMs:     r.AcceptedAtMs,
+		PastVisits:       pastVisits,
 	}, nil
 }
 
@@ -345,6 +444,10 @@ func (s *Store) SaveImportCandidate(
 	if err != nil {
 		return nil, err
 	}
+	pastVisitsJSON, err := jsonValue(item.PastVisits)
+	if err != nil {
+		return nil, err
+	}
 	currentJSON, err := jsonValue(item.CurrentValues)
 	if err != nil {
 		return nil, err
@@ -355,11 +458,11 @@ func (s *Store) SaveImportCandidate(
 	}
 	err = dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO case_import_candidates
- (candidate_id,patient_id,case_no,source_snapshot_id,source_version,fetched_at_ms,profile_json,
+ (candidate_id,patient_id,case_no,source_snapshot_id,source_version,fetched_at_ms,profile_json,past_visits_json,
  field_states_json,current_values_json,diff_fields_json,status,request_id,created_at_ms,accepted_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			item.CandidateId, item.PatientId, item.CaseNo, item.SourceSnapshotId, item.SourceVersion,
-			item.FetchedAtMs, profileJSON, statesJSON, currentJSON, diffJSON, item.Status,
+			item.FetchedAtMs, profileJSON, pastVisitsJSON, statesJSON, currentJSON, diffJSON, item.Status,
 			requestID, item.CreatedAtMs, item.AcceptedAtMs)
 		if err != nil {
 			return err
@@ -477,11 +580,18 @@ func (s *Store) AcceptImportCandidate(
 				return getErr
 			}
 			_, err = tx.ExecContext(ctx, `INSERT INTO inpatient_cases
- (case_no,patient_id,profile_json,field_states_json,version,demo,created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,1,0,?,?)`,
-				caseNo, candidate.PatientId, profileJSON, statesJSON, now, now)
+ (case_no,patient_id,owner_doctor_id,profile_json,field_states_json,version,demo,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,?,?,1,0,?,?)`,
+				caseNo, candidate.PatientId, actorID, profileJSON, statesJSON, now, now)
 			if err != nil {
 				return duplicateConflict(err, "case already exists")
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO doctor_patient_grants
+ (grant_id,doctor_id,patient_id,active,valid_until_ms,reason,created_by,request_id,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,1,0,'case owner',?,?,?,?)
+ ON DUPLICATE KEY UPDATE active=1,valid_until_ms=0,updated_at_ms=VALUES(updated_at_ms)`,
+				newID("DPG_"), actorID, candidate.PatientId, actorID, "OWNER:"+requestID, now, now); err != nil {
+				return err
 			}
 			beforeProfile = &ca.CaseProfile{PatientId: candidate.PatientId}
 		} else {
@@ -512,6 +622,16 @@ func (s *Store) AcceptImportCandidate(
 		if err := insertRevision(
 			ctx, tx, caseNo, version, "IMPORT", actorID, reason, changed,
 			beforeProfile, profile, requestID, now,
+		); err != nil {
+			return err
+		}
+		pastVisits, decodeErr := decodeJSON[[]*ca.CasePastVisitDTO](candidate.PastVisitsJSON)
+		if decodeErr != nil {
+			return decodeErr
+		}
+		if err := insertPastVisitsTx(
+			ctx, tx, caseNo, candidate.PatientId, candidate.SourceSnapshotId,
+			candidate.SourceVersion, requestID, pastVisits, now,
 		); err != nil {
 			return err
 		}

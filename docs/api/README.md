@@ -1,6 +1,6 @@
 # 正式前端 API 接入
 
-本目录是后端仓库对外 HTTP API 的唯一文档位置：`openapi.yaml` 是机器契约与 SSOT，本文件负责人类阅读和联调说明。正式前端在独立仓库开发，只能通过这里的网关 API 调用后端；不得新增第二套字段表或依赖内部 RPC、数据库与 Kafka Topic。
+本目录是后端仓库对外 HTTP API 的唯一文档位置：`openapi.yaml` 是机器契约与 SSOT；本文件维护通用接入规则和模块指南索引，业务模块较多时可在本目录按模块单独提供人类阅读指南。模块指南只说明能力范围、调用顺序和限制，不得复制或另建一套字段表。正式前端在独立仓库开发，只能通过这里的网关 API 调用后端，不得依赖内部 RPC、数据库与 Kafka Topic。
 
 **仓库根目录的 `/frontend` 仅供冒烟测试，不是正式前端。** 新前端独立开发，无需阅读或复用该目录。
 
@@ -86,44 +86,11 @@ Content-Type: application/json
 
 成功写入会返回最新 `data.schedule`。遇到规则冲突、过期班次或不符合要求的修改时，响应可为 `code: 0` 且 `data.schedule: null`，具体原因见 `data.issues`。`40901` 表示版本冲突、已发布限制或有预约的时段受影响，刷新数据后再核对。报错字段、鉴权与完整结构见 [OpenAPI](openapi.yaml)。启动配置、演示路径及联合评审事项见[门诊周排班](../modules/weekly-scheduling.md)。
 
-## 病例助手 M1/M2
+## 病例助手与住院模块
 
-病例助手 M1/M2 使用医生令牌，公开前缀为 `/v1/case-assistant`。医生身份由网关从 JWT 的 `sub` 注入，请求体不能指定可信操作者。
+该模块单独维护正式前端接入文档，不与问诊、排班、药房等业务模块混写：
 
-最短导入闭环：
+- [病例助手与住院模块正式前端接入](case-assistant-inpatient-api.md)
+- [病例助手 OpenAPI 操作](openapi.yaml)（机器契约的唯一来源）
 
-1. `POST /v1/case-assistant/cases` 创建患者级病案。列表类型字段为空时，只有 `field_states` 为 `KNOWN_NONE` 才表示“明确为无”，`NOT_PROVIDED` 表示未知。
-2. `POST /v1/case-assistant/case-imports` 传 `patient_id`，从 `record` 生成候选和字段差异，不直接覆盖住院病案。
-3. `POST /v1/case-assistant/case-imports/{candidate_id}/accept` 只接受 `selected_fields` 中的字段；`GET .../case-imports/{candidate_id}` 可查看来源值、住院当前值和差异。
-
-住院和模拟护理闭环：
-
-1. 使用 `/wards`、`/beds` 创建病区和床位；非占用床位可通过 `PATCH /beds/{bed_id}/status` 进入清洁、停用、维修或恢复可用；
-2. `POST /encounters` 原子办理入院并占用床位；
-3. 使用 `PATCH /encounters/{encounter_no}`、`POST .../transfer-bed` 和 `POST .../discharge` 推进住院周期；
-4. `GET /encounters/{encounter_no}/events` 查询统一时间线；
-5. `/care-sources` 创建、查询或通过 `PATCH /care-sources/{source_id}` 调整名称、任务类别和启停状态；
-6. `POST /care-tasks` 创建任务后业务状态直接为 `DISPATCHED`，`POST /care-tasks/{task_id}/confirm` 重复调用会把同一任务保持为 `COMPLETED`。
-
-写操作使用 `X-Request-ID` 幂等重试。模拟来源和任务带 `demo` 标识，不代表真实人员或设备已经执行。字段和 Schema 以 [OpenAPI](openapi.yaml) 为准。
-
-## 病例助手 M3/M4：文书与 AI 草稿
-
-M3 的文书流程：
-
-1. `GET /v1/case-assistant/document-templates` 获取模板版本；
-2. `POST /v1/case-assistant/documents` 创建草稿，系统自动在住院周期生成入院记录 24h、首次病程 8h 两条服务器权威时限；
-3. `PUT /v1/case-assistant/documents/{document_id}/versions` 保存为新的不可变版本；
-4. `POST .../submit` 提交当前版本并完成对应时限；
-5. `POST .../sign` 由当前医生签署确定版本和内容哈希；
-6. `POST .../revise` 从已签署版本创建下一修订草稿，旧版本及签署永久保留；
-7. `GET /v1/case-assistant/document-deadlines` 查看 `PENDING`、`OVERDUE` 或 `COMPLETED`。
-
-M4 的 AI 草稿流程：
-
-1. `POST /v1/case-assistant/document-generation-tasks` 创建异步任务，可传 `document_id` 或让系统按住院号和文书类型选择目标；
-2. `GET /v1/case-assistant/document-generation-tasks/{task_id}` 查询 `PENDING / PROCESSING / READY / FAILED`；
-3. `READY` 表示已生成可为空的医生候选草稿；它仍需医生编辑、提交和签署，不等于质控或审批通过；
-4. 模型关闭、限流、超时、版本冲突、JSON Schema 错误、未知证据引用或无引用事实都会使任务 `FAILED`，不会创建文书版本。
-
-病例助手模型默认关闭，使用独立 `CASEASSISTANT_LLM_*` 配置；不要复用咨询模型开关。Prompt 版本、证据白名单、引用校验和 Prompt Injection 规则见[病例助手 AI Prompt 规范](../modules/case-assistant-ai-prompts.md)。
+工具、运维与数据保护要求见[病例助手运维、备份与数据保护](../modules/case-assistant-operations.md)。

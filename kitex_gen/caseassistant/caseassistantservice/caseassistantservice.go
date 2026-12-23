@@ -209,6 +209,20 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"SetDocumentTemplatePublished": kitex.NewMethodInfo(
+		setDocumentTemplatePublishedHandler,
+		newCaseAssistantServiceSetDocumentTemplatePublishedArgs,
+		newCaseAssistantServiceSetDocumentTemplatePublishedResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"RollbackDocumentTemplate": kitex.NewMethodInfo(
+		rollbackDocumentTemplateHandler,
+		newCaseAssistantServiceRollbackDocumentTemplateArgs,
+		newCaseAssistantServiceRollbackDocumentTemplateResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 	"CreateDocumentDraft": kitex.NewMethodInfo(
 		createDocumentDraftHandler,
 		newCaseAssistantServiceCreateDocumentDraftArgs,
@@ -283,6 +297,188 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		getDocumentGenerationTaskHandler,
 		newCaseAssistantServiceGetDocumentGenerationTaskArgs,
 		newCaseAssistantServiceGetDocumentGenerationTaskResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateQualityRun": kitex.NewMethodInfo(
+		createQualityRunHandler,
+		newCaseAssistantServiceCreateQualityRunArgs,
+		newCaseAssistantServiceCreateQualityRunResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetQualityRun": kitex.NewMethodInfo(
+		getQualityRunHandler,
+		newCaseAssistantServiceGetQualityRunArgs,
+		newCaseAssistantServiceGetQualityRunResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListQualityDefects": kitex.NewMethodInfo(
+		listQualityDefectsHandler,
+		newCaseAssistantServiceListQualityDefectsArgs,
+		newCaseAssistantServiceListQualityDefectsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"SubmitDefectRemediation": kitex.NewMethodInfo(
+		submitDefectRemediationHandler,
+		newCaseAssistantServiceSubmitDefectRemediationArgs,
+		newCaseAssistantServiceSubmitDefectRemediationResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"AdjudicateQualityDefect": kitex.NewMethodInfo(
+		adjudicateQualityDefectHandler,
+		newCaseAssistantServiceAdjudicateQualityDefectArgs,
+		newCaseAssistantServiceAdjudicateQualityDefectResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetHomepage": kitex.NewMethodInfo(
+		getHomepageHandler,
+		newCaseAssistantServiceGetHomepageArgs,
+		newCaseAssistantServiceGetHomepageResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"RefreshHomepage": kitex.NewMethodInfo(
+		refreshHomepageHandler,
+		newCaseAssistantServiceRefreshHomepageArgs,
+		newCaseAssistantServiceRefreshHomepageResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"UpdateHomepage": kitex.NewMethodInfo(
+		updateHomepageHandler,
+		newCaseAssistantServiceUpdateHomepageArgs,
+		newCaseAssistantServiceUpdateHomepageResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ConfirmHomepage": kitex.NewMethodInfo(
+		confirmHomepageHandler,
+		newCaseAssistantServiceConfirmHomepageArgs,
+		newCaseAssistantServiceConfirmHomepageResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"SuggestIcdMappings": kitex.NewMethodInfo(
+		suggestIcdMappingsHandler,
+		newCaseAssistantServiceSuggestIcdMappingsArgs,
+		newCaseAssistantServiceSuggestIcdMappingsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ConfirmIcdMapping": kitex.NewMethodInfo(
+		confirmIcdMappingHandler,
+		newCaseAssistantServiceConfirmIcdMappingArgs,
+		newCaseAssistantServiceConfirmIcdMappingResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ImportStandardPackage": kitex.NewMethodInfo(
+		importStandardPackageHandler,
+		newCaseAssistantServiceImportStandardPackageArgs,
+		newCaseAssistantServiceImportStandardPackageResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListStandardPackages": kitex.NewMethodInfo(
+		listStandardPackagesHandler,
+		newCaseAssistantServiceListStandardPackagesArgs,
+		newCaseAssistantServiceListStandardPackagesResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"SuggestTerminology": kitex.NewMethodInfo(
+		suggestTerminologyHandler,
+		newCaseAssistantServiceSuggestTerminologyArgs,
+		newCaseAssistantServiceSuggestTerminologyResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateArchive": kitex.NewMethodInfo(
+		createArchiveHandler,
+		newCaseAssistantServiceCreateArchiveArgs,
+		newCaseAssistantServiceCreateArchiveResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetArchive": kitex.NewMethodInfo(
+		getArchiveHandler,
+		newCaseAssistantServiceGetArchiveArgs,
+		newCaseAssistantServiceGetArchiveResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"SearchArchives": kitex.NewMethodInfo(
+		searchArchivesHandler,
+		newCaseAssistantServiceSearchArchivesArgs,
+		newCaseAssistantServiceSearchArchivesResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateExportTask": kitex.NewMethodInfo(
+		createExportTaskHandler,
+		newCaseAssistantServiceCreateExportTaskArgs,
+		newCaseAssistantServiceCreateExportTaskResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetExportTask": kitex.NewMethodInfo(
+		getExportTaskHandler,
+		newCaseAssistantServiceGetExportTaskArgs,
+		newCaseAssistantServiceGetExportTaskResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetExportContent": kitex.NewMethodInfo(
+		getExportContentHandler,
+		newCaseAssistantServiceGetExportContentArgs,
+		newCaseAssistantServiceGetExportContentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetStatistics": kitex.NewMethodInfo(
+		getStatisticsHandler,
+		newCaseAssistantServiceGetStatisticsArgs,
+		newCaseAssistantServiceGetStatisticsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetStatisticsCsv": kitex.NewMethodInfo(
+		getStatisticsCsvHandler,
+		newCaseAssistantServiceGetStatisticsCsvArgs,
+		newCaseAssistantServiceGetStatisticsCsvResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"UpsertDoctorWardAssignment": kitex.NewMethodInfo(
+		upsertDoctorWardAssignmentHandler,
+		newCaseAssistantServiceUpsertDoctorWardAssignmentArgs,
+		newCaseAssistantServiceUpsertDoctorWardAssignmentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"UpsertDoctorPatientGrant": kitex.NewMethodInfo(
+		upsertDoctorPatientGrantHandler,
+		newCaseAssistantServiceUpsertDoctorPatientGrantArgs,
+		newCaseAssistantServiceUpsertDoctorPatientGrantResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListPatientArchives": kitex.NewMethodInfo(
+		listPatientArchivesHandler,
+		newCaseAssistantServiceListPatientArchivesArgs,
+		newCaseAssistantServiceListPatientArchivesResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"RebuildArchiveSearchIndex": kitex.NewMethodInfo(
+		rebuildArchiveSearchIndexHandler,
+		newCaseAssistantServiceRebuildArchiveSearchIndexArgs,
+		newCaseAssistantServiceRebuildArchiveSearchIndexResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
@@ -856,6 +1052,42 @@ func newCaseAssistantServiceListDocumentTemplatesResult() interface{} {
 	return caseassistant.NewCaseAssistantServiceListDocumentTemplatesResult()
 }
 
+func setDocumentTemplatePublishedHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceSetDocumentTemplatePublishedArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceSetDocumentTemplatePublishedResult)
+	success, err := handler.(caseassistant.CaseAssistantService).SetDocumentTemplatePublished(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceSetDocumentTemplatePublishedArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceSetDocumentTemplatePublishedArgs()
+}
+
+func newCaseAssistantServiceSetDocumentTemplatePublishedResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceSetDocumentTemplatePublishedResult()
+}
+
+func rollbackDocumentTemplateHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceRollbackDocumentTemplateArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceRollbackDocumentTemplateResult)
+	success, err := handler.(caseassistant.CaseAssistantService).RollbackDocumentTemplate(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceRollbackDocumentTemplateArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceRollbackDocumentTemplateArgs()
+}
+
+func newCaseAssistantServiceRollbackDocumentTemplateResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceRollbackDocumentTemplateResult()
+}
+
 func createDocumentDraftHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*caseassistant.CaseAssistantServiceCreateDocumentDraftArgs)
 	realResult := result.(*caseassistant.CaseAssistantServiceCreateDocumentDraftResult)
@@ -1052,6 +1284,474 @@ func newCaseAssistantServiceGetDocumentGenerationTaskArgs() interface{} {
 
 func newCaseAssistantServiceGetDocumentGenerationTaskResult() interface{} {
 	return caseassistant.NewCaseAssistantServiceGetDocumentGenerationTaskResult()
+}
+
+func createQualityRunHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateQualityRunArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateQualityRunResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateQualityRun(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateQualityRunArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateQualityRunArgs()
+}
+
+func newCaseAssistantServiceCreateQualityRunResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateQualityRunResult()
+}
+
+func getQualityRunHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetQualityRunArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetQualityRunResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetQualityRun(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetQualityRunArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetQualityRunArgs()
+}
+
+func newCaseAssistantServiceGetQualityRunResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetQualityRunResult()
+}
+
+func listQualityDefectsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListQualityDefectsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListQualityDefectsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListQualityDefects(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListQualityDefectsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListQualityDefectsArgs()
+}
+
+func newCaseAssistantServiceListQualityDefectsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListQualityDefectsResult()
+}
+
+func submitDefectRemediationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceSubmitDefectRemediationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceSubmitDefectRemediationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).SubmitDefectRemediation(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceSubmitDefectRemediationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceSubmitDefectRemediationArgs()
+}
+
+func newCaseAssistantServiceSubmitDefectRemediationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceSubmitDefectRemediationResult()
+}
+
+func adjudicateQualityDefectHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceAdjudicateQualityDefectArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceAdjudicateQualityDefectResult)
+	success, err := handler.(caseassistant.CaseAssistantService).AdjudicateQualityDefect(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceAdjudicateQualityDefectArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceAdjudicateQualityDefectArgs()
+}
+
+func newCaseAssistantServiceAdjudicateQualityDefectResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceAdjudicateQualityDefectResult()
+}
+
+func getHomepageHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetHomepageArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetHomepageResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetHomepage(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetHomepageArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetHomepageArgs()
+}
+
+func newCaseAssistantServiceGetHomepageResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetHomepageResult()
+}
+
+func refreshHomepageHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceRefreshHomepageArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceRefreshHomepageResult)
+	success, err := handler.(caseassistant.CaseAssistantService).RefreshHomepage(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceRefreshHomepageArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceRefreshHomepageArgs()
+}
+
+func newCaseAssistantServiceRefreshHomepageResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceRefreshHomepageResult()
+}
+
+func updateHomepageHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceUpdateHomepageArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceUpdateHomepageResult)
+	success, err := handler.(caseassistant.CaseAssistantService).UpdateHomepage(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceUpdateHomepageArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceUpdateHomepageArgs()
+}
+
+func newCaseAssistantServiceUpdateHomepageResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceUpdateHomepageResult()
+}
+
+func confirmHomepageHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceConfirmHomepageArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceConfirmHomepageResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ConfirmHomepage(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceConfirmHomepageArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceConfirmHomepageArgs()
+}
+
+func newCaseAssistantServiceConfirmHomepageResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceConfirmHomepageResult()
+}
+
+func suggestIcdMappingsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceSuggestIcdMappingsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceSuggestIcdMappingsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).SuggestIcdMappings(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceSuggestIcdMappingsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceSuggestIcdMappingsArgs()
+}
+
+func newCaseAssistantServiceSuggestIcdMappingsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceSuggestIcdMappingsResult()
+}
+
+func confirmIcdMappingHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceConfirmIcdMappingArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceConfirmIcdMappingResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ConfirmIcdMapping(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceConfirmIcdMappingArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceConfirmIcdMappingArgs()
+}
+
+func newCaseAssistantServiceConfirmIcdMappingResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceConfirmIcdMappingResult()
+}
+
+func importStandardPackageHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceImportStandardPackageArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceImportStandardPackageResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ImportStandardPackage(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceImportStandardPackageArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceImportStandardPackageArgs()
+}
+
+func newCaseAssistantServiceImportStandardPackageResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceImportStandardPackageResult()
+}
+
+func listStandardPackagesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListStandardPackagesArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListStandardPackagesResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListStandardPackages(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListStandardPackagesArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListStandardPackagesArgs()
+}
+
+func newCaseAssistantServiceListStandardPackagesResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListStandardPackagesResult()
+}
+
+func suggestTerminologyHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceSuggestTerminologyArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceSuggestTerminologyResult)
+	success, err := handler.(caseassistant.CaseAssistantService).SuggestTerminology(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceSuggestTerminologyArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceSuggestTerminologyArgs()
+}
+
+func newCaseAssistantServiceSuggestTerminologyResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceSuggestTerminologyResult()
+}
+
+func createArchiveHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateArchiveArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateArchiveResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateArchive(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateArchiveArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateArchiveArgs()
+}
+
+func newCaseAssistantServiceCreateArchiveResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateArchiveResult()
+}
+
+func getArchiveHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetArchiveArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetArchiveResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetArchive(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetArchiveArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetArchiveArgs()
+}
+
+func newCaseAssistantServiceGetArchiveResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetArchiveResult()
+}
+
+func searchArchivesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceSearchArchivesArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceSearchArchivesResult)
+	success, err := handler.(caseassistant.CaseAssistantService).SearchArchives(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceSearchArchivesArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceSearchArchivesArgs()
+}
+
+func newCaseAssistantServiceSearchArchivesResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceSearchArchivesResult()
+}
+
+func createExportTaskHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateExportTaskArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateExportTaskResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateExportTask(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateExportTaskArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateExportTaskArgs()
+}
+
+func newCaseAssistantServiceCreateExportTaskResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateExportTaskResult()
+}
+
+func getExportTaskHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetExportTaskArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetExportTaskResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetExportTask(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetExportTaskArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetExportTaskArgs()
+}
+
+func newCaseAssistantServiceGetExportTaskResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetExportTaskResult()
+}
+
+func getExportContentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetExportContentArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetExportContentResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetExportContent(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetExportContentArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetExportContentArgs()
+}
+
+func newCaseAssistantServiceGetExportContentResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetExportContentResult()
+}
+
+func getStatisticsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetStatisticsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetStatisticsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetStatistics(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetStatisticsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetStatisticsArgs()
+}
+
+func newCaseAssistantServiceGetStatisticsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetStatisticsResult()
+}
+
+func getStatisticsCsvHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetStatisticsCsvArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetStatisticsCsvResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetStatisticsCsv(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetStatisticsCsvArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetStatisticsCsvArgs()
+}
+
+func newCaseAssistantServiceGetStatisticsCsvResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetStatisticsCsvResult()
+}
+
+func upsertDoctorWardAssignmentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceUpsertDoctorWardAssignmentArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceUpsertDoctorWardAssignmentResult)
+	success, err := handler.(caseassistant.CaseAssistantService).UpsertDoctorWardAssignment(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceUpsertDoctorWardAssignmentArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceUpsertDoctorWardAssignmentArgs()
+}
+
+func newCaseAssistantServiceUpsertDoctorWardAssignmentResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceUpsertDoctorWardAssignmentResult()
+}
+
+func upsertDoctorPatientGrantHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceUpsertDoctorPatientGrantArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceUpsertDoctorPatientGrantResult)
+	success, err := handler.(caseassistant.CaseAssistantService).UpsertDoctorPatientGrant(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceUpsertDoctorPatientGrantArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceUpsertDoctorPatientGrantArgs()
+}
+
+func newCaseAssistantServiceUpsertDoctorPatientGrantResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceUpsertDoctorPatientGrantResult()
+}
+
+func listPatientArchivesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListPatientArchivesArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListPatientArchivesResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListPatientArchives(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListPatientArchivesArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListPatientArchivesArgs()
+}
+
+func newCaseAssistantServiceListPatientArchivesResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListPatientArchivesResult()
+}
+
+func rebuildArchiveSearchIndexHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceRebuildArchiveSearchIndexArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceRebuildArchiveSearchIndexResult)
+	success, err := handler.(caseassistant.CaseAssistantService).RebuildArchiveSearchIndex(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceRebuildArchiveSearchIndexArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceRebuildArchiveSearchIndexArgs()
+}
+
+func newCaseAssistantServiceRebuildArchiveSearchIndexResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceRebuildArchiveSearchIndexResult()
 }
 
 type kClient struct {
@@ -1344,6 +2044,26 @@ func (p *kClient) ListDocumentTemplates(ctx context.Context, req *caseassistant.
 	return _result.GetSuccess(), nil
 }
 
+func (p *kClient) SetDocumentTemplatePublished(ctx context.Context, req *caseassistant.SetDocumentTemplatePublishedReq) (r *caseassistant.SetDocumentTemplatePublishedResp, err error) {
+	var _args caseassistant.CaseAssistantServiceSetDocumentTemplatePublishedArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceSetDocumentTemplatePublishedResult
+	if err = p.c.Call(ctx, "SetDocumentTemplatePublished", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RollbackDocumentTemplate(ctx context.Context, req *caseassistant.RollbackDocumentTemplateReq) (r *caseassistant.RollbackDocumentTemplateResp, err error) {
+	var _args caseassistant.CaseAssistantServiceRollbackDocumentTemplateArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceRollbackDocumentTemplateResult
+	if err = p.c.Call(ctx, "RollbackDocumentTemplate", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
 func (p *kClient) CreateDocumentDraft(ctx context.Context, req *caseassistant.CreateDocumentDraftReq) (r *caseassistant.CreateDocumentDraftResp, err error) {
 	var _args caseassistant.CaseAssistantServiceCreateDocumentDraftArgs
 	_args.Req = req
@@ -1449,6 +2169,266 @@ func (p *kClient) GetDocumentGenerationTask(ctx context.Context, req *caseassist
 	_args.Req = req
 	var _result caseassistant.CaseAssistantServiceGetDocumentGenerationTaskResult
 	if err = p.c.Call(ctx, "GetDocumentGenerationTask", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateQualityRun(ctx context.Context, req *caseassistant.CreateQualityRunReq) (r *caseassistant.CreateQualityRunResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateQualityRunArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateQualityRunResult
+	if err = p.c.Call(ctx, "CreateQualityRun", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetQualityRun(ctx context.Context, req *caseassistant.GetQualityRunReq) (r *caseassistant.GetQualityRunResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetQualityRunArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetQualityRunResult
+	if err = p.c.Call(ctx, "GetQualityRun", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListQualityDefects(ctx context.Context, req *caseassistant.ListQualityDefectsReq) (r *caseassistant.ListQualityDefectsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListQualityDefectsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListQualityDefectsResult
+	if err = p.c.Call(ctx, "ListQualityDefects", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) SubmitDefectRemediation(ctx context.Context, req *caseassistant.SubmitDefectRemediationReq) (r *caseassistant.SubmitDefectRemediationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceSubmitDefectRemediationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceSubmitDefectRemediationResult
+	if err = p.c.Call(ctx, "SubmitDefectRemediation", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) AdjudicateQualityDefect(ctx context.Context, req *caseassistant.AdjudicateQualityDefectReq) (r *caseassistant.AdjudicateQualityDefectResp, err error) {
+	var _args caseassistant.CaseAssistantServiceAdjudicateQualityDefectArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceAdjudicateQualityDefectResult
+	if err = p.c.Call(ctx, "AdjudicateQualityDefect", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetHomepage(ctx context.Context, req *caseassistant.GetHomepageReq) (r *caseassistant.GetHomepageResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetHomepageArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetHomepageResult
+	if err = p.c.Call(ctx, "GetHomepage", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RefreshHomepage(ctx context.Context, req *caseassistant.RefreshHomepageReq) (r *caseassistant.RefreshHomepageResp, err error) {
+	var _args caseassistant.CaseAssistantServiceRefreshHomepageArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceRefreshHomepageResult
+	if err = p.c.Call(ctx, "RefreshHomepage", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) UpdateHomepage(ctx context.Context, req *caseassistant.UpdateHomepageReq) (r *caseassistant.UpdateHomepageResp, err error) {
+	var _args caseassistant.CaseAssistantServiceUpdateHomepageArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceUpdateHomepageResult
+	if err = p.c.Call(ctx, "UpdateHomepage", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ConfirmHomepage(ctx context.Context, req *caseassistant.ConfirmHomepageReq) (r *caseassistant.ConfirmHomepageResp, err error) {
+	var _args caseassistant.CaseAssistantServiceConfirmHomepageArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceConfirmHomepageResult
+	if err = p.c.Call(ctx, "ConfirmHomepage", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) SuggestIcdMappings(ctx context.Context, req *caseassistant.SuggestIcdMappingsReq) (r *caseassistant.SuggestIcdMappingsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceSuggestIcdMappingsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceSuggestIcdMappingsResult
+	if err = p.c.Call(ctx, "SuggestIcdMappings", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ConfirmIcdMapping(ctx context.Context, req *caseassistant.ConfirmIcdMappingReq) (r *caseassistant.ConfirmIcdMappingResp, err error) {
+	var _args caseassistant.CaseAssistantServiceConfirmIcdMappingArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceConfirmIcdMappingResult
+	if err = p.c.Call(ctx, "ConfirmIcdMapping", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ImportStandardPackage(ctx context.Context, req *caseassistant.ImportStandardPackageReq) (r *caseassistant.ImportStandardPackageResp, err error) {
+	var _args caseassistant.CaseAssistantServiceImportStandardPackageArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceImportStandardPackageResult
+	if err = p.c.Call(ctx, "ImportStandardPackage", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListStandardPackages(ctx context.Context, req *caseassistant.ListStandardPackagesReq) (r *caseassistant.ListStandardPackagesResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListStandardPackagesArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListStandardPackagesResult
+	if err = p.c.Call(ctx, "ListStandardPackages", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) SuggestTerminology(ctx context.Context, req *caseassistant.SuggestTerminologyReq) (r *caseassistant.SuggestTerminologyResp, err error) {
+	var _args caseassistant.CaseAssistantServiceSuggestTerminologyArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceSuggestTerminologyResult
+	if err = p.c.Call(ctx, "SuggestTerminology", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateArchive(ctx context.Context, req *caseassistant.CreateArchiveReq) (r *caseassistant.CreateArchiveResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateArchiveArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateArchiveResult
+	if err = p.c.Call(ctx, "CreateArchive", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetArchive(ctx context.Context, req *caseassistant.GetArchiveReq) (r *caseassistant.GetArchiveResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetArchiveArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetArchiveResult
+	if err = p.c.Call(ctx, "GetArchive", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) SearchArchives(ctx context.Context, req *caseassistant.SearchArchivesReq) (r *caseassistant.SearchArchivesResp, err error) {
+	var _args caseassistant.CaseAssistantServiceSearchArchivesArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceSearchArchivesResult
+	if err = p.c.Call(ctx, "SearchArchives", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateExportTask(ctx context.Context, req *caseassistant.CreateExportTaskReq) (r *caseassistant.CreateExportTaskResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateExportTaskArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateExportTaskResult
+	if err = p.c.Call(ctx, "CreateExportTask", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetExportTask(ctx context.Context, req *caseassistant.GetExportTaskReq) (r *caseassistant.GetExportTaskResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetExportTaskArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetExportTaskResult
+	if err = p.c.Call(ctx, "GetExportTask", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetExportContent(ctx context.Context, req *caseassistant.GetExportContentReq) (r *caseassistant.GetExportContentResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetExportContentArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetExportContentResult
+	if err = p.c.Call(ctx, "GetExportContent", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetStatistics(ctx context.Context, req *caseassistant.GetStatisticsReq) (r *caseassistant.GetStatisticsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetStatisticsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetStatisticsResult
+	if err = p.c.Call(ctx, "GetStatistics", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetStatisticsCsv(ctx context.Context, req *caseassistant.GetStatisticsReq) (r *caseassistant.GetStatisticsCsvResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetStatisticsCsvArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetStatisticsCsvResult
+	if err = p.c.Call(ctx, "GetStatisticsCsv", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) UpsertDoctorWardAssignment(ctx context.Context, req *caseassistant.UpsertDoctorWardAssignmentReq) (r *caseassistant.UpsertDoctorWardAssignmentResp, err error) {
+	var _args caseassistant.CaseAssistantServiceUpsertDoctorWardAssignmentArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceUpsertDoctorWardAssignmentResult
+	if err = p.c.Call(ctx, "UpsertDoctorWardAssignment", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) UpsertDoctorPatientGrant(ctx context.Context, req *caseassistant.UpsertDoctorPatientGrantReq) (r *caseassistant.UpsertDoctorPatientGrantResp, err error) {
+	var _args caseassistant.CaseAssistantServiceUpsertDoctorPatientGrantArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceUpsertDoctorPatientGrantResult
+	if err = p.c.Call(ctx, "UpsertDoctorPatientGrant", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListPatientArchives(ctx context.Context, req *caseassistant.ListPatientArchivesReq) (r *caseassistant.ListPatientArchivesResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListPatientArchivesArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListPatientArchivesResult
+	if err = p.c.Call(ctx, "ListPatientArchives", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RebuildArchiveSearchIndex(ctx context.Context, req *caseassistant.RebuildArchiveSearchIndexReq) (r *caseassistant.RebuildArchiveSearchIndexResp, err error) {
+	var _args caseassistant.CaseAssistantServiceRebuildArchiveSearchIndexArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceRebuildArchiveSearchIndexResult
+	if err = p.c.Call(ctx, "RebuildArchiveSearchIndex", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

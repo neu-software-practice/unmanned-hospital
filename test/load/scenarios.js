@@ -17,6 +17,7 @@ const DEFAULT_VUS = {
   C01: 40,
   C04: 20,
   C05: 30,
+  C06: 30,
 };
 const VUS = Number(__ENV.VUS || DEFAULT_VUS[SCENARIO] || 20);
 
@@ -175,6 +176,26 @@ function runC05(data) {
   recordOp(start, ok);
 }
 
+// C06: Case-assistant authorized statistics/package lookup under load; gateway 429 is an expected limiter result.
+function runC06(data) {
+  const start = Date.now();
+  const stats = Math.random() < 0.7;
+  const url = stats
+    ? `${GATEWAY_URL}/v1/case-assistant/statistics?from_ms=0&to_ms=0`
+    : `${GATEWAY_URL}/v1/case-assistant/standard-packages?package_kind=ICD10&limit=20`;
+  const res = http.get(url, {
+    headers: { Authorization: `Bearer ${data.doctorToken}` },
+    tags: { name: stats ? 'GET /v1/case-assistant/statistics' : 'GET /v1/case-assistant/standard-packages' },
+  });
+  const body = parseJson(res);
+  const limited = res.status === 429;
+  const ok = check(res, {
+    'C06 status 200 or rate-limited 429': (r) => r.status === 200 || limited,
+    'C06 code 0 or 42901': () => body !== null && (body.code === 0 || (limited && body.code === 42901)),
+  });
+  recordOp(start, ok);
+}
+
 export default function (data) {
   switch (SCENARIO) {
     case 'C01':
@@ -185,6 +206,9 @@ export default function (data) {
       break;
     case 'C05':
       runC05(data);
+      break;
+    case 'C06':
+      runC06(data);
       break;
     default:
       throw new Error(`unknown scenario: ${SCENARIO}`);

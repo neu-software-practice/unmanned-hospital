@@ -16,7 +16,7 @@
 
 ## 本地开发（M1 集成版）
 
-当前已接入统一网关、诊疗、药房、缴费、病历、病例助手 M1-M4、模拟支付和门诊导诊预约服务，并提供数据库迁移、演示数据和双端冒烟测试页面。
+当前已接入统一网关、诊疗、药房、缴费、病历、病例助手 M1-M8、模拟支付和门诊导诊预约服务，并提供数据库迁移、演示数据和双端冒烟测试页面。
 
 需要 Go 1.27、Make、OpenSSL、Docker Compose v2.20+（冒烟页需 Node.js 22.12+；本地跑 `make lint` 需安装 `golangci-lint v2`，如 `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0`）。生成代码已纳入仓库，首次运行无需安装 Kitex CLI。
 
@@ -60,7 +60,7 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 - **[业务模块 3：预存钱包账目、自动扣款、补差价结算与模拟支付（`billing` + `pay-mock`）](./docs/modules/billing.md)**
 - **[业务模块 4：双端独立认证、医生信息库与图文病历归档中心（`record`）](./docs/modules/record.md)**
 - **[参考客户端交互（非正式前端交付物）](./docs/modules/client.md)**
-- **[业务模块 6：病例助手（`caseassistant`，M1-M4 已实现）](./docs/modules/case-assistant.md)** · [AI Prompt 规范](./docs/modules/case-assistant-ai-prompts.md)
+- **[业务模块 6：病例助手（`caseassistant`，M1-M8 已实现）](./docs/modules/case-assistant.md)** · [AI Prompt 规范](./docs/modules/case-assistant-ai-prompts.md) · [备份与数据保护](./docs/modules/case-assistant-operations.md)
 
 ---
 

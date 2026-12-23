@@ -109,10 +109,10 @@ func TestTTHeader(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx := metainfo.WithPersistentValue(t.Context(), "x-doctor-id", "DOC_001")
+		ctx := metainfo.WithPersistentValue(t.Context(), "x-doctor-id", "DOC_DEMO_01")
 		resp, err := c.ListCareSources(ctx, &ca.ListCareSourcesReq{
 			WardId:   "WARD_DEMO_01",
-			DoctorId: "DOC_001",
+			DoctorId: "DOC_DEMO_01",
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -122,10 +122,24 @@ func TestTTHeader(t *testing.T) {
 		}
 		deadlines, err := c.ListDocumentDeadlines(ctx, &ca.ListDocumentDeadlinesReq{
 			EncounterNo: "ENC_DEMO_01",
-			DoctorId:    "DOC_001",
+			DoctorId:    "DOC_DEMO_01",
 		})
-		if err != nil || deadlines.GetBase().GetCode() != 0 || len(deadlines.Deadlines) != 2 {
+		if err != nil || deadlines.GetBase().GetCode() != 0 {
 			t.Fatalf("unexpected caseassistant deadlines: %v, %v", deadlines, err)
+		}
+		required := map[string]bool{
+			"ADMISSION_RECORD":    false,
+			"FIRST_PROGRESS_NOTE": false,
+		}
+		for _, deadline := range deadlines.Deadlines {
+			if _, ok := required[deadline.DocType]; ok {
+				required[deadline.DocType] = true
+			}
+		}
+		for docType, found := range required {
+			if !found {
+				t.Fatalf("missing required document deadline %s in %v", docType, deadlines)
+			}
 		}
 	})
 }

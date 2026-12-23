@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hospital high-concurrency load-test runner (C01 pharmacy mirror, C04 wallet contention, C05 mixed).
+# Hospital high-concurrency load-test runner (C01 pharmacy, C04 wallet, C05 mixed, C06 caseassistant).
 set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
@@ -14,7 +14,7 @@ if [ -f "$ENV_FILE" ]; then
 fi
 
 GATEWAY_URL=${GATEWAY_URL:-http://127.0.0.1:8080}
-SCENARIOS=${SCENARIOS:-"C01 C04 C05"}
+SCENARIOS=${SCENARIOS:-"C01 C04 C05 C06"}
 WARMUP_DURATION=${WARMUP_DURATION:-15s}
 STEADY_DURATION=${STEADY_DURATION:-60s}
 K6_IMAGE=${K6_IMAGE:-grafana/k6:latest}
@@ -32,14 +32,14 @@ run_sql() {
 }
 
 echo "=== Checking service /readyz ==="
-for port in 6060 6061 6062 6063 6064; do
+for port in 6060 6061 6062 6063 6064 6065; do
   code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:${port}/readyz" || true)
   if [ "$code" != "200" ]; then
     echo "service :${port} /readyz failed (HTTP ${code})" >&2
     exit 1
   fi
 done
-echo "All 5 services ready."
+echo "All 6 services ready."
 
 for sc in $SCENARIOS; do
   echo ""

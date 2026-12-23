@@ -27,6 +27,20 @@ struct InpatientCaseDTO {
     6: bool demo
     7: i64 created_at_ms
     8: i64 updated_at_ms
+    9: list<CasePastVisitDTO> past_visits
+}
+
+struct CasePastVisitDTO {
+    1: string past_visit_id
+    2: string session_id
+    3: string consult_mode
+    4: string doctor_name
+    5: string chief_complaint
+    6: string diagnosis
+    7: string advice
+    8: i64 created_at_ms
+    9: string source_snapshot_id
+    10: string source_version
 }
 
 struct CreateCaseReq {
@@ -95,6 +109,7 @@ struct ImportCandidateDTO {
     11: string status
     12: i64 created_at_ms
     13: i64 accepted_at_ms
+    14: list<CasePastVisitDTO> past_visits
 }
 
 struct CreateImportCandidateReq {
@@ -527,6 +542,32 @@ struct ListDocumentTemplatesResp {
     2: list<DocumentTemplateDTO> templates
 }
 
+struct SetDocumentTemplatePublishedReq {
+    1: string template_id
+    2: bool published
+    3: string reason
+    4: string request_id
+    5: string doctor_id
+}
+
+struct SetDocumentTemplatePublishedResp {
+    1: base.BaseResp base
+    2: DocumentTemplateDTO template
+}
+
+struct RollbackDocumentTemplateReq {
+    1: string doc_type
+    2: i32 target_version
+    3: string reason
+    4: string request_id
+    5: string doctor_id
+}
+
+struct RollbackDocumentTemplateResp {
+    1: base.BaseResp base
+    2: DocumentTemplateDTO template
+}
+
 struct DocumentCitationDTO {
     1: string evidence_id
     2: string field
@@ -578,6 +619,8 @@ struct DocumentDTO {
     12: i64 created_at_ms
     13: i64 updated_at_ms
     14: DocumentVersionDTO current
+    15: i32 sequence_no
+    16: i64 occurred_at_ms
 }
 
 struct CreateDocumentDraftReq {
@@ -587,6 +630,7 @@ struct CreateDocumentDraftReq {
     4: string reason
     5: string request_id
     6: string doctor_id
+    7: i64 occurred_at_ms
 }
 
 struct CreateDocumentDraftResp {
@@ -757,6 +801,496 @@ struct GetDocumentGenerationTaskResp {
     2: DocumentGenerationTaskDTO task
 }
 
+struct QualityDefectDTO {
+    1: string defect_id
+    2: string run_id
+    3: string encounter_no
+    4: string document_id
+    5: string document_version_id
+    6: string rule_code
+    7: i32 rule_version
+    8: string source
+    9: string category
+    10: string location
+    11: string severity
+    12: string status
+    13: bool blocking
+    14: string message
+    15: string suggestion
+    16: string evidence_json
+    17: string assigned_to
+    18: i64 due_at_ms
+    19: string closure_evidence
+    20: string doctor_decision
+    21: string doctor_reason
+    22: string decided_by
+    23: i64 decided_at_ms
+    24: i64 created_at_ms
+    25: i64 closed_at_ms
+    26: i64 waiver_expires_at_ms
+}
+
+struct QualityRunDTO {
+    1: string run_id
+    2: string encounter_no
+    3: string document_id
+    4: string document_version_id
+    5: i32 document_version
+    6: string status
+    7: string deterministic_status
+    8: string ai_status
+    9: string ai_task_id
+    10: i32 blocker_count
+    11: i32 defect_count
+    12: string requested_by
+    13: i64 created_at_ms
+    14: i64 completed_at_ms
+}
+
+struct CreateQualityRunReq {
+    1: string encounter_no
+    2: string document_id
+    3: string request_id
+    4: string doctor_id
+}
+
+struct CreateQualityRunResp {
+    1: base.BaseResp base
+    2: QualityRunDTO run
+}
+
+struct GetQualityRunReq {
+    1: string run_id
+    2: string doctor_id
+}
+
+struct GetQualityRunResp {
+    1: base.BaseResp base
+    2: QualityRunDTO run
+}
+
+struct ListQualityDefectsReq {
+    1: string encounter_no
+    2: string document_id
+    3: string status
+    4: string doctor_id
+    5: i32 limit
+    6: i32 offset
+}
+
+struct ListQualityDefectsResp {
+    1: base.BaseResp base
+    2: list<QualityDefectDTO> defects
+}
+
+struct SubmitDefectRemediationReq {
+    1: string defect_id
+    2: string evidence
+    3: string reason
+    4: string request_id
+    5: string doctor_id
+}
+
+struct SubmitDefectRemediationResp {
+    1: base.BaseResp base
+    2: QualityDefectDTO defect
+}
+
+struct AdjudicateQualityDefectReq {
+    1: string defect_id
+    2: string decision
+    3: string reason
+    4: string request_id
+    5: string doctor_id
+    6: i64 waiver_expires_at_ms
+}
+
+struct AdjudicateQualityDefectResp {
+    1: base.BaseResp base
+    2: QualityDefectDTO defect
+}
+
+struct HomepageDTO {
+    1: string encounter_no
+    2: i32 version
+    3: string status
+    4: map<string, string> fields
+    5: map<string, string> field_states
+    6: list<string> diagnoses
+    7: string primary_diagnosis
+    8: string confirmed_by
+    9: i64 confirmed_at_ms
+    10: i64 generated_at_ms
+    11: i64 updated_at_ms
+    12: map<string, i64> field_updated_at_ms
+}
+
+struct GetHomepageReq {
+    1: string encounter_no
+    2: string doctor_id
+}
+
+struct GetHomepageResp {
+    1: base.BaseResp base
+    2: HomepageDTO homepage
+}
+
+struct RefreshHomepageReq {
+    1: string encounter_no
+    2: string reason
+    3: string request_id
+    4: string doctor_id
+}
+
+struct RefreshHomepageResp {
+    1: base.BaseResp base
+    2: HomepageDTO homepage
+}
+
+struct UpdateHomepageReq {
+    1: string encounter_no
+    2: i32 expected_version
+    3: map<string, string> fields
+    4: map<string, string> field_states
+    5: list<string> changed_fields
+    6: string reason
+    7: string request_id
+    8: string doctor_id
+}
+
+struct UpdateHomepageResp {
+    1: base.BaseResp base
+    2: HomepageDTO homepage
+}
+
+struct ConfirmHomepageReq {
+    1: string encounter_no
+    2: i32 expected_version
+    3: string primary_diagnosis
+    4: list<string> diagnoses
+    5: string reason
+    6: string request_id
+    7: string doctor_id
+}
+
+struct ConfirmHomepageResp {
+    1: base.BaseResp base
+    2: HomepageDTO homepage
+}
+
+struct IcdSuggestionDTO {
+    1: string mapping_id
+    2: string encounter_no
+    3: string diagnosis
+    4: string diagnosis_role
+    5: string code
+    6: string catalog_version
+    7: double confidence
+    8: string source
+    9: string status
+    10: string evidence
+    11: string confirmed_by
+    12: i64 confirmed_at_ms
+    13: i64 created_at_ms
+}
+
+struct SuggestIcdMappingsReq {
+    1: string encounter_no
+    2: string diagnosis
+    3: string diagnosis_role
+    4: string catalog_version
+    5: string request_id
+    6: string doctor_id
+}
+
+struct SuggestIcdMappingsResp {
+    1: base.BaseResp base
+    2: list<IcdSuggestionDTO> suggestions
+}
+
+struct ConfirmIcdMappingReq {
+    1: string mapping_id
+    2: string code
+    3: string catalog_version
+    4: string reason
+    5: string request_id
+    6: string doctor_id
+}
+
+struct ConfirmIcdMappingResp {
+    1: base.BaseResp base
+    2: IcdSuggestionDTO mapping
+}
+
+struct StandardPackageDTO {
+    1: string package_id
+    2: string package_kind
+    3: string name
+    4: string version
+    5: string standard_profile
+    6: string source
+    7: string status
+    8: bool demo
+    9: i64 created_at_ms
+}
+
+struct ImportStandardPackageReq {
+    1: string package_kind
+    2: string name
+    3: string version
+    4: string source
+    5: string content_json
+    6: bool demo
+    7: string request_id
+    8: string doctor_id
+}
+
+struct ImportStandardPackageResp {
+    1: base.BaseResp base
+    2: StandardPackageDTO package
+}
+
+struct ListStandardPackagesReq {
+    1: string package_kind
+    2: bool include_disabled
+    3: string doctor_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListStandardPackagesResp {
+    1: base.BaseResp base
+    2: list<StandardPackageDTO> packages
+}
+
+struct CatalogTermDTO {
+    1: string code
+    2: string term
+    3: list<string> synonyms
+    4: string catalog_version
+}
+
+struct SuggestTerminologyReq {
+    1: string term
+    2: string catalog_version
+    3: string doctor_id
+    4: i32 limit
+}
+
+struct SuggestTerminologyResp {
+    1: base.BaseResp base
+    2: list<CatalogTermDTO> matches
+}
+
+struct ArchiveDTO {
+    1: string archive_id
+    2: string encounter_no
+    3: string case_no
+    4: string snapshot_hash
+    5: i32 snapshot_version
+    6: string status
+    7: string manifest_json
+    8: string created_by
+    9: i64 created_at_ms
+}
+
+struct CreateArchiveReq {
+    1: string encounter_no
+    2: string reason
+    3: string request_id
+    4: string doctor_id
+}
+
+struct CreateArchiveResp {
+    1: base.BaseResp base
+    2: ArchiveDTO archive
+}
+
+struct GetArchiveReq {
+    1: string encounter_no
+    2: string doctor_id
+}
+
+struct GetArchiveResp {
+    1: base.BaseResp base
+    2: ArchiveDTO archive
+}
+
+struct ArchiveSearchResultDTO {
+    1: string archive_id
+    2: string encounter_no
+    3: string case_no
+    4: string patient_id
+    5: string department
+    6: string attending_doctor_id
+    7: string match_location
+    8: string snippet
+    9: string snapshot_hash
+    10: i64 archived_at_ms
+}
+
+struct SearchArchivesReq {
+    1: string query
+    2: string department
+    3: string doc_type
+    4: i64 from_ms
+    5: i64 to_ms
+    6: string doctor_id
+    7: i32 limit
+    8: i32 offset
+}
+
+struct SearchArchivesResp {
+    1: base.BaseResp base
+    2: list<ArchiveSearchResultDTO> results
+}
+
+struct CreateExportTaskReq {
+    1: string archive_id
+    2: string export_kind
+    3: string request_id
+    4: string doctor_id
+}
+
+struct CreateExportTaskResp {
+    1: base.BaseResp base
+    2: ExportTaskDTO task
+}
+
+struct ExportTaskDTO {
+    1: string task_id
+    2: string archive_id
+    3: string export_kind
+    4: string status
+    5: string file_name
+    6: string content_type
+    7: string content_hash
+    8: i64 content_size
+    9: string error_code
+    10: string requested_by
+    11: i64 created_at_ms
+    12: i64 completed_at_ms
+}
+
+struct GetExportTaskReq {
+    1: string task_id
+    2: string doctor_id
+}
+
+struct GetExportTaskResp {
+    1: base.BaseResp base
+    2: ExportTaskDTO task
+}
+
+struct GetExportContentReq {
+    1: string task_id
+    2: string doctor_id
+}
+
+struct GetExportContentResp {
+    1: base.BaseResp base
+    2: string file_name
+    3: string content_type
+    4: string content_hash
+    5: binary content
+}
+
+struct StatisticRowDTO {
+    1: string dataset
+    2: string grouping
+    3: string dimension
+    4: string metric
+    5: i64 value
+}
+
+struct GetStatisticsReq {
+    1: i64 from_ms
+    2: i64 to_ms
+    3: string doctor_id
+}
+
+struct GetStatisticsResp {
+    1: base.BaseResp base
+    2: list<StatisticRowDTO> rows
+    3: i64 generated_at_ms
+}
+
+struct GetStatisticsCsvResp {
+    1: base.BaseResp base
+    2: string file_name
+    3: string content_type
+    4: binary content
+}
+
+struct DoctorWardAssignmentDTO {
+    1: string assignment_id
+    2: string doctor_id
+    3: string ward_id
+    4: string assignment_role
+    5: bool active
+    6: i64 valid_from_ms
+    7: i64 valid_until_ms
+    8: string reason
+    9: string created_by
+    10: i64 created_at_ms
+    11: i64 updated_at_ms
+}
+
+struct UpsertDoctorWardAssignmentReq {
+    1: string target_doctor_id
+    2: string ward_id
+    3: string assignment_role
+    4: bool active
+    5: i64 valid_from_ms
+    6: i64 valid_until_ms
+    7: string reason
+    8: string request_id
+    9: string doctor_id
+}
+
+struct UpsertDoctorWardAssignmentResp {
+    1: base.BaseResp base
+    2: DoctorWardAssignmentDTO assignment
+}
+
+struct UpsertDoctorPatientGrantReq {
+    1: string target_doctor_id
+    2: string patient_id
+    3: bool active
+    4: i64 valid_until_ms
+    5: string reason
+    6: string request_id
+    7: string doctor_id
+}
+
+struct UpsertDoctorPatientGrantResp {
+    1: base.BaseResp base
+    2: string target_doctor_id
+    3: string patient_id
+    4: bool active
+}
+
+struct ListPatientArchivesReq {
+    1: string patient_id
+    2: i32 limit
+    3: i32 offset
+}
+
+struct ListPatientArchivesResp {
+    1: base.BaseResp base
+    2: list<ArchiveDTO> archives
+}
+
+struct RebuildArchiveSearchIndexReq {
+    1: string request_id
+    2: string doctor_id
+}
+
+struct RebuildArchiveSearchIndexResp {
+    1: base.BaseResp base
+    2: i32 rebuilt_count
+}
+
 service CaseAssistantService {
     CreateCaseResp CreateCase(1: CreateCaseReq req)
     GetCaseResp GetCase(1: GetCaseReq req)
@@ -789,6 +1323,8 @@ service CaseAssistantService {
 
     CreateDocumentTemplateResp CreateDocumentTemplate(1: CreateDocumentTemplateReq req)
     ListDocumentTemplatesResp ListDocumentTemplates(1: ListDocumentTemplatesReq req)
+    SetDocumentTemplatePublishedResp SetDocumentTemplatePublished(1: SetDocumentTemplatePublishedReq req)
+    RollbackDocumentTemplateResp RollbackDocumentTemplate(1: RollbackDocumentTemplateReq req)
     CreateDocumentDraftResp CreateDocumentDraft(1: CreateDocumentDraftReq req)
     GetDocumentResp GetDocument(1: GetDocumentReq req)
     ListDocumentsResp ListDocuments(1: ListDocumentsReq req)
@@ -801,4 +1337,34 @@ service CaseAssistantService {
 
     CreateDocumentGenerationTaskResp CreateDocumentGenerationTask(1: CreateDocumentGenerationTaskReq req)
     GetDocumentGenerationTaskResp GetDocumentGenerationTask(1: GetDocumentGenerationTaskReq req)
+
+    CreateQualityRunResp CreateQualityRun(1: CreateQualityRunReq req)
+    GetQualityRunResp GetQualityRun(1: GetQualityRunReq req)
+    ListQualityDefectsResp ListQualityDefects(1: ListQualityDefectsReq req)
+    SubmitDefectRemediationResp SubmitDefectRemediation(1: SubmitDefectRemediationReq req)
+    AdjudicateQualityDefectResp AdjudicateQualityDefect(1: AdjudicateQualityDefectReq req)
+
+    GetHomepageResp GetHomepage(1: GetHomepageReq req)
+    RefreshHomepageResp RefreshHomepage(1: RefreshHomepageReq req)
+    UpdateHomepageResp UpdateHomepage(1: UpdateHomepageReq req)
+    ConfirmHomepageResp ConfirmHomepage(1: ConfirmHomepageReq req)
+    SuggestIcdMappingsResp SuggestIcdMappings(1: SuggestIcdMappingsReq req)
+    ConfirmIcdMappingResp ConfirmIcdMapping(1: ConfirmIcdMappingReq req)
+    ImportStandardPackageResp ImportStandardPackage(1: ImportStandardPackageReq req)
+    ListStandardPackagesResp ListStandardPackages(1: ListStandardPackagesReq req)
+    SuggestTerminologyResp SuggestTerminology(1: SuggestTerminologyReq req)
+
+    CreateArchiveResp CreateArchive(1: CreateArchiveReq req)
+    GetArchiveResp GetArchive(1: GetArchiveReq req)
+    SearchArchivesResp SearchArchives(1: SearchArchivesReq req)
+    CreateExportTaskResp CreateExportTask(1: CreateExportTaskReq req)
+    GetExportTaskResp GetExportTask(1: GetExportTaskReq req)
+    GetExportContentResp GetExportContent(1: GetExportContentReq req)
+    GetStatisticsResp GetStatistics(1: GetStatisticsReq req)
+    GetStatisticsCsvResp GetStatisticsCsv(1: GetStatisticsReq req)
+
+    UpsertDoctorWardAssignmentResp UpsertDoctorWardAssignment(1: UpsertDoctorWardAssignmentReq req)
+    UpsertDoctorPatientGrantResp UpsertDoctorPatientGrant(1: UpsertDoctorPatientGrantReq req)
+    ListPatientArchivesResp ListPatientArchives(1: ListPatientArchivesReq req)
+    RebuildArchiveSearchIndexResp RebuildArchiveSearchIndex(1: RebuildArchiveSearchIndexReq req)
 }

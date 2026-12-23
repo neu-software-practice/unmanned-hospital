@@ -39,6 +39,8 @@ type Client interface {
 	ListCareTasks(ctx context.Context, req *caseassistant.ListCareTasksReq, callOptions ...callopt.Option) (r *caseassistant.ListCareTasksResp, err error)
 	CreateDocumentTemplate(ctx context.Context, req *caseassistant.CreateDocumentTemplateReq, callOptions ...callopt.Option) (r *caseassistant.CreateDocumentTemplateResp, err error)
 	ListDocumentTemplates(ctx context.Context, req *caseassistant.ListDocumentTemplatesReq, callOptions ...callopt.Option) (r *caseassistant.ListDocumentTemplatesResp, err error)
+	SetDocumentTemplatePublished(ctx context.Context, req *caseassistant.SetDocumentTemplatePublishedReq, callOptions ...callopt.Option) (r *caseassistant.SetDocumentTemplatePublishedResp, err error)
+	RollbackDocumentTemplate(ctx context.Context, req *caseassistant.RollbackDocumentTemplateReq, callOptions ...callopt.Option) (r *caseassistant.RollbackDocumentTemplateResp, err error)
 	CreateDocumentDraft(ctx context.Context, req *caseassistant.CreateDocumentDraftReq, callOptions ...callopt.Option) (r *caseassistant.CreateDocumentDraftResp, err error)
 	GetDocument(ctx context.Context, req *caseassistant.GetDocumentReq, callOptions ...callopt.Option) (r *caseassistant.GetDocumentResp, err error)
 	ListDocuments(ctx context.Context, req *caseassistant.ListDocumentsReq, callOptions ...callopt.Option) (r *caseassistant.ListDocumentsResp, err error)
@@ -50,6 +52,32 @@ type Client interface {
 	ListDocumentDeadlines(ctx context.Context, req *caseassistant.ListDocumentDeadlinesReq, callOptions ...callopt.Option) (r *caseassistant.ListDocumentDeadlinesResp, err error)
 	CreateDocumentGenerationTask(ctx context.Context, req *caseassistant.CreateDocumentGenerationTaskReq, callOptions ...callopt.Option) (r *caseassistant.CreateDocumentGenerationTaskResp, err error)
 	GetDocumentGenerationTask(ctx context.Context, req *caseassistant.GetDocumentGenerationTaskReq, callOptions ...callopt.Option) (r *caseassistant.GetDocumentGenerationTaskResp, err error)
+	CreateQualityRun(ctx context.Context, req *caseassistant.CreateQualityRunReq, callOptions ...callopt.Option) (r *caseassistant.CreateQualityRunResp, err error)
+	GetQualityRun(ctx context.Context, req *caseassistant.GetQualityRunReq, callOptions ...callopt.Option) (r *caseassistant.GetQualityRunResp, err error)
+	ListQualityDefects(ctx context.Context, req *caseassistant.ListQualityDefectsReq, callOptions ...callopt.Option) (r *caseassistant.ListQualityDefectsResp, err error)
+	SubmitDefectRemediation(ctx context.Context, req *caseassistant.SubmitDefectRemediationReq, callOptions ...callopt.Option) (r *caseassistant.SubmitDefectRemediationResp, err error)
+	AdjudicateQualityDefect(ctx context.Context, req *caseassistant.AdjudicateQualityDefectReq, callOptions ...callopt.Option) (r *caseassistant.AdjudicateQualityDefectResp, err error)
+	GetHomepage(ctx context.Context, req *caseassistant.GetHomepageReq, callOptions ...callopt.Option) (r *caseassistant.GetHomepageResp, err error)
+	RefreshHomepage(ctx context.Context, req *caseassistant.RefreshHomepageReq, callOptions ...callopt.Option) (r *caseassistant.RefreshHomepageResp, err error)
+	UpdateHomepage(ctx context.Context, req *caseassistant.UpdateHomepageReq, callOptions ...callopt.Option) (r *caseassistant.UpdateHomepageResp, err error)
+	ConfirmHomepage(ctx context.Context, req *caseassistant.ConfirmHomepageReq, callOptions ...callopt.Option) (r *caseassistant.ConfirmHomepageResp, err error)
+	SuggestIcdMappings(ctx context.Context, req *caseassistant.SuggestIcdMappingsReq, callOptions ...callopt.Option) (r *caseassistant.SuggestIcdMappingsResp, err error)
+	ConfirmIcdMapping(ctx context.Context, req *caseassistant.ConfirmIcdMappingReq, callOptions ...callopt.Option) (r *caseassistant.ConfirmIcdMappingResp, err error)
+	ImportStandardPackage(ctx context.Context, req *caseassistant.ImportStandardPackageReq, callOptions ...callopt.Option) (r *caseassistant.ImportStandardPackageResp, err error)
+	ListStandardPackages(ctx context.Context, req *caseassistant.ListStandardPackagesReq, callOptions ...callopt.Option) (r *caseassistant.ListStandardPackagesResp, err error)
+	SuggestTerminology(ctx context.Context, req *caseassistant.SuggestTerminologyReq, callOptions ...callopt.Option) (r *caseassistant.SuggestTerminologyResp, err error)
+	CreateArchive(ctx context.Context, req *caseassistant.CreateArchiveReq, callOptions ...callopt.Option) (r *caseassistant.CreateArchiveResp, err error)
+	GetArchive(ctx context.Context, req *caseassistant.GetArchiveReq, callOptions ...callopt.Option) (r *caseassistant.GetArchiveResp, err error)
+	SearchArchives(ctx context.Context, req *caseassistant.SearchArchivesReq, callOptions ...callopt.Option) (r *caseassistant.SearchArchivesResp, err error)
+	CreateExportTask(ctx context.Context, req *caseassistant.CreateExportTaskReq, callOptions ...callopt.Option) (r *caseassistant.CreateExportTaskResp, err error)
+	GetExportTask(ctx context.Context, req *caseassistant.GetExportTaskReq, callOptions ...callopt.Option) (r *caseassistant.GetExportTaskResp, err error)
+	GetExportContent(ctx context.Context, req *caseassistant.GetExportContentReq, callOptions ...callopt.Option) (r *caseassistant.GetExportContentResp, err error)
+	GetStatistics(ctx context.Context, req *caseassistant.GetStatisticsReq, callOptions ...callopt.Option) (r *caseassistant.GetStatisticsResp, err error)
+	GetStatisticsCsv(ctx context.Context, req *caseassistant.GetStatisticsReq, callOptions ...callopt.Option) (r *caseassistant.GetStatisticsCsvResp, err error)
+	UpsertDoctorWardAssignment(ctx context.Context, req *caseassistant.UpsertDoctorWardAssignmentReq, callOptions ...callopt.Option) (r *caseassistant.UpsertDoctorWardAssignmentResp, err error)
+	UpsertDoctorPatientGrant(ctx context.Context, req *caseassistant.UpsertDoctorPatientGrantReq, callOptions ...callopt.Option) (r *caseassistant.UpsertDoctorPatientGrantResp, err error)
+	ListPatientArchives(ctx context.Context, req *caseassistant.ListPatientArchivesReq, callOptions ...callopt.Option) (r *caseassistant.ListPatientArchivesResp, err error)
+	RebuildArchiveSearchIndex(ctx context.Context, req *caseassistant.RebuildArchiveSearchIndexReq, callOptions ...callopt.Option) (r *caseassistant.RebuildArchiveSearchIndexResp, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -221,6 +249,16 @@ func (p *kCaseAssistantServiceClient) ListDocumentTemplates(ctx context.Context,
 	return p.kClient.ListDocumentTemplates(ctx, req)
 }
 
+func (p *kCaseAssistantServiceClient) SetDocumentTemplatePublished(ctx context.Context, req *caseassistant.SetDocumentTemplatePublishedReq, callOptions ...callopt.Option) (r *caseassistant.SetDocumentTemplatePublishedResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.SetDocumentTemplatePublished(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) RollbackDocumentTemplate(ctx context.Context, req *caseassistant.RollbackDocumentTemplateReq, callOptions ...callopt.Option) (r *caseassistant.RollbackDocumentTemplateResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RollbackDocumentTemplate(ctx, req)
+}
+
 func (p *kCaseAssistantServiceClient) CreateDocumentDraft(ctx context.Context, req *caseassistant.CreateDocumentDraftReq, callOptions ...callopt.Option) (r *caseassistant.CreateDocumentDraftResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.CreateDocumentDraft(ctx, req)
@@ -274,4 +312,134 @@ func (p *kCaseAssistantServiceClient) CreateDocumentGenerationTask(ctx context.C
 func (p *kCaseAssistantServiceClient) GetDocumentGenerationTask(ctx context.Context, req *caseassistant.GetDocumentGenerationTaskReq, callOptions ...callopt.Option) (r *caseassistant.GetDocumentGenerationTaskResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.GetDocumentGenerationTask(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateQualityRun(ctx context.Context, req *caseassistant.CreateQualityRunReq, callOptions ...callopt.Option) (r *caseassistant.CreateQualityRunResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateQualityRun(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetQualityRun(ctx context.Context, req *caseassistant.GetQualityRunReq, callOptions ...callopt.Option) (r *caseassistant.GetQualityRunResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetQualityRun(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListQualityDefects(ctx context.Context, req *caseassistant.ListQualityDefectsReq, callOptions ...callopt.Option) (r *caseassistant.ListQualityDefectsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListQualityDefects(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) SubmitDefectRemediation(ctx context.Context, req *caseassistant.SubmitDefectRemediationReq, callOptions ...callopt.Option) (r *caseassistant.SubmitDefectRemediationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.SubmitDefectRemediation(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) AdjudicateQualityDefect(ctx context.Context, req *caseassistant.AdjudicateQualityDefectReq, callOptions ...callopt.Option) (r *caseassistant.AdjudicateQualityDefectResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.AdjudicateQualityDefect(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetHomepage(ctx context.Context, req *caseassistant.GetHomepageReq, callOptions ...callopt.Option) (r *caseassistant.GetHomepageResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetHomepage(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) RefreshHomepage(ctx context.Context, req *caseassistant.RefreshHomepageReq, callOptions ...callopt.Option) (r *caseassistant.RefreshHomepageResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RefreshHomepage(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) UpdateHomepage(ctx context.Context, req *caseassistant.UpdateHomepageReq, callOptions ...callopt.Option) (r *caseassistant.UpdateHomepageResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.UpdateHomepage(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ConfirmHomepage(ctx context.Context, req *caseassistant.ConfirmHomepageReq, callOptions ...callopt.Option) (r *caseassistant.ConfirmHomepageResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ConfirmHomepage(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) SuggestIcdMappings(ctx context.Context, req *caseassistant.SuggestIcdMappingsReq, callOptions ...callopt.Option) (r *caseassistant.SuggestIcdMappingsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.SuggestIcdMappings(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ConfirmIcdMapping(ctx context.Context, req *caseassistant.ConfirmIcdMappingReq, callOptions ...callopt.Option) (r *caseassistant.ConfirmIcdMappingResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ConfirmIcdMapping(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ImportStandardPackage(ctx context.Context, req *caseassistant.ImportStandardPackageReq, callOptions ...callopt.Option) (r *caseassistant.ImportStandardPackageResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ImportStandardPackage(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListStandardPackages(ctx context.Context, req *caseassistant.ListStandardPackagesReq, callOptions ...callopt.Option) (r *caseassistant.ListStandardPackagesResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListStandardPackages(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) SuggestTerminology(ctx context.Context, req *caseassistant.SuggestTerminologyReq, callOptions ...callopt.Option) (r *caseassistant.SuggestTerminologyResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.SuggestTerminology(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateArchive(ctx context.Context, req *caseassistant.CreateArchiveReq, callOptions ...callopt.Option) (r *caseassistant.CreateArchiveResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateArchive(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetArchive(ctx context.Context, req *caseassistant.GetArchiveReq, callOptions ...callopt.Option) (r *caseassistant.GetArchiveResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetArchive(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) SearchArchives(ctx context.Context, req *caseassistant.SearchArchivesReq, callOptions ...callopt.Option) (r *caseassistant.SearchArchivesResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.SearchArchives(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateExportTask(ctx context.Context, req *caseassistant.CreateExportTaskReq, callOptions ...callopt.Option) (r *caseassistant.CreateExportTaskResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateExportTask(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetExportTask(ctx context.Context, req *caseassistant.GetExportTaskReq, callOptions ...callopt.Option) (r *caseassistant.GetExportTaskResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetExportTask(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetExportContent(ctx context.Context, req *caseassistant.GetExportContentReq, callOptions ...callopt.Option) (r *caseassistant.GetExportContentResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetExportContent(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetStatistics(ctx context.Context, req *caseassistant.GetStatisticsReq, callOptions ...callopt.Option) (r *caseassistant.GetStatisticsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetStatistics(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetStatisticsCsv(ctx context.Context, req *caseassistant.GetStatisticsReq, callOptions ...callopt.Option) (r *caseassistant.GetStatisticsCsvResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetStatisticsCsv(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) UpsertDoctorWardAssignment(ctx context.Context, req *caseassistant.UpsertDoctorWardAssignmentReq, callOptions ...callopt.Option) (r *caseassistant.UpsertDoctorWardAssignmentResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.UpsertDoctorWardAssignment(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) UpsertDoctorPatientGrant(ctx context.Context, req *caseassistant.UpsertDoctorPatientGrantReq, callOptions ...callopt.Option) (r *caseassistant.UpsertDoctorPatientGrantResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.UpsertDoctorPatientGrant(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListPatientArchives(ctx context.Context, req *caseassistant.ListPatientArchivesReq, callOptions ...callopt.Option) (r *caseassistant.ListPatientArchivesResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListPatientArchives(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) RebuildArchiveSearchIndex(ctx context.Context, req *caseassistant.RebuildArchiveSearchIndexReq, callOptions ...callopt.Option) (r *caseassistant.RebuildArchiveSearchIndexResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RebuildArchiveSearchIndex(ctx, req)
 }

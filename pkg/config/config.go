@@ -58,6 +58,11 @@ type CaseAssistantConfig struct {
 	LLMAPIKey         string
 	LLMModel          string
 	LLMTimeoutMS      int
+	QCEnabled         bool
+	QCBaseURL         string
+	QCAPIKey          string
+	QCModel           string
+	QCTimeoutMS       int
 }
 
 type PayMockConfig struct {
@@ -185,6 +190,11 @@ func LoadCaseAssistant() CaseAssistantConfig {
 		LLMAPIKey:         os.Getenv("CASEASSISTANT_LLM_API_KEY"),
 		LLMModel:          os.Getenv("CASEASSISTANT_LLM_MODEL"),
 		LLMTimeoutMS:      envInt("CASEASSISTANT_LLM_TIMEOUT_MS", 30000),
+		QCEnabled:         envBool("CASEASSISTANT_QC_LLM_ENABLED"),
+		QCBaseURL:         os.Getenv("CASEASSISTANT_QC_LLM_BASE_URL"),
+		QCAPIKey:          os.Getenv("CASEASSISTANT_QC_LLM_API_KEY"),
+		QCModel:           os.Getenv("CASEASSISTANT_QC_LLM_MODEL"),
+		QCTimeoutMS:       envInt("CASEASSISTANT_QC_LLM_TIMEOUT_MS", 30000),
 	}
 }
 

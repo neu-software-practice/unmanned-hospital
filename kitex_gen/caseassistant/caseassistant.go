@@ -146,14 +146,15 @@ var fieldIDToName_CaseProfile = map[int16]string{
 }
 
 type InpatientCaseDTO struct {
-	CaseNo      string            `thrift:"case_no,1" frugal:"1,default,string" json:"case_no"`
-	PatientId   string            `thrift:"patient_id,2" frugal:"2,default,string" json:"patient_id"`
-	Profile     *CaseProfile      `thrift:"profile,3" frugal:"3,default,CaseProfile" json:"profile"`
-	FieldStates map[string]string `thrift:"field_states,4" frugal:"4,default,map<string:string>" json:"field_states"`
-	Version     int64             `thrift:"version,5" frugal:"5,default,i64" json:"version"`
-	Demo        bool              `thrift:"demo,6" frugal:"6,default,bool" json:"demo"`
-	CreatedAtMs int64             `thrift:"created_at_ms,7" frugal:"7,default,i64" json:"created_at_ms"`
-	UpdatedAtMs int64             `thrift:"updated_at_ms,8" frugal:"8,default,i64" json:"updated_at_ms"`
+	CaseNo      string              `thrift:"case_no,1" frugal:"1,default,string" json:"case_no"`
+	PatientId   string              `thrift:"patient_id,2" frugal:"2,default,string" json:"patient_id"`
+	Profile     *CaseProfile        `thrift:"profile,3" frugal:"3,default,CaseProfile" json:"profile"`
+	FieldStates map[string]string   `thrift:"field_states,4" frugal:"4,default,map<string:string>" json:"field_states"`
+	Version     int64               `thrift:"version,5" frugal:"5,default,i64" json:"version"`
+	Demo        bool                `thrift:"demo,6" frugal:"6,default,bool" json:"demo"`
+	CreatedAtMs int64               `thrift:"created_at_ms,7" frugal:"7,default,i64" json:"created_at_ms"`
+	UpdatedAtMs int64               `thrift:"updated_at_ms,8" frugal:"8,default,i64" json:"updated_at_ms"`
+	PastVisits  []*CasePastVisitDTO `thrift:"past_visits,9" frugal:"9,default,list<CasePastVisitDTO>" json:"past_visits"`
 }
 
 func NewInpatientCaseDTO() *InpatientCaseDTO {
@@ -199,6 +200,10 @@ func (p *InpatientCaseDTO) GetCreatedAtMs() (v int64) {
 func (p *InpatientCaseDTO) GetUpdatedAtMs() (v int64) {
 	return p.UpdatedAtMs
 }
+
+func (p *InpatientCaseDTO) GetPastVisits() (v []*CasePastVisitDTO) {
+	return p.PastVisits
+}
 func (p *InpatientCaseDTO) SetCaseNo(val string) {
 	p.CaseNo = val
 }
@@ -223,6 +228,9 @@ func (p *InpatientCaseDTO) SetCreatedAtMs(val int64) {
 func (p *InpatientCaseDTO) SetUpdatedAtMs(val int64) {
 	p.UpdatedAtMs = val
 }
+func (p *InpatientCaseDTO) SetPastVisits(val []*CasePastVisitDTO) {
+	p.PastVisits = val
+}
 
 func (p *InpatientCaseDTO) IsSetProfile() bool {
 	return p.Profile != nil
@@ -244,6 +252,117 @@ var fieldIDToName_InpatientCaseDTO = map[int16]string{
 	6: "demo",
 	7: "created_at_ms",
 	8: "updated_at_ms",
+	9: "past_visits",
+}
+
+type CasePastVisitDTO struct {
+	PastVisitId      string `thrift:"past_visit_id,1" frugal:"1,default,string" json:"past_visit_id"`
+	SessionId        string `thrift:"session_id,2" frugal:"2,default,string" json:"session_id"`
+	ConsultMode      string `thrift:"consult_mode,3" frugal:"3,default,string" json:"consult_mode"`
+	DoctorName       string `thrift:"doctor_name,4" frugal:"4,default,string" json:"doctor_name"`
+	ChiefComplaint   string `thrift:"chief_complaint,5" frugal:"5,default,string" json:"chief_complaint"`
+	Diagnosis        string `thrift:"diagnosis,6" frugal:"6,default,string" json:"diagnosis"`
+	Advice           string `thrift:"advice,7" frugal:"7,default,string" json:"advice"`
+	CreatedAtMs      int64  `thrift:"created_at_ms,8" frugal:"8,default,i64" json:"created_at_ms"`
+	SourceSnapshotId string `thrift:"source_snapshot_id,9" frugal:"9,default,string" json:"source_snapshot_id"`
+	SourceVersion    string `thrift:"source_version,10" frugal:"10,default,string" json:"source_version"`
+}
+
+func NewCasePastVisitDTO() *CasePastVisitDTO {
+	return &CasePastVisitDTO{}
+}
+
+func (p *CasePastVisitDTO) InitDefault() {
+}
+
+func (p *CasePastVisitDTO) GetPastVisitId() (v string) {
+	return p.PastVisitId
+}
+
+func (p *CasePastVisitDTO) GetSessionId() (v string) {
+	return p.SessionId
+}
+
+func (p *CasePastVisitDTO) GetConsultMode() (v string) {
+	return p.ConsultMode
+}
+
+func (p *CasePastVisitDTO) GetDoctorName() (v string) {
+	return p.DoctorName
+}
+
+func (p *CasePastVisitDTO) GetChiefComplaint() (v string) {
+	return p.ChiefComplaint
+}
+
+func (p *CasePastVisitDTO) GetDiagnosis() (v string) {
+	return p.Diagnosis
+}
+
+func (p *CasePastVisitDTO) GetAdvice() (v string) {
+	return p.Advice
+}
+
+func (p *CasePastVisitDTO) GetCreatedAtMs() (v int64) {
+	return p.CreatedAtMs
+}
+
+func (p *CasePastVisitDTO) GetSourceSnapshotId() (v string) {
+	return p.SourceSnapshotId
+}
+
+func (p *CasePastVisitDTO) GetSourceVersion() (v string) {
+	return p.SourceVersion
+}
+func (p *CasePastVisitDTO) SetPastVisitId(val string) {
+	p.PastVisitId = val
+}
+func (p *CasePastVisitDTO) SetSessionId(val string) {
+	p.SessionId = val
+}
+func (p *CasePastVisitDTO) SetConsultMode(val string) {
+	p.ConsultMode = val
+}
+func (p *CasePastVisitDTO) SetDoctorName(val string) {
+	p.DoctorName = val
+}
+func (p *CasePastVisitDTO) SetChiefComplaint(val string) {
+	p.ChiefComplaint = val
+}
+func (p *CasePastVisitDTO) SetDiagnosis(val string) {
+	p.Diagnosis = val
+}
+func (p *CasePastVisitDTO) SetAdvice(val string) {
+	p.Advice = val
+}
+func (p *CasePastVisitDTO) SetCreatedAtMs(val int64) {
+	p.CreatedAtMs = val
+}
+func (p *CasePastVisitDTO) SetSourceSnapshotId(val string) {
+	p.SourceSnapshotId = val
+}
+func (p *CasePastVisitDTO) SetSourceVersion(val string) {
+	p.SourceVersion = val
+}
+
+func (p *CasePastVisitDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CasePastVisitDTO(%+v)", *p)
+}
+
+var fieldIDToName_CasePastVisitDTO = map[int16]string{
+	1:  "past_visit_id",
+	2:  "session_id",
+	3:  "consult_mode",
+	4:  "doctor_name",
+	5:  "chief_complaint",
+	6:  "diagnosis",
+	7:  "advice",
+	8:  "created_at_ms",
+	9:  "source_snapshot_id",
+	10: "source_version",
 }
 
 type CreateCaseReq struct {
@@ -740,19 +859,20 @@ var fieldIDToName_UpdateCaseResp = map[int16]string{
 }
 
 type ImportCandidateDTO struct {
-	CandidateId      string            `thrift:"candidate_id,1" frugal:"1,default,string" json:"candidate_id"`
-	PatientId        string            `thrift:"patient_id,2" frugal:"2,default,string" json:"patient_id"`
-	CaseNo           string            `thrift:"case_no,3" frugal:"3,default,string" json:"case_no"`
-	SourceSnapshotId string            `thrift:"source_snapshot_id,4" frugal:"4,default,string" json:"source_snapshot_id"`
-	SourceVersion    string            `thrift:"source_version,5" frugal:"5,default,string" json:"source_version"`
-	FetchedAtMs      int64             `thrift:"fetched_at_ms,6" frugal:"6,default,i64" json:"fetched_at_ms"`
-	Profile          *CaseProfile      `thrift:"profile,7" frugal:"7,default,CaseProfile" json:"profile"`
-	FieldStates      map[string]string `thrift:"field_states,8" frugal:"8,default,map<string:string>" json:"field_states"`
-	CurrentValues    map[string]string `thrift:"current_values,9" frugal:"9,default,map<string:string>" json:"current_values"`
-	DiffFields       map[string]string `thrift:"diff_fields,10" frugal:"10,default,map<string:string>" json:"diff_fields"`
-	Status           string            `thrift:"status,11" frugal:"11,default,string" json:"status"`
-	CreatedAtMs      int64             `thrift:"created_at_ms,12" frugal:"12,default,i64" json:"created_at_ms"`
-	AcceptedAtMs     int64             `thrift:"accepted_at_ms,13" frugal:"13,default,i64" json:"accepted_at_ms"`
+	CandidateId      string              `thrift:"candidate_id,1" frugal:"1,default,string" json:"candidate_id"`
+	PatientId        string              `thrift:"patient_id,2" frugal:"2,default,string" json:"patient_id"`
+	CaseNo           string              `thrift:"case_no,3" frugal:"3,default,string" json:"case_no"`
+	SourceSnapshotId string              `thrift:"source_snapshot_id,4" frugal:"4,default,string" json:"source_snapshot_id"`
+	SourceVersion    string              `thrift:"source_version,5" frugal:"5,default,string" json:"source_version"`
+	FetchedAtMs      int64               `thrift:"fetched_at_ms,6" frugal:"6,default,i64" json:"fetched_at_ms"`
+	Profile          *CaseProfile        `thrift:"profile,7" frugal:"7,default,CaseProfile" json:"profile"`
+	FieldStates      map[string]string   `thrift:"field_states,8" frugal:"8,default,map<string:string>" json:"field_states"`
+	CurrentValues    map[string]string   `thrift:"current_values,9" frugal:"9,default,map<string:string>" json:"current_values"`
+	DiffFields       map[string]string   `thrift:"diff_fields,10" frugal:"10,default,map<string:string>" json:"diff_fields"`
+	Status           string              `thrift:"status,11" frugal:"11,default,string" json:"status"`
+	CreatedAtMs      int64               `thrift:"created_at_ms,12" frugal:"12,default,i64" json:"created_at_ms"`
+	AcceptedAtMs     int64               `thrift:"accepted_at_ms,13" frugal:"13,default,i64" json:"accepted_at_ms"`
+	PastVisits       []*CasePastVisitDTO `thrift:"past_visits,14" frugal:"14,default,list<CasePastVisitDTO>" json:"past_visits"`
 }
 
 func NewImportCandidateDTO() *ImportCandidateDTO {
@@ -818,6 +938,10 @@ func (p *ImportCandidateDTO) GetCreatedAtMs() (v int64) {
 func (p *ImportCandidateDTO) GetAcceptedAtMs() (v int64) {
 	return p.AcceptedAtMs
 }
+
+func (p *ImportCandidateDTO) GetPastVisits() (v []*CasePastVisitDTO) {
+	return p.PastVisits
+}
 func (p *ImportCandidateDTO) SetCandidateId(val string) {
 	p.CandidateId = val
 }
@@ -857,6 +981,9 @@ func (p *ImportCandidateDTO) SetCreatedAtMs(val int64) {
 func (p *ImportCandidateDTO) SetAcceptedAtMs(val int64) {
 	p.AcceptedAtMs = val
 }
+func (p *ImportCandidateDTO) SetPastVisits(val []*CasePastVisitDTO) {
+	p.PastVisits = val
+}
 
 func (p *ImportCandidateDTO) IsSetProfile() bool {
 	return p.Profile != nil
@@ -883,6 +1010,7 @@ var fieldIDToName_ImportCandidateDTO = map[int16]string{
 	11: "status",
 	12: "created_at_ms",
 	13: "accepted_at_ms",
+	14: "past_visits",
 }
 
 type CreateImportCandidateReq struct {
@@ -4730,6 +4858,248 @@ var fieldIDToName_ListDocumentTemplatesResp = map[int16]string{
 	2: "templates",
 }
 
+type SetDocumentTemplatePublishedReq struct {
+	TemplateId string `thrift:"template_id,1" frugal:"1,default,string" json:"template_id"`
+	Published  bool   `thrift:"published,2" frugal:"2,default,bool" json:"published"`
+	Reason     string `thrift:"reason,3" frugal:"3,default,string" json:"reason"`
+	RequestId  string `thrift:"request_id,4" frugal:"4,default,string" json:"request_id"`
+	DoctorId   string `thrift:"doctor_id,5" frugal:"5,default,string" json:"doctor_id"`
+}
+
+func NewSetDocumentTemplatePublishedReq() *SetDocumentTemplatePublishedReq {
+	return &SetDocumentTemplatePublishedReq{}
+}
+
+func (p *SetDocumentTemplatePublishedReq) InitDefault() {
+}
+
+func (p *SetDocumentTemplatePublishedReq) GetTemplateId() (v string) {
+	return p.TemplateId
+}
+
+func (p *SetDocumentTemplatePublishedReq) GetPublished() (v bool) {
+	return p.Published
+}
+
+func (p *SetDocumentTemplatePublishedReq) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *SetDocumentTemplatePublishedReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *SetDocumentTemplatePublishedReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *SetDocumentTemplatePublishedReq) SetTemplateId(val string) {
+	p.TemplateId = val
+}
+func (p *SetDocumentTemplatePublishedReq) SetPublished(val bool) {
+	p.Published = val
+}
+func (p *SetDocumentTemplatePublishedReq) SetReason(val string) {
+	p.Reason = val
+}
+func (p *SetDocumentTemplatePublishedReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *SetDocumentTemplatePublishedReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *SetDocumentTemplatePublishedReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("SetDocumentTemplatePublishedReq(%+v)", *p)
+}
+
+var fieldIDToName_SetDocumentTemplatePublishedReq = map[int16]string{
+	1: "template_id",
+	2: "published",
+	3: "reason",
+	4: "request_id",
+	5: "doctor_id",
+}
+
+type SetDocumentTemplatePublishedResp struct {
+	Base     *base.BaseResp       `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Template *DocumentTemplateDTO `thrift:"template,2" frugal:"2,default,DocumentTemplateDTO" json:"template"`
+}
+
+func NewSetDocumentTemplatePublishedResp() *SetDocumentTemplatePublishedResp {
+	return &SetDocumentTemplatePublishedResp{}
+}
+
+func (p *SetDocumentTemplatePublishedResp) InitDefault() {
+}
+
+var SetDocumentTemplatePublishedResp_Base_DEFAULT *base.BaseResp
+
+func (p *SetDocumentTemplatePublishedResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return SetDocumentTemplatePublishedResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var SetDocumentTemplatePublishedResp_Template_DEFAULT *DocumentTemplateDTO
+
+func (p *SetDocumentTemplatePublishedResp) GetTemplate() (v *DocumentTemplateDTO) {
+	if !p.IsSetTemplate() {
+		return SetDocumentTemplatePublishedResp_Template_DEFAULT
+	}
+	return p.Template
+}
+func (p *SetDocumentTemplatePublishedResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *SetDocumentTemplatePublishedResp) SetTemplate(val *DocumentTemplateDTO) {
+	p.Template = val
+}
+
+func (p *SetDocumentTemplatePublishedResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *SetDocumentTemplatePublishedResp) IsSetTemplate() bool {
+	return p.Template != nil
+}
+
+func (p *SetDocumentTemplatePublishedResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("SetDocumentTemplatePublishedResp(%+v)", *p)
+}
+
+var fieldIDToName_SetDocumentTemplatePublishedResp = map[int16]string{
+	1: "base",
+	2: "template",
+}
+
+type RollbackDocumentTemplateReq struct {
+	DocType       string `thrift:"doc_type,1" frugal:"1,default,string" json:"doc_type"`
+	TargetVersion int32  `thrift:"target_version,2" frugal:"2,default,i32" json:"target_version"`
+	Reason        string `thrift:"reason,3" frugal:"3,default,string" json:"reason"`
+	RequestId     string `thrift:"request_id,4" frugal:"4,default,string" json:"request_id"`
+	DoctorId      string `thrift:"doctor_id,5" frugal:"5,default,string" json:"doctor_id"`
+}
+
+func NewRollbackDocumentTemplateReq() *RollbackDocumentTemplateReq {
+	return &RollbackDocumentTemplateReq{}
+}
+
+func (p *RollbackDocumentTemplateReq) InitDefault() {
+}
+
+func (p *RollbackDocumentTemplateReq) GetDocType() (v string) {
+	return p.DocType
+}
+
+func (p *RollbackDocumentTemplateReq) GetTargetVersion() (v int32) {
+	return p.TargetVersion
+}
+
+func (p *RollbackDocumentTemplateReq) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *RollbackDocumentTemplateReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *RollbackDocumentTemplateReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *RollbackDocumentTemplateReq) SetDocType(val string) {
+	p.DocType = val
+}
+func (p *RollbackDocumentTemplateReq) SetTargetVersion(val int32) {
+	p.TargetVersion = val
+}
+func (p *RollbackDocumentTemplateReq) SetReason(val string) {
+	p.Reason = val
+}
+func (p *RollbackDocumentTemplateReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *RollbackDocumentTemplateReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *RollbackDocumentTemplateReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("RollbackDocumentTemplateReq(%+v)", *p)
+}
+
+var fieldIDToName_RollbackDocumentTemplateReq = map[int16]string{
+	1: "doc_type",
+	2: "target_version",
+	3: "reason",
+	4: "request_id",
+	5: "doctor_id",
+}
+
+type RollbackDocumentTemplateResp struct {
+	Base     *base.BaseResp       `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Template *DocumentTemplateDTO `thrift:"template,2" frugal:"2,default,DocumentTemplateDTO" json:"template"`
+}
+
+func NewRollbackDocumentTemplateResp() *RollbackDocumentTemplateResp {
+	return &RollbackDocumentTemplateResp{}
+}
+
+func (p *RollbackDocumentTemplateResp) InitDefault() {
+}
+
+var RollbackDocumentTemplateResp_Base_DEFAULT *base.BaseResp
+
+func (p *RollbackDocumentTemplateResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return RollbackDocumentTemplateResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var RollbackDocumentTemplateResp_Template_DEFAULT *DocumentTemplateDTO
+
+func (p *RollbackDocumentTemplateResp) GetTemplate() (v *DocumentTemplateDTO) {
+	if !p.IsSetTemplate() {
+		return RollbackDocumentTemplateResp_Template_DEFAULT
+	}
+	return p.Template
+}
+func (p *RollbackDocumentTemplateResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *RollbackDocumentTemplateResp) SetTemplate(val *DocumentTemplateDTO) {
+	p.Template = val
+}
+
+func (p *RollbackDocumentTemplateResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *RollbackDocumentTemplateResp) IsSetTemplate() bool {
+	return p.Template != nil
+}
+
+func (p *RollbackDocumentTemplateResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("RollbackDocumentTemplateResp(%+v)", *p)
+}
+
+var fieldIDToName_RollbackDocumentTemplateResp = map[int16]string{
+	1: "base",
+	2: "template",
+}
+
 type DocumentCitationDTO struct {
 	EvidenceId string `thrift:"evidence_id,1" frugal:"1,default,string" json:"evidence_id"`
 	Field      string `thrift:"field,2" frugal:"2,default,string" json:"field"`
@@ -5057,6 +5427,8 @@ type DocumentDTO struct {
 	CreatedAtMs     int64               `thrift:"created_at_ms,12" frugal:"12,default,i64" json:"created_at_ms"`
 	UpdatedAtMs     int64               `thrift:"updated_at_ms,13" frugal:"13,default,i64" json:"updated_at_ms"`
 	Current         *DocumentVersionDTO `thrift:"current,14" frugal:"14,default,DocumentVersionDTO" json:"current"`
+	SequenceNo      int32               `thrift:"sequence_no,15" frugal:"15,default,i32" json:"sequence_no"`
+	OccurredAtMs    int64               `thrift:"occurred_at_ms,16" frugal:"16,default,i64" json:"occurred_at_ms"`
 }
 
 func NewDocumentDTO() *DocumentDTO {
@@ -5126,6 +5498,14 @@ func (p *DocumentDTO) GetCurrent() (v *DocumentVersionDTO) {
 	}
 	return p.Current
 }
+
+func (p *DocumentDTO) GetSequenceNo() (v int32) {
+	return p.SequenceNo
+}
+
+func (p *DocumentDTO) GetOccurredAtMs() (v int64) {
+	return p.OccurredAtMs
+}
 func (p *DocumentDTO) SetDocumentId(val string) {
 	p.DocumentId = val
 }
@@ -5168,6 +5548,12 @@ func (p *DocumentDTO) SetUpdatedAtMs(val int64) {
 func (p *DocumentDTO) SetCurrent(val *DocumentVersionDTO) {
 	p.Current = val
 }
+func (p *DocumentDTO) SetSequenceNo(val int32) {
+	p.SequenceNo = val
+}
+func (p *DocumentDTO) SetOccurredAtMs(val int64) {
+	p.OccurredAtMs = val
+}
 
 func (p *DocumentDTO) IsSetCurrent() bool {
 	return p.Current != nil
@@ -5195,15 +5581,18 @@ var fieldIDToName_DocumentDTO = map[int16]string{
 	12: "created_at_ms",
 	13: "updated_at_ms",
 	14: "current",
+	15: "sequence_no",
+	16: "occurred_at_ms",
 }
 
 type CreateDocumentDraftReq struct {
-	EncounterNo string `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
-	DocType     string `thrift:"doc_type,2" frugal:"2,default,string" json:"doc_type"`
-	Title       string `thrift:"title,3" frugal:"3,default,string" json:"title"`
-	Reason      string `thrift:"reason,4" frugal:"4,default,string" json:"reason"`
-	RequestId   string `thrift:"request_id,5" frugal:"5,default,string" json:"request_id"`
-	DoctorId    string `thrift:"doctor_id,6" frugal:"6,default,string" json:"doctor_id"`
+	EncounterNo  string `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
+	DocType      string `thrift:"doc_type,2" frugal:"2,default,string" json:"doc_type"`
+	Title        string `thrift:"title,3" frugal:"3,default,string" json:"title"`
+	Reason       string `thrift:"reason,4" frugal:"4,default,string" json:"reason"`
+	RequestId    string `thrift:"request_id,5" frugal:"5,default,string" json:"request_id"`
+	DoctorId     string `thrift:"doctor_id,6" frugal:"6,default,string" json:"doctor_id"`
+	OccurredAtMs int64  `thrift:"occurred_at_ms,7" frugal:"7,default,i64" json:"occurred_at_ms"`
 }
 
 func NewCreateDocumentDraftReq() *CreateDocumentDraftReq {
@@ -5236,6 +5625,10 @@ func (p *CreateDocumentDraftReq) GetRequestId() (v string) {
 func (p *CreateDocumentDraftReq) GetDoctorId() (v string) {
 	return p.DoctorId
 }
+
+func (p *CreateDocumentDraftReq) GetOccurredAtMs() (v int64) {
+	return p.OccurredAtMs
+}
 func (p *CreateDocumentDraftReq) SetEncounterNo(val string) {
 	p.EncounterNo = val
 }
@@ -5254,6 +5647,9 @@ func (p *CreateDocumentDraftReq) SetRequestId(val string) {
 func (p *CreateDocumentDraftReq) SetDoctorId(val string) {
 	p.DoctorId = val
 }
+func (p *CreateDocumentDraftReq) SetOccurredAtMs(val int64) {
+	p.OccurredAtMs = val
+}
 
 func (p *CreateDocumentDraftReq) String() string {
 	if p == nil {
@@ -5269,6 +5665,7 @@ var fieldIDToName_CreateDocumentDraftReq = map[int16]string{
 	4: "reason",
 	5: "request_id",
 	6: "doctor_id",
+	7: "occurred_at_ms",
 }
 
 type CreateDocumentDraftResp struct {
@@ -6793,6 +7190,4351 @@ var fieldIDToName_GetDocumentGenerationTaskResp = map[int16]string{
 	2: "task",
 }
 
+type QualityDefectDTO struct {
+	DefectId          string `thrift:"defect_id,1" frugal:"1,default,string" json:"defect_id"`
+	RunId             string `thrift:"run_id,2" frugal:"2,default,string" json:"run_id"`
+	EncounterNo       string `thrift:"encounter_no,3" frugal:"3,default,string" json:"encounter_no"`
+	DocumentId        string `thrift:"document_id,4" frugal:"4,default,string" json:"document_id"`
+	DocumentVersionId string `thrift:"document_version_id,5" frugal:"5,default,string" json:"document_version_id"`
+	RuleCode          string `thrift:"rule_code,6" frugal:"6,default,string" json:"rule_code"`
+	RuleVersion       int32  `thrift:"rule_version,7" frugal:"7,default,i32" json:"rule_version"`
+	Source            string `thrift:"source,8" frugal:"8,default,string" json:"source"`
+	Category          string `thrift:"category,9" frugal:"9,default,string" json:"category"`
+	Location          string `thrift:"location,10" frugal:"10,default,string" json:"location"`
+	Severity          string `thrift:"severity,11" frugal:"11,default,string" json:"severity"`
+	Status            string `thrift:"status,12" frugal:"12,default,string" json:"status"`
+	Blocking          bool   `thrift:"blocking,13" frugal:"13,default,bool" json:"blocking"`
+	Message           string `thrift:"message,14" frugal:"14,default,string" json:"message"`
+	Suggestion        string `thrift:"suggestion,15" frugal:"15,default,string" json:"suggestion"`
+	EvidenceJson      string `thrift:"evidence_json,16" frugal:"16,default,string" json:"evidence_json"`
+	AssignedTo        string `thrift:"assigned_to,17" frugal:"17,default,string" json:"assigned_to"`
+	DueAtMs           int64  `thrift:"due_at_ms,18" frugal:"18,default,i64" json:"due_at_ms"`
+	ClosureEvidence   string `thrift:"closure_evidence,19" frugal:"19,default,string" json:"closure_evidence"`
+	DoctorDecision    string `thrift:"doctor_decision,20" frugal:"20,default,string" json:"doctor_decision"`
+	DoctorReason      string `thrift:"doctor_reason,21" frugal:"21,default,string" json:"doctor_reason"`
+	DecidedBy         string `thrift:"decided_by,22" frugal:"22,default,string" json:"decided_by"`
+	DecidedAtMs       int64  `thrift:"decided_at_ms,23" frugal:"23,default,i64" json:"decided_at_ms"`
+	CreatedAtMs       int64  `thrift:"created_at_ms,24" frugal:"24,default,i64" json:"created_at_ms"`
+	ClosedAtMs        int64  `thrift:"closed_at_ms,25" frugal:"25,default,i64" json:"closed_at_ms"`
+	WaiverExpiresAtMs int64  `thrift:"waiver_expires_at_ms,26" frugal:"26,default,i64" json:"waiver_expires_at_ms"`
+}
+
+func NewQualityDefectDTO() *QualityDefectDTO {
+	return &QualityDefectDTO{}
+}
+
+func (p *QualityDefectDTO) InitDefault() {
+}
+
+func (p *QualityDefectDTO) GetDefectId() (v string) {
+	return p.DefectId
+}
+
+func (p *QualityDefectDTO) GetRunId() (v string) {
+	return p.RunId
+}
+
+func (p *QualityDefectDTO) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *QualityDefectDTO) GetDocumentId() (v string) {
+	return p.DocumentId
+}
+
+func (p *QualityDefectDTO) GetDocumentVersionId() (v string) {
+	return p.DocumentVersionId
+}
+
+func (p *QualityDefectDTO) GetRuleCode() (v string) {
+	return p.RuleCode
+}
+
+func (p *QualityDefectDTO) GetRuleVersion() (v int32) {
+	return p.RuleVersion
+}
+
+func (p *QualityDefectDTO) GetSource() (v string) {
+	return p.Source
+}
+
+func (p *QualityDefectDTO) GetCategory() (v string) {
+	return p.Category
+}
+
+func (p *QualityDefectDTO) GetLocation() (v string) {
+	return p.Location
+}
+
+func (p *QualityDefectDTO) GetSeverity() (v string) {
+	return p.Severity
+}
+
+func (p *QualityDefectDTO) GetStatus() (v string) {
+	return p.Status
+}
+
+func (p *QualityDefectDTO) GetBlocking() (v bool) {
+	return p.Blocking
+}
+
+func (p *QualityDefectDTO) GetMessage() (v string) {
+	return p.Message
+}
+
+func (p *QualityDefectDTO) GetSuggestion() (v string) {
+	return p.Suggestion
+}
+
+func (p *QualityDefectDTO) GetEvidenceJson() (v string) {
+	return p.EvidenceJson
+}
+
+func (p *QualityDefectDTO) GetAssignedTo() (v string) {
+	return p.AssignedTo
+}
+
+func (p *QualityDefectDTO) GetDueAtMs() (v int64) {
+	return p.DueAtMs
+}
+
+func (p *QualityDefectDTO) GetClosureEvidence() (v string) {
+	return p.ClosureEvidence
+}
+
+func (p *QualityDefectDTO) GetDoctorDecision() (v string) {
+	return p.DoctorDecision
+}
+
+func (p *QualityDefectDTO) GetDoctorReason() (v string) {
+	return p.DoctorReason
+}
+
+func (p *QualityDefectDTO) GetDecidedBy() (v string) {
+	return p.DecidedBy
+}
+
+func (p *QualityDefectDTO) GetDecidedAtMs() (v int64) {
+	return p.DecidedAtMs
+}
+
+func (p *QualityDefectDTO) GetCreatedAtMs() (v int64) {
+	return p.CreatedAtMs
+}
+
+func (p *QualityDefectDTO) GetClosedAtMs() (v int64) {
+	return p.ClosedAtMs
+}
+
+func (p *QualityDefectDTO) GetWaiverExpiresAtMs() (v int64) {
+	return p.WaiverExpiresAtMs
+}
+func (p *QualityDefectDTO) SetDefectId(val string) {
+	p.DefectId = val
+}
+func (p *QualityDefectDTO) SetRunId(val string) {
+	p.RunId = val
+}
+func (p *QualityDefectDTO) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *QualityDefectDTO) SetDocumentId(val string) {
+	p.DocumentId = val
+}
+func (p *QualityDefectDTO) SetDocumentVersionId(val string) {
+	p.DocumentVersionId = val
+}
+func (p *QualityDefectDTO) SetRuleCode(val string) {
+	p.RuleCode = val
+}
+func (p *QualityDefectDTO) SetRuleVersion(val int32) {
+	p.RuleVersion = val
+}
+func (p *QualityDefectDTO) SetSource(val string) {
+	p.Source = val
+}
+func (p *QualityDefectDTO) SetCategory(val string) {
+	p.Category = val
+}
+func (p *QualityDefectDTO) SetLocation(val string) {
+	p.Location = val
+}
+func (p *QualityDefectDTO) SetSeverity(val string) {
+	p.Severity = val
+}
+func (p *QualityDefectDTO) SetStatus(val string) {
+	p.Status = val
+}
+func (p *QualityDefectDTO) SetBlocking(val bool) {
+	p.Blocking = val
+}
+func (p *QualityDefectDTO) SetMessage(val string) {
+	p.Message = val
+}
+func (p *QualityDefectDTO) SetSuggestion(val string) {
+	p.Suggestion = val
+}
+func (p *QualityDefectDTO) SetEvidenceJson(val string) {
+	p.EvidenceJson = val
+}
+func (p *QualityDefectDTO) SetAssignedTo(val string) {
+	p.AssignedTo = val
+}
+func (p *QualityDefectDTO) SetDueAtMs(val int64) {
+	p.DueAtMs = val
+}
+func (p *QualityDefectDTO) SetClosureEvidence(val string) {
+	p.ClosureEvidence = val
+}
+func (p *QualityDefectDTO) SetDoctorDecision(val string) {
+	p.DoctorDecision = val
+}
+func (p *QualityDefectDTO) SetDoctorReason(val string) {
+	p.DoctorReason = val
+}
+func (p *QualityDefectDTO) SetDecidedBy(val string) {
+	p.DecidedBy = val
+}
+func (p *QualityDefectDTO) SetDecidedAtMs(val int64) {
+	p.DecidedAtMs = val
+}
+func (p *QualityDefectDTO) SetCreatedAtMs(val int64) {
+	p.CreatedAtMs = val
+}
+func (p *QualityDefectDTO) SetClosedAtMs(val int64) {
+	p.ClosedAtMs = val
+}
+func (p *QualityDefectDTO) SetWaiverExpiresAtMs(val int64) {
+	p.WaiverExpiresAtMs = val
+}
+
+func (p *QualityDefectDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("QualityDefectDTO(%+v)", *p)
+}
+
+var fieldIDToName_QualityDefectDTO = map[int16]string{
+	1:  "defect_id",
+	2:  "run_id",
+	3:  "encounter_no",
+	4:  "document_id",
+	5:  "document_version_id",
+	6:  "rule_code",
+	7:  "rule_version",
+	8:  "source",
+	9:  "category",
+	10: "location",
+	11: "severity",
+	12: "status",
+	13: "blocking",
+	14: "message",
+	15: "suggestion",
+	16: "evidence_json",
+	17: "assigned_to",
+	18: "due_at_ms",
+	19: "closure_evidence",
+	20: "doctor_decision",
+	21: "doctor_reason",
+	22: "decided_by",
+	23: "decided_at_ms",
+	24: "created_at_ms",
+	25: "closed_at_ms",
+	26: "waiver_expires_at_ms",
+}
+
+type QualityRunDTO struct {
+	RunId               string `thrift:"run_id,1" frugal:"1,default,string" json:"run_id"`
+	EncounterNo         string `thrift:"encounter_no,2" frugal:"2,default,string" json:"encounter_no"`
+	DocumentId          string `thrift:"document_id,3" frugal:"3,default,string" json:"document_id"`
+	DocumentVersionId   string `thrift:"document_version_id,4" frugal:"4,default,string" json:"document_version_id"`
+	DocumentVersion     int32  `thrift:"document_version,5" frugal:"5,default,i32" json:"document_version"`
+	Status              string `thrift:"status,6" frugal:"6,default,string" json:"status"`
+	DeterministicStatus string `thrift:"deterministic_status,7" frugal:"7,default,string" json:"deterministic_status"`
+	AiStatus            string `thrift:"ai_status,8" frugal:"8,default,string" json:"ai_status"`
+	AiTaskId            string `thrift:"ai_task_id,9" frugal:"9,default,string" json:"ai_task_id"`
+	BlockerCount        int32  `thrift:"blocker_count,10" frugal:"10,default,i32" json:"blocker_count"`
+	DefectCount         int32  `thrift:"defect_count,11" frugal:"11,default,i32" json:"defect_count"`
+	RequestedBy         string `thrift:"requested_by,12" frugal:"12,default,string" json:"requested_by"`
+	CreatedAtMs         int64  `thrift:"created_at_ms,13" frugal:"13,default,i64" json:"created_at_ms"`
+	CompletedAtMs       int64  `thrift:"completed_at_ms,14" frugal:"14,default,i64" json:"completed_at_ms"`
+}
+
+func NewQualityRunDTO() *QualityRunDTO {
+	return &QualityRunDTO{}
+}
+
+func (p *QualityRunDTO) InitDefault() {
+}
+
+func (p *QualityRunDTO) GetRunId() (v string) {
+	return p.RunId
+}
+
+func (p *QualityRunDTO) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *QualityRunDTO) GetDocumentId() (v string) {
+	return p.DocumentId
+}
+
+func (p *QualityRunDTO) GetDocumentVersionId() (v string) {
+	return p.DocumentVersionId
+}
+
+func (p *QualityRunDTO) GetDocumentVersion() (v int32) {
+	return p.DocumentVersion
+}
+
+func (p *QualityRunDTO) GetStatus() (v string) {
+	return p.Status
+}
+
+func (p *QualityRunDTO) GetDeterministicStatus() (v string) {
+	return p.DeterministicStatus
+}
+
+func (p *QualityRunDTO) GetAiStatus() (v string) {
+	return p.AiStatus
+}
+
+func (p *QualityRunDTO) GetAiTaskId() (v string) {
+	return p.AiTaskId
+}
+
+func (p *QualityRunDTO) GetBlockerCount() (v int32) {
+	return p.BlockerCount
+}
+
+func (p *QualityRunDTO) GetDefectCount() (v int32) {
+	return p.DefectCount
+}
+
+func (p *QualityRunDTO) GetRequestedBy() (v string) {
+	return p.RequestedBy
+}
+
+func (p *QualityRunDTO) GetCreatedAtMs() (v int64) {
+	return p.CreatedAtMs
+}
+
+func (p *QualityRunDTO) GetCompletedAtMs() (v int64) {
+	return p.CompletedAtMs
+}
+func (p *QualityRunDTO) SetRunId(val string) {
+	p.RunId = val
+}
+func (p *QualityRunDTO) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *QualityRunDTO) SetDocumentId(val string) {
+	p.DocumentId = val
+}
+func (p *QualityRunDTO) SetDocumentVersionId(val string) {
+	p.DocumentVersionId = val
+}
+func (p *QualityRunDTO) SetDocumentVersion(val int32) {
+	p.DocumentVersion = val
+}
+func (p *QualityRunDTO) SetStatus(val string) {
+	p.Status = val
+}
+func (p *QualityRunDTO) SetDeterministicStatus(val string) {
+	p.DeterministicStatus = val
+}
+func (p *QualityRunDTO) SetAiStatus(val string) {
+	p.AiStatus = val
+}
+func (p *QualityRunDTO) SetAiTaskId(val string) {
+	p.AiTaskId = val
+}
+func (p *QualityRunDTO) SetBlockerCount(val int32) {
+	p.BlockerCount = val
+}
+func (p *QualityRunDTO) SetDefectCount(val int32) {
+	p.DefectCount = val
+}
+func (p *QualityRunDTO) SetRequestedBy(val string) {
+	p.RequestedBy = val
+}
+func (p *QualityRunDTO) SetCreatedAtMs(val int64) {
+	p.CreatedAtMs = val
+}
+func (p *QualityRunDTO) SetCompletedAtMs(val int64) {
+	p.CompletedAtMs = val
+}
+
+func (p *QualityRunDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("QualityRunDTO(%+v)", *p)
+}
+
+var fieldIDToName_QualityRunDTO = map[int16]string{
+	1:  "run_id",
+	2:  "encounter_no",
+	3:  "document_id",
+	4:  "document_version_id",
+	5:  "document_version",
+	6:  "status",
+	7:  "deterministic_status",
+	8:  "ai_status",
+	9:  "ai_task_id",
+	10: "blocker_count",
+	11: "defect_count",
+	12: "requested_by",
+	13: "created_at_ms",
+	14: "completed_at_ms",
+}
+
+type CreateQualityRunReq struct {
+	EncounterNo string `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
+	DocumentId  string `thrift:"document_id,2" frugal:"2,default,string" json:"document_id"`
+	RequestId   string `thrift:"request_id,3" frugal:"3,default,string" json:"request_id"`
+	DoctorId    string `thrift:"doctor_id,4" frugal:"4,default,string" json:"doctor_id"`
+}
+
+func NewCreateQualityRunReq() *CreateQualityRunReq {
+	return &CreateQualityRunReq{}
+}
+
+func (p *CreateQualityRunReq) InitDefault() {
+}
+
+func (p *CreateQualityRunReq) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *CreateQualityRunReq) GetDocumentId() (v string) {
+	return p.DocumentId
+}
+
+func (p *CreateQualityRunReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *CreateQualityRunReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *CreateQualityRunReq) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *CreateQualityRunReq) SetDocumentId(val string) {
+	p.DocumentId = val
+}
+func (p *CreateQualityRunReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *CreateQualityRunReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *CreateQualityRunReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CreateQualityRunReq(%+v)", *p)
+}
+
+var fieldIDToName_CreateQualityRunReq = map[int16]string{
+	1: "encounter_no",
+	2: "document_id",
+	3: "request_id",
+	4: "doctor_id",
+}
+
+type CreateQualityRunResp struct {
+	Base *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Run  *QualityRunDTO `thrift:"run,2" frugal:"2,default,QualityRunDTO" json:"run"`
+}
+
+func NewCreateQualityRunResp() *CreateQualityRunResp {
+	return &CreateQualityRunResp{}
+}
+
+func (p *CreateQualityRunResp) InitDefault() {
+}
+
+var CreateQualityRunResp_Base_DEFAULT *base.BaseResp
+
+func (p *CreateQualityRunResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return CreateQualityRunResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var CreateQualityRunResp_Run_DEFAULT *QualityRunDTO
+
+func (p *CreateQualityRunResp) GetRun() (v *QualityRunDTO) {
+	if !p.IsSetRun() {
+		return CreateQualityRunResp_Run_DEFAULT
+	}
+	return p.Run
+}
+func (p *CreateQualityRunResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *CreateQualityRunResp) SetRun(val *QualityRunDTO) {
+	p.Run = val
+}
+
+func (p *CreateQualityRunResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *CreateQualityRunResp) IsSetRun() bool {
+	return p.Run != nil
+}
+
+func (p *CreateQualityRunResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CreateQualityRunResp(%+v)", *p)
+}
+
+var fieldIDToName_CreateQualityRunResp = map[int16]string{
+	1: "base",
+	2: "run",
+}
+
+type GetQualityRunReq struct {
+	RunId    string `thrift:"run_id,1" frugal:"1,default,string" json:"run_id"`
+	DoctorId string `thrift:"doctor_id,2" frugal:"2,default,string" json:"doctor_id"`
+}
+
+func NewGetQualityRunReq() *GetQualityRunReq {
+	return &GetQualityRunReq{}
+}
+
+func (p *GetQualityRunReq) InitDefault() {
+}
+
+func (p *GetQualityRunReq) GetRunId() (v string) {
+	return p.RunId
+}
+
+func (p *GetQualityRunReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *GetQualityRunReq) SetRunId(val string) {
+	p.RunId = val
+}
+func (p *GetQualityRunReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *GetQualityRunReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetQualityRunReq(%+v)", *p)
+}
+
+var fieldIDToName_GetQualityRunReq = map[int16]string{
+	1: "run_id",
+	2: "doctor_id",
+}
+
+type GetQualityRunResp struct {
+	Base *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Run  *QualityRunDTO `thrift:"run,2" frugal:"2,default,QualityRunDTO" json:"run"`
+}
+
+func NewGetQualityRunResp() *GetQualityRunResp {
+	return &GetQualityRunResp{}
+}
+
+func (p *GetQualityRunResp) InitDefault() {
+}
+
+var GetQualityRunResp_Base_DEFAULT *base.BaseResp
+
+func (p *GetQualityRunResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return GetQualityRunResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var GetQualityRunResp_Run_DEFAULT *QualityRunDTO
+
+func (p *GetQualityRunResp) GetRun() (v *QualityRunDTO) {
+	if !p.IsSetRun() {
+		return GetQualityRunResp_Run_DEFAULT
+	}
+	return p.Run
+}
+func (p *GetQualityRunResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *GetQualityRunResp) SetRun(val *QualityRunDTO) {
+	p.Run = val
+}
+
+func (p *GetQualityRunResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *GetQualityRunResp) IsSetRun() bool {
+	return p.Run != nil
+}
+
+func (p *GetQualityRunResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetQualityRunResp(%+v)", *p)
+}
+
+var fieldIDToName_GetQualityRunResp = map[int16]string{
+	1: "base",
+	2: "run",
+}
+
+type ListQualityDefectsReq struct {
+	EncounterNo string `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
+	DocumentId  string `thrift:"document_id,2" frugal:"2,default,string" json:"document_id"`
+	Status      string `thrift:"status,3" frugal:"3,default,string" json:"status"`
+	DoctorId    string `thrift:"doctor_id,4" frugal:"4,default,string" json:"doctor_id"`
+	Limit       int32  `thrift:"limit,5" frugal:"5,default,i32" json:"limit"`
+	Offset      int32  `thrift:"offset,6" frugal:"6,default,i32" json:"offset"`
+}
+
+func NewListQualityDefectsReq() *ListQualityDefectsReq {
+	return &ListQualityDefectsReq{}
+}
+
+func (p *ListQualityDefectsReq) InitDefault() {
+}
+
+func (p *ListQualityDefectsReq) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *ListQualityDefectsReq) GetDocumentId() (v string) {
+	return p.DocumentId
+}
+
+func (p *ListQualityDefectsReq) GetStatus() (v string) {
+	return p.Status
+}
+
+func (p *ListQualityDefectsReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+
+func (p *ListQualityDefectsReq) GetLimit() (v int32) {
+	return p.Limit
+}
+
+func (p *ListQualityDefectsReq) GetOffset() (v int32) {
+	return p.Offset
+}
+func (p *ListQualityDefectsReq) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *ListQualityDefectsReq) SetDocumentId(val string) {
+	p.DocumentId = val
+}
+func (p *ListQualityDefectsReq) SetStatus(val string) {
+	p.Status = val
+}
+func (p *ListQualityDefectsReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+func (p *ListQualityDefectsReq) SetLimit(val int32) {
+	p.Limit = val
+}
+func (p *ListQualityDefectsReq) SetOffset(val int32) {
+	p.Offset = val
+}
+
+func (p *ListQualityDefectsReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListQualityDefectsReq(%+v)", *p)
+}
+
+var fieldIDToName_ListQualityDefectsReq = map[int16]string{
+	1: "encounter_no",
+	2: "document_id",
+	3: "status",
+	4: "doctor_id",
+	5: "limit",
+	6: "offset",
+}
+
+type ListQualityDefectsResp struct {
+	Base    *base.BaseResp      `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Defects []*QualityDefectDTO `thrift:"defects,2" frugal:"2,default,list<QualityDefectDTO>" json:"defects"`
+}
+
+func NewListQualityDefectsResp() *ListQualityDefectsResp {
+	return &ListQualityDefectsResp{}
+}
+
+func (p *ListQualityDefectsResp) InitDefault() {
+}
+
+var ListQualityDefectsResp_Base_DEFAULT *base.BaseResp
+
+func (p *ListQualityDefectsResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return ListQualityDefectsResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *ListQualityDefectsResp) GetDefects() (v []*QualityDefectDTO) {
+	return p.Defects
+}
+func (p *ListQualityDefectsResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *ListQualityDefectsResp) SetDefects(val []*QualityDefectDTO) {
+	p.Defects = val
+}
+
+func (p *ListQualityDefectsResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *ListQualityDefectsResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListQualityDefectsResp(%+v)", *p)
+}
+
+var fieldIDToName_ListQualityDefectsResp = map[int16]string{
+	1: "base",
+	2: "defects",
+}
+
+type SubmitDefectRemediationReq struct {
+	DefectId  string `thrift:"defect_id,1" frugal:"1,default,string" json:"defect_id"`
+	Evidence  string `thrift:"evidence,2" frugal:"2,default,string" json:"evidence"`
+	Reason    string `thrift:"reason,3" frugal:"3,default,string" json:"reason"`
+	RequestId string `thrift:"request_id,4" frugal:"4,default,string" json:"request_id"`
+	DoctorId  string `thrift:"doctor_id,5" frugal:"5,default,string" json:"doctor_id"`
+}
+
+func NewSubmitDefectRemediationReq() *SubmitDefectRemediationReq {
+	return &SubmitDefectRemediationReq{}
+}
+
+func (p *SubmitDefectRemediationReq) InitDefault() {
+}
+
+func (p *SubmitDefectRemediationReq) GetDefectId() (v string) {
+	return p.DefectId
+}
+
+func (p *SubmitDefectRemediationReq) GetEvidence() (v string) {
+	return p.Evidence
+}
+
+func (p *SubmitDefectRemediationReq) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *SubmitDefectRemediationReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *SubmitDefectRemediationReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *SubmitDefectRemediationReq) SetDefectId(val string) {
+	p.DefectId = val
+}
+func (p *SubmitDefectRemediationReq) SetEvidence(val string) {
+	p.Evidence = val
+}
+func (p *SubmitDefectRemediationReq) SetReason(val string) {
+	p.Reason = val
+}
+func (p *SubmitDefectRemediationReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *SubmitDefectRemediationReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *SubmitDefectRemediationReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("SubmitDefectRemediationReq(%+v)", *p)
+}
+
+var fieldIDToName_SubmitDefectRemediationReq = map[int16]string{
+	1: "defect_id",
+	2: "evidence",
+	3: "reason",
+	4: "request_id",
+	5: "doctor_id",
+}
+
+type SubmitDefectRemediationResp struct {
+	Base   *base.BaseResp    `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Defect *QualityDefectDTO `thrift:"defect,2" frugal:"2,default,QualityDefectDTO" json:"defect"`
+}
+
+func NewSubmitDefectRemediationResp() *SubmitDefectRemediationResp {
+	return &SubmitDefectRemediationResp{}
+}
+
+func (p *SubmitDefectRemediationResp) InitDefault() {
+}
+
+var SubmitDefectRemediationResp_Base_DEFAULT *base.BaseResp
+
+func (p *SubmitDefectRemediationResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return SubmitDefectRemediationResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var SubmitDefectRemediationResp_Defect_DEFAULT *QualityDefectDTO
+
+func (p *SubmitDefectRemediationResp) GetDefect() (v *QualityDefectDTO) {
+	if !p.IsSetDefect() {
+		return SubmitDefectRemediationResp_Defect_DEFAULT
+	}
+	return p.Defect
+}
+func (p *SubmitDefectRemediationResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *SubmitDefectRemediationResp) SetDefect(val *QualityDefectDTO) {
+	p.Defect = val
+}
+
+func (p *SubmitDefectRemediationResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *SubmitDefectRemediationResp) IsSetDefect() bool {
+	return p.Defect != nil
+}
+
+func (p *SubmitDefectRemediationResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("SubmitDefectRemediationResp(%+v)", *p)
+}
+
+var fieldIDToName_SubmitDefectRemediationResp = map[int16]string{
+	1: "base",
+	2: "defect",
+}
+
+type AdjudicateQualityDefectReq struct {
+	DefectId          string `thrift:"defect_id,1" frugal:"1,default,string" json:"defect_id"`
+	Decision          string `thrift:"decision,2" frugal:"2,default,string" json:"decision"`
+	Reason            string `thrift:"reason,3" frugal:"3,default,string" json:"reason"`
+	RequestId         string `thrift:"request_id,4" frugal:"4,default,string" json:"request_id"`
+	DoctorId          string `thrift:"doctor_id,5" frugal:"5,default,string" json:"doctor_id"`
+	WaiverExpiresAtMs int64  `thrift:"waiver_expires_at_ms,6" frugal:"6,default,i64" json:"waiver_expires_at_ms"`
+}
+
+func NewAdjudicateQualityDefectReq() *AdjudicateQualityDefectReq {
+	return &AdjudicateQualityDefectReq{}
+}
+
+func (p *AdjudicateQualityDefectReq) InitDefault() {
+}
+
+func (p *AdjudicateQualityDefectReq) GetDefectId() (v string) {
+	return p.DefectId
+}
+
+func (p *AdjudicateQualityDefectReq) GetDecision() (v string) {
+	return p.Decision
+}
+
+func (p *AdjudicateQualityDefectReq) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *AdjudicateQualityDefectReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *AdjudicateQualityDefectReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+
+func (p *AdjudicateQualityDefectReq) GetWaiverExpiresAtMs() (v int64) {
+	return p.WaiverExpiresAtMs
+}
+func (p *AdjudicateQualityDefectReq) SetDefectId(val string) {
+	p.DefectId = val
+}
+func (p *AdjudicateQualityDefectReq) SetDecision(val string) {
+	p.Decision = val
+}
+func (p *AdjudicateQualityDefectReq) SetReason(val string) {
+	p.Reason = val
+}
+func (p *AdjudicateQualityDefectReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *AdjudicateQualityDefectReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+func (p *AdjudicateQualityDefectReq) SetWaiverExpiresAtMs(val int64) {
+	p.WaiverExpiresAtMs = val
+}
+
+func (p *AdjudicateQualityDefectReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("AdjudicateQualityDefectReq(%+v)", *p)
+}
+
+var fieldIDToName_AdjudicateQualityDefectReq = map[int16]string{
+	1: "defect_id",
+	2: "decision",
+	3: "reason",
+	4: "request_id",
+	5: "doctor_id",
+	6: "waiver_expires_at_ms",
+}
+
+type AdjudicateQualityDefectResp struct {
+	Base   *base.BaseResp    `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Defect *QualityDefectDTO `thrift:"defect,2" frugal:"2,default,QualityDefectDTO" json:"defect"`
+}
+
+func NewAdjudicateQualityDefectResp() *AdjudicateQualityDefectResp {
+	return &AdjudicateQualityDefectResp{}
+}
+
+func (p *AdjudicateQualityDefectResp) InitDefault() {
+}
+
+var AdjudicateQualityDefectResp_Base_DEFAULT *base.BaseResp
+
+func (p *AdjudicateQualityDefectResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return AdjudicateQualityDefectResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var AdjudicateQualityDefectResp_Defect_DEFAULT *QualityDefectDTO
+
+func (p *AdjudicateQualityDefectResp) GetDefect() (v *QualityDefectDTO) {
+	if !p.IsSetDefect() {
+		return AdjudicateQualityDefectResp_Defect_DEFAULT
+	}
+	return p.Defect
+}
+func (p *AdjudicateQualityDefectResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *AdjudicateQualityDefectResp) SetDefect(val *QualityDefectDTO) {
+	p.Defect = val
+}
+
+func (p *AdjudicateQualityDefectResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *AdjudicateQualityDefectResp) IsSetDefect() bool {
+	return p.Defect != nil
+}
+
+func (p *AdjudicateQualityDefectResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("AdjudicateQualityDefectResp(%+v)", *p)
+}
+
+var fieldIDToName_AdjudicateQualityDefectResp = map[int16]string{
+	1: "base",
+	2: "defect",
+}
+
+type HomepageDTO struct {
+	EncounterNo      string            `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
+	Version          int32             `thrift:"version,2" frugal:"2,default,i32" json:"version"`
+	Status           string            `thrift:"status,3" frugal:"3,default,string" json:"status"`
+	Fields           map[string]string `thrift:"fields,4" frugal:"4,default,map<string:string>" json:"fields"`
+	FieldStates      map[string]string `thrift:"field_states,5" frugal:"5,default,map<string:string>" json:"field_states"`
+	Diagnoses        []string          `thrift:"diagnoses,6" frugal:"6,default,list<string>" json:"diagnoses"`
+	PrimaryDiagnosis string            `thrift:"primary_diagnosis,7" frugal:"7,default,string" json:"primary_diagnosis"`
+	ConfirmedBy      string            `thrift:"confirmed_by,8" frugal:"8,default,string" json:"confirmed_by"`
+	ConfirmedAtMs    int64             `thrift:"confirmed_at_ms,9" frugal:"9,default,i64" json:"confirmed_at_ms"`
+	GeneratedAtMs    int64             `thrift:"generated_at_ms,10" frugal:"10,default,i64" json:"generated_at_ms"`
+	UpdatedAtMs      int64             `thrift:"updated_at_ms,11" frugal:"11,default,i64" json:"updated_at_ms"`
+	FieldUpdatedAtMs map[string]int64  `thrift:"field_updated_at_ms,12" frugal:"12,default,map<string:i64>" json:"field_updated_at_ms"`
+}
+
+func NewHomepageDTO() *HomepageDTO {
+	return &HomepageDTO{}
+}
+
+func (p *HomepageDTO) InitDefault() {
+}
+
+func (p *HomepageDTO) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *HomepageDTO) GetVersion() (v int32) {
+	return p.Version
+}
+
+func (p *HomepageDTO) GetStatus() (v string) {
+	return p.Status
+}
+
+func (p *HomepageDTO) GetFields() (v map[string]string) {
+	return p.Fields
+}
+
+func (p *HomepageDTO) GetFieldStates() (v map[string]string) {
+	return p.FieldStates
+}
+
+func (p *HomepageDTO) GetDiagnoses() (v []string) {
+	return p.Diagnoses
+}
+
+func (p *HomepageDTO) GetPrimaryDiagnosis() (v string) {
+	return p.PrimaryDiagnosis
+}
+
+func (p *HomepageDTO) GetConfirmedBy() (v string) {
+	return p.ConfirmedBy
+}
+
+func (p *HomepageDTO) GetConfirmedAtMs() (v int64) {
+	return p.ConfirmedAtMs
+}
+
+func (p *HomepageDTO) GetGeneratedAtMs() (v int64) {
+	return p.GeneratedAtMs
+}
+
+func (p *HomepageDTO) GetUpdatedAtMs() (v int64) {
+	return p.UpdatedAtMs
+}
+
+func (p *HomepageDTO) GetFieldUpdatedAtMs() (v map[string]int64) {
+	return p.FieldUpdatedAtMs
+}
+func (p *HomepageDTO) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *HomepageDTO) SetVersion(val int32) {
+	p.Version = val
+}
+func (p *HomepageDTO) SetStatus(val string) {
+	p.Status = val
+}
+func (p *HomepageDTO) SetFields(val map[string]string) {
+	p.Fields = val
+}
+func (p *HomepageDTO) SetFieldStates(val map[string]string) {
+	p.FieldStates = val
+}
+func (p *HomepageDTO) SetDiagnoses(val []string) {
+	p.Diagnoses = val
+}
+func (p *HomepageDTO) SetPrimaryDiagnosis(val string) {
+	p.PrimaryDiagnosis = val
+}
+func (p *HomepageDTO) SetConfirmedBy(val string) {
+	p.ConfirmedBy = val
+}
+func (p *HomepageDTO) SetConfirmedAtMs(val int64) {
+	p.ConfirmedAtMs = val
+}
+func (p *HomepageDTO) SetGeneratedAtMs(val int64) {
+	p.GeneratedAtMs = val
+}
+func (p *HomepageDTO) SetUpdatedAtMs(val int64) {
+	p.UpdatedAtMs = val
+}
+func (p *HomepageDTO) SetFieldUpdatedAtMs(val map[string]int64) {
+	p.FieldUpdatedAtMs = val
+}
+
+func (p *HomepageDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("HomepageDTO(%+v)", *p)
+}
+
+var fieldIDToName_HomepageDTO = map[int16]string{
+	1:  "encounter_no",
+	2:  "version",
+	3:  "status",
+	4:  "fields",
+	5:  "field_states",
+	6:  "diagnoses",
+	7:  "primary_diagnosis",
+	8:  "confirmed_by",
+	9:  "confirmed_at_ms",
+	10: "generated_at_ms",
+	11: "updated_at_ms",
+	12: "field_updated_at_ms",
+}
+
+type GetHomepageReq struct {
+	EncounterNo string `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
+	DoctorId    string `thrift:"doctor_id,2" frugal:"2,default,string" json:"doctor_id"`
+}
+
+func NewGetHomepageReq() *GetHomepageReq {
+	return &GetHomepageReq{}
+}
+
+func (p *GetHomepageReq) InitDefault() {
+}
+
+func (p *GetHomepageReq) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *GetHomepageReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *GetHomepageReq) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *GetHomepageReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *GetHomepageReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetHomepageReq(%+v)", *p)
+}
+
+var fieldIDToName_GetHomepageReq = map[int16]string{
+	1: "encounter_no",
+	2: "doctor_id",
+}
+
+type GetHomepageResp struct {
+	Base     *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Homepage *HomepageDTO   `thrift:"homepage,2" frugal:"2,default,HomepageDTO" json:"homepage"`
+}
+
+func NewGetHomepageResp() *GetHomepageResp {
+	return &GetHomepageResp{}
+}
+
+func (p *GetHomepageResp) InitDefault() {
+}
+
+var GetHomepageResp_Base_DEFAULT *base.BaseResp
+
+func (p *GetHomepageResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return GetHomepageResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var GetHomepageResp_Homepage_DEFAULT *HomepageDTO
+
+func (p *GetHomepageResp) GetHomepage() (v *HomepageDTO) {
+	if !p.IsSetHomepage() {
+		return GetHomepageResp_Homepage_DEFAULT
+	}
+	return p.Homepage
+}
+func (p *GetHomepageResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *GetHomepageResp) SetHomepage(val *HomepageDTO) {
+	p.Homepage = val
+}
+
+func (p *GetHomepageResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *GetHomepageResp) IsSetHomepage() bool {
+	return p.Homepage != nil
+}
+
+func (p *GetHomepageResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetHomepageResp(%+v)", *p)
+}
+
+var fieldIDToName_GetHomepageResp = map[int16]string{
+	1: "base",
+	2: "homepage",
+}
+
+type RefreshHomepageReq struct {
+	EncounterNo string `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
+	Reason      string `thrift:"reason,2" frugal:"2,default,string" json:"reason"`
+	RequestId   string `thrift:"request_id,3" frugal:"3,default,string" json:"request_id"`
+	DoctorId    string `thrift:"doctor_id,4" frugal:"4,default,string" json:"doctor_id"`
+}
+
+func NewRefreshHomepageReq() *RefreshHomepageReq {
+	return &RefreshHomepageReq{}
+}
+
+func (p *RefreshHomepageReq) InitDefault() {
+}
+
+func (p *RefreshHomepageReq) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *RefreshHomepageReq) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *RefreshHomepageReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *RefreshHomepageReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *RefreshHomepageReq) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *RefreshHomepageReq) SetReason(val string) {
+	p.Reason = val
+}
+func (p *RefreshHomepageReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *RefreshHomepageReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *RefreshHomepageReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("RefreshHomepageReq(%+v)", *p)
+}
+
+var fieldIDToName_RefreshHomepageReq = map[int16]string{
+	1: "encounter_no",
+	2: "reason",
+	3: "request_id",
+	4: "doctor_id",
+}
+
+type RefreshHomepageResp struct {
+	Base     *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Homepage *HomepageDTO   `thrift:"homepage,2" frugal:"2,default,HomepageDTO" json:"homepage"`
+}
+
+func NewRefreshHomepageResp() *RefreshHomepageResp {
+	return &RefreshHomepageResp{}
+}
+
+func (p *RefreshHomepageResp) InitDefault() {
+}
+
+var RefreshHomepageResp_Base_DEFAULT *base.BaseResp
+
+func (p *RefreshHomepageResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return RefreshHomepageResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var RefreshHomepageResp_Homepage_DEFAULT *HomepageDTO
+
+func (p *RefreshHomepageResp) GetHomepage() (v *HomepageDTO) {
+	if !p.IsSetHomepage() {
+		return RefreshHomepageResp_Homepage_DEFAULT
+	}
+	return p.Homepage
+}
+func (p *RefreshHomepageResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *RefreshHomepageResp) SetHomepage(val *HomepageDTO) {
+	p.Homepage = val
+}
+
+func (p *RefreshHomepageResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *RefreshHomepageResp) IsSetHomepage() bool {
+	return p.Homepage != nil
+}
+
+func (p *RefreshHomepageResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("RefreshHomepageResp(%+v)", *p)
+}
+
+var fieldIDToName_RefreshHomepageResp = map[int16]string{
+	1: "base",
+	2: "homepage",
+}
+
+type UpdateHomepageReq struct {
+	EncounterNo     string            `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
+	ExpectedVersion int32             `thrift:"expected_version,2" frugal:"2,default,i32" json:"expected_version"`
+	Fields          map[string]string `thrift:"fields,3" frugal:"3,default,map<string:string>" json:"fields"`
+	FieldStates     map[string]string `thrift:"field_states,4" frugal:"4,default,map<string:string>" json:"field_states"`
+	ChangedFields   []string          `thrift:"changed_fields,5" frugal:"5,default,list<string>" json:"changed_fields"`
+	Reason          string            `thrift:"reason,6" frugal:"6,default,string" json:"reason"`
+	RequestId       string            `thrift:"request_id,7" frugal:"7,default,string" json:"request_id"`
+	DoctorId        string            `thrift:"doctor_id,8" frugal:"8,default,string" json:"doctor_id"`
+}
+
+func NewUpdateHomepageReq() *UpdateHomepageReq {
+	return &UpdateHomepageReq{}
+}
+
+func (p *UpdateHomepageReq) InitDefault() {
+}
+
+func (p *UpdateHomepageReq) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *UpdateHomepageReq) GetExpectedVersion() (v int32) {
+	return p.ExpectedVersion
+}
+
+func (p *UpdateHomepageReq) GetFields() (v map[string]string) {
+	return p.Fields
+}
+
+func (p *UpdateHomepageReq) GetFieldStates() (v map[string]string) {
+	return p.FieldStates
+}
+
+func (p *UpdateHomepageReq) GetChangedFields() (v []string) {
+	return p.ChangedFields
+}
+
+func (p *UpdateHomepageReq) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *UpdateHomepageReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *UpdateHomepageReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *UpdateHomepageReq) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *UpdateHomepageReq) SetExpectedVersion(val int32) {
+	p.ExpectedVersion = val
+}
+func (p *UpdateHomepageReq) SetFields(val map[string]string) {
+	p.Fields = val
+}
+func (p *UpdateHomepageReq) SetFieldStates(val map[string]string) {
+	p.FieldStates = val
+}
+func (p *UpdateHomepageReq) SetChangedFields(val []string) {
+	p.ChangedFields = val
+}
+func (p *UpdateHomepageReq) SetReason(val string) {
+	p.Reason = val
+}
+func (p *UpdateHomepageReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *UpdateHomepageReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *UpdateHomepageReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("UpdateHomepageReq(%+v)", *p)
+}
+
+var fieldIDToName_UpdateHomepageReq = map[int16]string{
+	1: "encounter_no",
+	2: "expected_version",
+	3: "fields",
+	4: "field_states",
+	5: "changed_fields",
+	6: "reason",
+	7: "request_id",
+	8: "doctor_id",
+}
+
+type UpdateHomepageResp struct {
+	Base     *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Homepage *HomepageDTO   `thrift:"homepage,2" frugal:"2,default,HomepageDTO" json:"homepage"`
+}
+
+func NewUpdateHomepageResp() *UpdateHomepageResp {
+	return &UpdateHomepageResp{}
+}
+
+func (p *UpdateHomepageResp) InitDefault() {
+}
+
+var UpdateHomepageResp_Base_DEFAULT *base.BaseResp
+
+func (p *UpdateHomepageResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return UpdateHomepageResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var UpdateHomepageResp_Homepage_DEFAULT *HomepageDTO
+
+func (p *UpdateHomepageResp) GetHomepage() (v *HomepageDTO) {
+	if !p.IsSetHomepage() {
+		return UpdateHomepageResp_Homepage_DEFAULT
+	}
+	return p.Homepage
+}
+func (p *UpdateHomepageResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *UpdateHomepageResp) SetHomepage(val *HomepageDTO) {
+	p.Homepage = val
+}
+
+func (p *UpdateHomepageResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *UpdateHomepageResp) IsSetHomepage() bool {
+	return p.Homepage != nil
+}
+
+func (p *UpdateHomepageResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("UpdateHomepageResp(%+v)", *p)
+}
+
+var fieldIDToName_UpdateHomepageResp = map[int16]string{
+	1: "base",
+	2: "homepage",
+}
+
+type ConfirmHomepageReq struct {
+	EncounterNo      string   `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
+	ExpectedVersion  int32    `thrift:"expected_version,2" frugal:"2,default,i32" json:"expected_version"`
+	PrimaryDiagnosis string   `thrift:"primary_diagnosis,3" frugal:"3,default,string" json:"primary_diagnosis"`
+	Diagnoses        []string `thrift:"diagnoses,4" frugal:"4,default,list<string>" json:"diagnoses"`
+	Reason           string   `thrift:"reason,5" frugal:"5,default,string" json:"reason"`
+	RequestId        string   `thrift:"request_id,6" frugal:"6,default,string" json:"request_id"`
+	DoctorId         string   `thrift:"doctor_id,7" frugal:"7,default,string" json:"doctor_id"`
+}
+
+func NewConfirmHomepageReq() *ConfirmHomepageReq {
+	return &ConfirmHomepageReq{}
+}
+
+func (p *ConfirmHomepageReq) InitDefault() {
+}
+
+func (p *ConfirmHomepageReq) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *ConfirmHomepageReq) GetExpectedVersion() (v int32) {
+	return p.ExpectedVersion
+}
+
+func (p *ConfirmHomepageReq) GetPrimaryDiagnosis() (v string) {
+	return p.PrimaryDiagnosis
+}
+
+func (p *ConfirmHomepageReq) GetDiagnoses() (v []string) {
+	return p.Diagnoses
+}
+
+func (p *ConfirmHomepageReq) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *ConfirmHomepageReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *ConfirmHomepageReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *ConfirmHomepageReq) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *ConfirmHomepageReq) SetExpectedVersion(val int32) {
+	p.ExpectedVersion = val
+}
+func (p *ConfirmHomepageReq) SetPrimaryDiagnosis(val string) {
+	p.PrimaryDiagnosis = val
+}
+func (p *ConfirmHomepageReq) SetDiagnoses(val []string) {
+	p.Diagnoses = val
+}
+func (p *ConfirmHomepageReq) SetReason(val string) {
+	p.Reason = val
+}
+func (p *ConfirmHomepageReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *ConfirmHomepageReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *ConfirmHomepageReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ConfirmHomepageReq(%+v)", *p)
+}
+
+var fieldIDToName_ConfirmHomepageReq = map[int16]string{
+	1: "encounter_no",
+	2: "expected_version",
+	3: "primary_diagnosis",
+	4: "diagnoses",
+	5: "reason",
+	6: "request_id",
+	7: "doctor_id",
+}
+
+type ConfirmHomepageResp struct {
+	Base     *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Homepage *HomepageDTO   `thrift:"homepage,2" frugal:"2,default,HomepageDTO" json:"homepage"`
+}
+
+func NewConfirmHomepageResp() *ConfirmHomepageResp {
+	return &ConfirmHomepageResp{}
+}
+
+func (p *ConfirmHomepageResp) InitDefault() {
+}
+
+var ConfirmHomepageResp_Base_DEFAULT *base.BaseResp
+
+func (p *ConfirmHomepageResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return ConfirmHomepageResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var ConfirmHomepageResp_Homepage_DEFAULT *HomepageDTO
+
+func (p *ConfirmHomepageResp) GetHomepage() (v *HomepageDTO) {
+	if !p.IsSetHomepage() {
+		return ConfirmHomepageResp_Homepage_DEFAULT
+	}
+	return p.Homepage
+}
+func (p *ConfirmHomepageResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *ConfirmHomepageResp) SetHomepage(val *HomepageDTO) {
+	p.Homepage = val
+}
+
+func (p *ConfirmHomepageResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *ConfirmHomepageResp) IsSetHomepage() bool {
+	return p.Homepage != nil
+}
+
+func (p *ConfirmHomepageResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ConfirmHomepageResp(%+v)", *p)
+}
+
+var fieldIDToName_ConfirmHomepageResp = map[int16]string{
+	1: "base",
+	2: "homepage",
+}
+
+type IcdSuggestionDTO struct {
+	MappingId      string  `thrift:"mapping_id,1" frugal:"1,default,string" json:"mapping_id"`
+	EncounterNo    string  `thrift:"encounter_no,2" frugal:"2,default,string" json:"encounter_no"`
+	Diagnosis      string  `thrift:"diagnosis,3" frugal:"3,default,string" json:"diagnosis"`
+	DiagnosisRole  string  `thrift:"diagnosis_role,4" frugal:"4,default,string" json:"diagnosis_role"`
+	Code           string  `thrift:"code,5" frugal:"5,default,string" json:"code"`
+	CatalogVersion string  `thrift:"catalog_version,6" frugal:"6,default,string" json:"catalog_version"`
+	Confidence     float64 `thrift:"confidence,7" frugal:"7,default,double" json:"confidence"`
+	Source         string  `thrift:"source,8" frugal:"8,default,string" json:"source"`
+	Status         string  `thrift:"status,9" frugal:"9,default,string" json:"status"`
+	Evidence       string  `thrift:"evidence,10" frugal:"10,default,string" json:"evidence"`
+	ConfirmedBy    string  `thrift:"confirmed_by,11" frugal:"11,default,string" json:"confirmed_by"`
+	ConfirmedAtMs  int64   `thrift:"confirmed_at_ms,12" frugal:"12,default,i64" json:"confirmed_at_ms"`
+	CreatedAtMs    int64   `thrift:"created_at_ms,13" frugal:"13,default,i64" json:"created_at_ms"`
+}
+
+func NewIcdSuggestionDTO() *IcdSuggestionDTO {
+	return &IcdSuggestionDTO{}
+}
+
+func (p *IcdSuggestionDTO) InitDefault() {
+}
+
+func (p *IcdSuggestionDTO) GetMappingId() (v string) {
+	return p.MappingId
+}
+
+func (p *IcdSuggestionDTO) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *IcdSuggestionDTO) GetDiagnosis() (v string) {
+	return p.Diagnosis
+}
+
+func (p *IcdSuggestionDTO) GetDiagnosisRole() (v string) {
+	return p.DiagnosisRole
+}
+
+func (p *IcdSuggestionDTO) GetCode() (v string) {
+	return p.Code
+}
+
+func (p *IcdSuggestionDTO) GetCatalogVersion() (v string) {
+	return p.CatalogVersion
+}
+
+func (p *IcdSuggestionDTO) GetConfidence() (v float64) {
+	return p.Confidence
+}
+
+func (p *IcdSuggestionDTO) GetSource() (v string) {
+	return p.Source
+}
+
+func (p *IcdSuggestionDTO) GetStatus() (v string) {
+	return p.Status
+}
+
+func (p *IcdSuggestionDTO) GetEvidence() (v string) {
+	return p.Evidence
+}
+
+func (p *IcdSuggestionDTO) GetConfirmedBy() (v string) {
+	return p.ConfirmedBy
+}
+
+func (p *IcdSuggestionDTO) GetConfirmedAtMs() (v int64) {
+	return p.ConfirmedAtMs
+}
+
+func (p *IcdSuggestionDTO) GetCreatedAtMs() (v int64) {
+	return p.CreatedAtMs
+}
+func (p *IcdSuggestionDTO) SetMappingId(val string) {
+	p.MappingId = val
+}
+func (p *IcdSuggestionDTO) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *IcdSuggestionDTO) SetDiagnosis(val string) {
+	p.Diagnosis = val
+}
+func (p *IcdSuggestionDTO) SetDiagnosisRole(val string) {
+	p.DiagnosisRole = val
+}
+func (p *IcdSuggestionDTO) SetCode(val string) {
+	p.Code = val
+}
+func (p *IcdSuggestionDTO) SetCatalogVersion(val string) {
+	p.CatalogVersion = val
+}
+func (p *IcdSuggestionDTO) SetConfidence(val float64) {
+	p.Confidence = val
+}
+func (p *IcdSuggestionDTO) SetSource(val string) {
+	p.Source = val
+}
+func (p *IcdSuggestionDTO) SetStatus(val string) {
+	p.Status = val
+}
+func (p *IcdSuggestionDTO) SetEvidence(val string) {
+	p.Evidence = val
+}
+func (p *IcdSuggestionDTO) SetConfirmedBy(val string) {
+	p.ConfirmedBy = val
+}
+func (p *IcdSuggestionDTO) SetConfirmedAtMs(val int64) {
+	p.ConfirmedAtMs = val
+}
+func (p *IcdSuggestionDTO) SetCreatedAtMs(val int64) {
+	p.CreatedAtMs = val
+}
+
+func (p *IcdSuggestionDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("IcdSuggestionDTO(%+v)", *p)
+}
+
+var fieldIDToName_IcdSuggestionDTO = map[int16]string{
+	1:  "mapping_id",
+	2:  "encounter_no",
+	3:  "diagnosis",
+	4:  "diagnosis_role",
+	5:  "code",
+	6:  "catalog_version",
+	7:  "confidence",
+	8:  "source",
+	9:  "status",
+	10: "evidence",
+	11: "confirmed_by",
+	12: "confirmed_at_ms",
+	13: "created_at_ms",
+}
+
+type SuggestIcdMappingsReq struct {
+	EncounterNo    string `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
+	Diagnosis      string `thrift:"diagnosis,2" frugal:"2,default,string" json:"diagnosis"`
+	DiagnosisRole  string `thrift:"diagnosis_role,3" frugal:"3,default,string" json:"diagnosis_role"`
+	CatalogVersion string `thrift:"catalog_version,4" frugal:"4,default,string" json:"catalog_version"`
+	RequestId      string `thrift:"request_id,5" frugal:"5,default,string" json:"request_id"`
+	DoctorId       string `thrift:"doctor_id,6" frugal:"6,default,string" json:"doctor_id"`
+}
+
+func NewSuggestIcdMappingsReq() *SuggestIcdMappingsReq {
+	return &SuggestIcdMappingsReq{}
+}
+
+func (p *SuggestIcdMappingsReq) InitDefault() {
+}
+
+func (p *SuggestIcdMappingsReq) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *SuggestIcdMappingsReq) GetDiagnosis() (v string) {
+	return p.Diagnosis
+}
+
+func (p *SuggestIcdMappingsReq) GetDiagnosisRole() (v string) {
+	return p.DiagnosisRole
+}
+
+func (p *SuggestIcdMappingsReq) GetCatalogVersion() (v string) {
+	return p.CatalogVersion
+}
+
+func (p *SuggestIcdMappingsReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *SuggestIcdMappingsReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *SuggestIcdMappingsReq) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *SuggestIcdMappingsReq) SetDiagnosis(val string) {
+	p.Diagnosis = val
+}
+func (p *SuggestIcdMappingsReq) SetDiagnosisRole(val string) {
+	p.DiagnosisRole = val
+}
+func (p *SuggestIcdMappingsReq) SetCatalogVersion(val string) {
+	p.CatalogVersion = val
+}
+func (p *SuggestIcdMappingsReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *SuggestIcdMappingsReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *SuggestIcdMappingsReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("SuggestIcdMappingsReq(%+v)", *p)
+}
+
+var fieldIDToName_SuggestIcdMappingsReq = map[int16]string{
+	1: "encounter_no",
+	2: "diagnosis",
+	3: "diagnosis_role",
+	4: "catalog_version",
+	5: "request_id",
+	6: "doctor_id",
+}
+
+type SuggestIcdMappingsResp struct {
+	Base        *base.BaseResp      `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Suggestions []*IcdSuggestionDTO `thrift:"suggestions,2" frugal:"2,default,list<IcdSuggestionDTO>" json:"suggestions"`
+}
+
+func NewSuggestIcdMappingsResp() *SuggestIcdMappingsResp {
+	return &SuggestIcdMappingsResp{}
+}
+
+func (p *SuggestIcdMappingsResp) InitDefault() {
+}
+
+var SuggestIcdMappingsResp_Base_DEFAULT *base.BaseResp
+
+func (p *SuggestIcdMappingsResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return SuggestIcdMappingsResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *SuggestIcdMappingsResp) GetSuggestions() (v []*IcdSuggestionDTO) {
+	return p.Suggestions
+}
+func (p *SuggestIcdMappingsResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *SuggestIcdMappingsResp) SetSuggestions(val []*IcdSuggestionDTO) {
+	p.Suggestions = val
+}
+
+func (p *SuggestIcdMappingsResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *SuggestIcdMappingsResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("SuggestIcdMappingsResp(%+v)", *p)
+}
+
+var fieldIDToName_SuggestIcdMappingsResp = map[int16]string{
+	1: "base",
+	2: "suggestions",
+}
+
+type ConfirmIcdMappingReq struct {
+	MappingId      string `thrift:"mapping_id,1" frugal:"1,default,string" json:"mapping_id"`
+	Code           string `thrift:"code,2" frugal:"2,default,string" json:"code"`
+	CatalogVersion string `thrift:"catalog_version,3" frugal:"3,default,string" json:"catalog_version"`
+	Reason         string `thrift:"reason,4" frugal:"4,default,string" json:"reason"`
+	RequestId      string `thrift:"request_id,5" frugal:"5,default,string" json:"request_id"`
+	DoctorId       string `thrift:"doctor_id,6" frugal:"6,default,string" json:"doctor_id"`
+}
+
+func NewConfirmIcdMappingReq() *ConfirmIcdMappingReq {
+	return &ConfirmIcdMappingReq{}
+}
+
+func (p *ConfirmIcdMappingReq) InitDefault() {
+}
+
+func (p *ConfirmIcdMappingReq) GetMappingId() (v string) {
+	return p.MappingId
+}
+
+func (p *ConfirmIcdMappingReq) GetCode() (v string) {
+	return p.Code
+}
+
+func (p *ConfirmIcdMappingReq) GetCatalogVersion() (v string) {
+	return p.CatalogVersion
+}
+
+func (p *ConfirmIcdMappingReq) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *ConfirmIcdMappingReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *ConfirmIcdMappingReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *ConfirmIcdMappingReq) SetMappingId(val string) {
+	p.MappingId = val
+}
+func (p *ConfirmIcdMappingReq) SetCode(val string) {
+	p.Code = val
+}
+func (p *ConfirmIcdMappingReq) SetCatalogVersion(val string) {
+	p.CatalogVersion = val
+}
+func (p *ConfirmIcdMappingReq) SetReason(val string) {
+	p.Reason = val
+}
+func (p *ConfirmIcdMappingReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *ConfirmIcdMappingReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *ConfirmIcdMappingReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ConfirmIcdMappingReq(%+v)", *p)
+}
+
+var fieldIDToName_ConfirmIcdMappingReq = map[int16]string{
+	1: "mapping_id",
+	2: "code",
+	3: "catalog_version",
+	4: "reason",
+	5: "request_id",
+	6: "doctor_id",
+}
+
+type ConfirmIcdMappingResp struct {
+	Base    *base.BaseResp    `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Mapping *IcdSuggestionDTO `thrift:"mapping,2" frugal:"2,default,IcdSuggestionDTO" json:"mapping"`
+}
+
+func NewConfirmIcdMappingResp() *ConfirmIcdMappingResp {
+	return &ConfirmIcdMappingResp{}
+}
+
+func (p *ConfirmIcdMappingResp) InitDefault() {
+}
+
+var ConfirmIcdMappingResp_Base_DEFAULT *base.BaseResp
+
+func (p *ConfirmIcdMappingResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return ConfirmIcdMappingResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var ConfirmIcdMappingResp_Mapping_DEFAULT *IcdSuggestionDTO
+
+func (p *ConfirmIcdMappingResp) GetMapping() (v *IcdSuggestionDTO) {
+	if !p.IsSetMapping() {
+		return ConfirmIcdMappingResp_Mapping_DEFAULT
+	}
+	return p.Mapping
+}
+func (p *ConfirmIcdMappingResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *ConfirmIcdMappingResp) SetMapping(val *IcdSuggestionDTO) {
+	p.Mapping = val
+}
+
+func (p *ConfirmIcdMappingResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *ConfirmIcdMappingResp) IsSetMapping() bool {
+	return p.Mapping != nil
+}
+
+func (p *ConfirmIcdMappingResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ConfirmIcdMappingResp(%+v)", *p)
+}
+
+var fieldIDToName_ConfirmIcdMappingResp = map[int16]string{
+	1: "base",
+	2: "mapping",
+}
+
+type StandardPackageDTO struct {
+	PackageId       string `thrift:"package_id,1" frugal:"1,default,string" json:"package_id"`
+	PackageKind     string `thrift:"package_kind,2" frugal:"2,default,string" json:"package_kind"`
+	Name            string `thrift:"name,3" frugal:"3,default,string" json:"name"`
+	Version         string `thrift:"version,4" frugal:"4,default,string" json:"version"`
+	StandardProfile string `thrift:"standard_profile,5" frugal:"5,default,string" json:"standard_profile"`
+	Source          string `thrift:"source,6" frugal:"6,default,string" json:"source"`
+	Status          string `thrift:"status,7" frugal:"7,default,string" json:"status"`
+	Demo            bool   `thrift:"demo,8" frugal:"8,default,bool" json:"demo"`
+	CreatedAtMs     int64  `thrift:"created_at_ms,9" frugal:"9,default,i64" json:"created_at_ms"`
+}
+
+func NewStandardPackageDTO() *StandardPackageDTO {
+	return &StandardPackageDTO{}
+}
+
+func (p *StandardPackageDTO) InitDefault() {
+}
+
+func (p *StandardPackageDTO) GetPackageId() (v string) {
+	return p.PackageId
+}
+
+func (p *StandardPackageDTO) GetPackageKind() (v string) {
+	return p.PackageKind
+}
+
+func (p *StandardPackageDTO) GetName() (v string) {
+	return p.Name
+}
+
+func (p *StandardPackageDTO) GetVersion() (v string) {
+	return p.Version
+}
+
+func (p *StandardPackageDTO) GetStandardProfile() (v string) {
+	return p.StandardProfile
+}
+
+func (p *StandardPackageDTO) GetSource() (v string) {
+	return p.Source
+}
+
+func (p *StandardPackageDTO) GetStatus() (v string) {
+	return p.Status
+}
+
+func (p *StandardPackageDTO) GetDemo() (v bool) {
+	return p.Demo
+}
+
+func (p *StandardPackageDTO) GetCreatedAtMs() (v int64) {
+	return p.CreatedAtMs
+}
+func (p *StandardPackageDTO) SetPackageId(val string) {
+	p.PackageId = val
+}
+func (p *StandardPackageDTO) SetPackageKind(val string) {
+	p.PackageKind = val
+}
+func (p *StandardPackageDTO) SetName(val string) {
+	p.Name = val
+}
+func (p *StandardPackageDTO) SetVersion(val string) {
+	p.Version = val
+}
+func (p *StandardPackageDTO) SetStandardProfile(val string) {
+	p.StandardProfile = val
+}
+func (p *StandardPackageDTO) SetSource(val string) {
+	p.Source = val
+}
+func (p *StandardPackageDTO) SetStatus(val string) {
+	p.Status = val
+}
+func (p *StandardPackageDTO) SetDemo(val bool) {
+	p.Demo = val
+}
+func (p *StandardPackageDTO) SetCreatedAtMs(val int64) {
+	p.CreatedAtMs = val
+}
+
+func (p *StandardPackageDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("StandardPackageDTO(%+v)", *p)
+}
+
+var fieldIDToName_StandardPackageDTO = map[int16]string{
+	1: "package_id",
+	2: "package_kind",
+	3: "name",
+	4: "version",
+	5: "standard_profile",
+	6: "source",
+	7: "status",
+	8: "demo",
+	9: "created_at_ms",
+}
+
+type ImportStandardPackageReq struct {
+	PackageKind string `thrift:"package_kind,1" frugal:"1,default,string" json:"package_kind"`
+	Name        string `thrift:"name,2" frugal:"2,default,string" json:"name"`
+	Version     string `thrift:"version,3" frugal:"3,default,string" json:"version"`
+	Source      string `thrift:"source,4" frugal:"4,default,string" json:"source"`
+	ContentJson string `thrift:"content_json,5" frugal:"5,default,string" json:"content_json"`
+	Demo        bool   `thrift:"demo,6" frugal:"6,default,bool" json:"demo"`
+	RequestId   string `thrift:"request_id,7" frugal:"7,default,string" json:"request_id"`
+	DoctorId    string `thrift:"doctor_id,8" frugal:"8,default,string" json:"doctor_id"`
+}
+
+func NewImportStandardPackageReq() *ImportStandardPackageReq {
+	return &ImportStandardPackageReq{}
+}
+
+func (p *ImportStandardPackageReq) InitDefault() {
+}
+
+func (p *ImportStandardPackageReq) GetPackageKind() (v string) {
+	return p.PackageKind
+}
+
+func (p *ImportStandardPackageReq) GetName() (v string) {
+	return p.Name
+}
+
+func (p *ImportStandardPackageReq) GetVersion() (v string) {
+	return p.Version
+}
+
+func (p *ImportStandardPackageReq) GetSource() (v string) {
+	return p.Source
+}
+
+func (p *ImportStandardPackageReq) GetContentJson() (v string) {
+	return p.ContentJson
+}
+
+func (p *ImportStandardPackageReq) GetDemo() (v bool) {
+	return p.Demo
+}
+
+func (p *ImportStandardPackageReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *ImportStandardPackageReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *ImportStandardPackageReq) SetPackageKind(val string) {
+	p.PackageKind = val
+}
+func (p *ImportStandardPackageReq) SetName(val string) {
+	p.Name = val
+}
+func (p *ImportStandardPackageReq) SetVersion(val string) {
+	p.Version = val
+}
+func (p *ImportStandardPackageReq) SetSource(val string) {
+	p.Source = val
+}
+func (p *ImportStandardPackageReq) SetContentJson(val string) {
+	p.ContentJson = val
+}
+func (p *ImportStandardPackageReq) SetDemo(val bool) {
+	p.Demo = val
+}
+func (p *ImportStandardPackageReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *ImportStandardPackageReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *ImportStandardPackageReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ImportStandardPackageReq(%+v)", *p)
+}
+
+var fieldIDToName_ImportStandardPackageReq = map[int16]string{
+	1: "package_kind",
+	2: "name",
+	3: "version",
+	4: "source",
+	5: "content_json",
+	6: "demo",
+	7: "request_id",
+	8: "doctor_id",
+}
+
+type ImportStandardPackageResp struct {
+	Base    *base.BaseResp      `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Package *StandardPackageDTO `thrift:"package,2" frugal:"2,default,StandardPackageDTO" json:"package"`
+}
+
+func NewImportStandardPackageResp() *ImportStandardPackageResp {
+	return &ImportStandardPackageResp{}
+}
+
+func (p *ImportStandardPackageResp) InitDefault() {
+}
+
+var ImportStandardPackageResp_Base_DEFAULT *base.BaseResp
+
+func (p *ImportStandardPackageResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return ImportStandardPackageResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var ImportStandardPackageResp_Package_DEFAULT *StandardPackageDTO
+
+func (p *ImportStandardPackageResp) GetPackage() (v *StandardPackageDTO) {
+	if !p.IsSetPackage() {
+		return ImportStandardPackageResp_Package_DEFAULT
+	}
+	return p.Package
+}
+func (p *ImportStandardPackageResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *ImportStandardPackageResp) SetPackage(val *StandardPackageDTO) {
+	p.Package = val
+}
+
+func (p *ImportStandardPackageResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *ImportStandardPackageResp) IsSetPackage() bool {
+	return p.Package != nil
+}
+
+func (p *ImportStandardPackageResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ImportStandardPackageResp(%+v)", *p)
+}
+
+var fieldIDToName_ImportStandardPackageResp = map[int16]string{
+	1: "base",
+	2: "package",
+}
+
+type ListStandardPackagesReq struct {
+	PackageKind     string `thrift:"package_kind,1" frugal:"1,default,string" json:"package_kind"`
+	IncludeDisabled bool   `thrift:"include_disabled,2" frugal:"2,default,bool" json:"include_disabled"`
+	DoctorId        string `thrift:"doctor_id,3" frugal:"3,default,string" json:"doctor_id"`
+	Limit           int32  `thrift:"limit,4" frugal:"4,default,i32" json:"limit"`
+	Offset          int32  `thrift:"offset,5" frugal:"5,default,i32" json:"offset"`
+}
+
+func NewListStandardPackagesReq() *ListStandardPackagesReq {
+	return &ListStandardPackagesReq{}
+}
+
+func (p *ListStandardPackagesReq) InitDefault() {
+}
+
+func (p *ListStandardPackagesReq) GetPackageKind() (v string) {
+	return p.PackageKind
+}
+
+func (p *ListStandardPackagesReq) GetIncludeDisabled() (v bool) {
+	return p.IncludeDisabled
+}
+
+func (p *ListStandardPackagesReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+
+func (p *ListStandardPackagesReq) GetLimit() (v int32) {
+	return p.Limit
+}
+
+func (p *ListStandardPackagesReq) GetOffset() (v int32) {
+	return p.Offset
+}
+func (p *ListStandardPackagesReq) SetPackageKind(val string) {
+	p.PackageKind = val
+}
+func (p *ListStandardPackagesReq) SetIncludeDisabled(val bool) {
+	p.IncludeDisabled = val
+}
+func (p *ListStandardPackagesReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+func (p *ListStandardPackagesReq) SetLimit(val int32) {
+	p.Limit = val
+}
+func (p *ListStandardPackagesReq) SetOffset(val int32) {
+	p.Offset = val
+}
+
+func (p *ListStandardPackagesReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListStandardPackagesReq(%+v)", *p)
+}
+
+var fieldIDToName_ListStandardPackagesReq = map[int16]string{
+	1: "package_kind",
+	2: "include_disabled",
+	3: "doctor_id",
+	4: "limit",
+	5: "offset",
+}
+
+type ListStandardPackagesResp struct {
+	Base     *base.BaseResp        `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Packages []*StandardPackageDTO `thrift:"packages,2" frugal:"2,default,list<StandardPackageDTO>" json:"packages"`
+}
+
+func NewListStandardPackagesResp() *ListStandardPackagesResp {
+	return &ListStandardPackagesResp{}
+}
+
+func (p *ListStandardPackagesResp) InitDefault() {
+}
+
+var ListStandardPackagesResp_Base_DEFAULT *base.BaseResp
+
+func (p *ListStandardPackagesResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return ListStandardPackagesResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *ListStandardPackagesResp) GetPackages() (v []*StandardPackageDTO) {
+	return p.Packages
+}
+func (p *ListStandardPackagesResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *ListStandardPackagesResp) SetPackages(val []*StandardPackageDTO) {
+	p.Packages = val
+}
+
+func (p *ListStandardPackagesResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *ListStandardPackagesResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListStandardPackagesResp(%+v)", *p)
+}
+
+var fieldIDToName_ListStandardPackagesResp = map[int16]string{
+	1: "base",
+	2: "packages",
+}
+
+type CatalogTermDTO struct {
+	Code           string   `thrift:"code,1" frugal:"1,default,string" json:"code"`
+	Term           string   `thrift:"term,2" frugal:"2,default,string" json:"term"`
+	Synonyms       []string `thrift:"synonyms,3" frugal:"3,default,list<string>" json:"synonyms"`
+	CatalogVersion string   `thrift:"catalog_version,4" frugal:"4,default,string" json:"catalog_version"`
+}
+
+func NewCatalogTermDTO() *CatalogTermDTO {
+	return &CatalogTermDTO{}
+}
+
+func (p *CatalogTermDTO) InitDefault() {
+}
+
+func (p *CatalogTermDTO) GetCode() (v string) {
+	return p.Code
+}
+
+func (p *CatalogTermDTO) GetTerm() (v string) {
+	return p.Term
+}
+
+func (p *CatalogTermDTO) GetSynonyms() (v []string) {
+	return p.Synonyms
+}
+
+func (p *CatalogTermDTO) GetCatalogVersion() (v string) {
+	return p.CatalogVersion
+}
+func (p *CatalogTermDTO) SetCode(val string) {
+	p.Code = val
+}
+func (p *CatalogTermDTO) SetTerm(val string) {
+	p.Term = val
+}
+func (p *CatalogTermDTO) SetSynonyms(val []string) {
+	p.Synonyms = val
+}
+func (p *CatalogTermDTO) SetCatalogVersion(val string) {
+	p.CatalogVersion = val
+}
+
+func (p *CatalogTermDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CatalogTermDTO(%+v)", *p)
+}
+
+var fieldIDToName_CatalogTermDTO = map[int16]string{
+	1: "code",
+	2: "term",
+	3: "synonyms",
+	4: "catalog_version",
+}
+
+type SuggestTerminologyReq struct {
+	Term           string `thrift:"term,1" frugal:"1,default,string" json:"term"`
+	CatalogVersion string `thrift:"catalog_version,2" frugal:"2,default,string" json:"catalog_version"`
+	DoctorId       string `thrift:"doctor_id,3" frugal:"3,default,string" json:"doctor_id"`
+	Limit          int32  `thrift:"limit,4" frugal:"4,default,i32" json:"limit"`
+}
+
+func NewSuggestTerminologyReq() *SuggestTerminologyReq {
+	return &SuggestTerminologyReq{}
+}
+
+func (p *SuggestTerminologyReq) InitDefault() {
+}
+
+func (p *SuggestTerminologyReq) GetTerm() (v string) {
+	return p.Term
+}
+
+func (p *SuggestTerminologyReq) GetCatalogVersion() (v string) {
+	return p.CatalogVersion
+}
+
+func (p *SuggestTerminologyReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+
+func (p *SuggestTerminologyReq) GetLimit() (v int32) {
+	return p.Limit
+}
+func (p *SuggestTerminologyReq) SetTerm(val string) {
+	p.Term = val
+}
+func (p *SuggestTerminologyReq) SetCatalogVersion(val string) {
+	p.CatalogVersion = val
+}
+func (p *SuggestTerminologyReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+func (p *SuggestTerminologyReq) SetLimit(val int32) {
+	p.Limit = val
+}
+
+func (p *SuggestTerminologyReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("SuggestTerminologyReq(%+v)", *p)
+}
+
+var fieldIDToName_SuggestTerminologyReq = map[int16]string{
+	1: "term",
+	2: "catalog_version",
+	3: "doctor_id",
+	4: "limit",
+}
+
+type SuggestTerminologyResp struct {
+	Base    *base.BaseResp    `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Matches []*CatalogTermDTO `thrift:"matches,2" frugal:"2,default,list<CatalogTermDTO>" json:"matches"`
+}
+
+func NewSuggestTerminologyResp() *SuggestTerminologyResp {
+	return &SuggestTerminologyResp{}
+}
+
+func (p *SuggestTerminologyResp) InitDefault() {
+}
+
+var SuggestTerminologyResp_Base_DEFAULT *base.BaseResp
+
+func (p *SuggestTerminologyResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return SuggestTerminologyResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *SuggestTerminologyResp) GetMatches() (v []*CatalogTermDTO) {
+	return p.Matches
+}
+func (p *SuggestTerminologyResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *SuggestTerminologyResp) SetMatches(val []*CatalogTermDTO) {
+	p.Matches = val
+}
+
+func (p *SuggestTerminologyResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *SuggestTerminologyResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("SuggestTerminologyResp(%+v)", *p)
+}
+
+var fieldIDToName_SuggestTerminologyResp = map[int16]string{
+	1: "base",
+	2: "matches",
+}
+
+type ArchiveDTO struct {
+	ArchiveId       string `thrift:"archive_id,1" frugal:"1,default,string" json:"archive_id"`
+	EncounterNo     string `thrift:"encounter_no,2" frugal:"2,default,string" json:"encounter_no"`
+	CaseNo          string `thrift:"case_no,3" frugal:"3,default,string" json:"case_no"`
+	SnapshotHash    string `thrift:"snapshot_hash,4" frugal:"4,default,string" json:"snapshot_hash"`
+	SnapshotVersion int32  `thrift:"snapshot_version,5" frugal:"5,default,i32" json:"snapshot_version"`
+	Status          string `thrift:"status,6" frugal:"6,default,string" json:"status"`
+	ManifestJson    string `thrift:"manifest_json,7" frugal:"7,default,string" json:"manifest_json"`
+	CreatedBy       string `thrift:"created_by,8" frugal:"8,default,string" json:"created_by"`
+	CreatedAtMs     int64  `thrift:"created_at_ms,9" frugal:"9,default,i64" json:"created_at_ms"`
+}
+
+func NewArchiveDTO() *ArchiveDTO {
+	return &ArchiveDTO{}
+}
+
+func (p *ArchiveDTO) InitDefault() {
+}
+
+func (p *ArchiveDTO) GetArchiveId() (v string) {
+	return p.ArchiveId
+}
+
+func (p *ArchiveDTO) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *ArchiveDTO) GetCaseNo() (v string) {
+	return p.CaseNo
+}
+
+func (p *ArchiveDTO) GetSnapshotHash() (v string) {
+	return p.SnapshotHash
+}
+
+func (p *ArchiveDTO) GetSnapshotVersion() (v int32) {
+	return p.SnapshotVersion
+}
+
+func (p *ArchiveDTO) GetStatus() (v string) {
+	return p.Status
+}
+
+func (p *ArchiveDTO) GetManifestJson() (v string) {
+	return p.ManifestJson
+}
+
+func (p *ArchiveDTO) GetCreatedBy() (v string) {
+	return p.CreatedBy
+}
+
+func (p *ArchiveDTO) GetCreatedAtMs() (v int64) {
+	return p.CreatedAtMs
+}
+func (p *ArchiveDTO) SetArchiveId(val string) {
+	p.ArchiveId = val
+}
+func (p *ArchiveDTO) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *ArchiveDTO) SetCaseNo(val string) {
+	p.CaseNo = val
+}
+func (p *ArchiveDTO) SetSnapshotHash(val string) {
+	p.SnapshotHash = val
+}
+func (p *ArchiveDTO) SetSnapshotVersion(val int32) {
+	p.SnapshotVersion = val
+}
+func (p *ArchiveDTO) SetStatus(val string) {
+	p.Status = val
+}
+func (p *ArchiveDTO) SetManifestJson(val string) {
+	p.ManifestJson = val
+}
+func (p *ArchiveDTO) SetCreatedBy(val string) {
+	p.CreatedBy = val
+}
+func (p *ArchiveDTO) SetCreatedAtMs(val int64) {
+	p.CreatedAtMs = val
+}
+
+func (p *ArchiveDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ArchiveDTO(%+v)", *p)
+}
+
+var fieldIDToName_ArchiveDTO = map[int16]string{
+	1: "archive_id",
+	2: "encounter_no",
+	3: "case_no",
+	4: "snapshot_hash",
+	5: "snapshot_version",
+	6: "status",
+	7: "manifest_json",
+	8: "created_by",
+	9: "created_at_ms",
+}
+
+type CreateArchiveReq struct {
+	EncounterNo string `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
+	Reason      string `thrift:"reason,2" frugal:"2,default,string" json:"reason"`
+	RequestId   string `thrift:"request_id,3" frugal:"3,default,string" json:"request_id"`
+	DoctorId    string `thrift:"doctor_id,4" frugal:"4,default,string" json:"doctor_id"`
+}
+
+func NewCreateArchiveReq() *CreateArchiveReq {
+	return &CreateArchiveReq{}
+}
+
+func (p *CreateArchiveReq) InitDefault() {
+}
+
+func (p *CreateArchiveReq) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *CreateArchiveReq) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *CreateArchiveReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *CreateArchiveReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *CreateArchiveReq) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *CreateArchiveReq) SetReason(val string) {
+	p.Reason = val
+}
+func (p *CreateArchiveReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *CreateArchiveReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *CreateArchiveReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CreateArchiveReq(%+v)", *p)
+}
+
+var fieldIDToName_CreateArchiveReq = map[int16]string{
+	1: "encounter_no",
+	2: "reason",
+	3: "request_id",
+	4: "doctor_id",
+}
+
+type CreateArchiveResp struct {
+	Base    *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Archive *ArchiveDTO    `thrift:"archive,2" frugal:"2,default,ArchiveDTO" json:"archive"`
+}
+
+func NewCreateArchiveResp() *CreateArchiveResp {
+	return &CreateArchiveResp{}
+}
+
+func (p *CreateArchiveResp) InitDefault() {
+}
+
+var CreateArchiveResp_Base_DEFAULT *base.BaseResp
+
+func (p *CreateArchiveResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return CreateArchiveResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var CreateArchiveResp_Archive_DEFAULT *ArchiveDTO
+
+func (p *CreateArchiveResp) GetArchive() (v *ArchiveDTO) {
+	if !p.IsSetArchive() {
+		return CreateArchiveResp_Archive_DEFAULT
+	}
+	return p.Archive
+}
+func (p *CreateArchiveResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *CreateArchiveResp) SetArchive(val *ArchiveDTO) {
+	p.Archive = val
+}
+
+func (p *CreateArchiveResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *CreateArchiveResp) IsSetArchive() bool {
+	return p.Archive != nil
+}
+
+func (p *CreateArchiveResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CreateArchiveResp(%+v)", *p)
+}
+
+var fieldIDToName_CreateArchiveResp = map[int16]string{
+	1: "base",
+	2: "archive",
+}
+
+type GetArchiveReq struct {
+	EncounterNo string `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
+	DoctorId    string `thrift:"doctor_id,2" frugal:"2,default,string" json:"doctor_id"`
+}
+
+func NewGetArchiveReq() *GetArchiveReq {
+	return &GetArchiveReq{}
+}
+
+func (p *GetArchiveReq) InitDefault() {
+}
+
+func (p *GetArchiveReq) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *GetArchiveReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *GetArchiveReq) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *GetArchiveReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *GetArchiveReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetArchiveReq(%+v)", *p)
+}
+
+var fieldIDToName_GetArchiveReq = map[int16]string{
+	1: "encounter_no",
+	2: "doctor_id",
+}
+
+type GetArchiveResp struct {
+	Base    *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Archive *ArchiveDTO    `thrift:"archive,2" frugal:"2,default,ArchiveDTO" json:"archive"`
+}
+
+func NewGetArchiveResp() *GetArchiveResp {
+	return &GetArchiveResp{}
+}
+
+func (p *GetArchiveResp) InitDefault() {
+}
+
+var GetArchiveResp_Base_DEFAULT *base.BaseResp
+
+func (p *GetArchiveResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return GetArchiveResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var GetArchiveResp_Archive_DEFAULT *ArchiveDTO
+
+func (p *GetArchiveResp) GetArchive() (v *ArchiveDTO) {
+	if !p.IsSetArchive() {
+		return GetArchiveResp_Archive_DEFAULT
+	}
+	return p.Archive
+}
+func (p *GetArchiveResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *GetArchiveResp) SetArchive(val *ArchiveDTO) {
+	p.Archive = val
+}
+
+func (p *GetArchiveResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *GetArchiveResp) IsSetArchive() bool {
+	return p.Archive != nil
+}
+
+func (p *GetArchiveResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetArchiveResp(%+v)", *p)
+}
+
+var fieldIDToName_GetArchiveResp = map[int16]string{
+	1: "base",
+	2: "archive",
+}
+
+type ArchiveSearchResultDTO struct {
+	ArchiveId         string `thrift:"archive_id,1" frugal:"1,default,string" json:"archive_id"`
+	EncounterNo       string `thrift:"encounter_no,2" frugal:"2,default,string" json:"encounter_no"`
+	CaseNo            string `thrift:"case_no,3" frugal:"3,default,string" json:"case_no"`
+	PatientId         string `thrift:"patient_id,4" frugal:"4,default,string" json:"patient_id"`
+	Department        string `thrift:"department,5" frugal:"5,default,string" json:"department"`
+	AttendingDoctorId string `thrift:"attending_doctor_id,6" frugal:"6,default,string" json:"attending_doctor_id"`
+	MatchLocation     string `thrift:"match_location,7" frugal:"7,default,string" json:"match_location"`
+	Snippet           string `thrift:"snippet,8" frugal:"8,default,string" json:"snippet"`
+	SnapshotHash      string `thrift:"snapshot_hash,9" frugal:"9,default,string" json:"snapshot_hash"`
+	ArchivedAtMs      int64  `thrift:"archived_at_ms,10" frugal:"10,default,i64" json:"archived_at_ms"`
+}
+
+func NewArchiveSearchResultDTO() *ArchiveSearchResultDTO {
+	return &ArchiveSearchResultDTO{}
+}
+
+func (p *ArchiveSearchResultDTO) InitDefault() {
+}
+
+func (p *ArchiveSearchResultDTO) GetArchiveId() (v string) {
+	return p.ArchiveId
+}
+
+func (p *ArchiveSearchResultDTO) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+func (p *ArchiveSearchResultDTO) GetCaseNo() (v string) {
+	return p.CaseNo
+}
+
+func (p *ArchiveSearchResultDTO) GetPatientId() (v string) {
+	return p.PatientId
+}
+
+func (p *ArchiveSearchResultDTO) GetDepartment() (v string) {
+	return p.Department
+}
+
+func (p *ArchiveSearchResultDTO) GetAttendingDoctorId() (v string) {
+	return p.AttendingDoctorId
+}
+
+func (p *ArchiveSearchResultDTO) GetMatchLocation() (v string) {
+	return p.MatchLocation
+}
+
+func (p *ArchiveSearchResultDTO) GetSnippet() (v string) {
+	return p.Snippet
+}
+
+func (p *ArchiveSearchResultDTO) GetSnapshotHash() (v string) {
+	return p.SnapshotHash
+}
+
+func (p *ArchiveSearchResultDTO) GetArchivedAtMs() (v int64) {
+	return p.ArchivedAtMs
+}
+func (p *ArchiveSearchResultDTO) SetArchiveId(val string) {
+	p.ArchiveId = val
+}
+func (p *ArchiveSearchResultDTO) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *ArchiveSearchResultDTO) SetCaseNo(val string) {
+	p.CaseNo = val
+}
+func (p *ArchiveSearchResultDTO) SetPatientId(val string) {
+	p.PatientId = val
+}
+func (p *ArchiveSearchResultDTO) SetDepartment(val string) {
+	p.Department = val
+}
+func (p *ArchiveSearchResultDTO) SetAttendingDoctorId(val string) {
+	p.AttendingDoctorId = val
+}
+func (p *ArchiveSearchResultDTO) SetMatchLocation(val string) {
+	p.MatchLocation = val
+}
+func (p *ArchiveSearchResultDTO) SetSnippet(val string) {
+	p.Snippet = val
+}
+func (p *ArchiveSearchResultDTO) SetSnapshotHash(val string) {
+	p.SnapshotHash = val
+}
+func (p *ArchiveSearchResultDTO) SetArchivedAtMs(val int64) {
+	p.ArchivedAtMs = val
+}
+
+func (p *ArchiveSearchResultDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ArchiveSearchResultDTO(%+v)", *p)
+}
+
+var fieldIDToName_ArchiveSearchResultDTO = map[int16]string{
+	1:  "archive_id",
+	2:  "encounter_no",
+	3:  "case_no",
+	4:  "patient_id",
+	5:  "department",
+	6:  "attending_doctor_id",
+	7:  "match_location",
+	8:  "snippet",
+	9:  "snapshot_hash",
+	10: "archived_at_ms",
+}
+
+type SearchArchivesReq struct {
+	Query      string `thrift:"query,1" frugal:"1,default,string" json:"query"`
+	Department string `thrift:"department,2" frugal:"2,default,string" json:"department"`
+	DocType    string `thrift:"doc_type,3" frugal:"3,default,string" json:"doc_type"`
+	FromMs     int64  `thrift:"from_ms,4" frugal:"4,default,i64" json:"from_ms"`
+	ToMs       int64  `thrift:"to_ms,5" frugal:"5,default,i64" json:"to_ms"`
+	DoctorId   string `thrift:"doctor_id,6" frugal:"6,default,string" json:"doctor_id"`
+	Limit      int32  `thrift:"limit,7" frugal:"7,default,i32" json:"limit"`
+	Offset     int32  `thrift:"offset,8" frugal:"8,default,i32" json:"offset"`
+}
+
+func NewSearchArchivesReq() *SearchArchivesReq {
+	return &SearchArchivesReq{}
+}
+
+func (p *SearchArchivesReq) InitDefault() {
+}
+
+func (p *SearchArchivesReq) GetQuery() (v string) {
+	return p.Query
+}
+
+func (p *SearchArchivesReq) GetDepartment() (v string) {
+	return p.Department
+}
+
+func (p *SearchArchivesReq) GetDocType() (v string) {
+	return p.DocType
+}
+
+func (p *SearchArchivesReq) GetFromMs() (v int64) {
+	return p.FromMs
+}
+
+func (p *SearchArchivesReq) GetToMs() (v int64) {
+	return p.ToMs
+}
+
+func (p *SearchArchivesReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+
+func (p *SearchArchivesReq) GetLimit() (v int32) {
+	return p.Limit
+}
+
+func (p *SearchArchivesReq) GetOffset() (v int32) {
+	return p.Offset
+}
+func (p *SearchArchivesReq) SetQuery(val string) {
+	p.Query = val
+}
+func (p *SearchArchivesReq) SetDepartment(val string) {
+	p.Department = val
+}
+func (p *SearchArchivesReq) SetDocType(val string) {
+	p.DocType = val
+}
+func (p *SearchArchivesReq) SetFromMs(val int64) {
+	p.FromMs = val
+}
+func (p *SearchArchivesReq) SetToMs(val int64) {
+	p.ToMs = val
+}
+func (p *SearchArchivesReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+func (p *SearchArchivesReq) SetLimit(val int32) {
+	p.Limit = val
+}
+func (p *SearchArchivesReq) SetOffset(val int32) {
+	p.Offset = val
+}
+
+func (p *SearchArchivesReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("SearchArchivesReq(%+v)", *p)
+}
+
+var fieldIDToName_SearchArchivesReq = map[int16]string{
+	1: "query",
+	2: "department",
+	3: "doc_type",
+	4: "from_ms",
+	5: "to_ms",
+	6: "doctor_id",
+	7: "limit",
+	8: "offset",
+}
+
+type SearchArchivesResp struct {
+	Base    *base.BaseResp            `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Results []*ArchiveSearchResultDTO `thrift:"results,2" frugal:"2,default,list<ArchiveSearchResultDTO>" json:"results"`
+}
+
+func NewSearchArchivesResp() *SearchArchivesResp {
+	return &SearchArchivesResp{}
+}
+
+func (p *SearchArchivesResp) InitDefault() {
+}
+
+var SearchArchivesResp_Base_DEFAULT *base.BaseResp
+
+func (p *SearchArchivesResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return SearchArchivesResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *SearchArchivesResp) GetResults() (v []*ArchiveSearchResultDTO) {
+	return p.Results
+}
+func (p *SearchArchivesResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *SearchArchivesResp) SetResults(val []*ArchiveSearchResultDTO) {
+	p.Results = val
+}
+
+func (p *SearchArchivesResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *SearchArchivesResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("SearchArchivesResp(%+v)", *p)
+}
+
+var fieldIDToName_SearchArchivesResp = map[int16]string{
+	1: "base",
+	2: "results",
+}
+
+type CreateExportTaskReq struct {
+	ArchiveId  string `thrift:"archive_id,1" frugal:"1,default,string" json:"archive_id"`
+	ExportKind string `thrift:"export_kind,2" frugal:"2,default,string" json:"export_kind"`
+	RequestId  string `thrift:"request_id,3" frugal:"3,default,string" json:"request_id"`
+	DoctorId   string `thrift:"doctor_id,4" frugal:"4,default,string" json:"doctor_id"`
+}
+
+func NewCreateExportTaskReq() *CreateExportTaskReq {
+	return &CreateExportTaskReq{}
+}
+
+func (p *CreateExportTaskReq) InitDefault() {
+}
+
+func (p *CreateExportTaskReq) GetArchiveId() (v string) {
+	return p.ArchiveId
+}
+
+func (p *CreateExportTaskReq) GetExportKind() (v string) {
+	return p.ExportKind
+}
+
+func (p *CreateExportTaskReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *CreateExportTaskReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *CreateExportTaskReq) SetArchiveId(val string) {
+	p.ArchiveId = val
+}
+func (p *CreateExportTaskReq) SetExportKind(val string) {
+	p.ExportKind = val
+}
+func (p *CreateExportTaskReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *CreateExportTaskReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *CreateExportTaskReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CreateExportTaskReq(%+v)", *p)
+}
+
+var fieldIDToName_CreateExportTaskReq = map[int16]string{
+	1: "archive_id",
+	2: "export_kind",
+	3: "request_id",
+	4: "doctor_id",
+}
+
+type CreateExportTaskResp struct {
+	Base *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Task *ExportTaskDTO `thrift:"task,2" frugal:"2,default,ExportTaskDTO" json:"task"`
+}
+
+func NewCreateExportTaskResp() *CreateExportTaskResp {
+	return &CreateExportTaskResp{}
+}
+
+func (p *CreateExportTaskResp) InitDefault() {
+}
+
+var CreateExportTaskResp_Base_DEFAULT *base.BaseResp
+
+func (p *CreateExportTaskResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return CreateExportTaskResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var CreateExportTaskResp_Task_DEFAULT *ExportTaskDTO
+
+func (p *CreateExportTaskResp) GetTask() (v *ExportTaskDTO) {
+	if !p.IsSetTask() {
+		return CreateExportTaskResp_Task_DEFAULT
+	}
+	return p.Task
+}
+func (p *CreateExportTaskResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *CreateExportTaskResp) SetTask(val *ExportTaskDTO) {
+	p.Task = val
+}
+
+func (p *CreateExportTaskResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *CreateExportTaskResp) IsSetTask() bool {
+	return p.Task != nil
+}
+
+func (p *CreateExportTaskResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CreateExportTaskResp(%+v)", *p)
+}
+
+var fieldIDToName_CreateExportTaskResp = map[int16]string{
+	1: "base",
+	2: "task",
+}
+
+type ExportTaskDTO struct {
+	TaskId        string `thrift:"task_id,1" frugal:"1,default,string" json:"task_id"`
+	ArchiveId     string `thrift:"archive_id,2" frugal:"2,default,string" json:"archive_id"`
+	ExportKind    string `thrift:"export_kind,3" frugal:"3,default,string" json:"export_kind"`
+	Status        string `thrift:"status,4" frugal:"4,default,string" json:"status"`
+	FileName      string `thrift:"file_name,5" frugal:"5,default,string" json:"file_name"`
+	ContentType   string `thrift:"content_type,6" frugal:"6,default,string" json:"content_type"`
+	ContentHash   string `thrift:"content_hash,7" frugal:"7,default,string" json:"content_hash"`
+	ContentSize   int64  `thrift:"content_size,8" frugal:"8,default,i64" json:"content_size"`
+	ErrorCode     string `thrift:"error_code,9" frugal:"9,default,string" json:"error_code"`
+	RequestedBy   string `thrift:"requested_by,10" frugal:"10,default,string" json:"requested_by"`
+	CreatedAtMs   int64  `thrift:"created_at_ms,11" frugal:"11,default,i64" json:"created_at_ms"`
+	CompletedAtMs int64  `thrift:"completed_at_ms,12" frugal:"12,default,i64" json:"completed_at_ms"`
+}
+
+func NewExportTaskDTO() *ExportTaskDTO {
+	return &ExportTaskDTO{}
+}
+
+func (p *ExportTaskDTO) InitDefault() {
+}
+
+func (p *ExportTaskDTO) GetTaskId() (v string) {
+	return p.TaskId
+}
+
+func (p *ExportTaskDTO) GetArchiveId() (v string) {
+	return p.ArchiveId
+}
+
+func (p *ExportTaskDTO) GetExportKind() (v string) {
+	return p.ExportKind
+}
+
+func (p *ExportTaskDTO) GetStatus() (v string) {
+	return p.Status
+}
+
+func (p *ExportTaskDTO) GetFileName() (v string) {
+	return p.FileName
+}
+
+func (p *ExportTaskDTO) GetContentType() (v string) {
+	return p.ContentType
+}
+
+func (p *ExportTaskDTO) GetContentHash() (v string) {
+	return p.ContentHash
+}
+
+func (p *ExportTaskDTO) GetContentSize() (v int64) {
+	return p.ContentSize
+}
+
+func (p *ExportTaskDTO) GetErrorCode() (v string) {
+	return p.ErrorCode
+}
+
+func (p *ExportTaskDTO) GetRequestedBy() (v string) {
+	return p.RequestedBy
+}
+
+func (p *ExportTaskDTO) GetCreatedAtMs() (v int64) {
+	return p.CreatedAtMs
+}
+
+func (p *ExportTaskDTO) GetCompletedAtMs() (v int64) {
+	return p.CompletedAtMs
+}
+func (p *ExportTaskDTO) SetTaskId(val string) {
+	p.TaskId = val
+}
+func (p *ExportTaskDTO) SetArchiveId(val string) {
+	p.ArchiveId = val
+}
+func (p *ExportTaskDTO) SetExportKind(val string) {
+	p.ExportKind = val
+}
+func (p *ExportTaskDTO) SetStatus(val string) {
+	p.Status = val
+}
+func (p *ExportTaskDTO) SetFileName(val string) {
+	p.FileName = val
+}
+func (p *ExportTaskDTO) SetContentType(val string) {
+	p.ContentType = val
+}
+func (p *ExportTaskDTO) SetContentHash(val string) {
+	p.ContentHash = val
+}
+func (p *ExportTaskDTO) SetContentSize(val int64) {
+	p.ContentSize = val
+}
+func (p *ExportTaskDTO) SetErrorCode(val string) {
+	p.ErrorCode = val
+}
+func (p *ExportTaskDTO) SetRequestedBy(val string) {
+	p.RequestedBy = val
+}
+func (p *ExportTaskDTO) SetCreatedAtMs(val int64) {
+	p.CreatedAtMs = val
+}
+func (p *ExportTaskDTO) SetCompletedAtMs(val int64) {
+	p.CompletedAtMs = val
+}
+
+func (p *ExportTaskDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ExportTaskDTO(%+v)", *p)
+}
+
+var fieldIDToName_ExportTaskDTO = map[int16]string{
+	1:  "task_id",
+	2:  "archive_id",
+	3:  "export_kind",
+	4:  "status",
+	5:  "file_name",
+	6:  "content_type",
+	7:  "content_hash",
+	8:  "content_size",
+	9:  "error_code",
+	10: "requested_by",
+	11: "created_at_ms",
+	12: "completed_at_ms",
+}
+
+type GetExportTaskReq struct {
+	TaskId   string `thrift:"task_id,1" frugal:"1,default,string" json:"task_id"`
+	DoctorId string `thrift:"doctor_id,2" frugal:"2,default,string" json:"doctor_id"`
+}
+
+func NewGetExportTaskReq() *GetExportTaskReq {
+	return &GetExportTaskReq{}
+}
+
+func (p *GetExportTaskReq) InitDefault() {
+}
+
+func (p *GetExportTaskReq) GetTaskId() (v string) {
+	return p.TaskId
+}
+
+func (p *GetExportTaskReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *GetExportTaskReq) SetTaskId(val string) {
+	p.TaskId = val
+}
+func (p *GetExportTaskReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *GetExportTaskReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetExportTaskReq(%+v)", *p)
+}
+
+var fieldIDToName_GetExportTaskReq = map[int16]string{
+	1: "task_id",
+	2: "doctor_id",
+}
+
+type GetExportTaskResp struct {
+	Base *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Task *ExportTaskDTO `thrift:"task,2" frugal:"2,default,ExportTaskDTO" json:"task"`
+}
+
+func NewGetExportTaskResp() *GetExportTaskResp {
+	return &GetExportTaskResp{}
+}
+
+func (p *GetExportTaskResp) InitDefault() {
+}
+
+var GetExportTaskResp_Base_DEFAULT *base.BaseResp
+
+func (p *GetExportTaskResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return GetExportTaskResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var GetExportTaskResp_Task_DEFAULT *ExportTaskDTO
+
+func (p *GetExportTaskResp) GetTask() (v *ExportTaskDTO) {
+	if !p.IsSetTask() {
+		return GetExportTaskResp_Task_DEFAULT
+	}
+	return p.Task
+}
+func (p *GetExportTaskResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *GetExportTaskResp) SetTask(val *ExportTaskDTO) {
+	p.Task = val
+}
+
+func (p *GetExportTaskResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *GetExportTaskResp) IsSetTask() bool {
+	return p.Task != nil
+}
+
+func (p *GetExportTaskResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetExportTaskResp(%+v)", *p)
+}
+
+var fieldIDToName_GetExportTaskResp = map[int16]string{
+	1: "base",
+	2: "task",
+}
+
+type GetExportContentReq struct {
+	TaskId   string `thrift:"task_id,1" frugal:"1,default,string" json:"task_id"`
+	DoctorId string `thrift:"doctor_id,2" frugal:"2,default,string" json:"doctor_id"`
+}
+
+func NewGetExportContentReq() *GetExportContentReq {
+	return &GetExportContentReq{}
+}
+
+func (p *GetExportContentReq) InitDefault() {
+}
+
+func (p *GetExportContentReq) GetTaskId() (v string) {
+	return p.TaskId
+}
+
+func (p *GetExportContentReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *GetExportContentReq) SetTaskId(val string) {
+	p.TaskId = val
+}
+func (p *GetExportContentReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *GetExportContentReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetExportContentReq(%+v)", *p)
+}
+
+var fieldIDToName_GetExportContentReq = map[int16]string{
+	1: "task_id",
+	2: "doctor_id",
+}
+
+type GetExportContentResp struct {
+	Base        *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	FileName    string         `thrift:"file_name,2" frugal:"2,default,string" json:"file_name"`
+	ContentType string         `thrift:"content_type,3" frugal:"3,default,string" json:"content_type"`
+	ContentHash string         `thrift:"content_hash,4" frugal:"4,default,string" json:"content_hash"`
+	Content     []byte         `thrift:"content,5" frugal:"5,default,binary" json:"content"`
+}
+
+func NewGetExportContentResp() *GetExportContentResp {
+	return &GetExportContentResp{}
+}
+
+func (p *GetExportContentResp) InitDefault() {
+}
+
+var GetExportContentResp_Base_DEFAULT *base.BaseResp
+
+func (p *GetExportContentResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return GetExportContentResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *GetExportContentResp) GetFileName() (v string) {
+	return p.FileName
+}
+
+func (p *GetExportContentResp) GetContentType() (v string) {
+	return p.ContentType
+}
+
+func (p *GetExportContentResp) GetContentHash() (v string) {
+	return p.ContentHash
+}
+
+func (p *GetExportContentResp) GetContent() (v []byte) {
+	return p.Content
+}
+func (p *GetExportContentResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *GetExportContentResp) SetFileName(val string) {
+	p.FileName = val
+}
+func (p *GetExportContentResp) SetContentType(val string) {
+	p.ContentType = val
+}
+func (p *GetExportContentResp) SetContentHash(val string) {
+	p.ContentHash = val
+}
+func (p *GetExportContentResp) SetContent(val []byte) {
+	p.Content = val
+}
+
+func (p *GetExportContentResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *GetExportContentResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetExportContentResp(%+v)", *p)
+}
+
+var fieldIDToName_GetExportContentResp = map[int16]string{
+	1: "base",
+	2: "file_name",
+	3: "content_type",
+	4: "content_hash",
+	5: "content",
+}
+
+type StatisticRowDTO struct {
+	Dataset   string `thrift:"dataset,1" frugal:"1,default,string" json:"dataset"`
+	Grouping  string `thrift:"grouping,2" frugal:"2,default,string" json:"grouping"`
+	Dimension string `thrift:"dimension,3" frugal:"3,default,string" json:"dimension"`
+	Metric    string `thrift:"metric,4" frugal:"4,default,string" json:"metric"`
+	Value     int64  `thrift:"value,5" frugal:"5,default,i64" json:"value"`
+}
+
+func NewStatisticRowDTO() *StatisticRowDTO {
+	return &StatisticRowDTO{}
+}
+
+func (p *StatisticRowDTO) InitDefault() {
+}
+
+func (p *StatisticRowDTO) GetDataset() (v string) {
+	return p.Dataset
+}
+
+func (p *StatisticRowDTO) GetGrouping() (v string) {
+	return p.Grouping
+}
+
+func (p *StatisticRowDTO) GetDimension() (v string) {
+	return p.Dimension
+}
+
+func (p *StatisticRowDTO) GetMetric() (v string) {
+	return p.Metric
+}
+
+func (p *StatisticRowDTO) GetValue() (v int64) {
+	return p.Value
+}
+func (p *StatisticRowDTO) SetDataset(val string) {
+	p.Dataset = val
+}
+func (p *StatisticRowDTO) SetGrouping(val string) {
+	p.Grouping = val
+}
+func (p *StatisticRowDTO) SetDimension(val string) {
+	p.Dimension = val
+}
+func (p *StatisticRowDTO) SetMetric(val string) {
+	p.Metric = val
+}
+func (p *StatisticRowDTO) SetValue(val int64) {
+	p.Value = val
+}
+
+func (p *StatisticRowDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("StatisticRowDTO(%+v)", *p)
+}
+
+var fieldIDToName_StatisticRowDTO = map[int16]string{
+	1: "dataset",
+	2: "grouping",
+	3: "dimension",
+	4: "metric",
+	5: "value",
+}
+
+type GetStatisticsReq struct {
+	FromMs   int64  `thrift:"from_ms,1" frugal:"1,default,i64" json:"from_ms"`
+	ToMs     int64  `thrift:"to_ms,2" frugal:"2,default,i64" json:"to_ms"`
+	DoctorId string `thrift:"doctor_id,3" frugal:"3,default,string" json:"doctor_id"`
+}
+
+func NewGetStatisticsReq() *GetStatisticsReq {
+	return &GetStatisticsReq{}
+}
+
+func (p *GetStatisticsReq) InitDefault() {
+}
+
+func (p *GetStatisticsReq) GetFromMs() (v int64) {
+	return p.FromMs
+}
+
+func (p *GetStatisticsReq) GetToMs() (v int64) {
+	return p.ToMs
+}
+
+func (p *GetStatisticsReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *GetStatisticsReq) SetFromMs(val int64) {
+	p.FromMs = val
+}
+func (p *GetStatisticsReq) SetToMs(val int64) {
+	p.ToMs = val
+}
+func (p *GetStatisticsReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *GetStatisticsReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetStatisticsReq(%+v)", *p)
+}
+
+var fieldIDToName_GetStatisticsReq = map[int16]string{
+	1: "from_ms",
+	2: "to_ms",
+	3: "doctor_id",
+}
+
+type GetStatisticsResp struct {
+	Base          *base.BaseResp     `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Rows          []*StatisticRowDTO `thrift:"rows,2" frugal:"2,default,list<StatisticRowDTO>" json:"rows"`
+	GeneratedAtMs int64              `thrift:"generated_at_ms,3" frugal:"3,default,i64" json:"generated_at_ms"`
+}
+
+func NewGetStatisticsResp() *GetStatisticsResp {
+	return &GetStatisticsResp{}
+}
+
+func (p *GetStatisticsResp) InitDefault() {
+}
+
+var GetStatisticsResp_Base_DEFAULT *base.BaseResp
+
+func (p *GetStatisticsResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return GetStatisticsResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *GetStatisticsResp) GetRows() (v []*StatisticRowDTO) {
+	return p.Rows
+}
+
+func (p *GetStatisticsResp) GetGeneratedAtMs() (v int64) {
+	return p.GeneratedAtMs
+}
+func (p *GetStatisticsResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *GetStatisticsResp) SetRows(val []*StatisticRowDTO) {
+	p.Rows = val
+}
+func (p *GetStatisticsResp) SetGeneratedAtMs(val int64) {
+	p.GeneratedAtMs = val
+}
+
+func (p *GetStatisticsResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *GetStatisticsResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetStatisticsResp(%+v)", *p)
+}
+
+var fieldIDToName_GetStatisticsResp = map[int16]string{
+	1: "base",
+	2: "rows",
+	3: "generated_at_ms",
+}
+
+type GetStatisticsCsvResp struct {
+	Base        *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	FileName    string         `thrift:"file_name,2" frugal:"2,default,string" json:"file_name"`
+	ContentType string         `thrift:"content_type,3" frugal:"3,default,string" json:"content_type"`
+	Content     []byte         `thrift:"content,4" frugal:"4,default,binary" json:"content"`
+}
+
+func NewGetStatisticsCsvResp() *GetStatisticsCsvResp {
+	return &GetStatisticsCsvResp{}
+}
+
+func (p *GetStatisticsCsvResp) InitDefault() {
+}
+
+var GetStatisticsCsvResp_Base_DEFAULT *base.BaseResp
+
+func (p *GetStatisticsCsvResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return GetStatisticsCsvResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *GetStatisticsCsvResp) GetFileName() (v string) {
+	return p.FileName
+}
+
+func (p *GetStatisticsCsvResp) GetContentType() (v string) {
+	return p.ContentType
+}
+
+func (p *GetStatisticsCsvResp) GetContent() (v []byte) {
+	return p.Content
+}
+func (p *GetStatisticsCsvResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *GetStatisticsCsvResp) SetFileName(val string) {
+	p.FileName = val
+}
+func (p *GetStatisticsCsvResp) SetContentType(val string) {
+	p.ContentType = val
+}
+func (p *GetStatisticsCsvResp) SetContent(val []byte) {
+	p.Content = val
+}
+
+func (p *GetStatisticsCsvResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *GetStatisticsCsvResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetStatisticsCsvResp(%+v)", *p)
+}
+
+var fieldIDToName_GetStatisticsCsvResp = map[int16]string{
+	1: "base",
+	2: "file_name",
+	3: "content_type",
+	4: "content",
+}
+
+type DoctorWardAssignmentDTO struct {
+	AssignmentId   string `thrift:"assignment_id,1" frugal:"1,default,string" json:"assignment_id"`
+	DoctorId       string `thrift:"doctor_id,2" frugal:"2,default,string" json:"doctor_id"`
+	WardId         string `thrift:"ward_id,3" frugal:"3,default,string" json:"ward_id"`
+	AssignmentRole string `thrift:"assignment_role,4" frugal:"4,default,string" json:"assignment_role"`
+	Active         bool   `thrift:"active,5" frugal:"5,default,bool" json:"active"`
+	ValidFromMs    int64  `thrift:"valid_from_ms,6" frugal:"6,default,i64" json:"valid_from_ms"`
+	ValidUntilMs   int64  `thrift:"valid_until_ms,7" frugal:"7,default,i64" json:"valid_until_ms"`
+	Reason         string `thrift:"reason,8" frugal:"8,default,string" json:"reason"`
+	CreatedBy      string `thrift:"created_by,9" frugal:"9,default,string" json:"created_by"`
+	CreatedAtMs    int64  `thrift:"created_at_ms,10" frugal:"10,default,i64" json:"created_at_ms"`
+	UpdatedAtMs    int64  `thrift:"updated_at_ms,11" frugal:"11,default,i64" json:"updated_at_ms"`
+}
+
+func NewDoctorWardAssignmentDTO() *DoctorWardAssignmentDTO {
+	return &DoctorWardAssignmentDTO{}
+}
+
+func (p *DoctorWardAssignmentDTO) InitDefault() {
+}
+
+func (p *DoctorWardAssignmentDTO) GetAssignmentId() (v string) {
+	return p.AssignmentId
+}
+
+func (p *DoctorWardAssignmentDTO) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+
+func (p *DoctorWardAssignmentDTO) GetWardId() (v string) {
+	return p.WardId
+}
+
+func (p *DoctorWardAssignmentDTO) GetAssignmentRole() (v string) {
+	return p.AssignmentRole
+}
+
+func (p *DoctorWardAssignmentDTO) GetActive() (v bool) {
+	return p.Active
+}
+
+func (p *DoctorWardAssignmentDTO) GetValidFromMs() (v int64) {
+	return p.ValidFromMs
+}
+
+func (p *DoctorWardAssignmentDTO) GetValidUntilMs() (v int64) {
+	return p.ValidUntilMs
+}
+
+func (p *DoctorWardAssignmentDTO) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *DoctorWardAssignmentDTO) GetCreatedBy() (v string) {
+	return p.CreatedBy
+}
+
+func (p *DoctorWardAssignmentDTO) GetCreatedAtMs() (v int64) {
+	return p.CreatedAtMs
+}
+
+func (p *DoctorWardAssignmentDTO) GetUpdatedAtMs() (v int64) {
+	return p.UpdatedAtMs
+}
+func (p *DoctorWardAssignmentDTO) SetAssignmentId(val string) {
+	p.AssignmentId = val
+}
+func (p *DoctorWardAssignmentDTO) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+func (p *DoctorWardAssignmentDTO) SetWardId(val string) {
+	p.WardId = val
+}
+func (p *DoctorWardAssignmentDTO) SetAssignmentRole(val string) {
+	p.AssignmentRole = val
+}
+func (p *DoctorWardAssignmentDTO) SetActive(val bool) {
+	p.Active = val
+}
+func (p *DoctorWardAssignmentDTO) SetValidFromMs(val int64) {
+	p.ValidFromMs = val
+}
+func (p *DoctorWardAssignmentDTO) SetValidUntilMs(val int64) {
+	p.ValidUntilMs = val
+}
+func (p *DoctorWardAssignmentDTO) SetReason(val string) {
+	p.Reason = val
+}
+func (p *DoctorWardAssignmentDTO) SetCreatedBy(val string) {
+	p.CreatedBy = val
+}
+func (p *DoctorWardAssignmentDTO) SetCreatedAtMs(val int64) {
+	p.CreatedAtMs = val
+}
+func (p *DoctorWardAssignmentDTO) SetUpdatedAtMs(val int64) {
+	p.UpdatedAtMs = val
+}
+
+func (p *DoctorWardAssignmentDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("DoctorWardAssignmentDTO(%+v)", *p)
+}
+
+var fieldIDToName_DoctorWardAssignmentDTO = map[int16]string{
+	1:  "assignment_id",
+	2:  "doctor_id",
+	3:  "ward_id",
+	4:  "assignment_role",
+	5:  "active",
+	6:  "valid_from_ms",
+	7:  "valid_until_ms",
+	8:  "reason",
+	9:  "created_by",
+	10: "created_at_ms",
+	11: "updated_at_ms",
+}
+
+type UpsertDoctorWardAssignmentReq struct {
+	TargetDoctorId string `thrift:"target_doctor_id,1" frugal:"1,default,string" json:"target_doctor_id"`
+	WardId         string `thrift:"ward_id,2" frugal:"2,default,string" json:"ward_id"`
+	AssignmentRole string `thrift:"assignment_role,3" frugal:"3,default,string" json:"assignment_role"`
+	Active         bool   `thrift:"active,4" frugal:"4,default,bool" json:"active"`
+	ValidFromMs    int64  `thrift:"valid_from_ms,5" frugal:"5,default,i64" json:"valid_from_ms"`
+	ValidUntilMs   int64  `thrift:"valid_until_ms,6" frugal:"6,default,i64" json:"valid_until_ms"`
+	Reason         string `thrift:"reason,7" frugal:"7,default,string" json:"reason"`
+	RequestId      string `thrift:"request_id,8" frugal:"8,default,string" json:"request_id"`
+	DoctorId       string `thrift:"doctor_id,9" frugal:"9,default,string" json:"doctor_id"`
+}
+
+func NewUpsertDoctorWardAssignmentReq() *UpsertDoctorWardAssignmentReq {
+	return &UpsertDoctorWardAssignmentReq{}
+}
+
+func (p *UpsertDoctorWardAssignmentReq) InitDefault() {
+}
+
+func (p *UpsertDoctorWardAssignmentReq) GetTargetDoctorId() (v string) {
+	return p.TargetDoctorId
+}
+
+func (p *UpsertDoctorWardAssignmentReq) GetWardId() (v string) {
+	return p.WardId
+}
+
+func (p *UpsertDoctorWardAssignmentReq) GetAssignmentRole() (v string) {
+	return p.AssignmentRole
+}
+
+func (p *UpsertDoctorWardAssignmentReq) GetActive() (v bool) {
+	return p.Active
+}
+
+func (p *UpsertDoctorWardAssignmentReq) GetValidFromMs() (v int64) {
+	return p.ValidFromMs
+}
+
+func (p *UpsertDoctorWardAssignmentReq) GetValidUntilMs() (v int64) {
+	return p.ValidUntilMs
+}
+
+func (p *UpsertDoctorWardAssignmentReq) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *UpsertDoctorWardAssignmentReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *UpsertDoctorWardAssignmentReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *UpsertDoctorWardAssignmentReq) SetTargetDoctorId(val string) {
+	p.TargetDoctorId = val
+}
+func (p *UpsertDoctorWardAssignmentReq) SetWardId(val string) {
+	p.WardId = val
+}
+func (p *UpsertDoctorWardAssignmentReq) SetAssignmentRole(val string) {
+	p.AssignmentRole = val
+}
+func (p *UpsertDoctorWardAssignmentReq) SetActive(val bool) {
+	p.Active = val
+}
+func (p *UpsertDoctorWardAssignmentReq) SetValidFromMs(val int64) {
+	p.ValidFromMs = val
+}
+func (p *UpsertDoctorWardAssignmentReq) SetValidUntilMs(val int64) {
+	p.ValidUntilMs = val
+}
+func (p *UpsertDoctorWardAssignmentReq) SetReason(val string) {
+	p.Reason = val
+}
+func (p *UpsertDoctorWardAssignmentReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *UpsertDoctorWardAssignmentReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *UpsertDoctorWardAssignmentReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("UpsertDoctorWardAssignmentReq(%+v)", *p)
+}
+
+var fieldIDToName_UpsertDoctorWardAssignmentReq = map[int16]string{
+	1: "target_doctor_id",
+	2: "ward_id",
+	3: "assignment_role",
+	4: "active",
+	5: "valid_from_ms",
+	6: "valid_until_ms",
+	7: "reason",
+	8: "request_id",
+	9: "doctor_id",
+}
+
+type UpsertDoctorWardAssignmentResp struct {
+	Base       *base.BaseResp           `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Assignment *DoctorWardAssignmentDTO `thrift:"assignment,2" frugal:"2,default,DoctorWardAssignmentDTO" json:"assignment"`
+}
+
+func NewUpsertDoctorWardAssignmentResp() *UpsertDoctorWardAssignmentResp {
+	return &UpsertDoctorWardAssignmentResp{}
+}
+
+func (p *UpsertDoctorWardAssignmentResp) InitDefault() {
+}
+
+var UpsertDoctorWardAssignmentResp_Base_DEFAULT *base.BaseResp
+
+func (p *UpsertDoctorWardAssignmentResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return UpsertDoctorWardAssignmentResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var UpsertDoctorWardAssignmentResp_Assignment_DEFAULT *DoctorWardAssignmentDTO
+
+func (p *UpsertDoctorWardAssignmentResp) GetAssignment() (v *DoctorWardAssignmentDTO) {
+	if !p.IsSetAssignment() {
+		return UpsertDoctorWardAssignmentResp_Assignment_DEFAULT
+	}
+	return p.Assignment
+}
+func (p *UpsertDoctorWardAssignmentResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *UpsertDoctorWardAssignmentResp) SetAssignment(val *DoctorWardAssignmentDTO) {
+	p.Assignment = val
+}
+
+func (p *UpsertDoctorWardAssignmentResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *UpsertDoctorWardAssignmentResp) IsSetAssignment() bool {
+	return p.Assignment != nil
+}
+
+func (p *UpsertDoctorWardAssignmentResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("UpsertDoctorWardAssignmentResp(%+v)", *p)
+}
+
+var fieldIDToName_UpsertDoctorWardAssignmentResp = map[int16]string{
+	1: "base",
+	2: "assignment",
+}
+
+type UpsertDoctorPatientGrantReq struct {
+	TargetDoctorId string `thrift:"target_doctor_id,1" frugal:"1,default,string" json:"target_doctor_id"`
+	PatientId      string `thrift:"patient_id,2" frugal:"2,default,string" json:"patient_id"`
+	Active         bool   `thrift:"active,3" frugal:"3,default,bool" json:"active"`
+	ValidUntilMs   int64  `thrift:"valid_until_ms,4" frugal:"4,default,i64" json:"valid_until_ms"`
+	Reason         string `thrift:"reason,5" frugal:"5,default,string" json:"reason"`
+	RequestId      string `thrift:"request_id,6" frugal:"6,default,string" json:"request_id"`
+	DoctorId       string `thrift:"doctor_id,7" frugal:"7,default,string" json:"doctor_id"`
+}
+
+func NewUpsertDoctorPatientGrantReq() *UpsertDoctorPatientGrantReq {
+	return &UpsertDoctorPatientGrantReq{}
+}
+
+func (p *UpsertDoctorPatientGrantReq) InitDefault() {
+}
+
+func (p *UpsertDoctorPatientGrantReq) GetTargetDoctorId() (v string) {
+	return p.TargetDoctorId
+}
+
+func (p *UpsertDoctorPatientGrantReq) GetPatientId() (v string) {
+	return p.PatientId
+}
+
+func (p *UpsertDoctorPatientGrantReq) GetActive() (v bool) {
+	return p.Active
+}
+
+func (p *UpsertDoctorPatientGrantReq) GetValidUntilMs() (v int64) {
+	return p.ValidUntilMs
+}
+
+func (p *UpsertDoctorPatientGrantReq) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *UpsertDoctorPatientGrantReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *UpsertDoctorPatientGrantReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *UpsertDoctorPatientGrantReq) SetTargetDoctorId(val string) {
+	p.TargetDoctorId = val
+}
+func (p *UpsertDoctorPatientGrantReq) SetPatientId(val string) {
+	p.PatientId = val
+}
+func (p *UpsertDoctorPatientGrantReq) SetActive(val bool) {
+	p.Active = val
+}
+func (p *UpsertDoctorPatientGrantReq) SetValidUntilMs(val int64) {
+	p.ValidUntilMs = val
+}
+func (p *UpsertDoctorPatientGrantReq) SetReason(val string) {
+	p.Reason = val
+}
+func (p *UpsertDoctorPatientGrantReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *UpsertDoctorPatientGrantReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *UpsertDoctorPatientGrantReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("UpsertDoctorPatientGrantReq(%+v)", *p)
+}
+
+var fieldIDToName_UpsertDoctorPatientGrantReq = map[int16]string{
+	1: "target_doctor_id",
+	2: "patient_id",
+	3: "active",
+	4: "valid_until_ms",
+	5: "reason",
+	6: "request_id",
+	7: "doctor_id",
+}
+
+type UpsertDoctorPatientGrantResp struct {
+	Base           *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	TargetDoctorId string         `thrift:"target_doctor_id,2" frugal:"2,default,string" json:"target_doctor_id"`
+	PatientId      string         `thrift:"patient_id,3" frugal:"3,default,string" json:"patient_id"`
+	Active         bool           `thrift:"active,4" frugal:"4,default,bool" json:"active"`
+}
+
+func NewUpsertDoctorPatientGrantResp() *UpsertDoctorPatientGrantResp {
+	return &UpsertDoctorPatientGrantResp{}
+}
+
+func (p *UpsertDoctorPatientGrantResp) InitDefault() {
+}
+
+var UpsertDoctorPatientGrantResp_Base_DEFAULT *base.BaseResp
+
+func (p *UpsertDoctorPatientGrantResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return UpsertDoctorPatientGrantResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *UpsertDoctorPatientGrantResp) GetTargetDoctorId() (v string) {
+	return p.TargetDoctorId
+}
+
+func (p *UpsertDoctorPatientGrantResp) GetPatientId() (v string) {
+	return p.PatientId
+}
+
+func (p *UpsertDoctorPatientGrantResp) GetActive() (v bool) {
+	return p.Active
+}
+func (p *UpsertDoctorPatientGrantResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *UpsertDoctorPatientGrantResp) SetTargetDoctorId(val string) {
+	p.TargetDoctorId = val
+}
+func (p *UpsertDoctorPatientGrantResp) SetPatientId(val string) {
+	p.PatientId = val
+}
+func (p *UpsertDoctorPatientGrantResp) SetActive(val bool) {
+	p.Active = val
+}
+
+func (p *UpsertDoctorPatientGrantResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *UpsertDoctorPatientGrantResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("UpsertDoctorPatientGrantResp(%+v)", *p)
+}
+
+var fieldIDToName_UpsertDoctorPatientGrantResp = map[int16]string{
+	1: "base",
+	2: "target_doctor_id",
+	3: "patient_id",
+	4: "active",
+}
+
+type ListPatientArchivesReq struct {
+	PatientId string `thrift:"patient_id,1" frugal:"1,default,string" json:"patient_id"`
+	Limit     int32  `thrift:"limit,2" frugal:"2,default,i32" json:"limit"`
+	Offset    int32  `thrift:"offset,3" frugal:"3,default,i32" json:"offset"`
+}
+
+func NewListPatientArchivesReq() *ListPatientArchivesReq {
+	return &ListPatientArchivesReq{}
+}
+
+func (p *ListPatientArchivesReq) InitDefault() {
+}
+
+func (p *ListPatientArchivesReq) GetPatientId() (v string) {
+	return p.PatientId
+}
+
+func (p *ListPatientArchivesReq) GetLimit() (v int32) {
+	return p.Limit
+}
+
+func (p *ListPatientArchivesReq) GetOffset() (v int32) {
+	return p.Offset
+}
+func (p *ListPatientArchivesReq) SetPatientId(val string) {
+	p.PatientId = val
+}
+func (p *ListPatientArchivesReq) SetLimit(val int32) {
+	p.Limit = val
+}
+func (p *ListPatientArchivesReq) SetOffset(val int32) {
+	p.Offset = val
+}
+
+func (p *ListPatientArchivesReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListPatientArchivesReq(%+v)", *p)
+}
+
+var fieldIDToName_ListPatientArchivesReq = map[int16]string{
+	1: "patient_id",
+	2: "limit",
+	3: "offset",
+}
+
+type ListPatientArchivesResp struct {
+	Base     *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Archives []*ArchiveDTO  `thrift:"archives,2" frugal:"2,default,list<ArchiveDTO>" json:"archives"`
+}
+
+func NewListPatientArchivesResp() *ListPatientArchivesResp {
+	return &ListPatientArchivesResp{}
+}
+
+func (p *ListPatientArchivesResp) InitDefault() {
+}
+
+var ListPatientArchivesResp_Base_DEFAULT *base.BaseResp
+
+func (p *ListPatientArchivesResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return ListPatientArchivesResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *ListPatientArchivesResp) GetArchives() (v []*ArchiveDTO) {
+	return p.Archives
+}
+func (p *ListPatientArchivesResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *ListPatientArchivesResp) SetArchives(val []*ArchiveDTO) {
+	p.Archives = val
+}
+
+func (p *ListPatientArchivesResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *ListPatientArchivesResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListPatientArchivesResp(%+v)", *p)
+}
+
+var fieldIDToName_ListPatientArchivesResp = map[int16]string{
+	1: "base",
+	2: "archives",
+}
+
+type RebuildArchiveSearchIndexReq struct {
+	RequestId string `thrift:"request_id,1" frugal:"1,default,string" json:"request_id"`
+	DoctorId  string `thrift:"doctor_id,2" frugal:"2,default,string" json:"doctor_id"`
+}
+
+func NewRebuildArchiveSearchIndexReq() *RebuildArchiveSearchIndexReq {
+	return &RebuildArchiveSearchIndexReq{}
+}
+
+func (p *RebuildArchiveSearchIndexReq) InitDefault() {
+}
+
+func (p *RebuildArchiveSearchIndexReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *RebuildArchiveSearchIndexReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *RebuildArchiveSearchIndexReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *RebuildArchiveSearchIndexReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *RebuildArchiveSearchIndexReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("RebuildArchiveSearchIndexReq(%+v)", *p)
+}
+
+var fieldIDToName_RebuildArchiveSearchIndexReq = map[int16]string{
+	1: "request_id",
+	2: "doctor_id",
+}
+
+type RebuildArchiveSearchIndexResp struct {
+	Base         *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	RebuiltCount int32          `thrift:"rebuilt_count,2" frugal:"2,default,i32" json:"rebuilt_count"`
+}
+
+func NewRebuildArchiveSearchIndexResp() *RebuildArchiveSearchIndexResp {
+	return &RebuildArchiveSearchIndexResp{}
+}
+
+func (p *RebuildArchiveSearchIndexResp) InitDefault() {
+}
+
+var RebuildArchiveSearchIndexResp_Base_DEFAULT *base.BaseResp
+
+func (p *RebuildArchiveSearchIndexResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return RebuildArchiveSearchIndexResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *RebuildArchiveSearchIndexResp) GetRebuiltCount() (v int32) {
+	return p.RebuiltCount
+}
+func (p *RebuildArchiveSearchIndexResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *RebuildArchiveSearchIndexResp) SetRebuiltCount(val int32) {
+	p.RebuiltCount = val
+}
+
+func (p *RebuildArchiveSearchIndexResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *RebuildArchiveSearchIndexResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("RebuildArchiveSearchIndexResp(%+v)", *p)
+}
+
+var fieldIDToName_RebuildArchiveSearchIndexResp = map[int16]string{
+	1: "base",
+	2: "rebuilt_count",
+}
+
 type CaseAssistantService interface {
 	CreateCase(ctx context.Context, req *CreateCaseReq) (r *CreateCaseResp, err error)
 
@@ -6850,6 +11592,10 @@ type CaseAssistantService interface {
 
 	ListDocumentTemplates(ctx context.Context, req *ListDocumentTemplatesReq) (r *ListDocumentTemplatesResp, err error)
 
+	SetDocumentTemplatePublished(ctx context.Context, req *SetDocumentTemplatePublishedReq) (r *SetDocumentTemplatePublishedResp, err error)
+
+	RollbackDocumentTemplate(ctx context.Context, req *RollbackDocumentTemplateReq) (r *RollbackDocumentTemplateResp, err error)
+
 	CreateDocumentDraft(ctx context.Context, req *CreateDocumentDraftReq) (r *CreateDocumentDraftResp, err error)
 
 	GetDocument(ctx context.Context, req *GetDocumentReq) (r *GetDocumentResp, err error)
@@ -6871,6 +11617,58 @@ type CaseAssistantService interface {
 	CreateDocumentGenerationTask(ctx context.Context, req *CreateDocumentGenerationTaskReq) (r *CreateDocumentGenerationTaskResp, err error)
 
 	GetDocumentGenerationTask(ctx context.Context, req *GetDocumentGenerationTaskReq) (r *GetDocumentGenerationTaskResp, err error)
+
+	CreateQualityRun(ctx context.Context, req *CreateQualityRunReq) (r *CreateQualityRunResp, err error)
+
+	GetQualityRun(ctx context.Context, req *GetQualityRunReq) (r *GetQualityRunResp, err error)
+
+	ListQualityDefects(ctx context.Context, req *ListQualityDefectsReq) (r *ListQualityDefectsResp, err error)
+
+	SubmitDefectRemediation(ctx context.Context, req *SubmitDefectRemediationReq) (r *SubmitDefectRemediationResp, err error)
+
+	AdjudicateQualityDefect(ctx context.Context, req *AdjudicateQualityDefectReq) (r *AdjudicateQualityDefectResp, err error)
+
+	GetHomepage(ctx context.Context, req *GetHomepageReq) (r *GetHomepageResp, err error)
+
+	RefreshHomepage(ctx context.Context, req *RefreshHomepageReq) (r *RefreshHomepageResp, err error)
+
+	UpdateHomepage(ctx context.Context, req *UpdateHomepageReq) (r *UpdateHomepageResp, err error)
+
+	ConfirmHomepage(ctx context.Context, req *ConfirmHomepageReq) (r *ConfirmHomepageResp, err error)
+
+	SuggestIcdMappings(ctx context.Context, req *SuggestIcdMappingsReq) (r *SuggestIcdMappingsResp, err error)
+
+	ConfirmIcdMapping(ctx context.Context, req *ConfirmIcdMappingReq) (r *ConfirmIcdMappingResp, err error)
+
+	ImportStandardPackage(ctx context.Context, req *ImportStandardPackageReq) (r *ImportStandardPackageResp, err error)
+
+	ListStandardPackages(ctx context.Context, req *ListStandardPackagesReq) (r *ListStandardPackagesResp, err error)
+
+	SuggestTerminology(ctx context.Context, req *SuggestTerminologyReq) (r *SuggestTerminologyResp, err error)
+
+	CreateArchive(ctx context.Context, req *CreateArchiveReq) (r *CreateArchiveResp, err error)
+
+	GetArchive(ctx context.Context, req *GetArchiveReq) (r *GetArchiveResp, err error)
+
+	SearchArchives(ctx context.Context, req *SearchArchivesReq) (r *SearchArchivesResp, err error)
+
+	CreateExportTask(ctx context.Context, req *CreateExportTaskReq) (r *CreateExportTaskResp, err error)
+
+	GetExportTask(ctx context.Context, req *GetExportTaskReq) (r *GetExportTaskResp, err error)
+
+	GetExportContent(ctx context.Context, req *GetExportContentReq) (r *GetExportContentResp, err error)
+
+	GetStatistics(ctx context.Context, req *GetStatisticsReq) (r *GetStatisticsResp, err error)
+
+	GetStatisticsCsv(ctx context.Context, req *GetStatisticsReq) (r *GetStatisticsCsvResp, err error)
+
+	UpsertDoctorWardAssignment(ctx context.Context, req *UpsertDoctorWardAssignmentReq) (r *UpsertDoctorWardAssignmentResp, err error)
+
+	UpsertDoctorPatientGrant(ctx context.Context, req *UpsertDoctorPatientGrantReq) (r *UpsertDoctorPatientGrantResp, err error)
+
+	ListPatientArchives(ctx context.Context, req *ListPatientArchivesReq) (r *ListPatientArchivesResp, err error)
+
+	RebuildArchiveSearchIndex(ctx context.Context, req *RebuildArchiveSearchIndexReq) (r *RebuildArchiveSearchIndexResp, err error)
 }
 
 type CaseAssistantServiceCreateCaseArgs struct {
@@ -9001,6 +13799,158 @@ var fieldIDToName_CaseAssistantServiceListDocumentTemplatesResult = map[int16]st
 	0: "success",
 }
 
+type CaseAssistantServiceSetDocumentTemplatePublishedArgs struct {
+	Req *SetDocumentTemplatePublishedReq `thrift:"req,1" frugal:"1,default,SetDocumentTemplatePublishedReq" json:"req"`
+}
+
+func NewCaseAssistantServiceSetDocumentTemplatePublishedArgs() *CaseAssistantServiceSetDocumentTemplatePublishedArgs {
+	return &CaseAssistantServiceSetDocumentTemplatePublishedArgs{}
+}
+
+func (p *CaseAssistantServiceSetDocumentTemplatePublishedArgs) InitDefault() {
+}
+
+var CaseAssistantServiceSetDocumentTemplatePublishedArgs_Req_DEFAULT *SetDocumentTemplatePublishedReq
+
+func (p *CaseAssistantServiceSetDocumentTemplatePublishedArgs) GetReq() (v *SetDocumentTemplatePublishedReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceSetDocumentTemplatePublishedArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceSetDocumentTemplatePublishedArgs) SetReq(val *SetDocumentTemplatePublishedReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceSetDocumentTemplatePublishedArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceSetDocumentTemplatePublishedArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceSetDocumentTemplatePublishedArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceSetDocumentTemplatePublishedArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceSetDocumentTemplatePublishedResult struct {
+	Success *SetDocumentTemplatePublishedResp `thrift:"success,0,optional" frugal:"0,optional,SetDocumentTemplatePublishedResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceSetDocumentTemplatePublishedResult() *CaseAssistantServiceSetDocumentTemplatePublishedResult {
+	return &CaseAssistantServiceSetDocumentTemplatePublishedResult{}
+}
+
+func (p *CaseAssistantServiceSetDocumentTemplatePublishedResult) InitDefault() {
+}
+
+var CaseAssistantServiceSetDocumentTemplatePublishedResult_Success_DEFAULT *SetDocumentTemplatePublishedResp
+
+func (p *CaseAssistantServiceSetDocumentTemplatePublishedResult) GetSuccess() (v *SetDocumentTemplatePublishedResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceSetDocumentTemplatePublishedResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceSetDocumentTemplatePublishedResult) SetSuccess(x interface{}) {
+	p.Success = x.(*SetDocumentTemplatePublishedResp)
+}
+
+func (p *CaseAssistantServiceSetDocumentTemplatePublishedResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceSetDocumentTemplatePublishedResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceSetDocumentTemplatePublishedResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceSetDocumentTemplatePublishedResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceRollbackDocumentTemplateArgs struct {
+	Req *RollbackDocumentTemplateReq `thrift:"req,1" frugal:"1,default,RollbackDocumentTemplateReq" json:"req"`
+}
+
+func NewCaseAssistantServiceRollbackDocumentTemplateArgs() *CaseAssistantServiceRollbackDocumentTemplateArgs {
+	return &CaseAssistantServiceRollbackDocumentTemplateArgs{}
+}
+
+func (p *CaseAssistantServiceRollbackDocumentTemplateArgs) InitDefault() {
+}
+
+var CaseAssistantServiceRollbackDocumentTemplateArgs_Req_DEFAULT *RollbackDocumentTemplateReq
+
+func (p *CaseAssistantServiceRollbackDocumentTemplateArgs) GetReq() (v *RollbackDocumentTemplateReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceRollbackDocumentTemplateArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceRollbackDocumentTemplateArgs) SetReq(val *RollbackDocumentTemplateReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceRollbackDocumentTemplateArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceRollbackDocumentTemplateArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceRollbackDocumentTemplateArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceRollbackDocumentTemplateArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceRollbackDocumentTemplateResult struct {
+	Success *RollbackDocumentTemplateResp `thrift:"success,0,optional" frugal:"0,optional,RollbackDocumentTemplateResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceRollbackDocumentTemplateResult() *CaseAssistantServiceRollbackDocumentTemplateResult {
+	return &CaseAssistantServiceRollbackDocumentTemplateResult{}
+}
+
+func (p *CaseAssistantServiceRollbackDocumentTemplateResult) InitDefault() {
+}
+
+var CaseAssistantServiceRollbackDocumentTemplateResult_Success_DEFAULT *RollbackDocumentTemplateResp
+
+func (p *CaseAssistantServiceRollbackDocumentTemplateResult) GetSuccess() (v *RollbackDocumentTemplateResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceRollbackDocumentTemplateResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceRollbackDocumentTemplateResult) SetSuccess(x interface{}) {
+	p.Success = x.(*RollbackDocumentTemplateResp)
+}
+
+func (p *CaseAssistantServiceRollbackDocumentTemplateResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceRollbackDocumentTemplateResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceRollbackDocumentTemplateResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceRollbackDocumentTemplateResult = map[int16]string{
+	0: "success",
+}
+
 type CaseAssistantServiceCreateDocumentDraftArgs struct {
 	Req *CreateDocumentDraftReq `thrift:"req,1" frugal:"1,default,CreateDocumentDraftReq" json:"req"`
 }
@@ -9834,5 +14784,1981 @@ func (p *CaseAssistantServiceGetDocumentGenerationTaskResult) String() string {
 }
 
 var fieldIDToName_CaseAssistantServiceGetDocumentGenerationTaskResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceCreateQualityRunArgs struct {
+	Req *CreateQualityRunReq `thrift:"req,1" frugal:"1,default,CreateQualityRunReq" json:"req"`
+}
+
+func NewCaseAssistantServiceCreateQualityRunArgs() *CaseAssistantServiceCreateQualityRunArgs {
+	return &CaseAssistantServiceCreateQualityRunArgs{}
+}
+
+func (p *CaseAssistantServiceCreateQualityRunArgs) InitDefault() {
+}
+
+var CaseAssistantServiceCreateQualityRunArgs_Req_DEFAULT *CreateQualityRunReq
+
+func (p *CaseAssistantServiceCreateQualityRunArgs) GetReq() (v *CreateQualityRunReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceCreateQualityRunArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceCreateQualityRunArgs) SetReq(val *CreateQualityRunReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceCreateQualityRunArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceCreateQualityRunArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceCreateQualityRunArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceCreateQualityRunArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceCreateQualityRunResult struct {
+	Success *CreateQualityRunResp `thrift:"success,0,optional" frugal:"0,optional,CreateQualityRunResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceCreateQualityRunResult() *CaseAssistantServiceCreateQualityRunResult {
+	return &CaseAssistantServiceCreateQualityRunResult{}
+}
+
+func (p *CaseAssistantServiceCreateQualityRunResult) InitDefault() {
+}
+
+var CaseAssistantServiceCreateQualityRunResult_Success_DEFAULT *CreateQualityRunResp
+
+func (p *CaseAssistantServiceCreateQualityRunResult) GetSuccess() (v *CreateQualityRunResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceCreateQualityRunResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceCreateQualityRunResult) SetSuccess(x interface{}) {
+	p.Success = x.(*CreateQualityRunResp)
+}
+
+func (p *CaseAssistantServiceCreateQualityRunResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceCreateQualityRunResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceCreateQualityRunResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceCreateQualityRunResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceGetQualityRunArgs struct {
+	Req *GetQualityRunReq `thrift:"req,1" frugal:"1,default,GetQualityRunReq" json:"req"`
+}
+
+func NewCaseAssistantServiceGetQualityRunArgs() *CaseAssistantServiceGetQualityRunArgs {
+	return &CaseAssistantServiceGetQualityRunArgs{}
+}
+
+func (p *CaseAssistantServiceGetQualityRunArgs) InitDefault() {
+}
+
+var CaseAssistantServiceGetQualityRunArgs_Req_DEFAULT *GetQualityRunReq
+
+func (p *CaseAssistantServiceGetQualityRunArgs) GetReq() (v *GetQualityRunReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceGetQualityRunArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceGetQualityRunArgs) SetReq(val *GetQualityRunReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceGetQualityRunArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceGetQualityRunArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetQualityRunArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetQualityRunArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceGetQualityRunResult struct {
+	Success *GetQualityRunResp `thrift:"success,0,optional" frugal:"0,optional,GetQualityRunResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceGetQualityRunResult() *CaseAssistantServiceGetQualityRunResult {
+	return &CaseAssistantServiceGetQualityRunResult{}
+}
+
+func (p *CaseAssistantServiceGetQualityRunResult) InitDefault() {
+}
+
+var CaseAssistantServiceGetQualityRunResult_Success_DEFAULT *GetQualityRunResp
+
+func (p *CaseAssistantServiceGetQualityRunResult) GetSuccess() (v *GetQualityRunResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceGetQualityRunResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceGetQualityRunResult) SetSuccess(x interface{}) {
+	p.Success = x.(*GetQualityRunResp)
+}
+
+func (p *CaseAssistantServiceGetQualityRunResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceGetQualityRunResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetQualityRunResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetQualityRunResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceListQualityDefectsArgs struct {
+	Req *ListQualityDefectsReq `thrift:"req,1" frugal:"1,default,ListQualityDefectsReq" json:"req"`
+}
+
+func NewCaseAssistantServiceListQualityDefectsArgs() *CaseAssistantServiceListQualityDefectsArgs {
+	return &CaseAssistantServiceListQualityDefectsArgs{}
+}
+
+func (p *CaseAssistantServiceListQualityDefectsArgs) InitDefault() {
+}
+
+var CaseAssistantServiceListQualityDefectsArgs_Req_DEFAULT *ListQualityDefectsReq
+
+func (p *CaseAssistantServiceListQualityDefectsArgs) GetReq() (v *ListQualityDefectsReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceListQualityDefectsArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceListQualityDefectsArgs) SetReq(val *ListQualityDefectsReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceListQualityDefectsArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceListQualityDefectsArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceListQualityDefectsArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceListQualityDefectsArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceListQualityDefectsResult struct {
+	Success *ListQualityDefectsResp `thrift:"success,0,optional" frugal:"0,optional,ListQualityDefectsResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceListQualityDefectsResult() *CaseAssistantServiceListQualityDefectsResult {
+	return &CaseAssistantServiceListQualityDefectsResult{}
+}
+
+func (p *CaseAssistantServiceListQualityDefectsResult) InitDefault() {
+}
+
+var CaseAssistantServiceListQualityDefectsResult_Success_DEFAULT *ListQualityDefectsResp
+
+func (p *CaseAssistantServiceListQualityDefectsResult) GetSuccess() (v *ListQualityDefectsResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceListQualityDefectsResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceListQualityDefectsResult) SetSuccess(x interface{}) {
+	p.Success = x.(*ListQualityDefectsResp)
+}
+
+func (p *CaseAssistantServiceListQualityDefectsResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceListQualityDefectsResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceListQualityDefectsResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceListQualityDefectsResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceSubmitDefectRemediationArgs struct {
+	Req *SubmitDefectRemediationReq `thrift:"req,1" frugal:"1,default,SubmitDefectRemediationReq" json:"req"`
+}
+
+func NewCaseAssistantServiceSubmitDefectRemediationArgs() *CaseAssistantServiceSubmitDefectRemediationArgs {
+	return &CaseAssistantServiceSubmitDefectRemediationArgs{}
+}
+
+func (p *CaseAssistantServiceSubmitDefectRemediationArgs) InitDefault() {
+}
+
+var CaseAssistantServiceSubmitDefectRemediationArgs_Req_DEFAULT *SubmitDefectRemediationReq
+
+func (p *CaseAssistantServiceSubmitDefectRemediationArgs) GetReq() (v *SubmitDefectRemediationReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceSubmitDefectRemediationArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceSubmitDefectRemediationArgs) SetReq(val *SubmitDefectRemediationReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceSubmitDefectRemediationArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceSubmitDefectRemediationArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceSubmitDefectRemediationArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceSubmitDefectRemediationArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceSubmitDefectRemediationResult struct {
+	Success *SubmitDefectRemediationResp `thrift:"success,0,optional" frugal:"0,optional,SubmitDefectRemediationResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceSubmitDefectRemediationResult() *CaseAssistantServiceSubmitDefectRemediationResult {
+	return &CaseAssistantServiceSubmitDefectRemediationResult{}
+}
+
+func (p *CaseAssistantServiceSubmitDefectRemediationResult) InitDefault() {
+}
+
+var CaseAssistantServiceSubmitDefectRemediationResult_Success_DEFAULT *SubmitDefectRemediationResp
+
+func (p *CaseAssistantServiceSubmitDefectRemediationResult) GetSuccess() (v *SubmitDefectRemediationResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceSubmitDefectRemediationResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceSubmitDefectRemediationResult) SetSuccess(x interface{}) {
+	p.Success = x.(*SubmitDefectRemediationResp)
+}
+
+func (p *CaseAssistantServiceSubmitDefectRemediationResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceSubmitDefectRemediationResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceSubmitDefectRemediationResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceSubmitDefectRemediationResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceAdjudicateQualityDefectArgs struct {
+	Req *AdjudicateQualityDefectReq `thrift:"req,1" frugal:"1,default,AdjudicateQualityDefectReq" json:"req"`
+}
+
+func NewCaseAssistantServiceAdjudicateQualityDefectArgs() *CaseAssistantServiceAdjudicateQualityDefectArgs {
+	return &CaseAssistantServiceAdjudicateQualityDefectArgs{}
+}
+
+func (p *CaseAssistantServiceAdjudicateQualityDefectArgs) InitDefault() {
+}
+
+var CaseAssistantServiceAdjudicateQualityDefectArgs_Req_DEFAULT *AdjudicateQualityDefectReq
+
+func (p *CaseAssistantServiceAdjudicateQualityDefectArgs) GetReq() (v *AdjudicateQualityDefectReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceAdjudicateQualityDefectArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceAdjudicateQualityDefectArgs) SetReq(val *AdjudicateQualityDefectReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceAdjudicateQualityDefectArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceAdjudicateQualityDefectArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceAdjudicateQualityDefectArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceAdjudicateQualityDefectArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceAdjudicateQualityDefectResult struct {
+	Success *AdjudicateQualityDefectResp `thrift:"success,0,optional" frugal:"0,optional,AdjudicateQualityDefectResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceAdjudicateQualityDefectResult() *CaseAssistantServiceAdjudicateQualityDefectResult {
+	return &CaseAssistantServiceAdjudicateQualityDefectResult{}
+}
+
+func (p *CaseAssistantServiceAdjudicateQualityDefectResult) InitDefault() {
+}
+
+var CaseAssistantServiceAdjudicateQualityDefectResult_Success_DEFAULT *AdjudicateQualityDefectResp
+
+func (p *CaseAssistantServiceAdjudicateQualityDefectResult) GetSuccess() (v *AdjudicateQualityDefectResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceAdjudicateQualityDefectResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceAdjudicateQualityDefectResult) SetSuccess(x interface{}) {
+	p.Success = x.(*AdjudicateQualityDefectResp)
+}
+
+func (p *CaseAssistantServiceAdjudicateQualityDefectResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceAdjudicateQualityDefectResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceAdjudicateQualityDefectResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceAdjudicateQualityDefectResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceGetHomepageArgs struct {
+	Req *GetHomepageReq `thrift:"req,1" frugal:"1,default,GetHomepageReq" json:"req"`
+}
+
+func NewCaseAssistantServiceGetHomepageArgs() *CaseAssistantServiceGetHomepageArgs {
+	return &CaseAssistantServiceGetHomepageArgs{}
+}
+
+func (p *CaseAssistantServiceGetHomepageArgs) InitDefault() {
+}
+
+var CaseAssistantServiceGetHomepageArgs_Req_DEFAULT *GetHomepageReq
+
+func (p *CaseAssistantServiceGetHomepageArgs) GetReq() (v *GetHomepageReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceGetHomepageArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceGetHomepageArgs) SetReq(val *GetHomepageReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceGetHomepageArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceGetHomepageArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetHomepageArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetHomepageArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceGetHomepageResult struct {
+	Success *GetHomepageResp `thrift:"success,0,optional" frugal:"0,optional,GetHomepageResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceGetHomepageResult() *CaseAssistantServiceGetHomepageResult {
+	return &CaseAssistantServiceGetHomepageResult{}
+}
+
+func (p *CaseAssistantServiceGetHomepageResult) InitDefault() {
+}
+
+var CaseAssistantServiceGetHomepageResult_Success_DEFAULT *GetHomepageResp
+
+func (p *CaseAssistantServiceGetHomepageResult) GetSuccess() (v *GetHomepageResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceGetHomepageResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceGetHomepageResult) SetSuccess(x interface{}) {
+	p.Success = x.(*GetHomepageResp)
+}
+
+func (p *CaseAssistantServiceGetHomepageResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceGetHomepageResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetHomepageResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetHomepageResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceRefreshHomepageArgs struct {
+	Req *RefreshHomepageReq `thrift:"req,1" frugal:"1,default,RefreshHomepageReq" json:"req"`
+}
+
+func NewCaseAssistantServiceRefreshHomepageArgs() *CaseAssistantServiceRefreshHomepageArgs {
+	return &CaseAssistantServiceRefreshHomepageArgs{}
+}
+
+func (p *CaseAssistantServiceRefreshHomepageArgs) InitDefault() {
+}
+
+var CaseAssistantServiceRefreshHomepageArgs_Req_DEFAULT *RefreshHomepageReq
+
+func (p *CaseAssistantServiceRefreshHomepageArgs) GetReq() (v *RefreshHomepageReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceRefreshHomepageArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceRefreshHomepageArgs) SetReq(val *RefreshHomepageReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceRefreshHomepageArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceRefreshHomepageArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceRefreshHomepageArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceRefreshHomepageArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceRefreshHomepageResult struct {
+	Success *RefreshHomepageResp `thrift:"success,0,optional" frugal:"0,optional,RefreshHomepageResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceRefreshHomepageResult() *CaseAssistantServiceRefreshHomepageResult {
+	return &CaseAssistantServiceRefreshHomepageResult{}
+}
+
+func (p *CaseAssistantServiceRefreshHomepageResult) InitDefault() {
+}
+
+var CaseAssistantServiceRefreshHomepageResult_Success_DEFAULT *RefreshHomepageResp
+
+func (p *CaseAssistantServiceRefreshHomepageResult) GetSuccess() (v *RefreshHomepageResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceRefreshHomepageResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceRefreshHomepageResult) SetSuccess(x interface{}) {
+	p.Success = x.(*RefreshHomepageResp)
+}
+
+func (p *CaseAssistantServiceRefreshHomepageResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceRefreshHomepageResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceRefreshHomepageResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceRefreshHomepageResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceUpdateHomepageArgs struct {
+	Req *UpdateHomepageReq `thrift:"req,1" frugal:"1,default,UpdateHomepageReq" json:"req"`
+}
+
+func NewCaseAssistantServiceUpdateHomepageArgs() *CaseAssistantServiceUpdateHomepageArgs {
+	return &CaseAssistantServiceUpdateHomepageArgs{}
+}
+
+func (p *CaseAssistantServiceUpdateHomepageArgs) InitDefault() {
+}
+
+var CaseAssistantServiceUpdateHomepageArgs_Req_DEFAULT *UpdateHomepageReq
+
+func (p *CaseAssistantServiceUpdateHomepageArgs) GetReq() (v *UpdateHomepageReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceUpdateHomepageArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceUpdateHomepageArgs) SetReq(val *UpdateHomepageReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceUpdateHomepageArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceUpdateHomepageArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceUpdateHomepageArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceUpdateHomepageArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceUpdateHomepageResult struct {
+	Success *UpdateHomepageResp `thrift:"success,0,optional" frugal:"0,optional,UpdateHomepageResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceUpdateHomepageResult() *CaseAssistantServiceUpdateHomepageResult {
+	return &CaseAssistantServiceUpdateHomepageResult{}
+}
+
+func (p *CaseAssistantServiceUpdateHomepageResult) InitDefault() {
+}
+
+var CaseAssistantServiceUpdateHomepageResult_Success_DEFAULT *UpdateHomepageResp
+
+func (p *CaseAssistantServiceUpdateHomepageResult) GetSuccess() (v *UpdateHomepageResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceUpdateHomepageResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceUpdateHomepageResult) SetSuccess(x interface{}) {
+	p.Success = x.(*UpdateHomepageResp)
+}
+
+func (p *CaseAssistantServiceUpdateHomepageResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceUpdateHomepageResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceUpdateHomepageResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceUpdateHomepageResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceConfirmHomepageArgs struct {
+	Req *ConfirmHomepageReq `thrift:"req,1" frugal:"1,default,ConfirmHomepageReq" json:"req"`
+}
+
+func NewCaseAssistantServiceConfirmHomepageArgs() *CaseAssistantServiceConfirmHomepageArgs {
+	return &CaseAssistantServiceConfirmHomepageArgs{}
+}
+
+func (p *CaseAssistantServiceConfirmHomepageArgs) InitDefault() {
+}
+
+var CaseAssistantServiceConfirmHomepageArgs_Req_DEFAULT *ConfirmHomepageReq
+
+func (p *CaseAssistantServiceConfirmHomepageArgs) GetReq() (v *ConfirmHomepageReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceConfirmHomepageArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceConfirmHomepageArgs) SetReq(val *ConfirmHomepageReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceConfirmHomepageArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceConfirmHomepageArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceConfirmHomepageArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceConfirmHomepageArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceConfirmHomepageResult struct {
+	Success *ConfirmHomepageResp `thrift:"success,0,optional" frugal:"0,optional,ConfirmHomepageResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceConfirmHomepageResult() *CaseAssistantServiceConfirmHomepageResult {
+	return &CaseAssistantServiceConfirmHomepageResult{}
+}
+
+func (p *CaseAssistantServiceConfirmHomepageResult) InitDefault() {
+}
+
+var CaseAssistantServiceConfirmHomepageResult_Success_DEFAULT *ConfirmHomepageResp
+
+func (p *CaseAssistantServiceConfirmHomepageResult) GetSuccess() (v *ConfirmHomepageResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceConfirmHomepageResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceConfirmHomepageResult) SetSuccess(x interface{}) {
+	p.Success = x.(*ConfirmHomepageResp)
+}
+
+func (p *CaseAssistantServiceConfirmHomepageResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceConfirmHomepageResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceConfirmHomepageResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceConfirmHomepageResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceSuggestIcdMappingsArgs struct {
+	Req *SuggestIcdMappingsReq `thrift:"req,1" frugal:"1,default,SuggestIcdMappingsReq" json:"req"`
+}
+
+func NewCaseAssistantServiceSuggestIcdMappingsArgs() *CaseAssistantServiceSuggestIcdMappingsArgs {
+	return &CaseAssistantServiceSuggestIcdMappingsArgs{}
+}
+
+func (p *CaseAssistantServiceSuggestIcdMappingsArgs) InitDefault() {
+}
+
+var CaseAssistantServiceSuggestIcdMappingsArgs_Req_DEFAULT *SuggestIcdMappingsReq
+
+func (p *CaseAssistantServiceSuggestIcdMappingsArgs) GetReq() (v *SuggestIcdMappingsReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceSuggestIcdMappingsArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceSuggestIcdMappingsArgs) SetReq(val *SuggestIcdMappingsReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceSuggestIcdMappingsArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceSuggestIcdMappingsArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceSuggestIcdMappingsArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceSuggestIcdMappingsArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceSuggestIcdMappingsResult struct {
+	Success *SuggestIcdMappingsResp `thrift:"success,0,optional" frugal:"0,optional,SuggestIcdMappingsResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceSuggestIcdMappingsResult() *CaseAssistantServiceSuggestIcdMappingsResult {
+	return &CaseAssistantServiceSuggestIcdMappingsResult{}
+}
+
+func (p *CaseAssistantServiceSuggestIcdMappingsResult) InitDefault() {
+}
+
+var CaseAssistantServiceSuggestIcdMappingsResult_Success_DEFAULT *SuggestIcdMappingsResp
+
+func (p *CaseAssistantServiceSuggestIcdMappingsResult) GetSuccess() (v *SuggestIcdMappingsResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceSuggestIcdMappingsResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceSuggestIcdMappingsResult) SetSuccess(x interface{}) {
+	p.Success = x.(*SuggestIcdMappingsResp)
+}
+
+func (p *CaseAssistantServiceSuggestIcdMappingsResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceSuggestIcdMappingsResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceSuggestIcdMappingsResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceSuggestIcdMappingsResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceConfirmIcdMappingArgs struct {
+	Req *ConfirmIcdMappingReq `thrift:"req,1" frugal:"1,default,ConfirmIcdMappingReq" json:"req"`
+}
+
+func NewCaseAssistantServiceConfirmIcdMappingArgs() *CaseAssistantServiceConfirmIcdMappingArgs {
+	return &CaseAssistantServiceConfirmIcdMappingArgs{}
+}
+
+func (p *CaseAssistantServiceConfirmIcdMappingArgs) InitDefault() {
+}
+
+var CaseAssistantServiceConfirmIcdMappingArgs_Req_DEFAULT *ConfirmIcdMappingReq
+
+func (p *CaseAssistantServiceConfirmIcdMappingArgs) GetReq() (v *ConfirmIcdMappingReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceConfirmIcdMappingArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceConfirmIcdMappingArgs) SetReq(val *ConfirmIcdMappingReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceConfirmIcdMappingArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceConfirmIcdMappingArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceConfirmIcdMappingArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceConfirmIcdMappingArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceConfirmIcdMappingResult struct {
+	Success *ConfirmIcdMappingResp `thrift:"success,0,optional" frugal:"0,optional,ConfirmIcdMappingResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceConfirmIcdMappingResult() *CaseAssistantServiceConfirmIcdMappingResult {
+	return &CaseAssistantServiceConfirmIcdMappingResult{}
+}
+
+func (p *CaseAssistantServiceConfirmIcdMappingResult) InitDefault() {
+}
+
+var CaseAssistantServiceConfirmIcdMappingResult_Success_DEFAULT *ConfirmIcdMappingResp
+
+func (p *CaseAssistantServiceConfirmIcdMappingResult) GetSuccess() (v *ConfirmIcdMappingResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceConfirmIcdMappingResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceConfirmIcdMappingResult) SetSuccess(x interface{}) {
+	p.Success = x.(*ConfirmIcdMappingResp)
+}
+
+func (p *CaseAssistantServiceConfirmIcdMappingResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceConfirmIcdMappingResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceConfirmIcdMappingResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceConfirmIcdMappingResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceImportStandardPackageArgs struct {
+	Req *ImportStandardPackageReq `thrift:"req,1" frugal:"1,default,ImportStandardPackageReq" json:"req"`
+}
+
+func NewCaseAssistantServiceImportStandardPackageArgs() *CaseAssistantServiceImportStandardPackageArgs {
+	return &CaseAssistantServiceImportStandardPackageArgs{}
+}
+
+func (p *CaseAssistantServiceImportStandardPackageArgs) InitDefault() {
+}
+
+var CaseAssistantServiceImportStandardPackageArgs_Req_DEFAULT *ImportStandardPackageReq
+
+func (p *CaseAssistantServiceImportStandardPackageArgs) GetReq() (v *ImportStandardPackageReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceImportStandardPackageArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceImportStandardPackageArgs) SetReq(val *ImportStandardPackageReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceImportStandardPackageArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceImportStandardPackageArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceImportStandardPackageArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceImportStandardPackageArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceImportStandardPackageResult struct {
+	Success *ImportStandardPackageResp `thrift:"success,0,optional" frugal:"0,optional,ImportStandardPackageResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceImportStandardPackageResult() *CaseAssistantServiceImportStandardPackageResult {
+	return &CaseAssistantServiceImportStandardPackageResult{}
+}
+
+func (p *CaseAssistantServiceImportStandardPackageResult) InitDefault() {
+}
+
+var CaseAssistantServiceImportStandardPackageResult_Success_DEFAULT *ImportStandardPackageResp
+
+func (p *CaseAssistantServiceImportStandardPackageResult) GetSuccess() (v *ImportStandardPackageResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceImportStandardPackageResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceImportStandardPackageResult) SetSuccess(x interface{}) {
+	p.Success = x.(*ImportStandardPackageResp)
+}
+
+func (p *CaseAssistantServiceImportStandardPackageResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceImportStandardPackageResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceImportStandardPackageResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceImportStandardPackageResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceListStandardPackagesArgs struct {
+	Req *ListStandardPackagesReq `thrift:"req,1" frugal:"1,default,ListStandardPackagesReq" json:"req"`
+}
+
+func NewCaseAssistantServiceListStandardPackagesArgs() *CaseAssistantServiceListStandardPackagesArgs {
+	return &CaseAssistantServiceListStandardPackagesArgs{}
+}
+
+func (p *CaseAssistantServiceListStandardPackagesArgs) InitDefault() {
+}
+
+var CaseAssistantServiceListStandardPackagesArgs_Req_DEFAULT *ListStandardPackagesReq
+
+func (p *CaseAssistantServiceListStandardPackagesArgs) GetReq() (v *ListStandardPackagesReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceListStandardPackagesArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceListStandardPackagesArgs) SetReq(val *ListStandardPackagesReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceListStandardPackagesArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceListStandardPackagesArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceListStandardPackagesArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceListStandardPackagesArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceListStandardPackagesResult struct {
+	Success *ListStandardPackagesResp `thrift:"success,0,optional" frugal:"0,optional,ListStandardPackagesResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceListStandardPackagesResult() *CaseAssistantServiceListStandardPackagesResult {
+	return &CaseAssistantServiceListStandardPackagesResult{}
+}
+
+func (p *CaseAssistantServiceListStandardPackagesResult) InitDefault() {
+}
+
+var CaseAssistantServiceListStandardPackagesResult_Success_DEFAULT *ListStandardPackagesResp
+
+func (p *CaseAssistantServiceListStandardPackagesResult) GetSuccess() (v *ListStandardPackagesResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceListStandardPackagesResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceListStandardPackagesResult) SetSuccess(x interface{}) {
+	p.Success = x.(*ListStandardPackagesResp)
+}
+
+func (p *CaseAssistantServiceListStandardPackagesResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceListStandardPackagesResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceListStandardPackagesResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceListStandardPackagesResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceSuggestTerminologyArgs struct {
+	Req *SuggestTerminologyReq `thrift:"req,1" frugal:"1,default,SuggestTerminologyReq" json:"req"`
+}
+
+func NewCaseAssistantServiceSuggestTerminologyArgs() *CaseAssistantServiceSuggestTerminologyArgs {
+	return &CaseAssistantServiceSuggestTerminologyArgs{}
+}
+
+func (p *CaseAssistantServiceSuggestTerminologyArgs) InitDefault() {
+}
+
+var CaseAssistantServiceSuggestTerminologyArgs_Req_DEFAULT *SuggestTerminologyReq
+
+func (p *CaseAssistantServiceSuggestTerminologyArgs) GetReq() (v *SuggestTerminologyReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceSuggestTerminologyArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceSuggestTerminologyArgs) SetReq(val *SuggestTerminologyReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceSuggestTerminologyArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceSuggestTerminologyArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceSuggestTerminologyArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceSuggestTerminologyArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceSuggestTerminologyResult struct {
+	Success *SuggestTerminologyResp `thrift:"success,0,optional" frugal:"0,optional,SuggestTerminologyResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceSuggestTerminologyResult() *CaseAssistantServiceSuggestTerminologyResult {
+	return &CaseAssistantServiceSuggestTerminologyResult{}
+}
+
+func (p *CaseAssistantServiceSuggestTerminologyResult) InitDefault() {
+}
+
+var CaseAssistantServiceSuggestTerminologyResult_Success_DEFAULT *SuggestTerminologyResp
+
+func (p *CaseAssistantServiceSuggestTerminologyResult) GetSuccess() (v *SuggestTerminologyResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceSuggestTerminologyResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceSuggestTerminologyResult) SetSuccess(x interface{}) {
+	p.Success = x.(*SuggestTerminologyResp)
+}
+
+func (p *CaseAssistantServiceSuggestTerminologyResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceSuggestTerminologyResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceSuggestTerminologyResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceSuggestTerminologyResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceCreateArchiveArgs struct {
+	Req *CreateArchiveReq `thrift:"req,1" frugal:"1,default,CreateArchiveReq" json:"req"`
+}
+
+func NewCaseAssistantServiceCreateArchiveArgs() *CaseAssistantServiceCreateArchiveArgs {
+	return &CaseAssistantServiceCreateArchiveArgs{}
+}
+
+func (p *CaseAssistantServiceCreateArchiveArgs) InitDefault() {
+}
+
+var CaseAssistantServiceCreateArchiveArgs_Req_DEFAULT *CreateArchiveReq
+
+func (p *CaseAssistantServiceCreateArchiveArgs) GetReq() (v *CreateArchiveReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceCreateArchiveArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceCreateArchiveArgs) SetReq(val *CreateArchiveReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceCreateArchiveArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceCreateArchiveArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceCreateArchiveArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceCreateArchiveArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceCreateArchiveResult struct {
+	Success *CreateArchiveResp `thrift:"success,0,optional" frugal:"0,optional,CreateArchiveResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceCreateArchiveResult() *CaseAssistantServiceCreateArchiveResult {
+	return &CaseAssistantServiceCreateArchiveResult{}
+}
+
+func (p *CaseAssistantServiceCreateArchiveResult) InitDefault() {
+}
+
+var CaseAssistantServiceCreateArchiveResult_Success_DEFAULT *CreateArchiveResp
+
+func (p *CaseAssistantServiceCreateArchiveResult) GetSuccess() (v *CreateArchiveResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceCreateArchiveResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceCreateArchiveResult) SetSuccess(x interface{}) {
+	p.Success = x.(*CreateArchiveResp)
+}
+
+func (p *CaseAssistantServiceCreateArchiveResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceCreateArchiveResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceCreateArchiveResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceCreateArchiveResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceGetArchiveArgs struct {
+	Req *GetArchiveReq `thrift:"req,1" frugal:"1,default,GetArchiveReq" json:"req"`
+}
+
+func NewCaseAssistantServiceGetArchiveArgs() *CaseAssistantServiceGetArchiveArgs {
+	return &CaseAssistantServiceGetArchiveArgs{}
+}
+
+func (p *CaseAssistantServiceGetArchiveArgs) InitDefault() {
+}
+
+var CaseAssistantServiceGetArchiveArgs_Req_DEFAULT *GetArchiveReq
+
+func (p *CaseAssistantServiceGetArchiveArgs) GetReq() (v *GetArchiveReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceGetArchiveArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceGetArchiveArgs) SetReq(val *GetArchiveReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceGetArchiveArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceGetArchiveArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetArchiveArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetArchiveArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceGetArchiveResult struct {
+	Success *GetArchiveResp `thrift:"success,0,optional" frugal:"0,optional,GetArchiveResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceGetArchiveResult() *CaseAssistantServiceGetArchiveResult {
+	return &CaseAssistantServiceGetArchiveResult{}
+}
+
+func (p *CaseAssistantServiceGetArchiveResult) InitDefault() {
+}
+
+var CaseAssistantServiceGetArchiveResult_Success_DEFAULT *GetArchiveResp
+
+func (p *CaseAssistantServiceGetArchiveResult) GetSuccess() (v *GetArchiveResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceGetArchiveResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceGetArchiveResult) SetSuccess(x interface{}) {
+	p.Success = x.(*GetArchiveResp)
+}
+
+func (p *CaseAssistantServiceGetArchiveResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceGetArchiveResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetArchiveResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetArchiveResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceSearchArchivesArgs struct {
+	Req *SearchArchivesReq `thrift:"req,1" frugal:"1,default,SearchArchivesReq" json:"req"`
+}
+
+func NewCaseAssistantServiceSearchArchivesArgs() *CaseAssistantServiceSearchArchivesArgs {
+	return &CaseAssistantServiceSearchArchivesArgs{}
+}
+
+func (p *CaseAssistantServiceSearchArchivesArgs) InitDefault() {
+}
+
+var CaseAssistantServiceSearchArchivesArgs_Req_DEFAULT *SearchArchivesReq
+
+func (p *CaseAssistantServiceSearchArchivesArgs) GetReq() (v *SearchArchivesReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceSearchArchivesArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceSearchArchivesArgs) SetReq(val *SearchArchivesReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceSearchArchivesArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceSearchArchivesArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceSearchArchivesArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceSearchArchivesArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceSearchArchivesResult struct {
+	Success *SearchArchivesResp `thrift:"success,0,optional" frugal:"0,optional,SearchArchivesResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceSearchArchivesResult() *CaseAssistantServiceSearchArchivesResult {
+	return &CaseAssistantServiceSearchArchivesResult{}
+}
+
+func (p *CaseAssistantServiceSearchArchivesResult) InitDefault() {
+}
+
+var CaseAssistantServiceSearchArchivesResult_Success_DEFAULT *SearchArchivesResp
+
+func (p *CaseAssistantServiceSearchArchivesResult) GetSuccess() (v *SearchArchivesResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceSearchArchivesResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceSearchArchivesResult) SetSuccess(x interface{}) {
+	p.Success = x.(*SearchArchivesResp)
+}
+
+func (p *CaseAssistantServiceSearchArchivesResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceSearchArchivesResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceSearchArchivesResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceSearchArchivesResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceCreateExportTaskArgs struct {
+	Req *CreateExportTaskReq `thrift:"req,1" frugal:"1,default,CreateExportTaskReq" json:"req"`
+}
+
+func NewCaseAssistantServiceCreateExportTaskArgs() *CaseAssistantServiceCreateExportTaskArgs {
+	return &CaseAssistantServiceCreateExportTaskArgs{}
+}
+
+func (p *CaseAssistantServiceCreateExportTaskArgs) InitDefault() {
+}
+
+var CaseAssistantServiceCreateExportTaskArgs_Req_DEFAULT *CreateExportTaskReq
+
+func (p *CaseAssistantServiceCreateExportTaskArgs) GetReq() (v *CreateExportTaskReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceCreateExportTaskArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceCreateExportTaskArgs) SetReq(val *CreateExportTaskReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceCreateExportTaskArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceCreateExportTaskArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceCreateExportTaskArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceCreateExportTaskArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceCreateExportTaskResult struct {
+	Success *CreateExportTaskResp `thrift:"success,0,optional" frugal:"0,optional,CreateExportTaskResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceCreateExportTaskResult() *CaseAssistantServiceCreateExportTaskResult {
+	return &CaseAssistantServiceCreateExportTaskResult{}
+}
+
+func (p *CaseAssistantServiceCreateExportTaskResult) InitDefault() {
+}
+
+var CaseAssistantServiceCreateExportTaskResult_Success_DEFAULT *CreateExportTaskResp
+
+func (p *CaseAssistantServiceCreateExportTaskResult) GetSuccess() (v *CreateExportTaskResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceCreateExportTaskResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceCreateExportTaskResult) SetSuccess(x interface{}) {
+	p.Success = x.(*CreateExportTaskResp)
+}
+
+func (p *CaseAssistantServiceCreateExportTaskResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceCreateExportTaskResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceCreateExportTaskResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceCreateExportTaskResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceGetExportTaskArgs struct {
+	Req *GetExportTaskReq `thrift:"req,1" frugal:"1,default,GetExportTaskReq" json:"req"`
+}
+
+func NewCaseAssistantServiceGetExportTaskArgs() *CaseAssistantServiceGetExportTaskArgs {
+	return &CaseAssistantServiceGetExportTaskArgs{}
+}
+
+func (p *CaseAssistantServiceGetExportTaskArgs) InitDefault() {
+}
+
+var CaseAssistantServiceGetExportTaskArgs_Req_DEFAULT *GetExportTaskReq
+
+func (p *CaseAssistantServiceGetExportTaskArgs) GetReq() (v *GetExportTaskReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceGetExportTaskArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceGetExportTaskArgs) SetReq(val *GetExportTaskReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceGetExportTaskArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceGetExportTaskArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetExportTaskArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetExportTaskArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceGetExportTaskResult struct {
+	Success *GetExportTaskResp `thrift:"success,0,optional" frugal:"0,optional,GetExportTaskResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceGetExportTaskResult() *CaseAssistantServiceGetExportTaskResult {
+	return &CaseAssistantServiceGetExportTaskResult{}
+}
+
+func (p *CaseAssistantServiceGetExportTaskResult) InitDefault() {
+}
+
+var CaseAssistantServiceGetExportTaskResult_Success_DEFAULT *GetExportTaskResp
+
+func (p *CaseAssistantServiceGetExportTaskResult) GetSuccess() (v *GetExportTaskResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceGetExportTaskResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceGetExportTaskResult) SetSuccess(x interface{}) {
+	p.Success = x.(*GetExportTaskResp)
+}
+
+func (p *CaseAssistantServiceGetExportTaskResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceGetExportTaskResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetExportTaskResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetExportTaskResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceGetExportContentArgs struct {
+	Req *GetExportContentReq `thrift:"req,1" frugal:"1,default,GetExportContentReq" json:"req"`
+}
+
+func NewCaseAssistantServiceGetExportContentArgs() *CaseAssistantServiceGetExportContentArgs {
+	return &CaseAssistantServiceGetExportContentArgs{}
+}
+
+func (p *CaseAssistantServiceGetExportContentArgs) InitDefault() {
+}
+
+var CaseAssistantServiceGetExportContentArgs_Req_DEFAULT *GetExportContentReq
+
+func (p *CaseAssistantServiceGetExportContentArgs) GetReq() (v *GetExportContentReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceGetExportContentArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceGetExportContentArgs) SetReq(val *GetExportContentReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceGetExportContentArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceGetExportContentArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetExportContentArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetExportContentArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceGetExportContentResult struct {
+	Success *GetExportContentResp `thrift:"success,0,optional" frugal:"0,optional,GetExportContentResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceGetExportContentResult() *CaseAssistantServiceGetExportContentResult {
+	return &CaseAssistantServiceGetExportContentResult{}
+}
+
+func (p *CaseAssistantServiceGetExportContentResult) InitDefault() {
+}
+
+var CaseAssistantServiceGetExportContentResult_Success_DEFAULT *GetExportContentResp
+
+func (p *CaseAssistantServiceGetExportContentResult) GetSuccess() (v *GetExportContentResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceGetExportContentResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceGetExportContentResult) SetSuccess(x interface{}) {
+	p.Success = x.(*GetExportContentResp)
+}
+
+func (p *CaseAssistantServiceGetExportContentResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceGetExportContentResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetExportContentResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetExportContentResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceGetStatisticsArgs struct {
+	Req *GetStatisticsReq `thrift:"req,1" frugal:"1,default,GetStatisticsReq" json:"req"`
+}
+
+func NewCaseAssistantServiceGetStatisticsArgs() *CaseAssistantServiceGetStatisticsArgs {
+	return &CaseAssistantServiceGetStatisticsArgs{}
+}
+
+func (p *CaseAssistantServiceGetStatisticsArgs) InitDefault() {
+}
+
+var CaseAssistantServiceGetStatisticsArgs_Req_DEFAULT *GetStatisticsReq
+
+func (p *CaseAssistantServiceGetStatisticsArgs) GetReq() (v *GetStatisticsReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceGetStatisticsArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceGetStatisticsArgs) SetReq(val *GetStatisticsReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceGetStatisticsArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceGetStatisticsArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetStatisticsArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetStatisticsArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceGetStatisticsResult struct {
+	Success *GetStatisticsResp `thrift:"success,0,optional" frugal:"0,optional,GetStatisticsResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceGetStatisticsResult() *CaseAssistantServiceGetStatisticsResult {
+	return &CaseAssistantServiceGetStatisticsResult{}
+}
+
+func (p *CaseAssistantServiceGetStatisticsResult) InitDefault() {
+}
+
+var CaseAssistantServiceGetStatisticsResult_Success_DEFAULT *GetStatisticsResp
+
+func (p *CaseAssistantServiceGetStatisticsResult) GetSuccess() (v *GetStatisticsResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceGetStatisticsResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceGetStatisticsResult) SetSuccess(x interface{}) {
+	p.Success = x.(*GetStatisticsResp)
+}
+
+func (p *CaseAssistantServiceGetStatisticsResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceGetStatisticsResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetStatisticsResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetStatisticsResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceGetStatisticsCsvArgs struct {
+	Req *GetStatisticsReq `thrift:"req,1" frugal:"1,default,GetStatisticsReq" json:"req"`
+}
+
+func NewCaseAssistantServiceGetStatisticsCsvArgs() *CaseAssistantServiceGetStatisticsCsvArgs {
+	return &CaseAssistantServiceGetStatisticsCsvArgs{}
+}
+
+func (p *CaseAssistantServiceGetStatisticsCsvArgs) InitDefault() {
+}
+
+var CaseAssistantServiceGetStatisticsCsvArgs_Req_DEFAULT *GetStatisticsReq
+
+func (p *CaseAssistantServiceGetStatisticsCsvArgs) GetReq() (v *GetStatisticsReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceGetStatisticsCsvArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceGetStatisticsCsvArgs) SetReq(val *GetStatisticsReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceGetStatisticsCsvArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceGetStatisticsCsvArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetStatisticsCsvArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetStatisticsCsvArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceGetStatisticsCsvResult struct {
+	Success *GetStatisticsCsvResp `thrift:"success,0,optional" frugal:"0,optional,GetStatisticsCsvResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceGetStatisticsCsvResult() *CaseAssistantServiceGetStatisticsCsvResult {
+	return &CaseAssistantServiceGetStatisticsCsvResult{}
+}
+
+func (p *CaseAssistantServiceGetStatisticsCsvResult) InitDefault() {
+}
+
+var CaseAssistantServiceGetStatisticsCsvResult_Success_DEFAULT *GetStatisticsCsvResp
+
+func (p *CaseAssistantServiceGetStatisticsCsvResult) GetSuccess() (v *GetStatisticsCsvResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceGetStatisticsCsvResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceGetStatisticsCsvResult) SetSuccess(x interface{}) {
+	p.Success = x.(*GetStatisticsCsvResp)
+}
+
+func (p *CaseAssistantServiceGetStatisticsCsvResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceGetStatisticsCsvResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceGetStatisticsCsvResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceGetStatisticsCsvResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceUpsertDoctorWardAssignmentArgs struct {
+	Req *UpsertDoctorWardAssignmentReq `thrift:"req,1" frugal:"1,default,UpsertDoctorWardAssignmentReq" json:"req"`
+}
+
+func NewCaseAssistantServiceUpsertDoctorWardAssignmentArgs() *CaseAssistantServiceUpsertDoctorWardAssignmentArgs {
+	return &CaseAssistantServiceUpsertDoctorWardAssignmentArgs{}
+}
+
+func (p *CaseAssistantServiceUpsertDoctorWardAssignmentArgs) InitDefault() {
+}
+
+var CaseAssistantServiceUpsertDoctorWardAssignmentArgs_Req_DEFAULT *UpsertDoctorWardAssignmentReq
+
+func (p *CaseAssistantServiceUpsertDoctorWardAssignmentArgs) GetReq() (v *UpsertDoctorWardAssignmentReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceUpsertDoctorWardAssignmentArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceUpsertDoctorWardAssignmentArgs) SetReq(val *UpsertDoctorWardAssignmentReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceUpsertDoctorWardAssignmentArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceUpsertDoctorWardAssignmentArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceUpsertDoctorWardAssignmentArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceUpsertDoctorWardAssignmentArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceUpsertDoctorWardAssignmentResult struct {
+	Success *UpsertDoctorWardAssignmentResp `thrift:"success,0,optional" frugal:"0,optional,UpsertDoctorWardAssignmentResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceUpsertDoctorWardAssignmentResult() *CaseAssistantServiceUpsertDoctorWardAssignmentResult {
+	return &CaseAssistantServiceUpsertDoctorWardAssignmentResult{}
+}
+
+func (p *CaseAssistantServiceUpsertDoctorWardAssignmentResult) InitDefault() {
+}
+
+var CaseAssistantServiceUpsertDoctorWardAssignmentResult_Success_DEFAULT *UpsertDoctorWardAssignmentResp
+
+func (p *CaseAssistantServiceUpsertDoctorWardAssignmentResult) GetSuccess() (v *UpsertDoctorWardAssignmentResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceUpsertDoctorWardAssignmentResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceUpsertDoctorWardAssignmentResult) SetSuccess(x interface{}) {
+	p.Success = x.(*UpsertDoctorWardAssignmentResp)
+}
+
+func (p *CaseAssistantServiceUpsertDoctorWardAssignmentResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceUpsertDoctorWardAssignmentResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceUpsertDoctorWardAssignmentResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceUpsertDoctorWardAssignmentResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceUpsertDoctorPatientGrantArgs struct {
+	Req *UpsertDoctorPatientGrantReq `thrift:"req,1" frugal:"1,default,UpsertDoctorPatientGrantReq" json:"req"`
+}
+
+func NewCaseAssistantServiceUpsertDoctorPatientGrantArgs() *CaseAssistantServiceUpsertDoctorPatientGrantArgs {
+	return &CaseAssistantServiceUpsertDoctorPatientGrantArgs{}
+}
+
+func (p *CaseAssistantServiceUpsertDoctorPatientGrantArgs) InitDefault() {
+}
+
+var CaseAssistantServiceUpsertDoctorPatientGrantArgs_Req_DEFAULT *UpsertDoctorPatientGrantReq
+
+func (p *CaseAssistantServiceUpsertDoctorPatientGrantArgs) GetReq() (v *UpsertDoctorPatientGrantReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceUpsertDoctorPatientGrantArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceUpsertDoctorPatientGrantArgs) SetReq(val *UpsertDoctorPatientGrantReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceUpsertDoctorPatientGrantArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceUpsertDoctorPatientGrantArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceUpsertDoctorPatientGrantArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceUpsertDoctorPatientGrantArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceUpsertDoctorPatientGrantResult struct {
+	Success *UpsertDoctorPatientGrantResp `thrift:"success,0,optional" frugal:"0,optional,UpsertDoctorPatientGrantResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceUpsertDoctorPatientGrantResult() *CaseAssistantServiceUpsertDoctorPatientGrantResult {
+	return &CaseAssistantServiceUpsertDoctorPatientGrantResult{}
+}
+
+func (p *CaseAssistantServiceUpsertDoctorPatientGrantResult) InitDefault() {
+}
+
+var CaseAssistantServiceUpsertDoctorPatientGrantResult_Success_DEFAULT *UpsertDoctorPatientGrantResp
+
+func (p *CaseAssistantServiceUpsertDoctorPatientGrantResult) GetSuccess() (v *UpsertDoctorPatientGrantResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceUpsertDoctorPatientGrantResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceUpsertDoctorPatientGrantResult) SetSuccess(x interface{}) {
+	p.Success = x.(*UpsertDoctorPatientGrantResp)
+}
+
+func (p *CaseAssistantServiceUpsertDoctorPatientGrantResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceUpsertDoctorPatientGrantResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceUpsertDoctorPatientGrantResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceUpsertDoctorPatientGrantResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceListPatientArchivesArgs struct {
+	Req *ListPatientArchivesReq `thrift:"req,1" frugal:"1,default,ListPatientArchivesReq" json:"req"`
+}
+
+func NewCaseAssistantServiceListPatientArchivesArgs() *CaseAssistantServiceListPatientArchivesArgs {
+	return &CaseAssistantServiceListPatientArchivesArgs{}
+}
+
+func (p *CaseAssistantServiceListPatientArchivesArgs) InitDefault() {
+}
+
+var CaseAssistantServiceListPatientArchivesArgs_Req_DEFAULT *ListPatientArchivesReq
+
+func (p *CaseAssistantServiceListPatientArchivesArgs) GetReq() (v *ListPatientArchivesReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceListPatientArchivesArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceListPatientArchivesArgs) SetReq(val *ListPatientArchivesReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceListPatientArchivesArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceListPatientArchivesArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceListPatientArchivesArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceListPatientArchivesArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceListPatientArchivesResult struct {
+	Success *ListPatientArchivesResp `thrift:"success,0,optional" frugal:"0,optional,ListPatientArchivesResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceListPatientArchivesResult() *CaseAssistantServiceListPatientArchivesResult {
+	return &CaseAssistantServiceListPatientArchivesResult{}
+}
+
+func (p *CaseAssistantServiceListPatientArchivesResult) InitDefault() {
+}
+
+var CaseAssistantServiceListPatientArchivesResult_Success_DEFAULT *ListPatientArchivesResp
+
+func (p *CaseAssistantServiceListPatientArchivesResult) GetSuccess() (v *ListPatientArchivesResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceListPatientArchivesResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceListPatientArchivesResult) SetSuccess(x interface{}) {
+	p.Success = x.(*ListPatientArchivesResp)
+}
+
+func (p *CaseAssistantServiceListPatientArchivesResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceListPatientArchivesResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceListPatientArchivesResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceListPatientArchivesResult = map[int16]string{
+	0: "success",
+}
+
+type CaseAssistantServiceRebuildArchiveSearchIndexArgs struct {
+	Req *RebuildArchiveSearchIndexReq `thrift:"req,1" frugal:"1,default,RebuildArchiveSearchIndexReq" json:"req"`
+}
+
+func NewCaseAssistantServiceRebuildArchiveSearchIndexArgs() *CaseAssistantServiceRebuildArchiveSearchIndexArgs {
+	return &CaseAssistantServiceRebuildArchiveSearchIndexArgs{}
+}
+
+func (p *CaseAssistantServiceRebuildArchiveSearchIndexArgs) InitDefault() {
+}
+
+var CaseAssistantServiceRebuildArchiveSearchIndexArgs_Req_DEFAULT *RebuildArchiveSearchIndexReq
+
+func (p *CaseAssistantServiceRebuildArchiveSearchIndexArgs) GetReq() (v *RebuildArchiveSearchIndexReq) {
+	if !p.IsSetReq() {
+		return CaseAssistantServiceRebuildArchiveSearchIndexArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *CaseAssistantServiceRebuildArchiveSearchIndexArgs) SetReq(val *RebuildArchiveSearchIndexReq) {
+	p.Req = val
+}
+
+func (p *CaseAssistantServiceRebuildArchiveSearchIndexArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CaseAssistantServiceRebuildArchiveSearchIndexArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceRebuildArchiveSearchIndexArgs(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceRebuildArchiveSearchIndexArgs = map[int16]string{
+	1: "req",
+}
+
+type CaseAssistantServiceRebuildArchiveSearchIndexResult struct {
+	Success *RebuildArchiveSearchIndexResp `thrift:"success,0,optional" frugal:"0,optional,RebuildArchiveSearchIndexResp" json:"success,omitempty"`
+}
+
+func NewCaseAssistantServiceRebuildArchiveSearchIndexResult() *CaseAssistantServiceRebuildArchiveSearchIndexResult {
+	return &CaseAssistantServiceRebuildArchiveSearchIndexResult{}
+}
+
+func (p *CaseAssistantServiceRebuildArchiveSearchIndexResult) InitDefault() {
+}
+
+var CaseAssistantServiceRebuildArchiveSearchIndexResult_Success_DEFAULT *RebuildArchiveSearchIndexResp
+
+func (p *CaseAssistantServiceRebuildArchiveSearchIndexResult) GetSuccess() (v *RebuildArchiveSearchIndexResp) {
+	if !p.IsSetSuccess() {
+		return CaseAssistantServiceRebuildArchiveSearchIndexResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *CaseAssistantServiceRebuildArchiveSearchIndexResult) SetSuccess(x interface{}) {
+	p.Success = x.(*RebuildArchiveSearchIndexResp)
+}
+
+func (p *CaseAssistantServiceRebuildArchiveSearchIndexResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CaseAssistantServiceRebuildArchiveSearchIndexResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CaseAssistantServiceRebuildArchiveSearchIndexResult(%+v)", *p)
+}
+
+var fieldIDToName_CaseAssistantServiceRebuildArchiveSearchIndexResult = map[int16]string{
 	0: "success",
 }
