@@ -38,7 +38,7 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 - 契约变更须同步更新 [接口规范](docs/cross-service-interface-spec.md) 与 `idl/`，执行 `make generate` 并一同提交 `kitex_gen/`。Kitex 为避免命名冲突将 Go 方法生成为 `SubmitExamResult_`、结构体生成为 `ExamItemResult_`，Thrift 原名不变。
 - `pkg/drugcatalog.All()` 返回 30 条独立的联调样例。规格、价格、库存与过敏标签均为模拟数据，不能用于临床判断。
 
-## 文档体系导航（按架构结构分册 · v3.6）
+## 文档体系导航（按架构结构分册 · v3.7）
 
 > **汇报展示首推入口**：**[📊 项目结构与核心流程展示简报（3 分钟图文汇报版）](./docs/project-showcase.md)**
 > **组员开发首推入口**：**[⚡ 组员上手指南（业务 CRUD 与 AI 看病调用）](./docs/crud-onboarding.md)** · **[仓库工程硬规则（AGENTS.md）](./AGENTS.md)**

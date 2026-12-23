@@ -147,6 +147,18 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 		q.PatientId = c.GetString("sub")
 		return fillRequestID(c, &q.RequestId)
 	}, clients.BillingPay.WithdrawAccount))
+	h.GET("/v1/billing/orders", patientRole, route(g, read, 1, func(c *app.RequestContext, q *billing.ListOrdersReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		q.PatientId, q.Limit, q.Offset, q.Status = c.GetString("sub"), limit, offset, c.Query("status")
+		return errno.OK
+	}, clients.Billing.ListOrders))
 	h.GET("/v1/billing/orders/:no", patientRole, routeWithPolicy(g, read, 1, func(c *app.RequestContext, q *billing.GetOrderReq) errno.Errno {
 		q.PatientId, q.OrderNo = c.GetString("sub"), c.Param("no")
 		return errno.OK
@@ -218,6 +230,18 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 func (g *Gateway) Admin(addr string) *server.Hertz {
 	h := g.engine(addr)
 	jsonLimit := maxBody(jsonBodyLimit)
+	h.GET("/admin/drugs", g.requireAdmin, route(g, time.Second, 1, func(c *app.RequestContext, q *pharmacy.ListDrugsReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		q.Limit, q.Offset = limit, offset
+		return errno.OK
+	}, g.clients.PharmacyAdmin.ListDrugs))
 	h.PUT("/admin/drugs/:drug_id/stock", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *pharmacy.UpdateDrugStockReq) errno.Errno {
 		if err := bindJSON(c, q, "stock", "status"); err.Code != 0 {
 			return err
@@ -229,6 +253,16 @@ func (g *Gateway) Admin(addr string) *server.Hertz {
 		q.DrugId = id
 		return errno.OK
 	}, g.clients.PharmacyAdmin.UpdateDrugStock))
+	h.POST("/admin/doctors", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *record.CreateDoctorReq) errno.Errno {
+		return bindJSON(c, q, "username", "password", "name", "department", "title")
+	}, g.clients.Record.CreateDoctor))
+	h.PUT("/admin/doctors/:doctor_id", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *record.UpdateDoctorReq) errno.Errno {
+		if err := bindJSON(c, q); err.Code != 0 {
+			return err
+		}
+		q.DoctorId = c.Param("doctor_id")
+		return errno.OK
+	}, g.clients.Record.UpdateDoctor))
 	h.POST("/admin/cache/warmup", jsonLimit, g.requireAdmin, route(g, 30*time.Second, 0, func(c *app.RequestContext, q *pharmacy.TriggerWarmupReq) errno.Errno {
 		return bindOptionalJSON(c, q)
 	}, g.clients.PharmacyAdmin.TriggerWarmup))

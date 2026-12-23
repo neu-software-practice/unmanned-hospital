@@ -26,11 +26,39 @@ struct OrderResp {
     6: i64 balance_paid_cents
     7: i64 channel_paid_cents
     8: i64 current_balance_cents
-    9: string status                // UNPAID / PAYING / PAID / PICKED_UP / DISPENSE_PENDING / REFUNDED / FAILED
+    9: string status                // UNPAID / PAYING / PAID / PICKED_UP / DISPENSE_PENDING / REFUNDING / REFUNDED / FAILED
     10: string channel
     11: string channel_trade_no
     12: string pickup_code
     13: i64 paid_at_ms
+}
+
+struct OrderSummary {
+    1: string order_no
+    2: string prescription_id
+    3: string session_id
+    4: i64 total_amount_cents
+    5: i64 balance_paid_cents
+    6: i64 channel_paid_cents
+    7: string status                // 同 OrderResp.status
+    8: string channel
+    9: string channel_trade_no
+    10: string pickup_code
+    11: i64 paid_at_ms
+    12: i64 created_at_ms
+}
+
+struct ListOrdersReq {
+    1: string patient_id            // 仅由网关注入 JWT sub，不接受客户端指定
+    2: i32 limit                    // 0 默认 20；超过 100 按 100 处理
+    3: i32 offset                   // 必须 >= 0
+    4: string status                // 空=全部；否则为 OrderResp.status 中的状态值
+}
+
+struct ListOrdersResp {
+    1: base.BaseResp base
+    2: list<OrderSummary> orders     // 按下单时间倒序、单号倒序
+    3: i64 current_balance_cents     // 当前钱包余额，便于一次刷新列表与余额
 }
 
 struct GetOrderReq {
@@ -101,4 +129,5 @@ service BillingService {
     AccountResp RechargeAccount(1: RechargeAccountReq req)
     AccountResp WithdrawAccount(1: WithdrawAccountReq req)
     AccountResp UpdateAccountSettings(1: UpdateAccountSettingsReq req)
+    ListOrdersResp ListOrders(1: ListOrdersReq req)
 }

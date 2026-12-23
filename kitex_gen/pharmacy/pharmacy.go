@@ -536,6 +536,183 @@ var fieldIDToName_UpdateDrugStockResp = map[int16]string{
 	2: "data_version",
 }
 
+type AdminDrugInfo struct {
+	DrugId         int64  `thrift:"drug_id,1" frugal:"1,default,i64" json:"drug_id"`
+	Name           string `thrift:"name,2" frugal:"2,default,string" json:"name"`
+	Spec           string `thrift:"spec,3" frugal:"3,default,string" json:"spec"`
+	UnitPriceCents int64  `thrift:"unit_price_cents,4" frugal:"4,default,i64" json:"unit_price_cents"`
+	Stock          int32  `thrift:"stock,5" frugal:"5,default,i32" json:"stock"`
+	Status         int32  `thrift:"status,6" frugal:"6,default,i32" json:"status"`
+	DataVersion    int64  `thrift:"data_version,7" frugal:"7,default,i64" json:"data_version"`
+	UpdatedAtMs    int64  `thrift:"updated_at_ms,8" frugal:"8,default,i64" json:"updated_at_ms"`
+}
+
+func NewAdminDrugInfo() *AdminDrugInfo {
+	return &AdminDrugInfo{}
+}
+
+func (p *AdminDrugInfo) InitDefault() {
+}
+
+func (p *AdminDrugInfo) GetDrugId() (v int64) {
+	return p.DrugId
+}
+
+func (p *AdminDrugInfo) GetName() (v string) {
+	return p.Name
+}
+
+func (p *AdminDrugInfo) GetSpec() (v string) {
+	return p.Spec
+}
+
+func (p *AdminDrugInfo) GetUnitPriceCents() (v int64) {
+	return p.UnitPriceCents
+}
+
+func (p *AdminDrugInfo) GetStock() (v int32) {
+	return p.Stock
+}
+
+func (p *AdminDrugInfo) GetStatus() (v int32) {
+	return p.Status
+}
+
+func (p *AdminDrugInfo) GetDataVersion() (v int64) {
+	return p.DataVersion
+}
+
+func (p *AdminDrugInfo) GetUpdatedAtMs() (v int64) {
+	return p.UpdatedAtMs
+}
+func (p *AdminDrugInfo) SetDrugId(val int64) {
+	p.DrugId = val
+}
+func (p *AdminDrugInfo) SetName(val string) {
+	p.Name = val
+}
+func (p *AdminDrugInfo) SetSpec(val string) {
+	p.Spec = val
+}
+func (p *AdminDrugInfo) SetUnitPriceCents(val int64) {
+	p.UnitPriceCents = val
+}
+func (p *AdminDrugInfo) SetStock(val int32) {
+	p.Stock = val
+}
+func (p *AdminDrugInfo) SetStatus(val int32) {
+	p.Status = val
+}
+func (p *AdminDrugInfo) SetDataVersion(val int64) {
+	p.DataVersion = val
+}
+func (p *AdminDrugInfo) SetUpdatedAtMs(val int64) {
+	p.UpdatedAtMs = val
+}
+
+func (p *AdminDrugInfo) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("AdminDrugInfo(%+v)", *p)
+}
+
+var fieldIDToName_AdminDrugInfo = map[int16]string{
+	1: "drug_id",
+	2: "name",
+	3: "spec",
+	4: "unit_price_cents",
+	5: "stock",
+	6: "status",
+	7: "data_version",
+	8: "updated_at_ms",
+}
+
+type ListDrugsReq struct {
+	Limit  int32 `thrift:"limit,1" frugal:"1,default,i32" json:"limit"`
+	Offset int32 `thrift:"offset,2" frugal:"2,default,i32" json:"offset"`
+}
+
+func NewListDrugsReq() *ListDrugsReq {
+	return &ListDrugsReq{}
+}
+
+func (p *ListDrugsReq) InitDefault() {
+}
+
+func (p *ListDrugsReq) GetLimit() (v int32) {
+	return p.Limit
+}
+
+func (p *ListDrugsReq) GetOffset() (v int32) {
+	return p.Offset
+}
+func (p *ListDrugsReq) SetLimit(val int32) {
+	p.Limit = val
+}
+func (p *ListDrugsReq) SetOffset(val int32) {
+	p.Offset = val
+}
+
+func (p *ListDrugsReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListDrugsReq(%+v)", *p)
+}
+
+var fieldIDToName_ListDrugsReq = map[int16]string{
+	1: "limit",
+	2: "offset",
+}
+
+type ListDrugsResp struct {
+	Base  *base.BaseResp   `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Drugs []*AdminDrugInfo `thrift:"drugs,2" frugal:"2,default,list<AdminDrugInfo>" json:"drugs"`
+}
+
+func NewListDrugsResp() *ListDrugsResp {
+	return &ListDrugsResp{}
+}
+
+func (p *ListDrugsResp) InitDefault() {
+}
+
+var ListDrugsResp_Base_DEFAULT *base.BaseResp
+
+func (p *ListDrugsResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return ListDrugsResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *ListDrugsResp) GetDrugs() (v []*AdminDrugInfo) {
+	return p.Drugs
+}
+func (p *ListDrugsResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *ListDrugsResp) SetDrugs(val []*AdminDrugInfo) {
+	p.Drugs = val
+}
+
+func (p *ListDrugsResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *ListDrugsResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListDrugsResp(%+v)", *p)
+}
+
+var fieldIDToName_ListDrugsResp = map[int16]string{
+	1: "base",
+	2: "drugs",
+}
+
 type TriggerWarmupReq struct {
 }
 
@@ -614,6 +791,8 @@ type PharmacyService interface {
 	UpdateDrugStock(ctx context.Context, req *UpdateDrugStockReq) (r *UpdateDrugStockResp, err error)
 
 	TriggerWarmup(ctx context.Context, req *TriggerWarmupReq) (r *TriggerWarmupResp, err error)
+
+	ListDrugs(ctx context.Context, req *ListDrugsReq) (r *ListDrugsResp, err error)
 }
 
 type PharmacyServiceQueryDrugSpecsArgs struct {
@@ -1069,5 +1248,81 @@ func (p *PharmacyServiceTriggerWarmupResult) String() string {
 }
 
 var fieldIDToName_PharmacyServiceTriggerWarmupResult = map[int16]string{
+	0: "success",
+}
+
+type PharmacyServiceListDrugsArgs struct {
+	Req *ListDrugsReq `thrift:"req,1" frugal:"1,default,ListDrugsReq" json:"req"`
+}
+
+func NewPharmacyServiceListDrugsArgs() *PharmacyServiceListDrugsArgs {
+	return &PharmacyServiceListDrugsArgs{}
+}
+
+func (p *PharmacyServiceListDrugsArgs) InitDefault() {
+}
+
+var PharmacyServiceListDrugsArgs_Req_DEFAULT *ListDrugsReq
+
+func (p *PharmacyServiceListDrugsArgs) GetReq() (v *ListDrugsReq) {
+	if !p.IsSetReq() {
+		return PharmacyServiceListDrugsArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *PharmacyServiceListDrugsArgs) SetReq(val *ListDrugsReq) {
+	p.Req = val
+}
+
+func (p *PharmacyServiceListDrugsArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *PharmacyServiceListDrugsArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("PharmacyServiceListDrugsArgs(%+v)", *p)
+}
+
+var fieldIDToName_PharmacyServiceListDrugsArgs = map[int16]string{
+	1: "req",
+}
+
+type PharmacyServiceListDrugsResult struct {
+	Success *ListDrugsResp `thrift:"success,0,optional" frugal:"0,optional,ListDrugsResp" json:"success,omitempty"`
+}
+
+func NewPharmacyServiceListDrugsResult() *PharmacyServiceListDrugsResult {
+	return &PharmacyServiceListDrugsResult{}
+}
+
+func (p *PharmacyServiceListDrugsResult) InitDefault() {
+}
+
+var PharmacyServiceListDrugsResult_Success_DEFAULT *ListDrugsResp
+
+func (p *PharmacyServiceListDrugsResult) GetSuccess() (v *ListDrugsResp) {
+	if !p.IsSetSuccess() {
+		return PharmacyServiceListDrugsResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *PharmacyServiceListDrugsResult) SetSuccess(x interface{}) {
+	p.Success = x.(*ListDrugsResp)
+}
+
+func (p *PharmacyServiceListDrugsResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *PharmacyServiceListDrugsResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("PharmacyServiceListDrugsResult(%+v)", *p)
+}
+
+var fieldIDToName_PharmacyServiceListDrugsResult = map[int16]string{
 	0: "success",
 }

@@ -64,6 +64,27 @@ struct UpdateDrugStockResp {
     2: i64 data_version
 }
 
+struct AdminDrugInfo {
+    1: i64 drug_id
+    2: string name
+    3: string spec
+    4: i64 unit_price_cents
+    5: i32 stock
+    6: i32 status                   // 1=可售, 0=停售
+    7: i64 data_version
+    8: i64 updated_at_ms
+}
+
+struct ListDrugsReq {
+    1: i32 limit                    // 0 默认 20；超过 100 按 100 处理
+    2: i32 offset                   // 必须 >= 0
+}
+
+struct ListDrugsResp {
+    1: base.BaseResp base
+    2: list<AdminDrugInfo> drugs     // 直查 MySQL，按 drug_id 升序；仅供管理端展示
+}
+
 struct TriggerWarmupReq {}
 
 struct TriggerWarmupResp {
@@ -78,4 +99,5 @@ service PharmacyService {
     ConfirmPickupResp ConfirmPickup(1: ConfirmPickupReq req)
     UpdateDrugStockResp UpdateDrugStock(1: UpdateDrugStockReq req)
     TriggerWarmupResp TriggerWarmup(1: TriggerWarmupReq req)
+    ListDrugsResp ListDrugs(1: ListDrugsReq req)
 }

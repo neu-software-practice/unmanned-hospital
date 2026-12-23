@@ -23,6 +23,8 @@ type Client interface {
 	GetSessionDetail(ctx context.Context, req *record.GetSessionDetailReq, callOptions ...callopt.Option) (r *record.GetSessionDetailResp, err error)
 	ListPatientRecords(ctx context.Context, req *record.ListPatientRecordsReq, callOptions ...callopt.Option) (r *record.ListPatientRecordsResp, err error)
 	GetSessionSnapshot(ctx context.Context, req *record.GetSessionSnapshotReq, callOptions ...callopt.Option) (r *record.GetSessionSnapshotResp, err error)
+	CreateDoctor(ctx context.Context, req *record.CreateDoctorReq, callOptions ...callopt.Option) (r *record.CreateDoctorResp, err error)
+	UpdateDoctor(ctx context.Context, req *record.UpdateDoctorReq, callOptions ...callopt.Option) (r *record.UpdateDoctorResp, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -112,4 +114,14 @@ func (p *kRecordServiceClient) ListPatientRecords(ctx context.Context, req *reco
 func (p *kRecordServiceClient) GetSessionSnapshot(ctx context.Context, req *record.GetSessionSnapshotReq, callOptions ...callopt.Option) (r *record.GetSessionSnapshotResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.GetSessionSnapshot(ctx, req)
+}
+
+func (p *kRecordServiceClient) CreateDoctor(ctx context.Context, req *record.CreateDoctorReq, callOptions ...callopt.Option) (r *record.CreateDoctorResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateDoctor(ctx, req)
+}
+
+func (p *kRecordServiceClient) UpdateDoctor(ctx context.Context, req *record.UpdateDoctorReq, callOptions ...callopt.Option) (r *record.UpdateDoctorResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.UpdateDoctor(ctx, req)
 }

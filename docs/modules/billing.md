@@ -1,6 +1,6 @@
 # 业务模块 3：预存钱包账目、自动扣款、补差价结算与模拟支付（`service/billing` & `cmd/pay-mock`）
 
-> **一句话职责**：维护患者**预存钱包（含 `⚡自动扣款` 开关）与幂等资金流水**；开方时若开关开启且余额够则**自动扣预存当场联动药房出取药码**，否则交前端自由选择**“余额抵扣+补差价 / 直接全额付款 / 先充值”**；同时支撑前端**模拟发药机取药核销**、**手动退预存余额**以及**未取药处方单原路拆分退药退钱**。
+> **一句话职责**：维护患者**预存钱包（含 `⚡自动扣款` 开关）与幂等资金流水**；开方时若开关开启且余额够则**自动扣预存当场联动药房出取药码**，否则交前端自由选择**“余额抵扣+补差价 / 直接全额付款 / 先充值”**；同时支撑前端**模拟发药机取药核销**、**手动退预存余额**、**患者本人订单历史分页查询**以及**未取药处方单原路拆分退药退钱**。
 > **必读唯一接口契约（SSOT）**：[cross-service-interface-spec.md](../cross-service-interface-spec.md)（重点阅读 `§1~§2`、`§3.3 billing.thrift`、`§4.3~§4.4`、`§5~§7`、`§8.2~§8.3`）
 
 ---
@@ -25,7 +25,7 @@
 
 ---
 
-## 3. 交付产物 B：`BillingService` 9 个 RPC 实现规范（`idl/billing.thrift`）
+## 3. 交付产物 B：`BillingService` 10 个 RPC 实现规范（`idl/billing.thrift`）
 
 > **核心资金恒等式**：任意已支付订单恒满足 `balance_paid_cents + channel_paid_cents == total_amount_cents`；退单时严格按此两列原路退回（`channel_paid_cents` 退三方渠道，`balance_paid_cents` 退回预存钱包），绝不串账。
 
@@ -87,6 +87,13 @@ stateDiagram-v2
    - 第二步：**按原支付构成原路退钱**——若 `channel_paid_cents > 0` 调 `pay-mock /mockpay/refund` 退三方；若 `balance_paid_cents > 0` 本地事务加回 `patient_accounts.balance_cents` 并写 `ORDER_REFUND` 流水；更新订单 `status = 'REFUNDED'`，发 `ORDER_STATUS_CHANGED (REFUNDED)` 事件并返回最新余额。
 5. **`GetOrder`**：校验归属权，返回 `OrderResp`（附带最新 `current_balance_cents`）。
 
+### 3.3 患者订单历史分页：`ListOrders`（v3.7）
+
+- 仅经 `/v1` 患者网关暴露 `GET /v1/billing/orders?limit=&offset=&status=`；必填 `patient_id` 只由网关取自已验签的 PATIENT JWT `sub`，查询条件强制包含 `patient_id`，不得返回其他患者订单。
+- `limit` 省略或 `0` 默认 `20`，超过 `100` 按 `100` 处理；`limit < 0` 或 `offset < 0` 返回 `40001`。`status` 为空表示全部，否则只接受 `OrderState`（`UNPAID/PAYING/PAID/PICKED_UP/DISPENSE_PENDING/REFUNDING/REFUNDED/FAILED`），非法状态返回 `40001`。
+- 只读本服务 `pay_orders`，按 `created_at_ms DESC, order_no DESC` 稳定倒序分页；无数据时返回空数组而非 `null`。响应 `orders` 为订单摘要（含 `created_at_ms`、支付构成、状态、渠道与取药码），`current_balance_cents` 是当前钱包余额；不触发支付、退款或发药，不改变现有状态机。
+- `ListOrders` 与单号详情 `GetOrder` 使用同一归属边界：查不到本人订单时列表为空，绝不借筛选状态探测他人单号。仓储/数据库异常只返稳定 `50001`，不向客户端透传 SQL 错误。
+
 ---
 
 ## 4. 数据库表与测试账目 Seed（`hospital_billing` 库）
@@ -104,3 +111,4 @@ stateDiagram-v2
 2. 余额 `1000` 分付 `3500` 分订单：`use_balance=true` 精确扣 `1000` 分预存 + 调三方扣 `2500` 分（三方失败时 `1000` 分预存自动退回）；`use_balance=false` 预存不变、三方扣 `3500` 分；
 3. 组合支付订单调 `RefundOrder`：药房回库成功，`2500` 分退三方、`1000` 分回到预存钱包；调 `PickupOrder` 后再调 `RefundOrder` 被 `40001` 拦截；
 4. 并发执行“买药自动扣款”与“手动 `WithdrawAccount` 全额退余额”，账户余额始终 `>= 0` 绝不透支。
+5. `ListOrders` 分页无重复/遗漏、同时间按单号倒序，状态筛选准确，只返回 JWT 患者订单，默认 20/上限 100，非法分页或状态返 `40001`。

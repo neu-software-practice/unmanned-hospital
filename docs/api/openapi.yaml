@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 无人医院 HTTP API
-  version: '3.6'
+  version: '3.7'
   description: 正式前端以本契约为准。仓库 /frontend 仅供冒烟测试，不是正式前端。
 servers:
   - url: http://127.0.0.1:8080
@@ -166,6 +166,17 @@ paths:
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Withdraw"}}}}
       responses: {"200": {"$ref": "#/components/responses/AccountResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/billing/orders:
+    get:
+      summary: "患者订单历史分页列表"
+      description: "仅返回当前 PATIENT JWT 患者本人的订单，按下单时间倒序、单号倒序。status 省略返回全部状态；limit 省略或为 0 时默认 20，超过 100 按 100 处理。"
+      operationId: "listOrders"
+      tags: ["billing"]
+      parameters:
+        - {"name": "limit", "in": "query", "required": false, "description": "默认 20；超过 100 按 100 处理", "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 20}}
+        - {"name": "offset", "in": "query", "required": false, "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 0}}
+        - {"name": "status", "in": "query", "required": false, "schema": {"$ref": "#/components/schemas/OrderState"}}
+      responses: {"200": {"$ref": "#/components/responses/ListOrdersResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/billing/orders/{no}:
     get:
       summary: "订单实时状态"
@@ -542,6 +553,39 @@ paths:
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WeeklyScheduleRevision"}}}}
       responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/doctors:
+    post:
+      summary: "管理端新增医生档案"
+      description: "创建可登录的医生账号和档案，密码只保存 bcrypt 哈希且不会出现在响应中。username 全局唯一，重复创建返回 40001；max_concurrent 省略默认 5，online_status 省略默认 1。"
+      operationId: "createDoctor"
+      tags: ["admin"]
+      security: [{"Admin": []}]
+      servers: [{"url": "http://127.0.0.1:8090"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateDoctorRequest"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CreateDoctorResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/doctors/{doctor_id}:
+    put:
+      summary: "管理端编辑医生档案与主攻标签"
+      description: "仅更新请求中出现的可选字段，可传空数组清空 specialties。doctor_id 只取路径；此接口不接收账号或密码字段，重复提交同一内容幂等。医生不存在返回 40401。"
+      operationId: "updateDoctor"
+      tags: ["admin"]
+      security: [{"Admin": []}]
+      servers: [{"url": "http://127.0.0.1:8090"}]
+      parameters: [{"name": "doctor_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdateDoctorRequest"}}}}
+      responses: {"200": {"$ref": "#/components/responses/UpdateDoctorResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/drugs:
+    get:
+      summary: "管理端药品库存分页列表（直查 DB）"
+      description: "仅供运维管理端展示，直接读取药房 MySQL，按 drug_id 升序。limit 省略或为 0 时默认 20，超过 100 按 100 处理；不改变公共药品查询的纯 Redis 读链路。"
+      operationId: "listAdminDrugs"
+      tags: ["admin"]
+      security: [{"Admin": []}]
+      servers: [{"url": "http://127.0.0.1:8090"}]
+      parameters:
+        - {"name": "limit", "in": "query", "required": false, "description": "默认 20；超过 100 按 100 处理", "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 20}}
+        - {"name": "offset", "in": "query", "required": false, "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/ListDrugsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /admin/drugs/{drug_id}/stock:
     put:
       summary: "调整库存和上下架"
@@ -1226,11 +1270,15 @@ components:
     GetSessionDetailResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/GetSessionDetailResp"}}, "required": ["data"]}]}}}}
     AccountResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AccountResp"}}, "required": ["data"]}]}}}}
     OrderResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/OrderResp"}}, "required": ["data"]}]}}}}
+    ListOrdersResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ListOrdersResp"}}, "required": ["data"]}]}}}}
     UpdateDoctorStatusResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/UpdateDoctorStatusResp"}}, "required": ["data"]}]}}}}
+    CreateDoctorResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/CreateDoctorResp"}}, "required": ["data"]}]}}}}
+    UpdateDoctorResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/UpdateDoctorResp"}}, "required": ["data"]}]}}}}
     ListDoctorSessionsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ListDoctorSessionsResp"}}, "required": ["data"]}]}}}}
     GetDoctorSessionViewResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/GetDoctorSessionViewResp"}}, "required": ["data"]}]}}}}
     QueryDrugSpecsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QueryDrugSpecsResp"}}, "required": ["data"]}]}}}}
     UpdateDrugStockResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/UpdateDrugStockResp"}}, "required": ["data"]}]}}}}
+    ListDrugsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ListDrugsResp"}}, "required": ["data"]}]}}}}
     TriggerWarmupResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriggerWarmupResp"}}, "required": ["data"]}]}}}}
     TriageSlotsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageSlots"}}, "required": ["data"]}]}}}}
     TriageReplyResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageReply"}}, "required": ["data"]}]}}}}
@@ -1721,6 +1769,41 @@ components:
         max_concurrent: {"type": "integer", "format": "int32"}
         online_status: {"type": "integer", "enum": [0, 1]}
       required: ["doctor_id", "name", "department", "title", "specialties", "bio", "max_concurrent", "online_status"]
+    CreateDoctorRequest:
+      type: "object"
+      properties:
+        username: {"type": "string", "minLength": 1, "maxLength": 64}
+        password: {"type": "string", "minLength": 1, "maxLength": 72, "writeOnly": true, "description": "明文仅用于生成 bcrypt 哈希，最多 72 字节，不会回传"}
+        name: {"type": "string", "minLength": 1, "maxLength": 64}
+        department: {"type": "string", "minLength": 1, "maxLength": 64}
+        title: {"type": "string", "minLength": 1, "maxLength": 64}
+        specialties: {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 64}}
+        bio: {"type": "string", "maxLength": 255, "default": ""}
+        max_concurrent: {"type": "integer", "format": "int32", "minimum": 1, "default": 5}
+        online_status: {"type": "integer", "enum": [0, 1], "default": 1}
+      required: ["username", "password", "name", "department", "title"]
+    UpdateDoctorRequest:
+      type: "object"
+      minProperties: 1
+      description: "只更新给出的字段；specialties 显式传 [] 清空标签。服务端忽略请求体中的 doctor_id，不接收密码或用户名修改。"
+      properties:
+        name: {"type": "string", "minLength": 1, "maxLength": 64}
+        department: {"type": "string", "minLength": 1, "maxLength": 64}
+        title: {"type": "string", "minLength": 1, "maxLength": 64}
+        specialties: {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 64}}
+        bio: {"type": "string", "maxLength": 255}
+        max_concurrent: {"type": "integer", "format": "int32", "minimum": 1}
+        online_status: {"type": "integer", "enum": [0, 1]}
+    CreateDoctorResp:
+      type: "object"
+      properties:
+        doctor: {"$ref": "#/components/schemas/DoctorInfoDTO"}
+      required: ["doctor"]
+    UpdateDoctorResp:
+      type: "object"
+      properties:
+        doctor: {"$ref": "#/components/schemas/DoctorInfoDTO"}
+      required: ["doctor"]
     ListDoctorsResp:
       type: "object"
       properties:
@@ -1983,11 +2066,50 @@ components:
         pickup_code: {"type": "string"}
         paid_at_ms: {"type": "integer", "format": "int64"}
       required: ["order_no", "prescription_id", "session_id", "total_amount_cents", "balance_paid_cents", "channel_paid_cents", "current_balance_cents", "status", "channel", "channel_trade_no", "pickup_code", "paid_at_ms"]
+    OrderSummary:
+      type: "object"
+      properties:
+        order_no: {"type": "string"}
+        prescription_id: {"type": "string"}
+        session_id: {"type": "string"}
+        total_amount_cents: {"type": "integer", "format": "int64"}
+        balance_paid_cents: {"type": "integer", "format": "int64"}
+        channel_paid_cents: {"type": "integer", "format": "int64"}
+        status: {"$ref": "#/components/schemas/OrderState"}
+        channel: {"type": "string"}
+        channel_trade_no: {"type": "string"}
+        pickup_code: {"type": "string"}
+        paid_at_ms: {"type": "integer", "format": "int64"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+      required: ["order_no", "prescription_id", "session_id", "total_amount_cents", "balance_paid_cents", "channel_paid_cents", "status", "channel", "channel_trade_no", "pickup_code", "paid_at_ms", "created_at_ms"]
+    ListOrdersResp:
+      type: "object"
+      properties:
+        orders: {"type": "array", "items": {"$ref": "#/components/schemas/OrderSummary"}}
+        current_balance_cents: {"type": "integer", "format": "int64"}
+      required: ["orders", "current_balance_cents"]
     UpdateDrugStockResp:
       type: "object"
       properties:
         data_version: {"type": "integer", "format": "int64"}
       required: ["data_version"]
+    AdminDrugInfo:
+      type: "object"
+      properties:
+        drug_id: {"type": "integer", "format": "int64"}
+        name: {"type": "string"}
+        spec: {"type": "string"}
+        unit_price_cents: {"type": "integer", "format": "int64"}
+        stock: {"type": "integer", "format": "int32", "minimum": 0}
+        status: {"type": "integer", "enum": [0, 1]}
+        data_version: {"type": "integer", "format": "int64"}
+        updated_at_ms: {"type": "integer", "format": "int64"}
+      required: ["drug_id", "name", "spec", "unit_price_cents", "stock", "status", "data_version", "updated_at_ms"]
+    ListDrugsResp:
+      type: "object"
+      properties:
+        drugs: {"type": "array", "items": {"$ref": "#/components/schemas/AdminDrugInfo"}}
+      required: ["drugs"]
     TriggerWarmupResp:
       type: "object"
       properties:
@@ -1998,7 +2120,7 @@ components:
       enum: ["S0_LOAD_RECORD", "S1_CONSULTING", "S_WAIT_DOCTOR", "S_WAIT_EXAM", "S2_QUERY_DRUG", "S3_PRESCRIBE", "S4_WAIT_PAY", "S4_COMPLETED", "S5_PAID_DISPENSED", "S_BUSY", "S_EMERGENCY"]
     OrderState:
       type: "string"
-      enum: ["UNPAID", "PAYING", "PAID", "PICKED_UP", "DISPENSE_PENDING", "REFUNDED", "FAILED"]
+      enum: ["UNPAID", "PAYING", "PAID", "PICKED_UP", "DISPENSE_PENDING", "REFUNDING", "REFUNDED", "FAILED"]
     ConsultMode:
       type: "string"
       enum: ["AI", "HUMAN"]

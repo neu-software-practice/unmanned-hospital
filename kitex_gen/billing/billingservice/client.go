@@ -20,6 +20,7 @@ type Client interface {
 	RechargeAccount(ctx context.Context, req *billing.RechargeAccountReq, callOptions ...callopt.Option) (r *billing.AccountResp, err error)
 	WithdrawAccount(ctx context.Context, req *billing.WithdrawAccountReq, callOptions ...callopt.Option) (r *billing.AccountResp, err error)
 	UpdateAccountSettings(ctx context.Context, req *billing.UpdateAccountSettingsReq, callOptions ...callopt.Option) (r *billing.AccountResp, err error)
+	ListOrders(ctx context.Context, req *billing.ListOrdersReq, callOptions ...callopt.Option) (r *billing.ListOrdersResp, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -94,4 +95,9 @@ func (p *kBillingServiceClient) WithdrawAccount(ctx context.Context, req *billin
 func (p *kBillingServiceClient) UpdateAccountSettings(ctx context.Context, req *billing.UpdateAccountSettingsReq, callOptions ...callopt.Option) (r *billing.AccountResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.UpdateAccountSettings(ctx, req)
+}
+
+func (p *kBillingServiceClient) ListOrders(ctx context.Context, req *billing.ListOrdersReq, callOptions ...callopt.Option) (r *billing.ListOrdersResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListOrders(ctx, req)
 }

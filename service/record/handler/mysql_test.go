@@ -5,12 +5,14 @@ package handler
 import (
 	"database/sql"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // Run with -tags integration and MYSQL_DSN pointing at a disposable,
@@ -70,5 +72,54 @@ func TestMySQLArchive(t *testing.T) {
 	med, err := h.GetPatientMedicalRecord(ctx, &record.GetPatientMedicalRecordReq{PatientId: p.PatientId})
 	if err != nil || med.Record.PastVisits[0].CreatedAtMs != occurred || med.Record.RecentExams[0].ReportedAt != "2025-01-16" || med.Record.PastDiagnoses[0] != "诊断" {
 		t.Fatal(med, err)
+	}
+}
+
+func TestMySQLAdminDoctors(t *testing.T) {
+	if os.Getenv("MYSQL_DSN") == "" {
+		t.Skip("requires disposable MYSQL_DSN")
+	}
+	db, err := sql.Open("mysql", config.MySQLDSN("record"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h := New(db)
+	ctx := t.Context()
+	username, password := "doc_it_"+idgen.NewEventID(), "Integration-Password-123!"
+	defer db.Exec("DELETE FROM doctors WHERE username=?", username)
+	created, err := h.CreateDoctor(ctx, &record.CreateDoctorReq{
+		Username: username, Password: password, Name: "测试医生", Department: "全科", Title: "主治医师",
+		Specialties: []string{"全科", "慢病管理", "全科"}, Bio: "集成测试档案", MaxConcurrent: int32Pointer(7), OnlineStatus: int32Pointer(0),
+	})
+	if err != nil || created.Base.Code != 0 || created.Doctor == nil || !strings.HasPrefix(created.Doctor.DoctorId, "DOC_") ||
+		len(created.Doctor.Specialties) != 2 || created.Doctor.MaxConcurrent != 7 {
+		t.Fatalf("MySQL doctor create failed: %+v err=%v", created, err)
+	}
+	var stored string
+	if err = db.QueryRowContext(ctx, "SELECT password_hash FROM doctors WHERE doctor_id=?", created.Doctor.DoctorId).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored == password || bcrypt.CompareHashAndPassword([]byte(stored), []byte(password)) != nil {
+		t.Fatal("MySQL did not store a valid bcrypt hash")
+	}
+	if duplicate, _ := h.CreateDoctor(ctx, &record.CreateDoctorReq{Username: username, Password: password, Name: "重复", Department: "全科", Title: "医师"}); duplicate.Base.Code != 40001 {
+		t.Fatalf("duplicate MySQL username not mapped: %+v", duplicate)
+	}
+	updated, err := h.UpdateDoctor(ctx, &record.UpdateDoctorReq{
+		DoctorId: created.Doctor.DoctorId, Name: stringPointer(" 编辑后医生 "), Specialties: []string{}, OnlineStatus: int32Pointer(1),
+	})
+	if err != nil || updated.Base.Code != 0 || updated.Doctor == nil || updated.Doctor.Name != "编辑后医生" || updated.Doctor.Department != "全科" ||
+		updated.Doctor.Specialties == nil || len(updated.Doctor.Specialties) != 0 || updated.Doctor.OnlineStatus != 1 {
+		t.Fatalf("MySQL doctor partial update failed: %+v err=%v", updated, err)
+	}
+	login, err := h.AuthDoctor(ctx, &record.AuthDoctorReq{Username: username, Password: password})
+	if err != nil || login.Base.Code != 0 || login.Doctor == nil || login.Doctor.DoctorId != created.Doctor.DoctorId ||
+		login.Doctor.Name != "编辑后医生" || login.Doctor.OnlineStatus != 1 {
+		t.Fatalf("created doctor cannot log in after update: %+v err=%v", login, err)
+	}
+	missing, err := h.UpdateDoctor(ctx, &record.UpdateDoctorReq{DoctorId: "DOC_missing_integration", Bio: stringPointer("x")})
+	if err != nil || missing.Base.Code != 40401 {
+		t.Fatalf("missing MySQL doctor not mapped: %+v err=%v", missing, err)
 	}
 }

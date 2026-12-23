@@ -96,6 +96,65 @@ func (h *Handler) GetOrder(ctx context.Context, r *billing.GetOrderReq) (*billin
 	return h.orderResult(ctx, o, nil)
 }
 
+func validOrderStatus(status string) bool {
+	switch status {
+	case "", unpaid, paying, paid, picked, dispensePending, refunding, refunded, failed:
+		return true
+	default:
+		return false
+	}
+}
+
+// ListOrders returns only the authenticated patient's orders, newest first.
+func (h *Handler) ListOrders(ctx context.Context, r *billing.ListOrdersReq) (*billing.ListOrdersResp, error) {
+	if r == nil || !validID(r.PatientId) || r.Limit < 0 || r.Offset < 0 || !validOrderStatus(r.Status) {
+		return &billing.ListOrdersResp{Base: errno.ToBaseResp(errno.ErrInvalidParam), Orders: []*billing.OrderSummary{}}, nil
+	}
+	limit := r.Limit
+	if limit == 0 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	resp := &billing.ListOrdersResp{Base: errno.OkBaseResp(), Orders: []*billing.OrderSummary{}}
+	fail := func(err error) (*billing.ListOrdersResp, error) {
+		resp.Orders = []*billing.OrderSummary{}
+		resp.Base = errno.ToBaseResp(report(err))
+		return resp, nil
+	}
+	err := h.db.QueryRowContext(ctx, "SELECT balance_cents FROM patient_accounts WHERE patient_id=?", r.PatientId).Scan(&resp.CurrentBalanceCents)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fail(err)
+	}
+	query := `SELECT order_no,prescription_id,session_id,total_amount_cents,balance_paid_cents,channel_paid_cents,
+ status,channel,channel_trade_no,pickup_code,paid_at_ms,created_at_ms FROM pay_orders WHERE patient_id=?`
+	args := []any{r.PatientId}
+	if r.Status != "" {
+		query += " AND status=?"
+		args = append(args, r.Status)
+	}
+	query += " ORDER BY created_at_ms DESC,order_no DESC LIMIT ? OFFSET ?"
+	args = append(args, limit, r.Offset)
+	rows, err := h.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return fail(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		o := new(billing.OrderSummary)
+		if err = rows.Scan(&o.OrderNo, &o.PrescriptionId, &o.SessionId, &o.TotalAmountCents, &o.BalancePaidCents, &o.ChannelPaidCents,
+			&o.Status, &o.Channel, &o.ChannelTradeNo, &o.PickupCode, &o.PaidAtMs, &o.CreatedAtMs); err != nil {
+			return fail(err)
+		}
+		resp.Orders = append(resp.Orders, o)
+	}
+	if err = rows.Err(); err != nil {
+		return fail(err)
+	}
+	return resp, nil
+}
+
 func (h *Handler) withOrder(ctx context.Context, patient, no string, run func(*wallet, *order) error) (*order, error) {
 	if !validID(no) {
 		return nil, errno.ErrInvalidParam

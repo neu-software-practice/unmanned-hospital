@@ -32,6 +32,17 @@ Content-Type: application/json
 - 金额用整数分，时间戳用毫秒。开诊、回复、医生决策用 `X-Request-ID`，充值和提现在请求体传 `request_id`。每笔生成独立 UUID，重试复用原值。
 - 失败按 `code` 处理，例如 `{"code":40902,"msg":"insufficient stock","request_id":"req2","data":null}`。40001 参数错误，40101 登录或权限失败，40401 未找到，40901 会话忙，40902 缺货，42901 限流，50001 内部错误，50301 暂不可用，50401 超时。支付超时先查单。
 
+## 订单历史与运维目录
+
+- 患者用 `patient_token` 调用 `GET /v1/billing/orders?limit=&offset=&status=` 读取自己的订单历史。返回的 `orders` 按下单时间倒序（同时间按单号倒序），同时返回 `current_balance_cents`；`status` 省略表示全部，也可按 `OrderState` 筛选。`limit` 省略或为 `0` 默认 20，超过 100 按 100 处理；`offset` 必须是非负整数。
+- 以下目录接口只部署在运维管理口 `:8090`，须由受控后台携带 `Authorization: Bearer <ADMIN_TOKEN>` 调用，不能放入正式浏览器，也不是排班管理员使用的 `:8080 /v1/admin/doctors`。
+
+| 操作 | HTTP 接口 | 说明 |
+| --- | --- | --- |
+| 药品库存列表 | `GET /admin/drugs?limit=&offset=` | 直接读取药房库存库，按 `drug_id` 升序返回名称、规格、单价、库存、状态、数据版本与更新时间；默认 20、最大 100。仅供后台展示，不改变患者/医生查药接口的纯 Redis 读路径。 |
+| 新增医生档案 | `POST /admin/doctors` | 必填 `username`、`password`、`name`、`department`、`title`，可传 `specialties`、`bio`、`max_concurrent`（默认 5）、`online_status`（默认 1）。`username` 重复返 `40001`；密码只以 bcrypt 哈希保存，响应不会回传账号或密码哈希。 |
+| 编辑医生档案 | `PUT /admin/doctors/{doctor_id}` | 请求体只传要修改的 `name`、`department`、`title`、`specialties`、`bio`、`max_concurrent`、`online_status` 中至少一个字段；传空 `specialties` 会清空主攻标签。`doctor_id` 只以路径为准，医生不存在返 `40401`；账号和密码不由此接口修改。 |
+
 ## 最短真人问诊流程（无需 LLM）
 
 1. 患者 `POST /v1/consult/sessions`，发送 `{"consult_mode":"HUMAN","doctor_id":"DOC_002","chief_complaint":"演示主诉"}`。AI 问诊、智能分诊和未指定医生的自动分配需要配置模型。

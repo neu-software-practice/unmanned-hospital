@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -154,5 +155,40 @@ func TestMySQLConcurrency(t *testing.T) {
 	check(b, 100, 103)
 	if s.recorded.Load() != 208 || s.synced.Load() != 208 {
 		t.Fatalf("recorded %d synced %d", s.recorded.Load(), s.synced.Load())
+	}
+}
+
+func TestMySQLAdminDrugInventory(t *testing.T) {
+	if os.Getenv("MYSQL_DSN") == "" {
+		t.Skip("requires disposable MYSQL_DSN")
+	}
+	ctx := t.Context()
+	db, err := sqlx.ConnectContext(ctx, "mysql", config.MySQLDSN("pharmacy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	prefix := idgen.NewOrderNo() + "-"
+	first := -rand.Int64N(1<<60) - 1000
+	for i := range 3 {
+		id := first + int64(i)
+		if _, err := db.ExecContext(ctx, "INSERT INTO drugs(drug_id,name,spec,unit_price_cents,stock,status) VALUES(?,?,'test',100,?,?)",
+			id, fmt.Sprint(prefix, id), 5+i, i%2); err != nil {
+			t.Fatal(err)
+		}
+		defer db.Exec("DELETE FROM drugs WHERE drug_id=?", id)
+	}
+	reader := biz.NewDrugInventoryReader(db)
+	page, err := reader.ListDrugs(ctx, &p.ListDrugsReq{Limit: 2})
+	if err != nil || page.Base.Code != 0 || len(page.Drugs) != 2 || page.Drugs[0].DrugId != first || page.Drugs[1].DrugId != first+1 {
+		t.Fatalf("MySQL inventory page mismatch: %+v err=%v", page, err)
+	}
+	if page.Drugs[0].Stock != 5 || page.Drugs[0].Status != 0 || page.Drugs[1].Stock != 6 || page.Drugs[1].Status != 1 ||
+		page.Drugs[0].UnitPriceCents != 100 || page.Drugs[0].DataVersion != 1 || page.Drugs[0].UpdatedAtMs <= 0 {
+		t.Fatalf("MySQL inventory fields mismatch: %+v", page.Drugs)
+	}
+	next, err := reader.ListDrugs(ctx, &p.ListDrugsReq{Limit: 2, Offset: 2})
+	if err != nil || next.Base.Code != 0 || len(next.Drugs) == 0 || next.Drugs[0].DrugId != first+2 {
+		t.Fatalf("MySQL inventory offset mismatch: %+v err=%v", next, err)
 	}
 }

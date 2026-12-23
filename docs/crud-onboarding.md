@@ -191,10 +191,9 @@ go test -race -count=1 ./service/consult/...
 | 归属服务 | 待办任务 | 建议接口 / 入口 | 备注 |
 |---|---|---|---|
 | `consult` | AI 看病大模型实测、Prompt 临床调优、多模态看图/化验单适配与模型切换 | `service/consult/{openaicompat,engine,biz}/`、`cmd/llm-smoke`、`test/llm_eval_test.go` | 先跑 `cmd/llm-smoke` 与 `TestLiveConsultEval` 验证真实模型效果 |
-| `billing` | 患者订单历史分页列表 | `GET /v1/billing/orders?limit=&offset=&status=` | 目前仅有按单号查 `GET /v1/billing/orders/:no` |
 | `pharmacy` | 管理端新增 / 编辑药品基础信息（名称、规格、单价） | `POST /admin/drugs`、`PUT /admin/drugs/:drug_id` | 必须递增 `data_version` + `RecordOutboxInTx` + 事务后 `SyncAfterCommit` |
-| `pharmacy` | 管理端药品库存分页列表（直查 DB 供后台展示） | `GET /admin/drugs?limit=&offset=` | 仅挂 `:8090` 管理口，不影响 `:8080` 纯 Redis 读链路 |
-| `record` | 管理端新增 / 编辑医生档案与主攻标签 | `POST /admin/doctors`、`PUT /admin/doctors/:doctor_id` | 目前医生由 `cmd/seed-records` 初始化 |
+
+> v3.7 已完成并移出认领清单：`billing` 患者订单历史分页（`GET /v1/billing/orders`）、`pharmacy` 管理端药品库存分页（`GET /admin/drugs`，直查 DB）、`record` 管理端新增/编辑医生档案与主攻标签（`POST /admin/doctors`、`PUT /admin/doctors/:doctor_id`）。契约与验收见各模块手册及 OpenAPI。剩余两项为 `consult` 实测调优和 `pharmacy` 管理端新增/编辑药品基础信息；后者涉及修改药品名称与 Redis `name_idx` 一致性的设计冲突，动工前须先确认名称变更方案，不能直接绕过现有 outbox 同步链路。
 
 ---
 

@@ -62,7 +62,10 @@ func main() {
 		syncer.Run(ctx)
 	}()
 	writer := biz.NewDrugWriter(db, syncer)
-	h := &handler.Handler{Reader: biz.DrugReader{Cache: syncer.NewMirror(read)}, Writer: writer, Syncer: syncer}
+	h := &handler.Handler{
+		Reader: biz.DrugReader{Cache: syncer.NewMirror(read)}, Writer: writer, Syncer: syncer,
+		Inventory: biz.NewDrugInventoryReader(db),
+	}
 	srv := pharmacyservice.NewServer(h, bootstrap.RPCServerOptionsWithService("pharmacy", ln)...)
 	bootstrap.Probes(ctx, cfg.OpsAddr, []string{addr}, db.PingContext, func(c context.Context) error { return write.Ping(c).Err() })
 	if err := bootstrap.RunRPCServer(ctx, srv); err != nil {
