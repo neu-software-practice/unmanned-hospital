@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 )
 
 const (
@@ -171,5 +170,9 @@ func signalOnce(dir, name string, kill func()) {
 }
 
 func killProcess() {
-	_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+	process, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		return
+	}
+	_ = process.Kill()
 }
