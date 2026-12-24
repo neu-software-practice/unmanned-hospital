@@ -114,6 +114,7 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 		return errno.OK
 	}, clients.Consult.GetLiveSession, keepStepOnError))
 	g.registerPatientTriage(h)
+	g.registerExamJourney(h)
 	g.registerScheduleAdmin(h)
 
 	// Patient billing & wallet

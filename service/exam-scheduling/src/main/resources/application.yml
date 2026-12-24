@@ -27,3 +27,17 @@ app:
 logging:
   level:
     org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping: TRACE
+
+# Backend display catalog. These entries belong only to the demo source.
+# Formal sources must configure their own item IDs and names here.
+exam-display:
+  items:
+    - source-system: demo
+      exam-item-id: ITEM_BLOOD
+      name: 血液检验
+    - source-system: demo
+      exam-item-id: ITEM_CT
+      name: CT检查
+    - source-system: demo
+      exam-item-id: ITEM_US
+      name: 超声检查

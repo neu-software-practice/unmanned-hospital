@@ -81,3 +81,19 @@ mvn spring-boot:run
 交接包中的 `distance_matrix.json` 和 `time_matrix.json` 已核验为 77×77 矩阵，`locations.json` 有 77 个场所。服务运行时以数据库 `ai_triage_navigation_costs` 为准；资源目录内的 JSON 仅用于离线对照，不能在数据库快照缺失时静默替代线上成本。
 
 历史方案表没有保存每段成本快照，因此查询历史方案时步行成本/目标值返回 `null`，生成方案当次响应会返回真实计算值。优化接口目前使用 `X-Request-ID` 做链路关联，但尚未实现请求幂等存储；重复提交可能创建新 revision。正式联调前需由三组确认是否增加幂等记录表。
+
+## 同一应用内的业务包
+
+服务名、端口、Docker 与网关配置保持原样。`src/main/java/com/neu/hospital/` 下：
+
+- `scheduling/`：A 的调度与内部同步实现；保留原包路径和算法。新增 `catalog/` 提供按来源隔离的检查项目展示名称。
+- `navigation/`：独立地点目录、路径规划及成本规则，不引用 journey。
+- `journey/`：检查流程协调和页面视图，调用 scheduling 和 navigation。
+
+应用启动类仍为 `com.neu.hospital.scheduling.ExamSchedulingApplication`，扫描根包 `com.neu.hospital`。通用响应封装继续复用原 ApiEnvelope，避免无意义迁移。导航与检查建表入口保持原包路径，部署无需调整。
+
+名称配置见 `application.yml` 的 `exam-display.items`。这里只配置项目名称，不修改 A 的交接表和同步契约；同一个项目不会因更换检查室而改名。
+
+成本回归测试 `com.neu.hospital.navigation.NavigationCostConsistencyTest` 对全部 5929 对交接 AUTO 时间与生产寻路结果进行核对，覆盖基础速度和电梯进入成本；无需引入额外版本服务。
+
+本地两条流程验证：`python scripts/verify-navigation-flows.py`（从本目录执行）。需现有 Docker 栈及网关 localhost:8080；脚本注册独立临时患者，验证三种常规导航方式、过期版本拒绝、三项检查的安排/到达/队列/完成/重排/重新开始，最后清理其专属账号与任务，不重置现有患者进度。

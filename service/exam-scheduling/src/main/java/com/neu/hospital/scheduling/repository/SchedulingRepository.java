@@ -45,7 +45,7 @@ public class SchedulingRepository {
                         "WHERE q.location_id=? AND q.status IN ('WAITING','IN_SERVICE') " +
                         "ORDER BY CASE WHEN q.status='IN_SERVICE' THEN 0 ELSE 1 END,q.priority DESC,q.joined_at_ms,q.queue_entry_id",
                 (rs,n)->new QueueRow(rs.getString(1),rs.getString(2),rs.getInt(3),rs.getLong(4),
-                        (Long)rs.getObject(5),(Integer)rs.getObject(6)), locationId);
+                        rs.getObject(5,Long.class),rs.getObject(6,Integer.class)), locationId);
     }
 
     public CostRow cost(String from, String to) {
@@ -95,7 +95,7 @@ public class SchedulingRepository {
     public Long markArrived(String planId,int revision,String patientId,String taskId,long at) {
         List<Long> existing=jdbc.query("SELECT i.arrived_at_ms FROM ai_triage_exam_plan_items i JOIN ai_triage_exam_plans p ON p.plan_id=i.plan_id AND p.revision=i.revision " +
                 "WHERE i.plan_id=? AND i.revision=? AND i.task_id=? AND p.patient_id=? AND p.status='ACTIVE'",
-                (rs,n)->{long v=rs.getLong(1);return rs.wasNull()?null:v;},planId,revision,taskId);
+                (rs,n)->{long v=rs.getLong(1);return rs.wasNull()?null:v;},planId,revision,taskId,patientId);
         if(existing.isEmpty())return null;
         if(existing.get(0)!=null)return existing.get(0);
         jdbc.update("UPDATE ai_triage_exam_plan_items SET arrived_at_ms=? WHERE plan_id=? AND revision=? AND task_id=? AND arrived_at_ms IS NULL",at,planId,revision,taskId);
