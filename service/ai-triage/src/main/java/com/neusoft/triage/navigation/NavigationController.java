@@ -19,7 +19,7 @@ class NavigationController {
         this.navigation = navigation;
     }
 
-    @GetMapping("/locations")
+    @GetMapping({"/locations", "/clinic-locations"})
     List<NavigationService.Location> locations() {
         return navigation.locations();
     }

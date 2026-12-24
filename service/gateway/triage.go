@@ -52,7 +52,7 @@ func newTriageUpstream(address, token string) *triageUpstream {
 	}
 }
 
-func (g *Gateway) registerPatientTriage(h *server.Hertz) {
+func (g *Gateway) registerPatientTriage(h *server.Hertz, examJourneyEnabled bool) {
 	if g.triage == nil {
 		return
 	}
@@ -92,7 +92,10 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz) {
 	patient.GET("/profile/wechat", read)
 	patient.POST("/profile/wechat", jsonLimit, g.triage.forward(8*time.Second))
 
-	patient.GET("/navigation/locations", read)
+	patient.GET("/navigation/clinic-locations", read)
+	if !examJourneyEnabled {
+		patient.GET("/navigation/locations", read)
+	}
 	patient.GET("/navigation/cost-matrix", read)
 	patient.POST("/navigation/travel-cost", jsonLimit, read)
 	patient.POST("/navigation/path", jsonLimit, read)

@@ -113,7 +113,8 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 		q.PatientId, q.SessionId = c.GetString("sub"), c.Param("id")
 		return errno.OK
 	}, clients.Consult.GetLiveSession, keepStepOnError))
-	g.registerPatientTriage(h)
+	examJourneyEnabled := g.registerExamJourney(h)
+	g.registerPatientTriage(h, examJourneyEnabled)
 	g.registerScheduleAdmin(h)
 
 	// Patient billing & wallet

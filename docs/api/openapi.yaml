@@ -708,10 +708,10 @@ paths:
       security: [{"Admin": []}]
       servers: [{"url": "http://127.0.0.1:8090"}]
       responses: {"200": {"$ref": "#/components/responses/TriggerWarmupResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/ai-triage/navigation/locations:
+  /v1/ai-triage/navigation/clinic-locations:
     get:
       summary: 查询可导航场所
-      description: 返回当前已配置的导航场所及绑定节点坐标。
+      description: 返回门诊服务的导航场所及绑定节点坐标。未启用检查行程服务时，GET /v1/ai-triage/navigation/locations 继续提供相同的门诊响应。启用检查行程服务时，该兼容路径由检查行程提供其版本化地点目录。
       operationId: navigationLocations
       tags:
       - navigation

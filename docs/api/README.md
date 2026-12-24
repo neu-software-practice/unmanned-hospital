@@ -91,12 +91,12 @@ Content-Type: application/json
 
 | 操作 | HTTP 接口 | 说明 |
 | --- | --- | --- |
-| 查询场所目录 | `GET /v1/ai-triage/navigation/locations` | 返回场所编号、名称、楼层及节点坐标。 |
+| 查询门诊场所目录 | `GET /v1/ai-triage/navigation/clinic-locations` | 返回场所编号、名称、楼层及节点坐标。 |
 | 查询通行成本矩阵 | `GET /v1/ai-triage/navigation/cost-matrix` | 返回场所顺序和距离/时间矩阵，`null` 表示不可达。 |
 | 查询场所对的预计算成本 | `POST /v1/ai-triage/navigation/travel-cost` | 传 `from_location_id` 和 `to_location_id`。 |
 | 计算单条路线 | `POST /v1/ai-triage/navigation/path` | 可选 `objective: "TIME"` 或 `"DISTANCE"`，单次结果的距离和时间对应同一路线。 |
 
-导航种子属于虚构演示地图。检查队列已提供虚构待检 CT 任务和 CT 房间映射，患者 `P10001` 可加入 CT 队列。运行配置和数据来源说明见[检查调度](../modules/exam-scheduling.md)及[院内导航](../modules/navigation.md)。
+导航种子属于虚构演示地图。启用检查行程服务后，`GET /v1/ai-triage/navigation/locations` 返回该服务的版本化地点目录。仅启动门诊服务时，该路径继续返回门诊场所目录。检查队列已提供虚构待检 CT 任务和 CT 房间映射，患者 `P10001` 可加入 CT 队列。运行配置和数据来源说明见[检查行程](../exam-journey-api.md)、[检查调度](../modules/exam-scheduling.md)及[院内导航](../modules/navigation.md)。
 
 ## 门诊周排班
 
