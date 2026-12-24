@@ -11,6 +11,7 @@ import com.neusoft.triage.schedule.ScheduleRules.Preference;
 import com.neusoft.triage.schedule.ScheduleRules.SlotRef;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class JointScheduleSolverTest {
@@ -30,6 +31,20 @@ class JointScheduleSolverTest {
         assertThat(plan.issues()).isEmpty();
         assertThat(plan.slots()).hasSize(2);
         assertThat(plan.slots()).extracting(item -> item.assignment().doctorId()).containsExactlyInAnyOrder(FIRST, SECOND);
+    }
+
+    @Test
+    void appliesPerDoctorCapacityOverridesAndPreservesLockedCapacities() {
+        var rules = new ScheduleRules(List.of(), List.of(), List.of(new Coverage(MONDAY, "AM", 2)),
+                2, 12, List.of(), null, null, Map.of(FIRST, 8));
+        var locked = new DepartmentAssignment("皮肤科", new ScheduleRules.Assignment(FIRST, MONDAY, "AM", 8));
+
+        var plan = solve(List.of(department("皮肤科", List.of(FIRST, SECOND), rules)),
+                new GlobalConstraints(2, null, null, List.of()), List.of(locked));
+
+        assertThat(plan.issues()).isEmpty();
+        assertThat(plan.slots()).containsExactlyInAnyOrder(locked,
+                new DepartmentAssignment("皮肤科", new ScheduleRules.Assignment(SECOND, MONDAY, "AM", 12)));
     }
 
     @Test

@@ -27,8 +27,8 @@ class ExamQueueController {
         return queue.list(patient);
     }
 
-    @PostMapping("/{taskId}/join")
-    ExamTask join(@RequestHeader(PATIENT_ID) String patient, @PathVariable("taskId") String taskId,
+    @PostMapping("/{task_id}/join")
+    ExamTask join(@RequestHeader(PATIENT_ID) String patient, @PathVariable("task_id") String taskId,
                   @RequestBody(required = false) JoinExamQueue request) {
         return queue.join(patient, taskId, request == null ? null : request.locationId());
     }

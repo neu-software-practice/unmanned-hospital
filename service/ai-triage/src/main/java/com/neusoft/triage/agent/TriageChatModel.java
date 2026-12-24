@@ -17,7 +17,7 @@ import org.springframework.web.client.RestClient;
 import com.neusoft.triage.ApiException;
 
 @Component
-class TriageChatModel {
+public class TriageChatModel {
     private final OpenAiChatModel model;
     private final String modelName;
 
@@ -47,6 +47,16 @@ class TriageChatModel {
     String extractScheduleRules(List<Message> messages) {
         return chat(messages, null, false, 3500,
                 "智能排班尚未配置模型", "智能排班模型暂未返回结果，请稍后重试").getText();
+    }
+
+    String extractCombinedScheduleRules(List<Message> messages) {
+        return chat(messages, null, false, 6500,
+                "智能排班尚未配置模型", "联合排班模型暂未返回结果，请稍后重试").getText();
+    }
+
+    public String medicationChat(List<Message> messages) {
+        return chat(messages, null, false, 650,
+                "用药问答尚未配置模型", "用药问答服务暂时不可用，请稍后重试").getText();
     }
 
     AssistantMessage scheduleChat(List<Message> messages, ToolCallback callback, boolean requireTool) {

@@ -266,7 +266,7 @@ paths:
   /v1/ai-triage/messages:
     post:
       summary: "提交症状或回答追问"
-      description: "新会话省略 session_id，继续追问传上一次的 session_id。系统可返回科室及号源，患者须另行确认预约。"
+      description: "新会话省略 session_id，继续追问传上一次的 session_id。当前首版先进行 3 轮症状细节追问，再询问就诊日期或日期不限偏好，收到日期偏好后查询科室号源。患者须另行确认预约。"
       operationId: "sendTriageMessage"
       tags: ["ai-triage"]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
@@ -396,14 +396,14 @@ paths:
                         properties:
                           items: {"type": "array", "items": {"$ref": "#/components/schemas/TriageExamTask"}}
         default: {"$ref": "#/components/responses/Failure"}
-  /v1/ai-triage/exam-queue/{taskId}/join:
+  /v1/ai-triage/exam-queue/{task_id}/join:
     post:
       summary: "让待检查任务加入检查室队列"
       description: "复用该任务已有的有效排队项。省略地点时选第一间开放且支持此项目的检查室。"
       operationId: "joinTriageExamQueue"
       tags: ["ai-triage"]
       parameters:
-        - {"name": "taskId", "in": "path", "required": true, "schema": {"type": "string"}}
+        - {"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}
       requestBody:
         content:
           application/json:
@@ -578,7 +578,7 @@ paths:
   /v1/admin/schedules/draft:
     post:
       summary: "从自然语言规则生成排班草稿"
-      description: "从本周或未来 60 天的完整周中选一周。网关按科室核对候选医生。首次生成省略 revision。重新生成草稿传当前 revision。locked_assignments 中的班次必须原样保留。规则有歧义或无解时返回 schedule 为 null 和 issues，保留原草稿。"
+      description: "从本周或未来 60 天的完整周中选一周。网关按科室核对候选医生。rule_text 可指定科室默认号源数并按医生覆盖，例如默认 12、指定医生 8，覆盖适用于该医生本周每个班次。首次生成省略 revision。重新生成草稿传当前 revision。locked_assignments 中的班次必须原样保留。规则有歧义或无解时返回 schedule 为 null 和 issues，保留原草稿。"
       operationId: "generateWeeklyScheduleDraft"
       tags: ["weekly-scheduling"]
       security: [{"ScheduleAdmin": []}]
@@ -653,7 +653,7 @@ paths:
   /v1/admin/schedules/combined/draft:
     post:
       summary: "联合多个科室生成周排班草稿"
-      description: "在多个科室和共享医生池范围内统一求解。固定班次、最低出诊人数、班次上限、连续出诊上限和最少休息天数为硬约束。工作量均衡与避免连续出诊为软目标。重生成传 plan_revision，locked_assignments 中的班次必须原样保留。草稿不会自动发布。"
+      description: "在多个科室和共享医生池范围内统一求解。rule_text 可指定各科室默认号源数，并用医生姓名为候选医生设置号源覆盖。固定班次、最低出诊人数、班次上限、连续出诊上限和最少休息天数为硬约束。工作量均衡与避免连续出诊为软目标。重生成传 plan_revision，locked_assignments 中的班次必须原样保留。草稿不会自动发布。"
       operationId: "generateCombinedWeeklyScheduleDraft"
       tags: ["weekly-scheduling"]
       security: [{"ScheduleAdmin": []}]
@@ -663,8 +663,18 @@ paths:
   /v1/admin/schedules/combined/publish:
     post:
       summary: "原子发布跨科室联合排班"
-      description: "传 plan_revision。所选科室在同一短数据库事务中发布。任何科室预约数、版本或容量冲突时，整个联合发布回滚。"
+      description: "传 plan_revision。未拆分的全院草稿按联合计划发布。已拆分的计划会读取每个科室当前最新草稿并在同一短数据库事务中统一发布。拆分计划内的单科室发布请求会返回 40901，管理员应返回全院总表确认后使用本接口。任何科室预约数、版本或容量冲突时，整个联合发布回滚。"
       operationId: "publishCombinedWeeklySchedule"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CombinedSchedulePublish"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CombinedWeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/combined/split:
+    post:
+      summary: "将全院联合草稿拆分为各科室独立草稿"
+      description: "传 plan_revision。所有科室草稿和历史版本在同一数据库事务中写入，保持未发布。拆分后通过单科室排班接口分别编辑、重新生成或保存草稿，再返回全院总表使用联合发布接口统一发布。若某科室排班版本已变化或已发布，整体拆分回滚。"
+      operationId: "splitCombinedWeeklyScheduleDraft"
       tags: ["weekly-scheduling"]
       security: [{"ScheduleAdmin": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
@@ -672,8 +682,8 @@ paths:
       responses: {"200": {"$ref": "#/components/responses/CombinedWeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/admin/schedules/publish:
     post:
-      summary: "发布科室排班为患者预约号源"
-      description: "发布当前草稿版本。已有预约的时段不得撤下或把号源降至预约人数以下。同版本重复发布返回已有结果。已发布版本只读。"
+      summary: "发布独立科室排班为患者预约号源"
+      description: "用于未加入拆分全院计划的独立科室草稿。拆分全院计划中的科室应通过 combined/publish 统一发布。已有预约的时段不得撤下或把号源降至预约人数以下。同版本重复发布返回已有结果。已发布版本只读。"
       operationId: "publishWeeklySchedule"
       tags: ["weekly-scheduling"]
       security: [{"ScheduleAdmin": []}]
@@ -832,6 +842,323 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/NavigationPathRequest'
+  /v1/ai-triage/transcriptions:
+    post:
+      summary: "转写导诊录音"
+      operationId: transcribeTriageAudio
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      description: "小程序录制最多 30 秒的单声道普通话 MP3。服务器限制文件大小为 2 MiB。患者核对文字后另行发送。"
+      requestBody: {"required":true,"content":{"multipart/form-data":{"schema":{"type":"object","properties":{"file":{"type":"string","format":"binary"}},"required":["file"]}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/recommendations/{id}/feedback:
+    put:
+      summary: "患者评价本人的导诊推荐"
+      operationId: savePatientTriageFeedback
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageFeedbackInput"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"suitable":{"type":"boolean"},"reason":{"type":["string","null"],"maxLength":300}},"required":["suitable","reason"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/recommendations/feedback-candidates:
+    get:
+      summary: "查询已完成就诊且待反馈的导诊推荐"
+      operationId: listPatientTriageFeedbackCandidates
+      tags: ["ai-triage"]
+      security: [{"Patient": []}]
+      responses:
+        "200":
+          description: "成功"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/Success"}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: "#/components/schemas/TriageFeedbackCandidate"}
+                    required: [data]
+        default: {$ref: "#/components/responses/Failure"}
+  /v1/ai-triage/doctor/appointments/{id}/triage-feedback:
+    get:
+      summary: "接诊医生查看关联的导诊推荐"
+      operationId: getDoctorTriageFeedback
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "预约属于当前医生，且已开始或完成接诊。预约没有关联推荐时返回 404。"
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageDoctorFeedback"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+    put:
+      summary: "接诊医生评价关联的导诊推荐"
+      operationId: saveDoctorTriageFeedback
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "预约属于当前医生，且已开始或完成接诊。预约没有关联推荐时返回 404。"
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageFeedbackInput"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageDoctorFeedback"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/knowledge:
+    get:
+      summary: "检索已发布的就医指引"
+      operationId: searchHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"name":"q","in":"query","schema":{"type":"string"}},{"name":"category","in":"query","schema":{"type":"string","enum":["FIRST_VISIT","SERVICE_HOURS","EXAM_PREPARATION","REPORT_PICKUP","LOCATION"]}}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/PublishedKnowledge"}}},"required":["items"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/knowledge/{id}/feedback:
+    post:
+      summary: "患者评价看到的知识版本"
+      operationId: saveHospitalKnowledgeFeedback
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeFeedbackInput"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"recorded":{"type":"boolean"}},"required":["recorded"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/knowledge:
+    get:
+      summary: "医生查看待审核的知识条目"
+      operationId: listPendingHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/ManagedKnowledge"}}},"required":["items"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/knowledge/{id}/review:
+    post:
+      summary: "医生审核知识条目"
+      operationId: reviewHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "退回时需要填写审核意见。审核本身不发布条目。"
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeReview"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/knowledge:
+    get:
+      summary: "管理员查看知识条目"
+      operationId: listManagedHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/ManagedKnowledge"}}},"required":["items"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+    post:
+      summary: "新增知识草稿"
+      operationId: createHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeDraft"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/knowledge/{id}/draft:
+    put:
+      summary: "创建新草稿版本"
+      operationId: editHospitalKnowledgeDraft
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeDraftEdit"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/knowledge/{id}/submit:
+    post:
+      summary: "提交医生审核"
+      operationId: submitHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeVersion"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/knowledge/{id}/publish:
+    post:
+      summary: "发布已通过审核的知识版本"
+      operationId: publishHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeVersion"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/knowledge/{id}/feedback:
+    get:
+      summary: "管理员查看最近的知识反馈"
+      operationId: listHospitalKnowledgeFeedback
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"version":{"type":"integer","minimum":1},"helpful":{"type":"boolean"},"reason":{"type":["string","null"],"maxLength":300},"updated_at_ms":{"type":"integer","format":"int64"}},"required":["version","helpful","reason","updated_at_ms"]}}},"required":["items"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/qa-quality/overview:
+    get:
+      summary: "查询问答质量看板"
+      description: "from 和 to 均为 YYYY-MM-DD，统计范围按 Asia/Shanghai 自然日半开区间 [from,to)。常见问题来自就医帮助检索和健康问答；未解决定义为就医帮助检索没有命中已发布知识。转人工次数按成功创建的求助单计数。反馈合适率范围为 0 到 1，没有反馈时为 null。"
+      operationId: getQaQualityOverview
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin": []}]
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        "200":
+          description: "问答质量统计"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/Success"}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [period, summary, common_questions, unresolved_questions, assistance_trend, department_recommendations]
+                        properties:
+                          period:
+                            type: object
+                            properties:
+                              from: {type: string, format: date}
+                              to: {type: string, format: date}
+                            required: [from, to]
+                          summary:
+                            type: object
+                            properties:
+                              total_questions: {type: integer, format: int64}
+                              unresolved_questions: {type: integer, format: int64}
+                              unresolved_rate: {type: number, minimum: 0, maximum: 1}
+                              assistance_requests: {type: integer, format: int64}
+                              triage_recommendations: {type: integer, format: int64}
+                            required: [total_questions, unresolved_questions, unresolved_rate, assistance_requests, triage_recommendations]
+                          common_questions: {type: array, items: {$ref: "#/components/schemas/QaQualityQuestion"}}
+                          unresolved_questions: {type: array, items: {$ref: "#/components/schemas/QaQualityQuestion"}}
+                          assistance_trend:
+                            type: array
+                            items:
+                              type: object
+                              properties: {date: {type: string, format: date}, count: {type: integer, format: int64}}
+                              required: [date, count]
+                          department_recommendations:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                department: {type: string}
+                                recommendation_count: {type: integer, format: int64}
+                                booking_count: {type: integer, format: int64}
+                                completed_visit_count: {type: integer, format: int64}
+                                patient_feedback_count: {type: integer, format: int64}
+                                patient_suitable_rate: {type: [number, "null"], minimum: 0, maximum: 1}
+                                doctor_feedback_count: {type: integer, format: int64}
+                                doctor_suitable_rate: {type: [number, "null"], minimum: 0, maximum: 1}
+                              required: [department, recommendation_count, booking_count, completed_visit_count, patient_feedback_count, patient_suitable_rate, doctor_feedback_count, doctor_suitable_rate]
+                      required: [data]
+        default: {$ref: "#/components/responses/Failure"}
+  /v1/ai-triage/medicines:
+    get:
+      summary: "搜索已发布的药品知识"
+      operationId: searchPublishedMedicineKnowledge
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"name":"q","in":"query","schema":{"type":"string","maxLength":120}}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/PublishedMedicineKnowledge"}}},"required":["items"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/medicines/{id}:
+    get:
+      summary: "查看已发布的药品知识"
+      operationId: getPublishedMedicineKnowledge
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string","pattern":"^MED_[A-Za-z0-9_-]{1,60}$"}}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/PublishedMedicineKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/medicines/recognitions:
+    post:
+      summary: "识别药盒并返回候选药品"
+      operationId: recognizeMedicineBox
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      description: "multipart/form-data，字段 file 为不超过 2 MiB 的 JPG、PNG 或 WebP 图片。响应候选只来自已发布药品目录；患者必须确认候选后才能获取药品用法资料。模型未配置时返回 50301，无法识别时返回 NO_MATCH。"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties: {file: {type: string, format: binary}}
+              required: [file]
+      responses:
+        "200":
+          description: "成功或未找到匹配项"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/Success"}
+                  - type: object
+                    properties: {data: {$ref: "#/components/schemas/MedicineRecognitionReply"}}
+                    required: [data]
+        default: {$ref: "#/components/responses/Failure"}
+  /v1/ai-triage/medicines/questions:
+    post:
+      summary: "基于已发布药品资料回答患者问题"
+      operationId: askMedicineKnowledgeQuestion
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      description: "每次带上当前确认的一至两种药品。儿童用药、用法用量和相互作用缺少已发布资料时返回 INSUFFICIENT_EVIDENCE，不推算剂量或推断药物可合用。"
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/MedicineQuestionInput"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/MedicineQuestionReply"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/assistance:
+    get:
+      summary: "查询患者人工协助请求"
+      operationId: listPatientAssistanceRequests
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/AssistanceRequestList"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+    post:
+      summary: "提交人工协助问题"
+      operationId: createPatientAssistanceRequest
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/AssistanceRequestInput"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/AssistanceRequest"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/medicine-knowledge:
+    get:
+      summary: "管理员查看药品知识条目"
+      operationId: listManagedMedicineKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/ManagedMedicineKnowledge"}}},"required":["items"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+    post:
+      summary: "新增药品知识草稿"
+      operationId: createMedicineKnowledgeDraft
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/MedicineKnowledgeDraft"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedMedicineKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/medicine-knowledge/{id}/draft:
+    put:
+      summary: "创建药品知识新草稿版本"
+      operationId: editMedicineKnowledgeDraft
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string","pattern":"^MED_[A-Za-z0-9_-]{1,60}$"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/MedicineKnowledgeDraftEdit"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedMedicineKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/medicine-knowledge/{id}/publish:
+    post:
+      summary: "发布管理员已核对的药品知识"
+      operationId: publishMedicineKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string","pattern":"^MED_[A-Za-z0-9_-]{1,60}$"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeVersion"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedMedicineKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/medicine-knowledge/import:
+    post:
+      summary: "批量导入药品知识草稿"
+      operationId: importMedicineKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      description: "multipart/form-data，file 为 UTF-8 CSV。每行保存为管理员草稿，返回成功和失败行。"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties: {file: {type: string, format: binary}}
+              required: [file]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"imported":{"type":"integer"},"failed":{"type":"integer"},"errors":{"type":"array","items":{"type":"string"}}},"required":["imported","failed","errors"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
 components:
   securitySchemes:
     Patient: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
@@ -1140,7 +1467,7 @@ components:
         doctor_id: {"$ref": "#/components/schemas/ScheduleDoctorId"}
         date: {"type": "string", "format": "date", "description": "排班周的周一至周日"}
         time_slot: {"type": "string", "enum": ["AM", "PM"]}
-        capacity: {"type": "integer", "format": "int32", "minimum": 1, "maximum": 10000}
+        capacity: {"type": "integer", "format": "int32", "minimum": 1, "maximum": 10000, "description": "该医生该日期时段的可预约号数，按班次记录"}
       required: ["doctor_id", "date", "time_slot", "capacity"]
       additionalProperties: false
     WeeklyScheduleRevision:
@@ -1215,7 +1542,7 @@ components:
       properties:
         week_start: {"$ref": "#/components/schemas/ScheduleWeekStart"}
         plan_revision: {"$ref": "#/components/schemas/ScheduleRevision"}
-        status: {"type": "string", "enum": ["DRAFT", "PUBLISHED"]}
+        status: {"type": "string", "enum": ["DRAFT", "PUBLISHED", "SPLIT"]}
         rule_text: {"type": "string"}
         rest_constraints: {"$ref": "#/components/schemas/CombinedScheduleRestConstraints"}
         preferences: {"type": "array", "items": {"$ref": "#/components/schemas/SchedulePreference"}}
@@ -1387,7 +1714,146 @@ components:
         department: {"type": ["string", "null"]}
         slots: {"type": "array", "items": {"$ref": "#/components/schemas/TriageSlot"}}
         booking: {"oneOf": [{"$ref": "#/components/schemas/TriageAppointment"}, {"type": "null"}]}
+        recommendation_id: {"type": ["string", "null"], "description": "本轮持久化推荐编号，仅推荐科室时生成，确认挂号沿用该编号"}
       required: ["session_id", "text", "state", "department", "slots", "booking"]
+    QaQualityQuestion:
+      type: object
+      properties:
+        question: {type: string}
+        count: {type: integer, format: int64}
+        last_seen_at_ms: {type: integer, format: int64}
+        source: {type: string, description: "就医帮助、健康问答或两者"}
+      required: [question, count, last_seen_at_ms, source]
+    KnowledgeDraft: {"type":"object","properties":{"category":{"type":"string","enum":["FIRST_VISIT","SERVICE_HOURS","EXAM_PREPARATION","REPORT_PICKUP","LOCATION"]},"question":{"type":"string"},"answer":{"type":"string"},"campus":{"type":["string","null"]},"exam_name":{"type":["string","null"]},"source_title":{"type":"string"},"source_url":{"type":["string","null"]},"source_note":{"type":["string","null"]},"navigation_location_id":{"type":["string","null"]}},"required":["category","question","answer","source_title"]}
+    KnowledgeDraftEdit: {"allOf":[{"$ref":"#/components/schemas/KnowledgeDraft"},{"type":"object","properties":{"version":{"type":"integer","minimum":1}},"required":["version"]}]}
+    PublishedKnowledge: {"type":"object","properties":{"id":{"type":"string"},"version":{"type":"integer","minimum":1},"category":{"type":"string","enum":["FIRST_VISIT","SERVICE_HOURS","EXAM_PREPARATION","REPORT_PICKUP","LOCATION"]},"question":{"type":"string"},"answer":{"type":"string"},"campus":{"type":["string","null"]},"exam_name":{"type":["string","null"]},"source_title":{"type":"string"},"source_url":{"type":["string","null"]},"source_note":{"type":["string","null"]},"navigation_location_id":{"type":["string","null"]},"updated_at_ms":{"type":"integer","format":"int64"},"demo":{"type":"boolean"}},"required":["id","version","category","question","answer","campus","exam_name","source_title","source_url","source_note","navigation_location_id","updated_at_ms","demo"]}
+    ManagedKnowledge: {"type":"object","properties":{"id":{"type":"string"},"version":{"type":"integer","minimum":1},"category":{"type":"string","enum":["FIRST_VISIT","SERVICE_HOURS","EXAM_PREPARATION","REPORT_PICKUP","LOCATION"]},"question":{"type":"string"},"answer":{"type":"string"},"campus":{"type":["string","null"]},"exam_name":{"type":["string","null"]},"source_title":{"type":"string"},"source_url":{"type":["string","null"]},"source_note":{"type":["string","null"]},"navigation_location_id":{"type":["string","null"]},"updated_at_ms":{"type":"integer","format":"int64"},"demo":{"type":"boolean"},"status":{"type":"string","enum":["DRAFT","PENDING_REVIEW","APPROVED","REJECTED","PUBLISHED"]},"published_version":{"type":["integer","null"]},"reviewed_by":{"type":["string","null"]},"review_note":{"type":["string","null"]}},"required":["id","version","category","question","answer","campus","exam_name","source_title","source_url","source_note","navigation_location_id","updated_at_ms","demo","status","published_version","reviewed_by","review_note"]}
+    KnowledgeVersion: {"type":"object","properties":{"version":{"type":"integer","minimum":1}},"required":["version"]}
+    KnowledgeReview: {"type":"object","properties":{"version":{"type":"integer","minimum":1},"approved":{"type":"boolean"},"review_note":{"type":["string","null"]}},"required":["version","approved"]}
+    KnowledgeFeedbackInput: {"type":"object","properties":{"version":{"type":"integer","minimum":1},"helpful":{"type":"boolean"},"reason":{"type":["string","null"],"maxLength":300}},"required":["version","helpful"]}
+    MedicineKnowledgeDraft:
+      type: object
+      properties:
+        generic_name: {type: string, minLength: 1, maxLength: 160}
+        brand_names: {type: array, maxItems: 30, items: {type: string, maxLength: 120}}
+        aliases: {type: array, maxItems: 40, items: {type: string, maxLength: 120}}
+        ingredient: {type: [string, "null"], maxLength: 4000}
+        strength: {type: [string, "null"], maxLength: 160}
+        dosage_form: {type: [string, "null"], maxLength: 100}
+        route: {type: [string, "null"], maxLength: 100}
+        common_uses: {type: array, maxItems: 30, items: {type: string, maxLength: 200}}
+        directions: {type: string, minLength: 1, maxLength: 5000, description: "管理员核对的用法用量原文或结构化说明，不由模型推算"}
+        pediatric_guidance: {type: [string, "null"], maxLength: 5000, description: "注明适用年龄、体重条件和来源；无资料时留空"}
+        contraindications: {type: [string, "null"], maxLength: 5000}
+        precautions: {type: [string, "null"], maxLength: 5000}
+        storage: {type: [string, "null"], maxLength: 2000}
+        interaction_notes: {type: [string, "null"], maxLength: 5000}
+        source_title: {type: string, minLength: 1, maxLength: 200}
+        source_url: {type: [string, "null"], maxLength: 500}
+        source_note: {type: [string, "null"], maxLength: 2000}
+      required: [generic_name, directions, source_title]
+    MedicineKnowledgeDraftEdit:
+      allOf:
+        - {$ref: "#/components/schemas/MedicineKnowledgeDraft"}
+        - type: object
+          properties: {version: {type: integer, minimum: 1}}
+          required: [version]
+    PublishedMedicineKnowledge:
+      allOf:
+        - {$ref: "#/components/schemas/MedicineKnowledgeDraft"}
+        - type: object
+          properties:
+            id: {type: string, pattern: "^MED_[A-Za-z0-9_-]{1,60}$"}
+            version: {type: integer, minimum: 1}
+            interactions:
+              type: array
+              items:
+                type: object
+                properties:
+                  related_medicine_id: {type: string}
+                  related_generic_name: {type: string}
+                  level: {type: string}
+                  description: {type: string}
+                  source_title: {type: string}
+                required: [related_medicine_id, related_generic_name, level, description, source_title]
+            updated_at_ms: {type: integer, format: int64}
+            demo: {type: boolean}
+          required: [id, version, updated_at_ms, demo]
+    ManagedMedicineKnowledge:
+      allOf:
+        - {$ref: "#/components/schemas/PublishedMedicineKnowledge"}
+        - type: object
+          properties:
+            status: {type: string, enum: [DRAFT, PUBLISHED]}
+            published_version: {type: [integer, "null"]}
+          required: [status, published_version]
+    MedicineQuestionInput:
+      type: object
+      properties:
+        medicine_ids: {type: array, minItems: 1, maxItems: 2, uniqueItems: true, items: {type: string, pattern: "^MED_[A-Za-z0-9_-]{1,60}$"}}
+        question: {type: string, minLength: 1, maxLength: 500}
+      required: [medicine_ids, question]
+    MedicineQuestionReply:
+      type: object
+      properties:
+        answer: {type: string}
+        answer_status: {type: string, enum: [ANSWERED, INSUFFICIENT_EVIDENCE]}
+        sources:
+          type: array
+          items:
+            type: object
+            properties:
+              medicine_id: {type: string}
+              version: {type: integer, minimum: 1}
+              generic_name: {type: string}
+              title: {type: string}
+              url: {type: [string, "null"]}
+              note: {type: [string, "null"]}
+            required: [medicine_id, version, generic_name, title, url, note]
+      required: [answer, answer_status, sources]
+    MedicineRecognitionReply:
+      type: object
+      properties:
+        status: {type: string, enum: [CANDIDATES, NO_MATCH]}
+        message: {type: string}
+        candidates:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            properties:
+              id: {type: string, pattern: "^MED_[A-Za-z0-9_-]{1,60}$"}
+              generic_name: {type: string}
+              brand_names: {type: array, items: {type: string}}
+              strength: {type: [string, "null"]}
+              dosage_form: {type: [string, "null"]}
+            required: [id, generic_name, brand_names, strength, dosage_form]
+      required: [status, message, candidates]
+    AssistanceRequestInput:
+      type: object
+      properties:
+        question: {type: string, minLength: 1, maxLength: 2000}
+        conversation_summary: {type: [string, "null"], maxLength: 6000}
+      required: [question]
+    AssistanceRequest:
+      type: object
+      properties:
+        id: {type: string, pattern: "^HELP_[A-Za-z0-9]{20}$"}
+        question: {type: string}
+        conversation_summary: {type: [string, "null"]}
+        status: {type: string, enum: [SUBMITTED, IN_PROGRESS, ANSWERED]}
+        created_at_ms: {type: integer, format: int64}
+        updated_at_ms: {type: integer, format: int64}
+        demo: {type: boolean}
+      required: [id, question, conversation_summary, status, created_at_ms, updated_at_ms, demo]
+    AssistanceRequestList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/AssistanceRequest"}}
+      required: [items]
+    TriageFeedbackInput: {"type":"object","properties":{"suitable":{"type":"boolean"},"reason":{"type":["string","null"],"maxLength":300}},"required":["suitable"]}
+    TriageDoctorFeedback: {"type":"object","properties":{"recommendation_id":{"type":"string"},"department":{"type":"string"},"feedback":{"oneOf":[{"type":"object","properties":{"suitable":{"type":"boolean"},"reason":{"type":["string","null"],"maxLength":300}},"required":["suitable","reason"]},{"type":"null"}]}},"required":["recommendation_id","department","feedback"]}
+    TriageFeedbackCandidate: {"type":"object","properties":{"recommendation_id":{"type":"string"},"appointment_id":{"type":"string"},"department":{"type":"string"},"doctor_name":{"type":"string"},"date":{"type":"string","format":"date"},"time_slot":{"type":"string","enum":["AM","PM"]}},"required":["recommendation_id","appointment_id","department","doctor_name","date","time_slot"]}
     TriageContactProfile:
       type: "object"
       properties:

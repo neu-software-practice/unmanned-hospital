@@ -143,4 +143,12 @@ func TestCombinedScheduleAdminRejectsInvalidDirectoryAndLocks(t *testing.T) {
 	if directory.calls.Load() != 2 {
 		t.Fatalf("only unknown doctors or departments should require a directory lookup, got %d", directory.calls.Load())
 	}
+	if response := send(h, "POST", "/v1/admin/schedules/combined/split", "",
+		`{"week_start":"2026-12-28","plan_revision":1}`); response.Code != http.StatusUnauthorized || calls.Load() != 0 {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	if response := send(h, "POST", "/v1/admin/schedules/combined/split", token,
+		`{"week_start":"2026-12-28","plan_revision":1}`); response.Code != http.StatusOK || calls.Load() != 1 {
+		t.Fatal(response.Code, response.Body.String())
+	}
 }

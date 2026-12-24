@@ -70,6 +70,7 @@ class ScheduleController {
 
     @PostMapping("/publish")
     ScheduleService.Reply publish(@RequestHeader(ADMIN_ID) String adminId, @RequestBody ScheduleService.Publish request) {
+        combined.requireWholePlanPublication(request.weekStart(), request.department());
         return schedules.publish(adminId, request);
     }
 
@@ -89,5 +90,11 @@ class ScheduleController {
     CombinedScheduleService.Reply publishCombined(@RequestHeader(ADMIN_ID) String adminId,
             @RequestBody CombinedScheduleService.Publish request) {
         return combined.publish(adminId, request);
+    }
+
+    @PostMapping("/combined/split")
+    CombinedScheduleService.Reply splitCombined(@RequestHeader(ADMIN_ID) String adminId,
+            @RequestBody CombinedScheduleService.Split request) {
+        return combined.splitDraft(adminId, request);
     }
 }

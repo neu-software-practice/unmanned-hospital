@@ -47,6 +47,7 @@ class CombinedSchedulePublicationTest {
     private static final List<Doctor> DOCTORS_B = List.of(new Doctor(DOC_B, "周承远"));
 
     @Autowired private CombinedScheduleService combined;
+    @Autowired private ScheduleService schedules;
     @Autowired private JdbcTemplate database;
     @Autowired private ObjectMapper json;
     @MockitoBean private CombinedScheduleRuleInterpreter interpreter;
@@ -97,6 +98,72 @@ class CombinedSchedulePublicationTest {
         assertThat(published.plan().status()).isEqualTo("PUBLISHED");
         assertThat(database.queryForObject("SELECT COUNT(*) FROM ai_triage_slots WHERE published = TRUE", Integer.class)).isEqualTo(2);
         assertThat(database.queryForObject("SELECT COUNT(*) FROM ai_triage_weekly_schedules WHERE published_at_ms IS NOT NULL", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void splitsGlobalDraftIntoIndependentUnpublishedDepartmentDrafts() {
+        var draft = combined.generate("schedule.admin", request(null, null));
+        assertThat(draft.issues()).isEmpty();
+
+        var split = combined.splitDraft("schedule.admin", new CombinedScheduleService.Split(MONDAY, 1));
+
+        assertThat(split.plan().status()).isEqualTo("SPLIT");
+        assertThat(split.plan().planRevision()).isEqualTo(2);
+        assertThat(database.queryForObject("SELECT COUNT(*) FROM ai_triage_weekly_schedules", Integer.class)).isEqualTo(2);
+        assertThat(database.queryForObject("SELECT COUNT(*) FROM ai_triage_weekly_schedules WHERE published_at_ms IS NOT NULL", Integer.class)).isZero();
+        assertThat(database.queryForObject("SELECT COUNT(*) FROM ai_triage_weekly_schedule_revisions", Integer.class)).isEqualTo(2);
+        assertThat(database.queryForObject("SELECT COUNT(*) FROM ai_triage_slots WHERE published = TRUE", Integer.class)).isZero();
+        assertThat(combined.query(MONDAY).plan().status()).isEqualTo("SPLIT");
+        assertThat(combined.splitDraft("schedule.admin", new CombinedScheduleService.Split(MONDAY, 2)).plan().status())
+                .isEqualTo("SPLIT");
+        assertThatThrownBy(() -> combined.requireWholePlanPublication(MONDAY, SKIN))
+                .isInstanceOf(ApiException.class).hasMessageContaining("统一发布");
+
+        var skinDraft = split.plan().schedules().stream().filter(schedule -> schedule.department().equals(SKIN))
+                .findFirst().orElseThrow();
+        var editedSlots = skinDraft.slots().stream().map(slot -> new Assignment(slot.doctorId(), slot.date(),
+                slot.timeSlot(), 8)).toList();
+        var saved = schedules.edit("schedule.admin", new ScheduleService.Edit(MONDAY, SKIN,
+                skinDraft.revision(), editedSlots)).schedule();
+        var overview = combined.query(MONDAY).plan();
+        assertThat(overview.status()).isEqualTo("SPLIT");
+        assertThat(overview.schedules().stream().filter(schedule -> schedule.department().equals(SKIN))
+                .findFirst().orElseThrow().slots()).isEqualTo(saved.slots());
+
+        var published = combined.publish("schedule.admin", new CombinedScheduleService.Publish(MONDAY, 2));
+        assertThat(published.plan().status()).isEqualTo("PUBLISHED");
+        assertThat(published.plan().schedules().stream().filter(schedule -> schedule.department().equals(SKIN))
+                .findFirst().orElseThrow().slots()).isEqualTo(saved.slots());
+        assertThat(database.queryForObject("SELECT COUNT(*) FROM ai_triage_weekly_schedules WHERE published_at_ms IS NOT NULL", Integer.class)).isEqualTo(2);
+        assertThat(database.queryForObject("SELECT COUNT(*) FROM ai_triage_slots WHERE published = TRUE", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void defaultsMissingAppointmentCapacityToTwelveForEveryDepartment() {
+        when(interpreter.interpret(eq(MONDAY), anyList(), any())).thenReturn(new CombinedScheduleRuleInterpreter.Interpretation(
+                Map.of(SKIN, rulesWithoutCapacity(), GENERAL, rulesWithoutCapacity()), List.of()));
+
+        var draft = combined.generate("schedule.admin", request(null, null));
+
+        assertThat(draft.issues()).isEmpty();
+        assertThat(draft.plan().schedules()).flatExtracting(ScheduleService.Schedule::slots)
+                .extracting(Assignment::capacity).containsOnly(12);
+    }
+
+    @Test
+    void appliesPerDoctorCapacityOverrideAndDepartmentDefaultsInJointDraft() {
+        var skinRules = new ScheduleRules(List.of(), List.of(), List.of(new Coverage(MONDAY, "AM", 1)),
+                null, 5, List.of(), null, null, Map.of(DOC_A, 8));
+        when(interpreter.interpret(eq(MONDAY), anyList(), any())).thenReturn(
+                new CombinedScheduleRuleInterpreter.Interpretation(
+                        Map.of(SKIN, skinRules, GENERAL, rules(GENERAL, "AM")), List.of()));
+
+        var draft = combined.generate("schedule.admin", request(null, null));
+
+        assertThat(draft.issues()).isEmpty();
+        assertThat(draft.plan().schedules()).flatExtracting(ScheduleService.Schedule::slots)
+                .extracting(slot -> Map.entry(slot.doctorId(), slot.capacity()))
+                .containsExactlyInAnyOrder(Map.entry(DOC_A, 8), Map.entry(DOC_B, 5));
     }
 
     @Test
@@ -245,6 +312,11 @@ class CombinedSchedulePublicationTest {
     private ScheduleRules rules(String department, String timeSlot) {
         return new ScheduleRules(List.of(), List.of(), List.of(new Coverage(MONDAY, timeSlot, 1)),
                 null, 5, List.of(), null, null);
+    }
+
+    private ScheduleRules rulesWithoutCapacity() {
+        return new ScheduleRules(List.of(), List.of(), List.of(new Coverage(MONDAY, "AM", 1)),
+                null, null, List.of(), null, null);
     }
 
     private ScheduleRules limitedRules(LocalDate date) {

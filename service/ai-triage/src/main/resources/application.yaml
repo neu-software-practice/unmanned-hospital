@@ -17,6 +17,16 @@ spring:
         - classpath:combined-schedule-schema.sql
         - classpath:navigation-schema.sql
         - classpath:exam-scheduling-schema.sql
+        - classpath:knowledge-schema.sql
+        - classpath:knowledge-query-schema.sql
+        - classpath:medicine-knowledge-schema.sql
+        - classpath:assistance-schema.sql
+        - classpath:triage-feedback-schema.sql
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 2105344B
+      file-size-threshold: 2MB
   jackson:
     property-naming-strategy: SNAKE_CASE
 management:
@@ -40,6 +50,12 @@ spring:
     init:
       data-locations:
         - classpath:demo-data.sql
+        - classpath:patient-demo-data.sql
         - classpath:care-demo-data.sql
         - classpath:navigation-demo-data.sql
         - classpath:exam-scheduling-demo-data.sql
+        - classpath:schedule-demo-data.sql
+        - classpath:knowledge-demo-data.sql
+        - classpath:medicine-knowledge-demo-data.sql
+triage:
+  vision-demo-fallback: true

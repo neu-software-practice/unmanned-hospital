@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -63,6 +64,15 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz) {
 	read := g.triage.forward(2 * time.Second)
 	write := g.triage.forward(5 * time.Second)
 	patient.GET("/slots", read)
+	patient.GET("/knowledge", read)
+	patient.POST("/knowledge/:id/feedback", jsonLimit, write)
+	patient.GET("/medicines", read)
+	patient.GET("/medicines/:id", read)
+	patient.POST("/medicines/recognitions", maxBody(2*1024*1024+8192), limitTriage, g.triage.forward(20*time.Second))
+	patient.POST("/medicines/questions", jsonLimit, limitTriage, g.triage.forward(20*time.Second))
+	patient.PUT("/recommendations/:id/feedback", jsonLimit, write)
+	patient.GET("/recommendations/feedback-candidates", read)
+	patient.POST("/transcriptions", maxBody(2*1024*1024+8192), limitTriage, g.triage.forward(30*time.Second))
 	patient.POST("/messages", jsonLimit, limitTriage, g.triage.forward(30*time.Second))
 	patient.POST("/confirm", jsonLimit, limitTriage, g.triage.forward(30*time.Second))
 	patient.GET("/appointments", read)
@@ -71,6 +81,10 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz) {
 	patient.POST("/appointments/:id/cancel", jsonLimit, write)
 	patient.POST("/appointments/:id/check-in", jsonLimit, write)
 	doctor.GET("/appointments", read)
+	doctor.GET("/appointments/:id/triage-feedback", read)
+	doctor.PUT("/appointments/:id/triage-feedback", jsonLimit, write)
+	doctor.GET("/knowledge", read)
+	doctor.POST("/knowledge/:id/review", jsonLimit, write)
 	doctor.PUT("/appointments/:id/visit-status", jsonLimit, write)
 
 	patient.GET("/profile", read)
@@ -83,7 +97,7 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz) {
 	patient.POST("/navigation/travel-cost", jsonLimit, read)
 	patient.POST("/navigation/path", jsonLimit, read)
 	patient.GET("/exam-queue", read)
-	patient.POST("/exam-queue/:id/join", jsonLimit, write)
+	patient.POST("/exam-queue/:task_id/join", jsonLimit, write)
 
 	patient.GET("/examinations", read)
 	patient.GET("/examinations/:id", read)
@@ -104,6 +118,8 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz) {
 	patient.GET("/health-chat", read)
 	patient.POST("/health-chat", jsonLimit, limitTriage, g.triage.forward(20*time.Second))
 	patient.POST("/health-chat/:id/feedback", jsonLimit, write)
+	patient.GET("/assistance", read)
+	patient.POST("/assistance", jsonLimit, write)
 }
 
 func (g *Gateway) authPatientWechat(ctx context.Context, c *app.RequestContext) {
@@ -197,18 +213,24 @@ func (t *triageUpstream) forward(timeout time.Duration) app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
 		// Use the registered route and a single opaque ID segment.
 		path := c.FullPath()
-		if id := c.Param("id"); id != "" {
+		id := c.Param("id")
+		idParam := ":id"
+		if strings.Contains(path, "/exam-queue/:task_id") {
+			id = c.Param("task_id")
+			idParam = ":task_id"
+		}
+		if id != "" {
 			pattern := patientRecordID
 			if strings.Contains(path, "/appointments/:id") {
 				pattern = appointmentID
-			} else if strings.Contains(path, "/exam-queue/:id") {
+			} else if strings.Contains(path, "/exam-queue/:task_id") {
 				pattern = examTaskID
 			}
 			if !pattern.MatchString(id) {
 				reply(c, errno.ErrInvalidParam, nil)
 				return
 			}
-			path = strings.Replace(path, ":id", id, 1)
+			path = strings.Replace(path, idParam, id, 1)
 		}
 		if revision := c.Param("revision"); revision != "" {
 			if _, err := strconv.Atoi(revision); err != nil {
@@ -229,7 +251,15 @@ func (t *triageUpstream) forward(timeout time.Duration) app.HandlerFunc {
 			return
 		}
 		req.Header.Set("Accept", "application/json")
-		if len(c.Request.Body()) > 0 {
+		if path == "/v1/ai-triage/transcriptions" || path == "/v1/ai-triage/medicines/recognitions" || path == "/v1/admin/medicine-knowledge/import" {
+			contentType := string(c.GetHeader("Content-Type"))
+			mediaType, params, err := mime.ParseMediaType(contentType)
+			if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" || len(params["boundary"]) > 70 {
+				reply(c, errno.ErrInvalidParam.WithMsg("send the file as multipart/form-data"), nil)
+				return
+			}
+			req.Header.Set("Content-Type", contentType)
+		} else if len(c.Request.Body()) > 0 {
 			req.Header.Set("Content-Type", "application/json")
 		}
 		// Forward only gateway-authenticated identity and known headers.

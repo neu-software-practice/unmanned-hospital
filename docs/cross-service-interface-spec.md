@@ -38,7 +38,7 @@
 | billing | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS` | `PHARMACY_ADDR`、`PAY_MOCK_BASE_URL` |
 | record | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS`、`KAFKA_GROUP_ID` | — |
 | pay-mock | `HTTP_ADDR` | — | — |
-| ai-triage（Spring Boot） | `TRIAGE_HTTP_PORT`，默认 `8890`（容器内） | `TRIAGE_DB_URL`、`TRIAGE_DB_USER`、`TRIAGE_DB_PASSWORD`、`TRIAGE_INTERNAL_TOKEN`、`TRIAGE_LLM_BASE_URL`、`TRIAGE_LLM_API_KEY`、`TRIAGE_LLM_MODEL`、`TRIAGE_WECHAT_APP_ID`、`TRIAGE_WECHAT_APP_SECRET` | 外部模型与微信登录 HTTPS API |
+| ai-triage（Spring Boot） | `TRIAGE_HTTP_PORT`，默认 `8890`（容器内） | `TRIAGE_DB_URL`、`TRIAGE_DB_USER`、`TRIAGE_DB_PASSWORD`、`TRIAGE_INTERNAL_TOKEN`、`TRIAGE_LLM_BASE_URL`、`TRIAGE_LLM_API_KEY`、`TRIAGE_LLM_MODEL`、`TRIAGE_VISION_URL`、`TRIAGE_VISION_API_KEY`、`TRIAGE_VISION_MODEL`、`TRIAGE_WECHAT_APP_ID`、`TRIAGE_WECHAT_APP_SECRET` | 外部模型与微信登录 HTTPS API |
 
 - 监听端口遵循[架构端口表](architecture.md#22-服务端口规划)。下游 RPC 和 Redis 使用 `host:port`，HTTP 基址带协议。宿主机直跑默认连接回环地址，容器使用 Compose 服务名。媒体目录本地默认 `./data/hospital-media`，容器固定为 `/data/hospital-media`。
 - Go 服务 `pharmacy`、`billing` 和 `record` 分别使用自己的 MySQL 驱动 DSN。Compose 在插值时使用 `PHARMACY_MYSQL_DSN`、`BILLING_MYSQL_DSN`、`RECORD_MYSQL_DSN` 分开覆盖，进程内统一映射到 `MYSQL_DSN`。门诊服务通过 `TRIAGE_DB_URL` 等变量配置本服务的 JDBC 连接。

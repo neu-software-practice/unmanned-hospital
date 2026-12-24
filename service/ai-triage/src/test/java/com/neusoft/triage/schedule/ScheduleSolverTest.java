@@ -7,6 +7,7 @@ import com.neusoft.triage.schedule.ScheduleRules.Coverage;
 import com.neusoft.triage.schedule.ScheduleRules.SlotRef;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
@@ -41,6 +42,20 @@ class ScheduleSolverTest {
         assertThat(solved.issues()).isEmpty();
         assertThat(solved.slots()).containsExactly(new Assignment(FIRST, MONDAY, "AM", 20),
                 new Assignment(SECOND, MONDAY, "AM", 20), new Assignment(THIRD, TUESDAY, "PM", 20));
+    }
+
+    @Test
+    void appliesPerDoctorCapacityOverridesToEveryGeneratedShift() {
+        var rules = new ScheduleRules(null, null, List.of(new Coverage(MONDAY, "AM", 2)), 2, 12,
+                List.of(), null, null, Map.of(FIRST, 8));
+
+        var solved = ScheduleSolver.solve(MONDAY, List.of(FIRST, SECOND), rules);
+
+        assertThat(solved.issues()).isEmpty();
+        assertThat(solved.slots()).containsExactly(new Assignment(FIRST, MONDAY, "AM", 8),
+                new Assignment(SECOND, MONDAY, "AM", 12));
+        assertThat(ScheduleSolver.validate(MONDAY, List.of(FIRST, SECOND), rules, List.of(
+                new Assignment(FIRST, MONDAY, "AM", 9), new Assignment(SECOND, MONDAY, "AM", 12)))).isEmpty();
     }
 
     @Test

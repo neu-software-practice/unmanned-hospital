@@ -40,6 +40,7 @@ class CombinedScheduleService {
     private static final Clock CLOCK = Clock.system(ZoneId.of("Asia/Shanghai"));
     private static final int DEPARTMENT_LIMIT = 20;
     private static final int DOCTOR_LIMIT = 40;
+    private static final int DEFAULT_CAPACITY = 12;
     private static final Pattern DOCTOR_ID = Pattern.compile("DOC_[A-Za-z0-9_-]{1,60}");
     private static final String READ_PLAN = """
             SELECT week_start, plan_revision, body, updated_by, published_at_ms
@@ -57,6 +58,7 @@ class CombinedScheduleService {
                     List<LockedAssignment> lockedAssignments, RestConstraints restConstraints,
                     List<Preference> preferences) {}
     record Publish(LocalDate weekStart, Integer planRevision) {}
+    record Split(LocalDate weekStart, Integer planRevision) {}
     record Reply(Plan plan, List<String> issues, String agentSummary) {
         static Reply success(Plan plan) { return new Reply(plan, List.of(), null); }
         static Reply success(Plan plan, String summary) { return new Reply(plan, List.of(), summary); }
@@ -73,10 +75,10 @@ class CombinedScheduleService {
                                      Integer baseDepartmentRevision) {}
     private record DepartmentBody(String ruleText, List<Doctor> doctors, ScheduleRules rules,
                                   List<Assignment> lockedAssignments, List<Assignment> slots) {}
-    private record DepartmentCurrent(int revision) {}
+    private record DepartmentCurrent(Integer revision, Long publishedAtMs) {}
     private record Content(LocalDate weekStart, String ruleText, List<DepartmentContent> departments,
                            CombinedSchedulePlanningAgent.GlobalConstraints constraints,
-                           List<DepartmentAssignment> lockedAssignments) {}
+                           List<DepartmentAssignment> lockedAssignments, boolean split) {}
     private record StoredPlan(Key key, int planRevision, String updatedBy, Long publishedAtMs, Content content) {}
 
     private final JdbcClient jdbc;
@@ -101,6 +103,16 @@ class CombinedScheduleService {
     Reply query(LocalDate weekStart) {
         checkWeek(weekStart);
         return Reply.success(find(new Key(weekStart), false).map(this::view).orElse(null));
+    }
+
+    void requireWholePlanPublication(LocalDate weekStart, String department) {
+        find(new Key(weekStart), false)
+                .filter(plan -> plan.content().split())
+                .filter(plan -> plan.content().departments().stream()
+                        .anyMatch(item -> item.department().equals(department)))
+                .ifPresent(plan -> {
+                    throw new ApiException(40901, "该科室属于全院排班草稿，请返回全院总表统一发布");
+                });
     }
 
     Reply generate(String adminId, Generate request) {
@@ -131,8 +143,9 @@ class CombinedScheduleService {
             mergePreferences(mergedPreferences, parsed.preferences());
             mergePreferences(mergedPreferences, structuredPreferences);
             var rules = new ScheduleRules(parsed.fixed(), parsed.unavailable(), parsed.coverage(),
-                    parsed.maxShiftsPerDoctor(), parsed.capacity(), List.copyOf(mergedPreferences.values()),
-                    parsed.maxConsecutiveDays(), parsed.minRestDaysPerWeek());
+                    parsed.maxShiftsPerDoctor(), parsed.capacity() == null ? DEFAULT_CAPACITY : parsed.capacity(),
+                    List.copyOf(mergedPreferences.values()),
+                    parsed.maxConsecutiveDays(), parsed.minRestDaysPerWeek(), parsed.doctorCapacities());
             departments.add(new CombinedSchedulePlanningAgent.DepartmentInput(department.department(),
                     department.candidateDoctorIds(), department.doctors(), rules));
         }
@@ -171,56 +184,135 @@ class CombinedScheduleService {
             }
             assertVersion(stored, request.planRevision());
             checkWritableWeek(key.weekStart());
-            var past = stored.content().departments().stream().flatMap(item -> item.slots().stream())
+            Content publishContent;
+            var revisions = new HashMap<String, Integer>();
+            var publication = new ArrayList<SchedulePublisher.CombinedDepartment>();
+            if (stored.content().split()) {
+                var departments = new ArrayList<DepartmentContent>();
+                for (DepartmentContent original : stored.content().departments()) {
+                    DepartmentCurrent current = currentDepartment(key.weekStart(), original.department(), true);
+                    if (current == null) {
+                        throw new ApiException(40901, "科室「" + original.department() + "」没有可发布的草稿");
+                    }
+                    if (current.publishedAtMs() != null) {
+                        throw new ApiException(40901, "科室「" + original.department() + "」已经发布，请先处理当前版本");
+                    }
+                    DepartmentBody body = readDepartmentBody(key.weekStart(), original.department());
+                    var currentContent = new DepartmentContent(original.department(), body.doctors(), body.rules(),
+                            body.lockedAssignments(), body.slots(), current.revision());
+                    departments.add(currentContent);
+                    revisions.put(original.department(), current.revision());
+                    publication.add(new SchedulePublisher.CombinedDepartment(
+                            original.department(), body.doctors(), body.slots()));
+                }
+                publishContent = new Content(stored.content().weekStart(), stored.content().ruleText(), departments,
+                        stored.content().constraints(), stored.content().lockedAssignments(), true);
+            } else {
+                var pastDraft = stored.content().departments().stream().flatMap(item -> item.slots().stream())
+                        .filter(slot -> slot.date().isBefore(LocalDate.now(CLOCK))).map(Assignment::date).distinct()
+                        .sorted().map(date -> date + " 已过期，无法发布联合排班").toList();
+                if (!pastDraft.isEmpty()) {
+                    return Reply.problems(pastDraft);
+                }
+                for (var department : stored.content().departments()) {
+                    Integer currentRevision = jdbc.sql("""
+                            SELECT revision FROM ai_triage_weekly_schedules
+                             WHERE week_start = :week AND department = :department FOR UPDATE
+                            """).param("week", key.weekStart()).param("department", department.department())
+                            .query(Integer.class).optional().orElse(null);
+                    if (!Objects.equals(currentRevision, department.baseDepartmentRevision())) {
+                        throw new ApiException(40901, "科室「" + department.department() + "」在联合草稿生成后已有更新，请重新生成");
+                    }
+                    int revision = saveDepartment(adminId, key, stored.content().ruleText(), department);
+                    revisions.put(department.department(), revision);
+                    publication.add(new SchedulePublisher.CombinedDepartment(
+                            department.department(), department.doctors(), department.slots()));
+                }
+                publishContent = stored.content();
+            }
+
+            var past = publishContent.departments().stream().flatMap(item -> item.slots().stream())
                     .filter(slot -> slot.date().isBefore(LocalDate.now(CLOCK))).map(Assignment::date).distinct()
                     .sorted().map(date -> date + " 已过期，无法发布联合排班").toList();
             if (!past.isEmpty()) {
                 return Reply.problems(past);
             }
-            for (var department : stored.content().departments()) {
-                Integer currentRevision = jdbc.sql("""
-                        SELECT revision FROM ai_triage_weekly_schedules
-                         WHERE week_start = :week AND department = :department FOR UPDATE
-                        """).param("week", key.weekStart()).param("department", department.department())
-                        .query(Integer.class).optional().orElse(null);
-                if (!Objects.equals(currentRevision, department.baseDepartmentRevision())) {
-                    throw new ApiException(40901, "科室「" + department.department() + "」在联合草稿生成后已有更新，请重新生成");
-                }
-            }
-            var revisions = new HashMap<String, Integer>();
-            var publication = new ArrayList<SchedulePublisher.CombinedDepartment>();
-            for (var department : stored.content().departments()) {
-                revisions.put(department.department(), saveDepartment(adminId, key, stored.content().ruleText(), department));
-                publication.add(new SchedulePublisher.CombinedDepartment(
-                        department.department(), department.doctors(), department.slots()));
-            }
             publisher.publishCombined(key.weekStart(), LocalDate.now(CLOCK), publication);
-            for (var department : stored.content().departments()) {
+            long publishedAt = CLOCK.millis();
+            for (var department : publishContent.departments()) {
                 int revision = revisions.get(department.department());
                 jdbc.sql("""
                         UPDATE ai_triage_weekly_schedules SET published_at_ms = :published
                          WHERE week_start = :week AND department = :department AND revision = :revision
-                        """).param("published", CLOCK.millis()).param("week", key.weekStart())
+                        """).param("published", publishedAt).param("week", key.weekStart())
                         .param("department", department.department()).param("revision", revision).update();
                 jdbc.sql("""
                         UPDATE ai_triage_weekly_schedule_revisions SET published_at_ms = :published
                          WHERE week_start = :week AND department = :department AND revision = :revision
-                        """).param("published", CLOCK.millis()).param("week", key.weekStart())
+                        """).param("published", publishedAt).param("week", key.weekStart())
                         .param("department", department.department()).param("revision", revision).update();
             }
-            long publishedAt = CLOCK.millis();
             jdbc.sql("""
                     UPDATE ai_triage_combined_weekly_schedules
-                       SET published_at_ms = :published, updated_by = :admin
+                       SET body = :body, published_at_ms = :published, updated_by = :admin
                      WHERE week_start = :week AND plan_revision = :revision
                     """).param("published", publishedAt).param("admin", adminId).param("week", key.weekStart())
-                    .param("revision", stored.planRevision()).update();
+                    .param("revision", stored.planRevision()).param("body", encode(publishContent)).update();
             jdbc.sql("""
-                    UPDATE ai_triage_combined_weekly_schedule_revisions SET published_at_ms = :published
+                    UPDATE ai_triage_combined_weekly_schedule_revisions SET body = :body, published_at_ms = :published
                      WHERE week_start = :week AND plan_revision = :revision
                     """).param("published", publishedAt).param("week", key.weekStart())
-                    .param("revision", stored.planRevision()).update();
-            return Reply.success(view(new StoredPlan(key, stored.planRevision(), adminId, publishedAt, stored.content())));
+                    .param("revision", stored.planRevision()).param("body", encode(publishContent)).update();
+            return Reply.success(view(new StoredPlan(key, stored.planRevision(), adminId, publishedAt, publishContent)));
+        });
+    }
+
+    Reply splitDraft(String adminId, Split request) {
+        checkWeek(request.weekStart());
+        requireRevision(request.planRevision());
+        return transactions.execute(status -> {
+            var key = new Key(request.weekStart());
+            StoredPlan stored = requirePlan(key);
+            assertVersion(stored, request.planRevision());
+            if (stored.publishedAtMs() != null) {
+                throw new ApiException(40901, "已发布的联合排班不能拆分，请通过科室排班调整");
+            }
+            if (stored.content().split()) {
+                return Reply.success(view(stored));
+            }
+            checkWritableWeek(key.weekStart());
+
+            var departments = new ArrayList<DepartmentContent>();
+            for (DepartmentContent department : stored.content().departments()) {
+                DepartmentCurrent current = currentDepartment(key.weekStart(), department.department(), true);
+                Integer currentRevision = current == null ? null : current.revision();
+                if (!Objects.equals(currentRevision, department.baseDepartmentRevision())) {
+                    throw new ApiException(40901, "科室「" + department.department() + "」排班已更新，请刷新联合草稿后重试");
+                }
+                if (current != null && current.publishedAtMs() != null) {
+                    throw new ApiException(40901, "科室「" + department.department() + "」已有已发布排班，无法拆分覆盖");
+                }
+                int revision = saveDepartment(adminId, key, stored.content().ruleText(), department);
+                departments.add(new DepartmentContent(department.department(), department.doctors(), department.rules(),
+                        department.lockedAssignments(), department.slots(), revision));
+            }
+
+            Content splitContent = new Content(stored.content().weekStart(), stored.content().ruleText(), departments,
+                    stored.content().constraints(), stored.content().lockedAssignments(), true);
+            int revision = stored.planRevision() + 1;
+            jdbc.sql("""
+                    UPDATE ai_triage_combined_weekly_schedules
+                       SET plan_revision = :revision, body = :body, updated_by = :admin
+                     WHERE week_start = :week
+                    """).param("revision", revision).param("body", encode(splitContent)).param("admin", adminId)
+                    .param("week", key.weekStart()).update();
+            jdbc.sql("""
+                    INSERT INTO ai_triage_combined_weekly_schedule_revisions
+                        (week_start, plan_revision, body, created_by, created_at_ms)
+                    VALUES (:week, :revision, :body, :admin, :created)
+                    """).param("week", key.weekStart()).param("revision", revision)
+                    .param("body", encode(splitContent)).param("admin", adminId).param("created", CLOCK.millis()).update();
+            return Reply.success(view(new StoredPlan(key, revision, adminId, null, splitContent)));
         });
     }
 
@@ -236,7 +328,7 @@ class CombinedScheduleService {
             return new DepartmentContent(department.department(), department.doctors(), department.rules(), locked, assigned,
                     baseRevisions.get(department.department()));
         }).toList();
-        return new Content(request.weekStart(), request.ruleText().strip(), contents, global, locks);
+        return new Content(request.weekStart(), request.ruleText().strip(), contents, global, locks, false);
     }
 
     private Reply saveGenerated(String adminId, Integer expectedRevision, Content content, String summary) {
@@ -292,20 +384,51 @@ class CombinedScheduleService {
     }
 
     private Integer currentDepartmentRevision(LocalDate weekStart, String department, boolean lock) {
+        DepartmentCurrent current = currentDepartment(weekStart, department, lock);
+        return current == null ? null : current.revision();
+    }
+
+    private DepartmentCurrent currentDepartment(LocalDate weekStart, String department, boolean lock) {
         return jdbc.sql("""
-                SELECT revision FROM ai_triage_weekly_schedules
+                SELECT revision, published_at_ms FROM ai_triage_weekly_schedules
                  WHERE week_start = :week AND department = :department
                 """ + (lock ? " FOR UPDATE" : ""))
-                .param("week", weekStart).param("department", department).query(Integer.class).optional().orElse(null);
+                .param("week", weekStart).param("department", department)
+                .query((row, index) -> new DepartmentCurrent(row.getObject("revision", Integer.class),
+                        row.getObject("published_at_ms", Long.class))).optional().orElse(null);
+    }
+
+    private DepartmentBody readDepartmentBody(LocalDate weekStart, String department) {
+        String body = jdbc.sql("""
+                SELECT body FROM ai_triage_weekly_schedules
+                 WHERE week_start = :week AND department = :department
+                """).param("week", weekStart).param("department", department)
+                .query(String.class).optional().orElseThrow(() ->
+                        new ApiException(40901, "科室「" + department + "」没有可查看的草稿"));
+        try {
+            return json.readValue(body, DepartmentBody.class);
+        } catch (JsonProcessingException error) {
+            throw new ApiException(50001, "科室「" + department + "」排班草稿无法读取");
+        }
     }
 
     private Plan view(StoredPlan stored) {
-        String status = stored.publishedAtMs() == null ? "DRAFT" : "PUBLISHED";
-        List<ScheduleService.Schedule> schedules = stored.content().departments().stream()
-                .map(department -> new ScheduleService.Schedule(stored.key().weekStart(), department.department(),
-                        stored.planRevision(), status, stored.publishedAtMs(), stored.content().ruleText(),
-                        department.doctors(), department.slots(), department.lockedAssignments()))
-                .toList();
+        String status = stored.publishedAtMs() != null ? "PUBLISHED" : stored.content().split() ? "SPLIT" : "DRAFT";
+        List<ScheduleService.Schedule> schedules = stored.content().departments().stream().map(department -> {
+            DepartmentBody body = stored.content().split()
+                    ? readDepartmentBody(stored.key().weekStart(), department.department())
+                    : new DepartmentBody(stored.content().ruleText(), department.doctors(), department.rules(),
+                            department.lockedAssignments(), department.slots());
+            DepartmentCurrent current = stored.content().split()
+                    ? currentDepartment(stored.key().weekStart(), department.department(), false) : null;
+            String departmentStatus = current != null && current.publishedAtMs() != null ? "PUBLISHED"
+                    : stored.publishedAtMs() == null ? "DRAFT" : "PUBLISHED";
+            int revision = current == null ? stored.planRevision() : current.revision();
+            Long publishedAt = current == null ? stored.publishedAtMs() : current.publishedAtMs();
+            return new ScheduleService.Schedule(stored.key().weekStart(), department.department(), revision,
+                    departmentStatus, publishedAt, body.ruleText(), body.doctors(), body.slots(),
+                    body.lockedAssignments());
+        }).toList();
         var constraints = stored.content().constraints();
         return new Plan(stored.key().weekStart(), stored.planRevision(), status, stored.content().ruleText(),
                 new RestConstraints(constraints.maxConsecutiveDays(), constraints.minRestDaysPerWeek()),

@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -84,6 +85,23 @@ class SchedulePublicationTest {
     }
 
     @Test
+    void generatesAndPublishesTheConfiguredDoctorCapacity() {
+        var rules = new ScheduleRules(List.of(), List.of(), List.of(new Coverage(MONDAY, "AM", 1)),
+                2, 12, List.of(), null, null, Map.of(DOCTOR_ID, 8));
+        mockInterpretation("周一上午至少一人，李舒雅每场 8 个号，其他医生 12 个号", rules);
+        var locked = new Assignment(DOCTOR_ID, MONDAY, "AM", 8);
+        var draft = schedules.generate("admin.test", new ScheduleService.Generate(MONDAY, DEPARTMENT,
+                List.of(DOCTOR_ID), "周一上午至少一人，李舒雅每场 8 个号，其他医生 12 个号", null, DOCTORS,
+                List.of(locked))).schedule();
+
+        assertThat(draft.slots()).containsExactly(locked);
+        var published = publish(draft.revision()).schedule();
+        assertThat(published.slots()).containsExactly(locked);
+        assertThat(booking.availableSlots(DOCTOR_ID, DEPARTMENT, MONDAY)).extracting(BookingService.Slot::remaining)
+                .containsExactly(8);
+    }
+
+    @Test
     void impossibleRulesDoNotOverwriteDraftAndBookedSlotsSurviveFailedPublish() {
         var rules = new ScheduleRules(List.of(), List.of(), List.of(new Coverage(MONDAY, "AM", 1)), 2, 10);
         mockInterpretation("可以排", rules);
@@ -106,7 +124,8 @@ class SchedulePublicationTest {
     }
 
     private void mockInterpretation(String text, ScheduleRules rules) {
-        when(interpreter.interpret(MONDAY, DOCTORS, text)).thenReturn(new ScheduleRuleInterpreter.Interpretation(rules, List.of()));
+        when(interpreter.interpret(MONDAY, DEPARTMENT, DOCTORS, text))
+                .thenReturn(new ScheduleRuleInterpreter.Interpretation(rules, List.of()));
         when(planner.plan(org.mockito.ArgumentMatchers.eq(MONDAY), org.mockito.ArgumentMatchers.eq(DEPARTMENT),
                 org.mockito.ArgumentMatchers.eq(List.of(DOCTOR_ID)), org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(invocation -> {

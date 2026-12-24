@@ -97,7 +97,22 @@ public class BookingService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Appointment bookFromTriage(String patientId, String slotId, String sessionId) {
-        return reserveSlot(patientId, slotId, "triage:" + sessionId);
+        return bookFromTriage(patientId, slotId, sessionId, null);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Appointment bookFromTriage(String patientId, String slotId, String sessionId, String recommendationId) {
+        Appointment appointment = reserveSlot(patientId, slotId, "triage:" + sessionId);
+        if (recommendationId != null) {
+            jdbc.sql("""
+                    UPDATE ai_triage_recommendations
+                       SET appointment_id = :appointment
+                     WHERE recommendation_id = :id AND patient_id = :patient
+                       AND (appointment_id IS NULL OR appointment_id = :appointment)
+                    """).param("appointment", appointment.appointmentId()).param("id", recommendationId)
+                    .param("patient", patientId).update();
+        }
+        return appointment;
     }
 
     private Appointment reserveSlot(String patientId, String slotId, String requestKey) {

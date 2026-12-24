@@ -62,7 +62,7 @@ public final class ScheduleSolver {
         if (!problem.issues().isEmpty()) {
             return new Result(List.of(), List.copyOf(problem.issues()));
         }
-        if (rules.capacity() == null) {
+        if (problem.doctors().stream().anyMatch(doctor -> rules.capacityFor(doctor) == null)) {
             return new Result(List.of(), List.of("请指定每班号源容量，范围为 1 至 10000"));
         }
 
@@ -123,12 +123,13 @@ public final class ScheduleSolver {
 
         var slots = new ArrayList<Assignment>();
         for (SlotRef slot : problem.fixed()) {
-            slots.add(assignment(slot, rules.capacity()));
+            slots.add(assignment(slot, rules.capacityFor(slot.doctorId())));
         }
         for (int d = 0; d < problem.doctors().size(); d++) {
             for (int p = 0; p < periods.size(); p++) {
                 if (flow.capacity(periodBase + p, d + 1) == 1) {
-                    slots.add(assignment(periods.get(p).withDoctor(problem.doctors().get(d)), rules.capacity()));
+                    String doctorId = problem.doctors().get(d);
+                    slots.add(assignment(periods.get(p).withDoctor(doctorId), rules.capacityFor(doctorId)));
                 }
             }
         }
@@ -223,6 +224,16 @@ public final class ScheduleSolver {
             }
             if (rules.capacity() != null && !validCapacity(rules.capacity())) {
                 issues.add("每班号源容量必须在 1 至 10000 之间，当前为 " + rules.capacity());
+            }
+            for (var entry : rules.doctorCapacities().entrySet()) {
+                String doctorId = entry.getKey();
+                Integer doctorCapacity = entry.getValue();
+                if (doctorId == null || !candidates.contains(doctorId)) {
+                    issues.add("单独设置号源数的医生必须属于候选医生：" + doctorId);
+                }
+                if (doctorCapacity == null || !validCapacity(doctorCapacity)) {
+                    issues.add("医生单独设置的号源容量必须在 1 至 10000 之间：" + doctorId);
+                }
             }
             var preferences = present(rules.preferences());
             if (preferences.size() > 2) {

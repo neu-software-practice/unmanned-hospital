@@ -43,7 +43,7 @@ Content-Type: application/json
 | 操作 | HTTP 接口 | 使用方式 |
 | --- | --- | --- |
 | 查号源 | `GET /v1/ai-triage/slots` | 可按医生、科室、日期筛选，只返回已发布且有余号的时段。省略日期时查询北京时间当天起 14 天。 |
-| 发送导诊消息 | `POST /v1/ai-triage/messages` | 发送 `{"text":"演示主诉"}`。继续对话时带上响应中的 `session_id`。配置模型后可演示追问及查号。 |
+| 发送导诊消息 | `POST /v1/ai-triage/messages` | 发送 `{"text":"症状及持续时间"}`。继续对话时带上响应中的 `session_id`。当前首版依次进行 3 轮症状细节追问，再询问就诊日期或“最近有号即可”，收到日期偏好后查询号源。 |
 | 确认导诊预约 | `POST /v1/ai-triage/confirm` | 患者确认后，发送该会话的 `session_id` 和选中的 `slot_id`。 |
 | 手动预约 | `POST /v1/ai-triage/appointments` | 发送 `{"slot_id":"实际返回的号源编号"}` 并提供 `X-Request-ID`，同一次提交重试时复用原值。无需配置模型。 |
 | 列表、详情和取消 | `GET /v1/ai-triage/appointments`、`GET /v1/ai-triage/appointments/{id}`、`POST /v1/ai-triage/appointments/{id}/cancel` | 列表支持 `status`、`limit` 和 `offset`。取消适用于未报到的待就诊预约。 |
@@ -83,7 +83,7 @@ Content-Type: application/json
 | 操作 | HTTP 接口 | 说明 |
 | --- | --- | --- |
 | 查询本人检查任务及队列地点 | `GET /v1/ai-triage/exam-queue` | 使用患者令牌，只返回当前患者的检查任务和队列状态。 |
-| 加入检查室队列 | `POST /v1/ai-triage/exam-queue/{taskId}/join` | 仅待检查任务可入队，可传 `location_id`。省略时选择支持该检查项目的第一间开放房间。重复调用复用已有有效队列项。 |
+| 加入检查室队列 | `POST /v1/ai-triage/exam-queue/{task_id}/join` | 仅待检查任务可入队，可传 `location_id`。省略时选择支持该检查项目的第一间开放房间。重复调用复用已有有效队列项。 |
 
 检查任务由上游检查业务通过约定接口同步到 `hospital_triage`，不直接连接旧 PostgreSQL。来源系统、检查明细 ID、患者 ID 和项目 ID 通过字段映射标识。患者可按返回的 `queue.location_id` 查询院内导航。
 
@@ -100,19 +100,19 @@ Content-Type: application/json
 
 ## 门诊周排班
 
-排班管理员使用 `POST /v1/auth/schedule-admin/login`，传 `username` 和 `password`，取得 `admin_id` 和 `admin_token`。业务请求通过联合网关发送 `Authorization: Bearer <admin_token>`。该令牌角色为 `SCHEDULE_ADMIN`，只适用于排班业务接口。
+排班管理员使用 `POST /v1/auth/schedule-admin/login`，传 `username` 和 `password`，取得 `admin_id` 和 `admin_token`。业务请求通过联合网关发送 `Authorization: Bearer <admin_token>`。该令牌角色为 `SCHEDULE_ADMIN`，用于本组门诊排班与医院知识库管理接口。
 
 | 操作 | HTTP 接口 | 说明 |
 | --- | --- | --- |
 | 选择医生 | `GET /v1/admin/doctors` | 从联合目录选择同一科室中的医生，提交 `doctor_id`。 |
 | 查询排班 | `GET /v1/admin/schedules` | 必传 `week_start`（北京时间周一）。总览返回 `data.schedules`，传入 `department` 时返回 `data.schedule`。数据尚未生成时为空数组或 `null`。 |
-| 生成草稿 | `POST /v1/admin/schedules/draft` | 传 `week_start`、`department`、`candidate_doctor_ids`、`rule_text`。重新生成已有草稿时还需当前 `revision`。 |
+| 生成草稿 | `POST /v1/admin/schedules/draft` | 传 `week_start`、`department`、`candidate_doctor_ids`、`rule_text`。规则支持科室默认号源数及指定医生覆盖值，未单独指定的医生沿用默认号数。重新生成已有草稿时还需当前 `revision`。 |
 | 锁定班次再生成 | `POST /v1/admin/schedules/draft` | 可带 `locked_assignments`。这些班次必须属于候选医生和所选周，求解器须原样保留。 |
 | 保存修改 | `PUT /v1/admin/schedules/draft` | 传 `week_start`、`department`、`revision` 和全部 `slots`。每班包含 `doctor_id`、`date`、`time_slot` 和 `capacity`。 |
 | 查看版本和差异 | `GET /v1/admin/schedules/revisions`、`GET /v1/admin/schedules/revisions/{revision}`、`GET /v1/admin/schedules/diff` | 查询修订摘要、读取完整快照，或按 `from_revision`、`to_revision` 比较新增、移除和变更班次。 |
 | 恢复旧版为新草稿 | `POST /v1/admin/schedules/restore` | 传 `source_revision` 和当前 `revision`。恢复会创建新版本，保留历史快照且不会发布。 |
 | 发布 | `POST /v1/admin/schedules/publish` | 传 `week_start`、`department`、`revision`。发布后可通过患者查号接口验证。 |
 
-跨科室联合模式增加 `GET /v1/admin/schedules/combined?week_start=...`、`POST /v1/admin/schedules/combined/draft` 和 `POST /v1/admin/schedules/combined/publish`。生成请求按科室提交医生目录候选，支持 `rest_constraints.max_consecutive_work_days`、`rest_constraints.min_rest_days_per_week`，以及 `BALANCE_WORKLOAD` 和 `AVOID_CONSECUTIVE_DAYS` 软偏好。锁定班次带 `department` 字段。重生成传 `plan_revision`。联合发布在一个 `hospital_triage` 本地事务中更新所有计划科室，任一科室版本或预约容量冲突时整体失败。
+全院统一排班可用一条规则为所选科室生成联合草稿。规则支持各科室默认号源数及指定医生覆盖值。管理员可以把草稿拆分成各科室的独立草稿，再使用单科室编辑接口逐科室处理。`GET /v1/admin/schedules/combined?week_start=...`、`POST /v1/admin/schedules/combined/draft`、`POST /v1/admin/schedules/combined/split` 和 `POST /v1/admin/schedules/combined/publish` 支持该流程。生成请求按科室提交医生目录候选，支持 `rest_constraints.max_consecutive_work_days`、`rest_constraints.min_rest_days_per_week`，以及 `BALANCE_WORKLOAD` 和 `AVOID_CONSECUTIVE_DAYS` 软偏好。锁定班次带 `department` 字段。重生成传 `plan_revision`。拆分会在同一数据库事务中写入各科室草稿和排班历史，不发布号源。拆分后联合计划状态为 `SPLIT`，应通过单科室接口分别编辑。保留的整批发布接口仍会在一个 `hospital_triage` 本地事务中更新所有计划科室，任一科室版本或预约容量冲突时整体失败。
 
 成功写入会返回最新 `data.schedule`。遇到规则冲突、过期班次或不符合要求的修改时，响应可为 `code: 0` 且 `data.schedule: null`，具体原因见 `data.issues`。`40901` 表示版本冲突、已发布限制或有预约的时段受影响，刷新数据后再核对。报错字段、鉴权与完整结构见 [OpenAPI](openapi.yaml)。启动配置、演示路径及联合评审事项见[门诊周排班](../modules/weekly-scheduling.md)。

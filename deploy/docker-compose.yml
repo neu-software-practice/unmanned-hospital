@@ -62,7 +62,7 @@ services:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:6060/readyz"]
       interval: 5s
       retries: 6
-    command: /app/gateway
+    command: ["/bin/sh", "-ec", "cp /app/gateway /tmp/gateway && chmod 755 /tmp/gateway && exec /tmp/gateway"]
     environment:
       HTTP_ADDR: ":8080"
       ADMIN_ADDR: ":8090"
@@ -96,6 +96,12 @@ services:
       TRIAGE_LLM_BASE_URL: "${TRIAGE_LLM_BASE_URL:-https://api.deepseek.com}"
       TRIAGE_LLM_API_KEY: "${TRIAGE_LLM_API_KEY:-}"
       TRIAGE_LLM_MODEL: "${TRIAGE_LLM_MODEL:-deepseek-chat}"
+      TRIAGE_STT_URL: "${TRIAGE_STT_URL:-}"
+      TRIAGE_STT_API_KEY: "${TRIAGE_STT_API_KEY:-}"
+      TRIAGE_STT_MODEL: "${TRIAGE_STT_MODEL:-whisper-1}"
+      TRIAGE_VISION_URL: "${TRIAGE_VISION_URL:-}"
+      TRIAGE_VISION_API_KEY: "${TRIAGE_VISION_API_KEY:-}"
+      TRIAGE_VISION_MODEL: "${TRIAGE_VISION_MODEL:-}"
       TRIAGE_WECHAT_APP_ID: "${TRIAGE_WECHAT_APP_ID:-}"
       TRIAGE_WECHAT_APP_SECRET: "${TRIAGE_WECHAT_APP_SECRET:-}"
     healthcheck:

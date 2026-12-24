@@ -144,7 +144,8 @@ public final class JointScheduleSolver {
                 Slot slot = entry.getKey();
                 assigned.add(new DepartmentAssignment(slot.department(),
                         new Assignment(slot.doctorId(), slot.date(), slot.timeSlot(),
-                                lockedCapacities.getOrDefault(slot, capacity.get(slot.department())))));
+                                lockedCapacities.getOrDefault(slot,
+                                        departmentCapacity(departmentData, slot.department(), slot.doctorId(), capacity)))));
             }
         }
         assigned.sort(Comparator.comparing(DepartmentAssignment::department)
@@ -328,6 +329,16 @@ public final class JointScheduleSolver {
                 issues.add("科室「" + department.department() + "」须指定 1 至 10000 个号源");
                 continue;
             }
+            for (var entry : rules.doctorCapacities().entrySet()) {
+                String doctorId = entry.getKey();
+                Integer doctorCapacity = entry.getValue();
+                if (doctorId == null || !ids.contains(doctorId)) {
+                    issues.add("科室「" + department.department() + "」单独设置号源数的医生必须属于候选医生：" + doctorId);
+                }
+                if (doctorCapacity == null || !validCapacity(doctorCapacity)) {
+                    issues.add("科室「" + department.department() + "」医生单独设置的号源数须为 1 至 10000：" + doctorId);
+                }
+            }
             if (rules.maxShiftsPerDoctor() != null
                     && (rules.maxShiftsPerDoctor() < 1 || rules.maxShiftsPerDoctor() > PERIODS_PER_WEEK)) {
                 issues.add("科室「" + department.department() + "」的每人班次上限须为 1 至 14");
@@ -380,6 +391,12 @@ public final class JointScheduleSolver {
             }
         }
         return List.copyOf(issues);
+    }
+
+    private static int departmentCapacity(List<DepartmentData> departments, String department, String doctorId,
+                                          Map<String, Integer> defaults) {
+        return departments.stream().filter(item -> item.name().equals(department)).findFirst()
+                .map(item -> item.rules().capacityFor(doctorId)).orElse(defaults.get(department));
     }
 
     private static void addExactCoverage(CpModel model, Map<Slot, BoolVar> variables,

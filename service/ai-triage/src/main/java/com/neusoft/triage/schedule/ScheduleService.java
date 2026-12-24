@@ -178,7 +178,7 @@ class ScheduleService {
             throw new ApiException(40001, "请输入不超过 2000 字的排班规则");
         }
         assertDraftVersion(find(key, false).orElse(null), request.revision());
-        var interpreted = interpreter.interpret(key.weekStart(), request.doctors(), request.ruleText().strip());
+        var interpreted = interpreter.interpret(key.weekStart(), key.department(), request.doctors(), request.ruleText().strip());
         if (!interpreted.issues().isEmpty()) {
             return Reply.problems(interpreted.issues());
         }
@@ -387,7 +387,7 @@ class ScheduleService {
         }
         return new ScheduleRules(List.copyOf(fixed), rules.unavailable(), rules.coverage(),
                 rules.maxShiftsPerDoctor(), rules.capacity(), rules.preferences(),
-                rules.maxConsecutiveDays(), rules.minRestDaysPerWeek());
+                rules.maxConsecutiveDays(), rules.minRestDaysPerWeek(), rules.doctorCapacities());
     }
 
     private static List<Assignment> normalizedLocks(List<Assignment> lockedAssignments) {
@@ -421,7 +421,8 @@ class ScheduleService {
             if (assignment.capacity() < 1 || assignment.capacity() > 10_000) {
                 issues.add("锁定班次号源数须在 1 至 10000 之间：" + assignment.doctorId() + " " + assignment.date());
             }
-            if (rules != null && rules.capacity() != null && assignment.capacity() != rules.capacity()) {
+            Integer expectedCapacity = rules == null ? null : rules.capacityFor(assignment.doctorId());
+            if (expectedCapacity != null && assignment.capacity() != expectedCapacity) {
                 issues.add("锁定班次号源数与本次规则不一致：" + assignment.doctorId() + " " + assignment.date());
             }
         }
