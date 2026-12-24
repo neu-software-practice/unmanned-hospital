@@ -52,7 +52,7 @@
 
 ### 4.2 `cmd/seed-records` 固定预置账号（默认密码统一 `123456`）
 - **2 位患者**：
-  - `patient_zhang`（`P10001`，`is_profile_initialized=1`，青霉素过敏 + 2型糖尿病 + 历史血常规报告）；
+  - `patient`（`P10001`，`is_profile_initialized=1`，青霉素过敏 + 2型糖尿病 + 历史血常规报告）；
   - `patient_li`（`P10002`，`is_profile_initialized=1`，无过敏普通患者）。
 - **4 位坐诊医生（含同科室双医生供答辩现场演示“专业匹配 + 空闲分流”）**：
   - `doc_zhang`（`DOC_001` 张文远 · 全科/呼吸内科 · 主攻发热/咳嗽/咽痛/慢病管理 · 默认在线）

@@ -26,7 +26,7 @@ func TestMySQLArchive(t *testing.T) {
 	defer db.Close()
 	h := New(db)
 	ctx := t.Context()
-	p, err := h.AuthPatient(ctx, &record.AuthPatientReq{Username: "patient_zhang", Password: "123456"})
+	p, err := h.AuthPatient(ctx, &record.AuthPatientReq{Username: "patient", Password: "123456"})
 	if err != nil || p.PatientId != "P10001" || !p.IsInitialized {
 		t.Fatal(p, err)
 	}

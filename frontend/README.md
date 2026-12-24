@@ -13,7 +13,7 @@ npm run demo
 
 | 账号 | 演示用途 |
 | --- | --- |
-| patient_zhang | 青霉素过敏，预存 500 元 |
+| patient | 青霉素过敏，预存 500 元 |
 | patient_li | 预存 10 元，演示补差价 |
 | doc_li、doc_zhao | 皮肤科分流 |
 | doc_zhang、doc_wang | 全科/呼吸内科、消化内科 |

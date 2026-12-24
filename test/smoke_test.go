@@ -217,7 +217,7 @@ func TestEndToEndFlow(t *testing.T) {
 	base := gatewayBase()
 
 	// 1. Seeded accounts login check (read-only)
-	code, resp := doJSON(t, hc, "POST", base+"/v1/auth/patient/login", "", map[string]any{"username": "patient_zhang", "password": "123456"})
+	code, resp := doJSON(t, hc, "POST", base+"/v1/auth/patient/login", "", map[string]any{"username": "patient", "password": "123456"})
 	if code != 200 || resp.Code != 0 {
 		t.Fatalf("seeded patient login failed: %d %+v", code, resp)
 	}

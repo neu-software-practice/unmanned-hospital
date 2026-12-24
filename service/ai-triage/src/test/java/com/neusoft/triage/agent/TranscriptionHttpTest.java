@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,10 @@ import org.springframework.test.web.servlet.MockMvc;
 class TranscriptionHttpTest {
     private static final String PATH = "/v1/ai-triage/transcriptions";
     private static final byte[] MP3 = {'I', 'D', '3', 0};
+    private static final byte[] WEBM_HEADER = HexFormat.of().parseHex(
+            "1a45dfa39f4286810142f7810142f2810442f381084282847765626d4287810442858102");
+    private static final byte[] MATROSKA_HEADER = HexFormat.of().parseHex(
+            "1a45dfa3a34286810142f7810142f2810442f381084282886d6174726f736b614287810442858102");
     private static final AtomicReference<String> PROVIDER_BODY = new AtomicReference<>();
     private static HttpServer provider;
 
@@ -71,11 +76,22 @@ class TranscriptionHttpTest {
     }
 
     @Test
+    void detectsWebmWithMp3UploadMetadataAndCorrectsTheProviderRequest() throws Exception {
+        http.perform(multipart(PATH).file(recording(WEBM_HEADER)).header("X-Patient-ID", "P10001")
+                        .header("X-Request-ID", "transcription-webm").header("X-Triage-Token", "audio-fixture"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.text").value("咳嗽三天。"));
+        assertThat(PROVIDER_BODY.get()).contains("name=\"file\"", "filename=\"triage.webm\"", "audio/webm");
+    }
+
+    @Test
     void rejectsMissingIdentityAndInvalidAudio() throws Exception {
         http.perform(multipart(PATH).file(recording(MP3)).header("X-Request-ID", "transcription-test")
                         .header("X-Triage-Token", "audio-fixture"))
                 .andExpect(status().isUnauthorized());
         http.perform(multipart(PATH).file(recording(new byte[]{0, 1, 2, 3})).header("X-Patient-ID", "P10001")
+                        .header("X-Request-ID", "transcription-test").header("X-Triage-Token", "audio-fixture"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(40001));
+        http.perform(multipart(PATH).file(recording(MATROSKA_HEADER)).header("X-Patient-ID", "P10001")
                         .header("X-Request-ID", "transcription-test").header("X-Triage-Token", "audio-fixture"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(40001));
     }

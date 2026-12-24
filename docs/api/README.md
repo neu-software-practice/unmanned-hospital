@@ -18,11 +18,11 @@ npx openapi-typescript@7 docs/api/openapi.yaml -o api.d.ts
 POST /v1/auth/patient/login
 Content-Type: application/json
 
-{"username":"patient_zhang","password":"123456"}
+{"username":"patient","password":"123456"}
 ```
 
 ```json
-{"code":0,"msg":"ok","request_id":"req1","data":{"patient_id":"P10001","username":"patient_zhang","is_initialized":true,"patient_token":"<JWT>"}}
+{"code":0,"msg":"ok","request_id":"req1","data":{"patient_id":"P10001","username":"patient","is_initialized":true,"patient_token":"<JWT>"}}
 ```
 
 - 医生登录用 `POST /v1/auth/doctor/login`，测试账号 `doc_li`，同上密码。两端分别保存 `patient_token`、`doctor_token`，按角色发送 `Authorization: Bearer <JWT>`（24 小时）。当前身份由网关注入。
@@ -68,7 +68,7 @@ Content-Type: application/json
 | 随访 | `GET /follow-ups/plans`、`GET /follow-ups/pending`、`GET /follow-ups/{id}`、`POST /follow-ups/{id}/submit` | 在 `answers` 中提交问卷。`abnormal_flag` 为 `1` 时展示风险提示，重复提交同一答卷返回原结果。 |
 | 健康咨询 | `GET` 或 `POST /health-chat`、`POST /health-chat/{id}/feedback` | 提问传 `question`，继续对话附上 `session_id`。用 `{ "value": "GOOD" }` 或 `{ "value": "BAD" }` 评价回复。 |
 
-联合演示账号 `patient_zhang` 对应 `P10001`，可查看本模块的标记样例和演示号源。模型和微信凭据配置、资料来源及待对接的正式数据见[患者门诊服务](../modules/ai-triage.md)。
+联合演示账号 `patient` 对应 `P10001`，可查看本模块的标记样例和演示号源。模型和微信凭据配置、资料来源及待对接的正式数据见[患者门诊服务](../modules/ai-triage.md)。
 
 ## 医生预约候诊与患者检查队列
 

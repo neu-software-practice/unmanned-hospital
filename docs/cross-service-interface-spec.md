@@ -859,7 +859,7 @@ type EventPublisher interface {
 ### 5.2 全组固定联调测试患者与医生 Seed 画像（默认登录密码统一 `123456`）
 
 - **测试患者（`cmd/seed-records` + `cmd/seed-billing`）**：
-  - `patient_zhang` -> **`P10001`**：已初始化档案（青霉素过敏 + 2型糖尿病 + 血常规报告），预存 **`¥500.00`**（`auto_deduct=true`）；
+  - `patient` -> **`P10001`**：已初始化档案（青霉素过敏 + 2型糖尿病 + 血常规报告），预存 **`¥500.00`**（`auto_deduct=true`）；
   - `patient_li` -> **`P10002`**：已初始化普通档案（无过敏），预存 **`¥10.00`**（演示补差价/直付）；
   - 新注册任意账号：未初始化档案（`is_initialized=false`，触发首次 1 次提醒 + 手动保存）。
 - **测试坐诊医生（`cmd/seed-records` 写入 `doctors` 表，含同专业双医生供演示空闲度分流）**：
@@ -899,7 +899,7 @@ type EventPublisher interface {
 | 鉴权域 | Method & Path | 核心入参 / 说明 | 下游动作 / 返回 `data` |
 |---|---|---|---|
 | **公开认证** | `POST /v1/auth/patient/register` | `{"username":"...","password":"..."}` | `record.RegisterPatient` + 签发 `patient_token` |
-| **公开认证** | `POST /v1/auth/patient/login` | `{"username":"patient_zhang","password":"123456"}` | `record.AuthPatient` + 签发 `patient_token` |
+| **公开认证** | `POST /v1/auth/patient/login` | `{"username":"patient","password":"123456"}` | `record.AuthPatient` + 签发 `patient_token` |
 | **公开认证** | `POST /v1/auth/doctor/login` | `{"username":"doc_li","password":"123456"}` | `record.AuthDoctor` + 签发 `doctor_token` |
 | **公开认证** | `POST /v1/auth/schedule-admin/login` | 排班试点账号和密码 | 网关签发排班 `admin_token` |
 | **排班管理员** | `GET /v1/admin/doctors` | 统一医生目录 | `record.ListDoctors` |

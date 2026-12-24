@@ -848,7 +848,7 @@ paths:
       operationId: transcribeTriageAudio
       tags: ["ai-triage"]
       security: [{"Patient":[]}]
-      description: "小程序录制最多 30 秒的单声道普通话 MP3。服务器限制文件大小为 2 MiB。患者核对文字后另行发送。"
+      description: "小程序录制最多 30 秒的单声道普通话录音。服务器按文件内容识别 MP3 或 WebM，限制文件大小为 2 MiB。患者核对文字后另行发送。"
       requestBody: {"required":true,"content":{"multipart/form-data":{"schema":{"type":"object","properties":{"file":{"type":"string","format":"binary"}},"required":["file"]}}}}
       responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/recommendations/{id}/feedback:

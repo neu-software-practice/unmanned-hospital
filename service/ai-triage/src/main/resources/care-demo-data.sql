@@ -1,4 +1,4 @@
--- The demo profile uses the joint gateway's seeded patient_zhang account (P10001).
+-- The demo profile uses the joint gateway's seeded patient account (P10001).
 SET @care_demo_now = UNIX_TIMESTAMP() * 1000;
 SET @care_demo_day = 86400000;
 

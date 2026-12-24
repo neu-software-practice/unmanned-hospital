@@ -33,11 +33,16 @@ func seed(ctx context.Context, db *sql.DB) error {
 	}
 	defer tx.Rollback()
 	now := time.Now().UnixMilli()
+	// Rename only the original demo account, keeping its password and patient ID.
+	if _, err := tx.ExecContext(ctx, `UPDATE patient_profiles SET username = ?
+ WHERE patient_id = 'P10001' AND username = 'patient_zhang'`, "patient"); err != nil {
+		return fmt.Errorf("rename demo patient: %w", err)
+	}
 	for _, p := range []struct {
 		id, name, allergies, chronic, gender string
 		age                                  int
 	}{
-		{"P10001", "patient_zhang", `["青霉素"]`, `["2型糖尿病"]`, "女", 23},
+		{"P10001", "patient", `["青霉素"]`, `["2型糖尿病"]`, "女", 23},
 		{"P10002", "patient_li", "[]", "[]", "女", 41},
 	} {
 		hash, err := bcrypt.GenerateFromPassword([]byte("123456"), bcrypt.DefaultCost)
@@ -52,6 +57,13 @@ func seed(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return err
 		}
+	}
+	var demoPatientID string
+	if err := tx.QueryRowContext(ctx, `SELECT patient_id FROM patient_profiles WHERE username = 'patient'`).Scan(&demoPatientID); err != nil {
+		return fmt.Errorf("verify demo patient: %w", err)
+	}
+	if demoPatientID != "P10001" {
+		return fmt.Errorf("demo username %q already belongs to another patient", "patient")
 	}
 	for _, d := range []struct{ id, user, name, department, title, tags string }{
 		{"DOC_001", "doc_zhang", "张文远", "全科/呼吸内科", "主任医师", `["发热","咳嗽","咽痛","上呼吸道感染","常见病综合诊疗","慢病管理"]`},
