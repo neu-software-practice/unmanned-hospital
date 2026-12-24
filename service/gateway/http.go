@@ -42,20 +42,27 @@ const (
 )
 
 type Gateway struct {
-	clients         Clients
-	triage          *triageUpstream
-	scheduleAdmin   *scheduleAdminAuth
-	secret          []byte
-	adminToken, dir string
-	rateLimit       rate.Limit
-	rateBurst       int
-	slow            chan struct{}
-	limits          sync.Map
-	sweep           atomic.Int64
+	dispenserToken, labToken, pharmacyToken string
+	clients                                 Clients
+	triage                                  *triageUpstream
+	scheduleAdmin                           *scheduleAdminAuth
+	secret                                  []byte
+	adminToken, dir                         string
+	rateLimit                               rate.Limit
+	rateBurst                               int
+	slow                                    chan struct{}
+	limits                                  sync.Map
+	sweep                                   atomic.Int64
 }
 
 func New(cfg config.GatewayConfig, clients Clients) *Gateway {
 	triage := newTriageUpstream(cfg.TriageHTTPURL, cfg.TriageInternalToken)
+	stationTokens := []string{cfg.DispenserToken, cfg.PharmacyToken, cfg.LabToken}
+	for i, token := range stationTokens {
+		if token != "" && (token == cfg.AdminToken || token == cfg.JWTSecret || token == cfg.TriageInternalToken || token == cfg.ScheduleAdminPasswordHash || slices.Contains(stationTokens[:i], token)) {
+			panic("station credentials must be distinct from each other and from gateway credentials")
+		}
+	}
 	perSec := cfg.RateLimitRate
 	if perSec <= 0 {
 		perSec = defaultRatePerSec
@@ -69,15 +76,18 @@ func New(cfg config.GatewayConfig, clients Clients) *Gateway {
 		slots = defaultConsultSlots
 	}
 	return &Gateway{
-		clients:       clients,
-		triage:        triage,
-		scheduleAdmin: newScheduleAdminAuth(cfg, triage),
-		secret:        []byte(cfg.JWTSecret),
-		adminToken:    cfg.AdminToken,
-		dir:           cfg.MediaDir,
-		rateLimit:     rate.Limit(perSec),
-		rateBurst:     burst,
-		slow:          make(chan struct{}, slots),
+		clients:        clients,
+		triage:         triage,
+		scheduleAdmin:  newScheduleAdminAuth(cfg, triage),
+		secret:         []byte(cfg.JWTSecret),
+		adminToken:     cfg.AdminToken,
+		dispenserToken: cfg.DispenserToken,
+		labToken:       cfg.LabToken,
+		pharmacyToken:  cfg.PharmacyToken,
+		dir:            cfg.MediaDir,
+		rateLimit:      rate.Limit(perSec),
+		rateBurst:      burst,
+		slow:           make(chan struct{}, slots),
 	}
 }
 

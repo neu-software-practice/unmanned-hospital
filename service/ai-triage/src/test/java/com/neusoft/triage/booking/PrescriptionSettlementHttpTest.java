@@ -225,6 +225,113 @@ class PrescriptionSettlementHttpTest {
         assertThat(patientRx().required("order_no").asText()).isEqualTo("ORD_rollback");
     }
 
+    @Test
+    void draftKeepsUnfinishedDirectionsPrivateUntilSignatureAndComparesItemsOnRetry() throws Exception {
+        var draft = note.deepCopy();
+        draft.set("rx_items", draft.remove("prescription").required("items"));
+        ((ObjectNode) draft.at("/rx_items/0")).put("duration", "");
+        var saved = ok(writeDraft(draft));
+        assertThat(saved.path("rx_items")).isEqualTo(draft.path("rx_items"));
+        assertThat(ok(writeDraft(draft))).isEqualTo(saved);
+        assertThat(ok(get(path).header("X-Doctor-ID", doctor))).isEqualTo(saved);
+        assertThat(claim().isNull()).isTrue();
+        reject(get(RECORDS + "/" + encounter).header("X-Patient-ID", PATIENT), 40401);
+        ((ObjectNode) draft.at("/rx_items/0")).put("boxes", 1);
+        reject(writeDraft(draft), 40901);
+        draft.put("version", 1).putArray("rx_items");
+        assertThat(ok(writeDraft(draft)).required("rx_items").isEmpty()).isTrue();
+        draft.put("version", 2).set("rx_items", note.at("/prescription/items"));
+        ok(writeDraft(draft));
+        note.put("version", 3);
+        assertThat(ok(sign()).required("rx_items").isEmpty()).isTrue();
+        assertThat(patientRx().required("items")).isEqualTo(draft.required("rx_items"));
+        ok(ack(receipt(claim(), "ORDERED").put("order_no", "ORD_signed")));
+    }
+
+    @Test
+    void withdrawalRequiresCorrectOwnerVersionAndFinalBillingReceipt() throws Exception {
+        var withdrawal = json.createObjectNode().put("version", 1).put("prescription_id", rxId)
+                .put("reason", "处方更正").put("order_no", "ORD_withdraw").put("order_status", "REFUNDED");
+        var signed = ok(sign());
+        reject(change("/withdraw", withdrawal), 40901);
+        var task = claim();
+        ok(ack(receipt(task, "ORDERED").put("order_no", "ORD_withdraw")));
+        reject(post(path + "/withdraw").header("X-Doctor-ID", "DOC_OTHER")
+                .contentType("application/json").content(json.writeValueAsBytes(withdrawal)), 40401);
+        reject(change("/withdraw", withdrawal.deepCopy().put("reason", " ")), 40001);
+        reject(change("/withdraw", withdrawal.deepCopy().put("reason", "字".repeat(201))), 40001);
+        reject(change("/withdraw", withdrawal.deepCopy().put("version", 0)), 40901);
+        reject(change("/withdraw", withdrawal.deepCopy().put("prescription_id", "RX_wrong")), 40901);
+        reject(change("/withdraw", withdrawal.deepCopy().put("order_no", "ORD_wrong")), 40901);
+        for (String state : List.of("UNPAID", "PAID", "PICKED_UP", "FAILED", "REFUNDING")) {
+            reject(change("/withdraw", withdrawal.deepCopy().put("order_status", state)), 40901);
+        }
+        var before = patientRx();
+        var withdrawn = ok(change("/withdraw", withdrawal));
+        assertThat(withdrawn.required("version").asInt()).isEqualTo(2);
+        assertThat(withdrawn.at("/prescription_history/0/prescription")).isEqualTo(before);
+        assertThat(withdrawn.at("/prescription_history/0/reason").asText()).isEqualTo("处方更正");
+        assertThat(withdrawn.required("signed_at_ms")).isEqualTo(signed.required("signed_at_ms"));
+        assertThat(patientRx().isNull()).isTrue();
+        withdrawal.put("order_no", "").put("order_status", "");
+        assertThat(ok(change("/withdraw", withdrawal))).isEqualTo(withdrawn);
+        reject(change("/withdraw", withdrawal.deepCopy().put("reason", "其他撤销理由")), 40901);
+        reject(sign(), 40901);
+        reject(ack(receipt(task, "ORDERED").put("order_no", "ORD_withdraw")), 40401);
+    }
+
+    @Test
+    void failedOrderCanBeReplacedOnceAndBothAudiencesRetainWithdrawalHistory() throws Exception {
+        var original = ok(sign());
+        var replacement = json.createObjectNode().put("version", 1);
+        var rx = ((ObjectNode) note.get("prescription")).deepCopy();
+        replacement.set("prescription", rx);
+        reject(change("/reissue", replacement), 40901);
+        ok(ack(receipt(claim(), "FAILED").put("error_message", "库存不足")));
+        var withdrawal = json.createObjectNode().put("version", 1).put("prescription_id", rxId)
+                .put("reason", "缺货").put("order_status", "FAILED").put("order_no", "");
+        ok(change("/withdraw", withdrawal));
+        reject(change("/reissue", replacement), 40901);
+        replacement.put("version", 2);
+        reject(change("/reissue", replacement), 40901); // An archived ID must never be reused.
+        String newId = "RX_" + UUID.randomUUID();
+        rx.put("prescription_id", newId);
+        ((ObjectNode) rx.at("/items/0")).put("drug_id", 8).put("drug_name", "其他演示药品");
+        var reissued = ok(change("/reissue", replacement));
+        assertThat(reissued.required("version").asInt()).isEqualTo(3);
+        assertThat(reissued.required("signed_at_ms")).isEqualTo(original.required("signed_at_ms"));
+        assertThat(reissued.required("prescription")).isEqualTo(patientRx());
+        rx.put("prescription_id", "RX_differentAttempt");
+        assertThat(ok(change("/reissue", replacement))).isEqualTo(reissued);
+        ((ObjectNode) rx.at("/items/0")).put("frequency", "不同频次");
+        reject(change("/reissue", replacement), 40901);
+        reject(change("/withdraw", withdrawal), 40901);
+        var delivery = claim();
+        assertThat(delivery.required("prescription_id").asText()).isEqualTo(newId);
+        assertThat(claim().isNull()).isTrue();
+        ok(ack(receipt(delivery, "ORDERED").put("order_no", "ORD_next")));
+        withdrawal.put("version", 3).put("prescription_id", newId).put("order_status", "CANCELLED")
+                .put("order_no", "ORD_next").put("reason", "取消未支付订单");
+        var history = ok(change("/withdraw", withdrawal)).required("prescription_history");
+        assertThat(history).hasSize(2);
+        assertThat(history.at("/0/prescription/prescription_id").asText()).isEqualTo(newId);
+        assertThat(history.at("/1/prescription/error_message").asText()).isEqualTo("库存不足");
+        var patient = ok(get(RECORDS + "/" + encounter).header("X-Patient-ID", PATIENT));
+        assertThat(patient.required("prescription_history")).isEqualTo(history);
+        assertThat(patient.required("treatment")).isEqualTo(original.required("treatment"));
+        assertThat(patient.has("rx_items")).isFalse();
+    }
+
+    private MockHttpServletRequestBuilder writeDraft(ObjectNode body) throws IOException {
+        return put(path + "/draft").header("X-Doctor-ID", doctor)
+                .contentType("application/json").content(json.writeValueAsBytes(body));
+    }
+
+    private MockHttpServletRequestBuilder change(String action, ObjectNode body) throws IOException {
+        return post(path + action).header("X-Doctor-ID", doctor)
+                .contentType("application/json").content(json.writeValueAsBytes(body));
+    }
+
     private void expire() {
         jdbc.sql("UPDATE ai_triage_prescription_outbox SET available_at_ms = 0 WHERE encounter_id = ?")
                 .param(encounter).update();

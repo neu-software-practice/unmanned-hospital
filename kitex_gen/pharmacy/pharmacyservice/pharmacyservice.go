@@ -55,6 +55,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"ListDrugs": kitex.NewMethodInfo(
+		listDrugsHandler,
+		newPharmacyServiceListDrugsArgs,
+		newPharmacyServiceListDrugsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 }
 
 var (
@@ -229,6 +236,24 @@ func newPharmacyServiceTriggerWarmupResult() interface{} {
 	return pharmacy.NewPharmacyServiceTriggerWarmupResult()
 }
 
+func listDrugsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*pharmacy.PharmacyServiceListDrugsArgs)
+	realResult := result.(*pharmacy.PharmacyServiceListDrugsResult)
+	success, err := handler.(pharmacy.PharmacyService).ListDrugs(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newPharmacyServiceListDrugsArgs() interface{} {
+	return pharmacy.NewPharmacyServiceListDrugsArgs()
+}
+
+func newPharmacyServiceListDrugsResult() interface{} {
+	return pharmacy.NewPharmacyServiceListDrugsResult()
+}
+
 type kClient struct {
 	c client.Client
 }
@@ -294,6 +319,16 @@ func (p *kClient) TriggerWarmup(ctx context.Context, req *pharmacy.TriggerWarmup
 	_args.Req = req
 	var _result pharmacy.PharmacyServiceTriggerWarmupResult
 	if err = p.c.Call(ctx, "TriggerWarmup", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListDrugs(ctx context.Context, req *pharmacy.ListDrugsReq) (r *pharmacy.ListDrugsResp, err error) {
+	var _args pharmacy.PharmacyServiceListDrugsArgs
+	_args.Req = req
+	var _result pharmacy.PharmacyServiceListDrugsResult
+	if err = p.c.Call(ctx, "ListDrugs", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

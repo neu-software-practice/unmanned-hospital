@@ -69,7 +69,7 @@ func TestListOrdersPagingOwnershipAndSnapshots(t *testing.T) {
 			t.Fatal(page)
 		}
 	}
-	for _, q := range []*b.ListOrdersReq{nil, {}, {PatientId: "P", Limit: 101}, {PatientId: "P", Offset: -1}, {PatientId: "P", SessionId: strings.Repeat("e", 65)}} {
+	for _, q := range []*b.ListOrdersReq{nil, {}, {PatientId: "P", PrescriptionId: strings.Repeat("e", 65)}, {PatientId: "P", Offset: -1}, {PatientId: "P", SessionId: strings.Repeat("e", 65)}} {
 		page, _ := h.ListOrders(ctx, q)
 		if page.Base.Code != 40001 {
 			t.Fatal(page)
@@ -130,8 +130,12 @@ func TestOutpatientReplayNeverPublishesOnlineEvents(t *testing.T) {
 			}
 			changed := visitRx()
 			changed.PrescriptionId = "RX_REPLACEMENT"
-			if got, _ := h.CreateAndSettleOrder(ctx, changed); got.Base.Code != 40001 {
-				t.Fatal(got)
+			if got, _ := h.CreateAndSettleOrder(ctx, changed); operation == "pickup" {
+				if got.Base.Code != 40001 {
+					t.Fatal(got)
+				}
+			} else if got.OrderNo == "" || got.OrderNo == o.OrderNo || got.PrescriptionId != changed.PrescriptionId {
+				t.Fatalf("refunded prescription should be replaceable: %v", got)
 			}
 			changed = visitRx()
 			changed.ItemDetails[0].Dosage = "other"

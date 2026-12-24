@@ -35,6 +35,7 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
     static final String WECHAT_LOGIN = "/internal/wechat/login";
     static final String PATIENT_ID = "X-Patient-ID";
     static final String DOCTOR_ID = "X-Doctor-ID";
+    static final String LAB_ID = "X-Lab-ID";
     static final String SCHEDULE_ADMIN_ID = "X-Schedule-Admin-ID";
     static final String REQUEST_ID = "X-Request-ID";
     private static final Logger log = LoggerFactory.getLogger(PatientHttpApi.class);
@@ -51,7 +52,7 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
                                   Class<? extends HttpMessageConverter<?>> converterType,
                                   ServerHttpRequest request, ServerHttpResponse response) {
         String path = request.getURI().getPath();
-        if ((!path.startsWith(PREFIX) && !isServicePath(path) && !isSchedulePath(path)) || body instanceof Body) {
+        if ((!path.startsWith(PREFIX) && !path.equals("/internal/online/assist") && !isServicePath(path) && !isSchedulePath(path)) || body instanceof Body) {
             return body;
         }
         return new Body(0, "ok", request.getHeaders().getFirst(REQUEST_ID), body);
@@ -119,6 +120,8 @@ class GatewayIdentityFilter extends OncePerRequestFilter {
         String identityHeader = PatientHttpApi.PATIENT_ID;
         if (scheduleRoute) {
             identityHeader = PatientHttpApi.SCHEDULE_ADMIN_ID;
+        } else if (path.startsWith(PatientHttpApi.PREFIX + "lab/")) {
+            identityHeader = PatientHttpApi.LAB_ID;
         } else if (path.startsWith(PatientHttpApi.PREFIX + "doctor/")) {
             identityHeader = PatientHttpApi.DOCTOR_ID;
         }

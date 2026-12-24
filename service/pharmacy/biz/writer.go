@@ -78,7 +78,7 @@ func writeResult(err error) (*base.BaseResp, error) {
 	if err == nil {
 		return errno.OkBaseResp(), nil
 	}
-	if errors.Is(err, errno.ErrInvalidParam) || errors.Is(err, errno.ErrNotFound) || errors.Is(err, errno.ErrInsufficientStock) {
+	if errors.Is(err, errno.ErrInvalidParam) || errors.Is(err, errno.ErrNotFound) || errors.Is(err, errno.ErrInsufficientStock) || errors.Is(err, errno.ErrSessionBusy) {
 		return errno.ToBaseResp(err), nil
 	}
 	return nil, err
@@ -249,11 +249,11 @@ func (w *DrugWriter) ConfirmPickup(ctx context.Context, req *pharmacy.ConfirmPic
 }
 
 func (w *DrugWriter) UpdateDrugStock(ctx context.Context, req *pharmacy.UpdateDrugStockReq) (*pharmacy.UpdateDrugStockResp, error) {
-	if req == nil || req.Stock < 0 || (req.Status != 0 && req.Status != 1) {
+	if req == nil || req.Stock < 0 || (req.Status != 0 && req.Status != 1) || (req.DataVersion != nil && *req.DataVersion <= 0) {
 		return &pharmacy.UpdateDrugStockResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
 	}
 	snaps, err := w.writeTx(ctx, func(tx *sqlx.Tx) ([]int64, bool, error) {
-		if err := dal.SetStock(ctx, tx, req.DrugId, req.Stock, req.Status); err != nil {
+		if err := dal.SetStock(ctx, tx, req.DrugId, req.Stock, req.Status, req.DataVersion); err != nil {
 			return nil, false, err
 		}
 		return []int64{req.DrugId}, true, nil

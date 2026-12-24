@@ -238,6 +238,39 @@ struct GetSessionSnapshotResp {
     4: string snapshot_json
 }
 
+struct CreateDoctorReq {
+    1: string username              // 医生登录账号，全局唯一
+    2: string password              // 明文仅用于本次请求，服务端只保存 bcrypt 哈希
+    3: string name
+    4: string department
+    5: string title
+    6: list<string> specialties     // 主攻领域标签，可传空数组
+    7: string bio
+    8: optional i32 max_concurrent  // 省略时默认 5
+    9: optional i32 online_status   // 省略时默认 1；0=暂停, 1=在线
+}
+
+struct CreateDoctorResp {
+    1: base.BaseResp base
+    2: DoctorInfoDTO doctor
+}
+
+struct UpdateDoctorReq {
+    1: string doctor_id             // 仅由网关从路径注入
+    2: optional string name
+    3: optional string department
+    4: optional string title
+    5: optional list<string> specialties
+    6: optional string bio
+    7: optional i32 max_concurrent
+    8: optional i32 online_status
+}
+
+struct UpdateDoctorResp {
+    1: base.BaseResp base
+    2: DoctorInfoDTO doctor
+}
+
 service RecordService {
     AuthPatientResp RegisterPatient(1: RegisterPatientReq req)
     AuthPatientResp AuthPatient(1: AuthPatientReq req)
@@ -251,4 +284,6 @@ service RecordService {
     GetSessionDetailResp GetSessionDetail(1: GetSessionDetailReq req)
     ListPatientRecordsResp ListPatientRecords(1: ListPatientRecordsReq req)
     GetSessionSnapshotResp GetSessionSnapshot(1: GetSessionSnapshotReq req)
+    CreateDoctorResp CreateDoctor(1: CreateDoctorReq req)
+    UpdateDoctorResp UpdateDoctor(1: UpdateDoctorReq req)
 }

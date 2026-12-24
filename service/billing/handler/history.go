@@ -10,12 +10,13 @@ import (
 
 func (h *Handler) ListOrders(ctx context.Context, r *billing.ListOrdersReq) (*billing.ListOrdersResp, error) {
 	failure := func(err error) (*billing.ListOrdersResp, error) {
-		return &billing.ListOrdersResp{Base: errno.ToBaseResp(report(err)), Orders: []*billing.OrderResp{}}, nil
+		return &billing.ListOrdersResp{Base: errno.ToBaseResp(report(err)), Orders: []*billing.OrderSummary{}}, nil
 	}
-	if r == nil || !validID(r.PatientId) || (r.SessionId != "" && !validID(r.SessionId)) || r.Limit < 0 || r.Limit > 100 || r.Offset < 0 {
+	if r == nil || !validID(r.PatientId) || (r.SessionId != "" && !validID(r.SessionId)) ||
+		(r.PrescriptionId != "" && !validID(r.PrescriptionId)) || !validOrderStatus(r.Status) || r.Limit < 0 || r.Offset < 0 {
 		return failure(errno.ErrInvalidParam)
 	}
-	limit := r.Limit
+	limit := min(r.Limit, 100)
 	if limit == 0 {
 		limit = 20
 	}
@@ -25,16 +26,19 @@ func (h *Handler) ListOrders(ctx context.Context, r *billing.ListOrdersReq) (*bi
 		return failure(err)
 	}
 	defer tx.Rollback()
-	resp := &billing.ListOrdersResp{Base: errno.OkBaseResp(), Orders: []*billing.OrderResp{}}
-	const filter = "patient_id=? AND (?='' OR session_id=?)"
-	var balance int64
+	resp := &billing.ListOrdersResp{
+		Base: errno.OkBaseResp(), Orders: []*billing.OrderSummary{},
+		PrescriptionFilterApplied: r.PrescriptionId != "",
+	}
+	const filter = "patient_id=? AND (?='' OR session_id=?) AND (?='' OR status=?) AND (?='' OR prescription_id=?)"
+	args := []any{r.PatientId, r.SessionId, r.SessionId, r.Status, r.Status, r.PrescriptionId, r.PrescriptionId}
 	err = tx.QueryRowContext(ctx, `SELECT COUNT(*),
         COALESCE((SELECT balance_cents FROM patient_accounts WHERE patient_id=?),0)
-        FROM pay_orders WHERE `+filter, r.PatientId, r.PatientId, r.SessionId, r.SessionId).Scan(&resp.Total, &balance)
+        FROM pay_orders WHERE `+filter, append([]any{r.PatientId}, args...)...).Scan(&resp.Total, &resp.CurrentBalanceCents)
 	if err != nil {
 		return failure(err)
 	}
-	rows, err := tx.QueryContext(ctx, selectOrder+filter+" ORDER BY created_at_ms DESC,order_no DESC LIMIT ? OFFSET ?", r.PatientId, r.SessionId, r.SessionId, limit, r.Offset)
+	rows, err := tx.QueryContext(ctx, selectOrder+filter+" ORDER BY created_at_ms DESC,order_no DESC LIMIT ? OFFSET ?", append(args, limit, r.Offset)...)
 	if err != nil {
 		return failure(err)
 	}
@@ -44,9 +48,14 @@ func (h *Handler) ListOrders(ctx context.Context, r *billing.ListOrdersReq) (*bi
 		if err = o.load(rows, r.PatientId); err != nil {
 			return failure(err)
 		}
-		o.Base = errno.OkBaseResp()
-		o.CurrentBalanceCents = balance
-		resp.Orders = append(resp.Orders, &o.OrderResp)
+		resp.Orders = append(resp.Orders, &billing.OrderSummary{
+			OrderNo: o.OrderNo, PrescriptionId: o.PrescriptionId, SessionId: o.SessionId,
+			TotalAmountCents: o.TotalAmountCents, BalancePaidCents: o.BalancePaidCents,
+			ChannelPaidCents: o.ChannelPaidCents, CurrentBalanceCents: resp.CurrentBalanceCents,
+			Status: o.Status, Channel: o.Channel, ChannelTradeNo: o.ChannelTradeNo,
+			PickupCode: o.PickupCode, PaidAtMs: o.PaidAtMs, CreatedAtMs: o.CreatedAtMs,
+			Source: o.Source, Items: o.Items,
+		})
 	}
 	if err = rows.Err(); err != nil {
 		return failure(err)

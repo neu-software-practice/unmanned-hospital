@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"regexp"
 	"strings"
@@ -25,7 +26,7 @@ type mock struct {
 	chargeKeys                    []string
 	events                        []contract.ConsultEventEnvelope
 	chargeErr, dispErr, cancelErr error
-	calls, cancels                int
+	calls, cancels, pickups       int
 }
 
 func (m *mock) assertNoOpenTx(op string) {
@@ -62,6 +63,7 @@ func (m *mock) Dispense(context.Context, *pharmacy.DispenseDrugsReq) (string, er
 
 func (m *mock) Pickup(context.Context, string, string) error {
 	m.assertNoOpenTx("pharmacy.Pickup")
+	m.pickups++
 	return nil
 }
 
@@ -317,5 +319,110 @@ func TestWithdrawalRacesAutoPayment(t *testing.T) {
 		if o.Base.Code != 0 || end.BalanceCents != 0 || len(end.RecentLedgers) != 1 || !((o.Status == paid && a.Base.Code == 40001) || (o.Status == unpaid && a.Base.Code == 0)) {
 			t.Fatal(o, a, end)
 		}
+	}
+}
+
+func insertOrderForHistory(t *testing.T, h *Handler, no, patient, status string, created int64) {
+	t.Helper()
+	var balance int64
+	switch status {
+	case paid, picked, dispensePending, refunded:
+		balance = 100
+	}
+	_, err := h.db.Exec(`INSERT INTO pay_orders
+ (order_no,prescription_id,session_id,patient_id,items_json,total_amount_cents,balance_paid_cents,channel_paid_cents,
+  status,channel,channel_trade_no,pickup_code,paid_at_ms,created_at_ms,updated_at_ms)
+ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, no, "RX_"+no, "SES_"+no, patient, "[]", 100, balance, 0, status,
+		"mockpay", "TRADE_"+no, "PICK-"+no, created, created, created)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func listOrders(t *testing.T, h *Handler, req *b.ListOrdersReq) *b.ListOrdersResp {
+	t.Helper()
+	resp, err := h.ListOrders(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func TestOrderHistoryPaginationAndFilter(t *testing.T) {
+	h, _ := setup(t, 1234)
+	for _, row := range []struct {
+		no, patient, status string
+		created             int64
+	}{
+		{"ORD_A", "P", paid, 100},
+		{"ORD_B", "P", unpaid, 300},
+		{"ORD_C", "P", paid, 200},
+		{"ORD_D", "P", paid, 100},
+		{"ORD_X", "OTHER", paid, 400},
+	} {
+		insertOrderForHistory(t, h, row.no, row.patient, row.status, row.created)
+	}
+	page := listOrders(t, h, &b.ListOrdersReq{PatientId: "P", Limit: 2})
+	if page.Base.Code != 0 || page.CurrentBalanceCents != 1234 || len(page.Orders) != 2 || page.Orders[0].OrderNo != "ORD_B" || page.Orders[1].OrderNo != "ORD_C" {
+		t.Fatalf("newest page or ownership wrong: %+v", page)
+	}
+	first := page.Orders[0]
+	if first.PrescriptionId != "RX_ORD_B" || first.SessionId != "SES_ORD_B" || first.TotalAmountCents != 100 || first.BalancePaidCents != 0 ||
+		first.ChannelPaidCents != 0 || first.Status != unpaid || first.CreatedAtMs != 300 || first.PickupCode != "PICK-ORD_B" {
+		t.Fatalf("order summary fields wrong: %+v", first)
+	}
+	page = listOrders(t, h, &b.ListOrdersReq{PatientId: "P", Limit: 2, Offset: 2})
+	if len(page.Orders) != 2 || page.Orders[0].OrderNo != "ORD_D" || page.Orders[1].OrderNo != "ORD_A" {
+		t.Fatalf("tie-break or offset wrong: %+v", page.Orders)
+	}
+	empty := listOrders(t, h, &b.ListOrdersReq{PatientId: "P", Limit: 2, Offset: 4})
+	if empty.Base.Code != 0 || empty.Orders == nil || len(empty.Orders) != 0 {
+		t.Fatalf("past-end page must be an empty array: %+v", empty)
+	}
+	filtered := listOrders(t, h, &b.ListOrdersReq{PatientId: "P", Status: paid, Limit: 10})
+	if len(filtered.Orders) != 3 || filtered.Orders[0].OrderNo != "ORD_C" || filtered.Orders[1].OrderNo != "ORD_D" || filtered.Orders[2].OrderNo != "ORD_A" {
+		t.Fatalf("status filter wrong: %+v", filtered.Orders)
+	}
+	for _, o := range filtered.Orders {
+		if o.Status != paid {
+			t.Fatalf("foreign status in filtered page: %+v", o)
+		}
+	}
+}
+
+func TestOrderHistoryValidationAndBounds(t *testing.T) {
+	h, _ := setup(t, 0)
+	for _, req := range []*b.ListOrdersReq{
+		nil,
+		{PatientId: " "},
+		{PatientId: "P", Limit: -1},
+		{PatientId: "P", Offset: -1},
+		{PatientId: "P", Status: "paid"},
+		{PatientId: "P", Status: "UNKNOWN"},
+	} {
+		resp, err := h.ListOrders(t.Context(), req)
+		if err != nil || resp.Base.Code != 40001 || resp.Orders == nil || len(resp.Orders) != 0 {
+			t.Fatalf("invalid request %+v accepted: %+v err=%v", req, resp, err)
+		}
+	}
+	for i := range 105 {
+		insertOrderForHistory(t, h, fmt.Sprintf("ORD_%03d", i), "P", paid, int64(i))
+	}
+	page := listOrders(t, h, &b.ListOrdersReq{PatientId: "P"})
+	if len(page.Orders) != 20 || page.Orders[0].OrderNo != "ORD_104" || page.CurrentBalanceCents != 0 {
+		t.Fatalf("default page wrong: len=%d first=%v balance=%d", len(page.Orders), page.Orders[0].OrderNo, page.CurrentBalanceCents)
+	}
+	page = listOrders(t, h, &b.ListOrdersReq{PatientId: "P", Limit: 1000})
+	if len(page.Orders) != 100 {
+		t.Fatalf("limit must be capped at 100, got %d", len(page.Orders))
+	}
+	page = listOrders(t, h, &b.ListOrdersReq{PatientId: "P", Limit: 100, Offset: 100})
+	if len(page.Orders) != 5 || page.Orders[0].OrderNo != "ORD_004" || page.Orders[4].OrderNo != "ORD_000" {
+		t.Fatalf("last page wrong: %+v", page.Orders)
+	}
+	_ = h.db.Close()
+	failed := listOrders(t, h, &b.ListOrdersReq{PatientId: "P"})
+	if failed.Base.Code != 50001 || failed.Orders == nil || len(failed.Orders) != 0 {
+		t.Fatalf("database failure was not hidden: %+v", failed)
 	}
 }

@@ -26,7 +26,10 @@ func (b *settlementBilling) CreateAndSettleOrder(_ context.Context, req *billing
 	}
 	o := &billing.OrderResp{Base: errno.OkBaseResp(), OrderNo: "ORD_TEST", Status: "PAID", SessionId: req.SessionId,
 		PrescriptionId: req.PrescriptionId, Items: req.ItemDetails, TotalAmountCents: req.TotalAmountCents}
-	b.result = &billing.ListOrdersResp{Base: errno.OkBaseResp(), Total: 1, Orders: []*billing.OrderResp{o}}
+	b.result = &billing.ListOrdersResp{Base: errno.OkBaseResp(), Total: 1, PrescriptionFilterApplied: true, Orders: []*billing.OrderSummary{{
+		OrderNo: o.OrderNo, SessionId: o.SessionId, PrescriptionId: o.PrescriptionId,
+		Items: o.Items, TotalAmountCents: o.TotalAmountCents, Status: o.Status,
+	}}}
 	return o, nil
 }
 
@@ -60,7 +63,7 @@ func TestRecoverLostSettlementAck(t *testing.T) {
 	defer srv.Close()
 	g, _, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test", TriageHTTPURL: srv.URL, TriageInternalToken: "test"})
 	pay := &settlementBilling{}
-	pay.result = &billing.ListOrdersResp{Base: errno.OkBaseResp()}
+	pay.result = &billing.ListOrdersResp{Base: errno.OkBaseResp(), PrescriptionFilterApplied: true}
 	stock := &signingPharmacy{stock: 2}
 	g.clients.Record = &signingProfile{patientID: "P1"}
 	g.clients.Pharmacy = stock
@@ -72,6 +75,11 @@ func TestRecoverLostSettlementAck(t *testing.T) {
 	pay.result.Orders[0].Status = "REFUNDED"
 	if ok, s := g.deliverPrescription(t.Context()); !ok || s.Code != 0 || pay.creates != 1 || stock.reads != 1 {
 		t.Fatalf("delivery replay: %v %v", ok, s)
+	}
+	for _, query := range pay.calls {
+		if query.PrescriptionId != "RX_1" || query.SessionId != "ENC_1" || query.PatientId != "P1" {
+			t.Fatalf("a reissued prescription must not match an older order: %v", query)
+		}
 	}
 	for _, key := range []string{"first", "second"} {
 		if got := <-acks; got != (receipt{ID: "RX_1", LeaseID: key, Status: "ORDERED", OrderNo: "ORD_TEST"}) {
@@ -85,7 +93,7 @@ func TestSettlementDoesNotChargeOnFailedRevalidation(t *testing.T) {
 		ID: "RX_1", Total: 1800, Items: []*billing.OrderItem{{DrugId: 1, DrugName: "阿莫西林胶囊", Spec: "药房规格", Boxes: 1, UnitPriceCents: 1800, Dosage: "测试", Frequency: "测试", Duration: "测试"}},
 	}}
 	pay := &settlementBilling{}
-	pay.result = &billing.ListOrdersResp{Base: errno.OkBaseResp()}
+	pay.result = &billing.ListOrdersResp{Base: errno.OkBaseResp(), PrescriptionFilterApplied: true}
 	g := &Gateway{clients: Clients{Billing: pay, BillingPay: pay, Record: &signingProfile{patientID: "P1", allergies: []string{"青霉素"}}, Pharmacy: &signingPharmacy{stock: 10}}}
 	if got := g.settle(t.Context(), task); got.Status != "FAILED" || got.Message == "" || pay.creates != 0 {
 		t.Fatal(got)
@@ -93,5 +101,18 @@ func TestSettlementDoesNotChargeOnFailedRevalidation(t *testing.T) {
 	pay.err = context.DeadlineExceeded
 	if got := g.settle(t.Context(), task); got.Status != "RETRY" || pay.creates != 0 {
 		t.Fatal(got)
+	}
+}
+
+func TestSettlementRequiresPrescriptionAwareBilling(t *testing.T) {
+	pay := &settlementBilling{}
+	pay.result = &billing.ListOrdersResp{Base: errno.OkBaseResp()}
+	g := &Gateway{clients: Clients{Billing: pay, BillingPay: pay}}
+	for _, rows := range [][]*billing.OrderSummary{nil, {{OrderNo: "ORD_OTHER"}}} {
+		pay.result.Orders = rows
+		got := g.settle(t.Context(), &settlementTask{EncounterID: "ENC_1", PatientID: "P1", signedPrescription: signedPrescription{ID: "RX_1"}})
+		if got.Status != "RETRY" || pay.creates != 0 {
+			t.Fatal(got)
+		}
 	}
 }

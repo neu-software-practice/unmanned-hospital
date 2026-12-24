@@ -1,13 +1,114 @@
 openapi: 3.1.0
 info:
   title: 无人医院 HTTP API
-  version: '3.6'
+  version: '3.8'
   description: 正式前端以本契约为准。仓库 /frontend 仅供冒烟测试，不是正式前端。
 servers:
   - url: http://127.0.0.1:8080
 security:
   - Patient: []
 paths:
+  /v1/ai-triage/doctor/exam-catalog:
+    get:
+      summary: "查询门诊检查目录"
+      operationId: "listExamCatalog"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      responses: {"200":{"$ref":"#/components/responses/ExamCatalogResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/encounters/{id}/exams:
+    get:
+      summary: "查询本次门诊全部检查申请"
+      operationId: "listEncounterExams"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      parameters: [{"$ref":"#/components/parameters/TriageEncounterId"},{"$ref":"#/components/parameters/ExamLimit"},{"$ref":"#/components/parameters/TriageOffset"}]
+      responses: {"200":{"$ref":"#/components/responses/ExamOrderPageResp"},"default":{"$ref":"#/components/responses/Failure"}}
+    post:
+      summary: "开立检查申请"
+      operationId: "createExamOrder"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "只允许接诊医生为未签署的就诊开单。项目和金额由服务端目录确定。同一次申请重试必须携带相同请求编号和正文。同一次就诊的同一项目已有未完成检查时返回 40901。"
+      parameters: [{"$ref":"#/components/parameters/TriageEncounterId"},{"$ref":"#/components/parameters/RequestId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CreateExamOrder"}}}}
+      responses: {"200":{"$ref":"#/components/responses/ExamOrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/exam-orders:
+    get:
+      summary: "查询待阅报告或本人开立的检查"
+      operationId: "listDoctorExamOrders"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      parameters: [{"name":"status","in":"query","schema":{"type":"string","enum":["PUBLISHED","ALL"],"default":"PUBLISHED"}},{"$ref":"#/components/parameters/ExamLimit"},{"$ref":"#/components/parameters/TriageOffset"}]
+      responses: {"200":{"$ref":"#/components/responses/ExamOrderPageResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/exam-orders/{id}/cancel:
+    post:
+      summary: "撤销未缴费的检查申请"
+      operationId: "cancelExamOrder"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      parameters: [{"$ref":"#/components/parameters/ExamOrderId"}]
+      responses: {"200":{"$ref":"#/components/responses/ExamOrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/exam-orders/{id}/review:
+    post:
+      summary: "原接诊医生确认已阅报告"
+      operationId: "reviewExamReport"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "全部检查申请均为 REVIEWED 或 CANCELLED 后才可签署原就诊病历，否则签署返回 40901。"
+      parameters: [{"$ref":"#/components/parameters/ExamOrderId"}]
+      responses: {"200":{"$ref":"#/components/responses/ExamOrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/exam-orders:
+    get:
+      summary: "分页查询本人的检查和报告"
+      operationId: "listPatientExamOrders"
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"name":"encounter_id","in":"query","schema":{"$ref":"#/components/schemas/TriageEncounterId"}},{"$ref":"#/components/parameters/ExamLimit"},{"$ref":"#/components/parameters/TriageOffset"}]
+      responses: {"200":{"$ref":"#/components/responses/ExamOrderPageResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/exam-orders/{id}:
+    get:
+      summary: "查看本人检查详情和已发布报告"
+      operationId: "getPatientExamOrder"
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"$ref":"#/components/parameters/ExamOrderId"}]
+      responses: {"200":{"$ref":"#/components/responses/ExamOrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/exam-orders/{id}/pay:
+    post:
+      summary: "模拟检查缴费"
+      operationId: "simulateExamFee"
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      description: "本地模拟缴费，仅记录收据，不调用第三方支付或扣除钱包余额。按检查编号幂等，已撤销的申请不能支付。"
+      parameters: [{"$ref":"#/components/parameters/ExamOrderId"}]
+      responses: {"200":{"$ref":"#/components/responses/ExamOrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/lab/exam-orders:
+    get:
+      summary: "查询待受理申请及本人处理的检验记录"
+      operationId: "listLabExamOrders"
+      tags: ["ai-triage"]
+      security: [{"Lab":[]}]
+      description: "可见所有已缴费待受理记录及本人受理的记录。HISTORY 包含 PUBLISHED 与 REVIEWED。"
+      parameters: [{"name":"status","in":"query","schema":{"type":"string","enum":["ALL","PAID","ACCEPTED","PUBLISHED","REVIEWED","HISTORY"],"default":"ALL"}},{"$ref":"#/components/parameters/ExamLimit"},{"$ref":"#/components/parameters/TriageOffset"}]
+      responses: {"200":{"$ref":"#/components/responses/ExamOrderPageResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/lab/exam-orders/{id}/accept:
+    post:
+      summary: "受理已缴费检查申请"
+      operationId: "acceptLabExamOrder"
+      tags: ["ai-triage"]
+      security: [{"Lab":[]}]
+      parameters: [{"$ref":"#/components/parameters/ExamOrderId"}]
+      responses: {"200":{"$ref":"#/components/responses/ExamOrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/lab/exam-orders/{id}/publish:
+    post:
+      summary: "发布本人受理的检查报告"
+      operationId: "publishLabReport"
+      tags: ["ai-triage"]
+      security: [{"Lab":[]}]
+      description: "只能由受理人发布。相同内容重试返回原记录，已发布报告不可修改。"
+      parameters: [{"$ref":"#/components/parameters/ExamOrderId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PublishLabReport"}}}}
+      responses: {"200":{"$ref":"#/components/responses/ExamOrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/auth/patient/register:
     post:
       summary: "患者注册并登录"
@@ -171,7 +272,7 @@ paths:
       summary: "分页查询本人的线上和门诊药费订单"
       operationId: "listOrders"
       tags: ["billing"]
-      description: "按创建时间倒序返回，同时创建时按订单号倒序。省略 session_id 或传空串查询本人全部订单。指定编号时仅查询本人对应的在线问诊或门诊就诊，total 为筛选后的订单总数。"
+      description: "按创建时间倒序返回，同时创建时按订单号倒序。省略 session_id 或传空串查询本人全部订单。指定编号时仅查询本人对应的在线问诊或门诊就诊。可同时筛选状态和处方。total 为筛选后的订单总数，current_balance_cents 为当前预存余额。"
       parameters:
         - name: limit
           in: query
@@ -184,6 +285,8 @@ paths:
           in: query
           description: "在线问诊传 session_id，线下门诊传 encounter_id。不要传挂号编号。"
           schema: {"type":"string","pattern":"^((SES|ENC)_[A-Za-z0-9_-]{1,60})?$","example":"ENC_1234"}
+        - {"name":"status","in":"query","schema":{"$ref":"#/components/schemas/OrderState"}}
+        - {"name":"prescription_id","in":"query","description":"可选，限定具体处方。撤方后重新开具的药品使用新的处方编号。","schema":{"type":"string","pattern":"^(RX_[A-Za-z0-9_-]{1,61})?$"}}
       responses: {"200":{"$ref":"#/components/responses/ListOrdersResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/billing/orders/{no}:
     get:
@@ -193,6 +296,15 @@ paths:
       tags: ["billing"]
       parameters: [{"name": "no", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/OrderResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/billing/orders/{no}/cancel:
+    post:
+      summary: "取消尚未付款的药费订单"
+      operationId: "cancelOrder"
+      tags: ["billing"]
+      security: [{"Patient":[]}]
+      description: "仅可取消未扣款的 UNPAID 或 FAILED 订单。重复取消同一订单返回已取消状态。取消后不可再支付。已付款未取药时应申请退款。"
+      parameters: [{"name":"no","in":"path","required":true,"schema":{"type":"string"}}]
+      responses: {"200":{"$ref":"#/components/responses/OrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/billing/orders/{no}/pay:
     post:
       summary: "支付或补差价"
@@ -218,6 +330,69 @@ paths:
       parameters: [{"name": "no", "in": "path", "required": true, "schema": {"type": "string"}}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Pickup"}}}}
       responses: {"200": {"$ref": "#/components/responses/OrderResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/pharmacy/queue:
+    get:
+      summary: "查看药房待发药队列"
+      description: "仅包含已付款待取药的订单，按支付时间、订单编号升序排列。列表不含患者身份或取药码。"
+      operationId: "listPharmacyQueue"
+      tags: ["pharmacy"]
+      security: [{"Pharmacy":[]}]
+      parameters: [{"name":"limit","in":"query","description":"省略或传 0 默认 20 条，最多 100 条。","schema":{"type":"integer","format":"int32","minimum":0,"maximum":100,"default":20}},{"name":"offset","in":"query","schema":{"type":"integer","format":"int32","minimum":0,"default":0}}]
+      responses: {"200":{"$ref":"#/components/responses/PharmacyQueueResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/pharmacy/confirm:
+    post:
+      summary: "药师核对订单与取药码后确认发药"
+      description: "仅首次成功核销返回 PICKED_UP。已取药或状态冲突返回 40901，取药码与订单不符或订单失效返回 40401。超时或状态不明确时先核对发药记录，不能再次发药。"
+      operationId: "confirmPharmacyPickup"
+      tags: ["pharmacy"]
+      security: [{"Pharmacy":[]}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PharmacyPickupInput"}}}}
+      responses: {"200":{"$ref":"#/components/responses/PharmacyPickupReceiptResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/dispenser/status:
+    get:
+      summary: "验证取药终端凭据"
+      operationId: "getDispenserStatus"
+      tags: ["dispenser"]
+      security: [{"Dispenser":[]}]
+      description: "仅供独立取药终端验证授权。"
+      responses: {"200":{"$ref":"#/components/responses/DispenserStatusResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/dispenser/preview:
+    post:
+      summary: "扫码或录入取药码后核对药品"
+      operationId: "previewPickup"
+      tags: ["dispenser"]
+      security: [{"Dispenser":[]}]
+      description: "仅预览。返回 PAID 时按药品与盒数核对，PICKED_UP 表示已取药。无效或撤销的码不可核销。"
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PickupInput"}}}}
+      responses: {"200":{"$ref":"#/components/responses/PickupReceiptResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/dispenser/confirm:
+    post:
+      summary: "确认取药并核销取药码"
+      operationId: "confirmPickup"
+      tags: ["dispenser"]
+      security: [{"Dispenser":[]}]
+      description: "复核取药码后核销。已核销的码重复确认仍返回 PICKED_UP，不可重复发药。"
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PickupInput"}}}}
+      responses: {"200":{"$ref":"#/components/responses/PickupReceiptResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/doctor/inventory:
+    get:
+      summary: "查看药品库存及库存修改权限"
+      operationId: "listDoctorInventory"
+      tags: ["doctor"]
+      security: [{"Doctor":[]}]
+      description: "医生登录后按药品编号升序查询，包含停售药品。can_edit 由网关按医生编号判断。"
+      parameters: [{"name":"limit","in":"query","schema":{"type":"integer","minimum":0,"maximum":100,"default":20}},{"name":"offset","in":"query","schema":{"type":"integer","minimum":0,"default":0}}]
+      responses: {"200":{"$ref":"#/components/responses/DoctorInventoryResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/doctor/inventory/{drug_id}/stock:
+    put:
+      summary: "更新药品库存和销售状态"
+      operationId: "setDoctorInventory"
+      tags: ["doctor"]
+      security: [{"Doctor":[]}]
+      description: "仅限有库存管理权限的医生。提交查询时取得的 data_version。版本冲突返回 40901，须刷新后核对。"
+      parameters: [{"name":"drug_id","in":"path","required":true,"schema":{"type":"integer","minimum":1,"format":"int64"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/DoctorInventoryEdit"}}}}
+      responses: {"200":{"$ref":"#/components/responses/UpdateDrugStockResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/doctor/me:
     get:
       summary: "本人资料"
@@ -264,6 +439,16 @@ paths:
       security: [{"Doctor": []}]
       parameters: [{"name": "names", "in": "query", "required": true, "schema": {"type": "string", "description": "英文逗号分隔，最多20项"}}]
       responses: {"200": {"$ref": "#/components/responses/QueryDrugSpecsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/doctor/sessions/{id}/assist:
+    post:
+      summary: "为在线接诊医生生成参考建议"
+      operationId: "assistOnlineConsultation"
+      tags: ["doctor"]
+      security: [{"Doctor": []}]
+      description: "仅限待本医生回复的真人问诊。可附待核对的药品，不接收患者编号和对话正文。会话更新返回 40901。生成结果仅供医生查看，不发送消息、不签署、不下单。"
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody: {"required":false,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/OnlineAssistanceInput"}}}}
+      responses: {"200":{"$ref":"#/components/responses/OutpatientAssistanceResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/doctor/sessions/{id}/decide:
     post:
       summary: "提交医生决策"
@@ -336,6 +521,34 @@ paths:
       tags: ["ai-triage"]
       parameters: [{"$ref": "#/components/parameters/TriageAppointmentId"}, {"$ref": "#/components/parameters/RequestId"}]
       responses: {"200": {"$ref": "#/components/responses/TriageAppointmentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/ai-triage/appointments/{id}/previsit:
+    get:
+      summary: "读取本人确认的候诊摘要"
+      description: "未确认时摘要为空串，版本为 0，确认时间为空。"
+      operationId: "getPatientPrevisit"
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
+      responses: {"200":{"$ref":"#/components/responses/PrevisitResp"},"default":{"$ref":"#/components/responses/Failure"}}
+    put:
+      summary: "患者核对后保存候诊摘要"
+      description: "仅本人当天已报到且仍处于 BOOKED 的预约可确认。提交当前版本和本人核实的文本。冲突后重新读取最新内容。"
+      operationId: "confirmPrevisit"
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PrevisitConfirmation"}}}}
+      responses: {"200":{"$ref":"#/components/responses/PrevisitResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/appointments/{id}/previsit/suggest:
+    post:
+      summary: "根据候诊期间补充的资料整理主诉"
+      description: "仅当天报到后、接诊前可用。只生成候选摘要和补充问题，不保存内容。模型不可用时返回按输入整理的文本，由患者核对后另行提交。"
+      operationId: "suggestPrevisit"
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PrevisitInput"}}}}
+      responses: {"200":{"$ref":"#/components/responses/PrevisitSuggestionResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/appointments/{id}/check-in:
     post:
       summary: "患者门诊报到"
@@ -374,6 +587,15 @@ paths:
       description: "按就诊编号返回在诊草稿或已签版本，已签版本只读。就诊不存在或不归本人返回 40401。"
       parameters: [{"$ref":"#/components/parameters/TriageEncounterId"}]
       responses: {"200":{"$ref":"#/components/responses/TriageEncounterResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/encounters/{id}/previsit:
+    get:
+      summary: "接诊医生读取患者确认的候诊摘要"
+      description: "仅接诊医生在病历签署前可查。已签署或非本人接诊返回 40401。未确认的模型建议不会提供给接诊医生。"
+      operationId: "getDoctorPrevisit"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      parameters: [{"$ref":"#/components/parameters/TriageEncounterId"}]
+      responses: {"200":{"$ref":"#/components/responses/PrevisitResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/doctor/encounters/{id}/chart:
     get:
       summary: "接诊期间查阅患者健康档案"
@@ -389,7 +611,7 @@ paths:
       operationId: "saveOutpatientDraft"
       tags: ["ai-triage"]
       security: [{"Doctor":[]}]
-      description: "按读取时的 version 整份替换病历文本。草稿不保存药品明细。重试复用请求编号、版本和内容。字段无效返回 40001，版本冲突或已经签署返回 40901。冲突时保留本地输入，重新读取后再核对修改。"
+      description: "整份替换病历及选药草稿。rx_items 省略或为空数组时清空选药。草稿仅医生本人可见，不建单或扣库存。重试复用请求编号、版本和内容。字段无效返回 40001，版本冲突或已经签署返回 40901。冲突时保留本地输入，重新读取后再核对修改。"
       parameters: [{"$ref":"#/components/parameters/TriageEncounterId"},{"$ref":"#/components/parameters/TriageEncounterRequestId"}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageDraft"},"example":{"version":0,"chief_complaint":"演示主诉","present_illness":"演示现病史"}}}}
       responses: {"200":{"$ref":"#/components/responses/TriageEncounterResp"},"default":{"$ref":"#/components/responses/Failure"}}
@@ -401,6 +623,7 @@ paths:
       security: [{"Doctor":[]}]
       description: >-
         提交最新版本号与整份病历，主诉、诊断、处理意见须为非空白文本。无处方时省略 rx_items。
+        未撤销的检查须全部由接诊医生确认已阅。按需提交 follow_up 安排随访。
         开药时须由医生核对并确认，服务端校验过敏史、在售状态、库存和价格。禁止客户端提交 prescription。
         签署与预约完成一并生效，药费订单异步生成。重试复用请求编号、版本和内容。
         内容不合要求返回 40001，版本或已签内容冲突返回 40901，库存不足返回 40902。
@@ -424,6 +647,45 @@ paths:
                   rx_items:
                     - {"drug_id":123,"boxes":1,"dosage":"演示用量","frequency":"演示频次","duration":"演示疗程","unit_price_cents":1200}
       responses: {"200":{"$ref":"#/components/responses/TriageEncounterResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/encounters/{id}/order-status:
+    get:
+      summary: "查询当前处方的药费状态"
+      operationId: "getOutpatientOrderStatus"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "只向接诊医生返回当前处方及订单编号、总额和状态。没有有效处方返回 40401。"
+      parameters: [{"$ref":"#/components/parameters/TriageEncounterId"}]
+      responses: {"200":{"$ref":"#/components/responses/DoctorOrderStatusResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/encounters/{id}/withdraw:
+    post:
+      summary: "撤销已签门诊处方"
+      operationId: "withdrawOutpatientPrescription"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "提交当前版本、本次处方编号和原因。未付订单先取消，已付未取药先退款，建单失败可直接撤方。已取药不能撤销。建单或支付仍在处理中时稍后再试。撤方不删除原签署内容。"
+      parameters: [{"$ref":"#/components/parameters/TriageEncounterId"},{"$ref":"#/components/parameters/TriageEncounterRequestId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/WithdrawPrescription"}}}}
+      responses: {"200":{"$ref":"#/components/responses/TriageEncounterResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/encounters/{id}/reissue:
+    post:
+      summary: "撤销原处方后重新开方"
+      operationId: "reissueOutpatientPrescription"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "仅限已签署、有撤方历史且无有效处方的就诊。重开后生成新处方和新订单，原病历正文及签署时间不变。"
+      parameters: [{"$ref":"#/components/parameters/TriageEncounterId"},{"$ref":"#/components/parameters/TriageEncounterRequestId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReissuePrescription"}}}}
+      responses: {"200":{"$ref":"#/components/responses/TriageEncounterResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/encounters/{id}/assist:
+    post:
+      summary: "生成可供医生核对的门诊病历建议"
+      operationId: "assistOutpatientEncounter"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "仅限本次在诊医生。返回候选内容，不保存或签署病历。非接诊医生返回 40401，已签或版本过期返回 40901，模型不可用返回 50301。"
+      parameters: [{"$ref":"#/components/parameters/TriageEncounterId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/OutpatientAssistanceInput"}}}}
+      responses: {"200":{"$ref":"#/components/responses/OutpatientAssistanceResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/doctor/appointments/{id}/visit-status:
     put:
       summary: "医生更新门诊就诊状态"
@@ -647,6 +909,39 @@ paths:
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WeeklyScheduleRevision"}}}}
       responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/doctors:
+    post:
+      summary: "管理端新增医生档案"
+      description: "创建可登录的医生账号和档案，密码只保存 bcrypt 哈希且不会出现在响应中。username 全局唯一，重复创建返回 40001；max_concurrent 省略默认 5，online_status 省略默认 1。"
+      operationId: "createDoctor"
+      tags: ["admin"]
+      security: [{"Admin": []}]
+      servers: [{"url": "http://127.0.0.1:8090"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateDoctorRequest"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CreateDoctorResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/doctors/{doctor_id}:
+    put:
+      summary: "管理端编辑医生档案与主攻标签"
+      description: "仅更新请求中出现的可选字段，可传空数组清空 specialties。doctor_id 只取路径；此接口不接收账号或密码字段，重复提交同一内容幂等。医生不存在返回 40401。"
+      operationId: "updateDoctor"
+      tags: ["admin"]
+      security: [{"Admin": []}]
+      servers: [{"url": "http://127.0.0.1:8090"}]
+      parameters: [{"name": "doctor_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdateDoctorRequest"}}}}
+      responses: {"200": {"$ref": "#/components/responses/UpdateDoctorResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/drugs:
+    get:
+      summary: "管理端药品库存分页列表（直查 DB）"
+      description: "仅供运维管理端展示，直接读取药房 MySQL，按 drug_id 升序。limit 省略或为 0 时默认 20，超过 100 按 100 处理；不改变公共药品查询的纯 Redis 读链路。"
+      operationId: "listAdminDrugs"
+      tags: ["admin"]
+      security: [{"Admin": []}]
+      servers: [{"url": "http://127.0.0.1:8090"}]
+      parameters:
+        - {"name": "limit", "in": "query", "required": false, "description": "默认 20；超过 100 按 100 处理", "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 20}}
+        - {"name": "offset", "in": "query", "required": false, "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/ListDrugsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /admin/drugs/{drug_id}/stock:
     put:
       summary: "调整库存和上下架"
@@ -1306,11 +1601,16 @@ paths:
       responses: {"200": {"$ref": "#/components/responses/CaseAssistantArchiveListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
 components:
   securitySchemes:
+    Pharmacy: {"type":"http","scheme":"bearer","bearerFormat":"PHARMACY_TOKEN","description":"药房工作站专用凭据，仅用于待发药队列和订单核销。"}
+    Lab: {"type":"http","scheme":"bearer","bearerFormat":"LAB_TOKEN","description":"检验科专用工作站令牌，仅授予受理和发布权限。"}
+    Dispenser: {"type":"http","scheme":"bearer","bearerFormat":"DISPENSER_TOKEN","description":"独立取药工作站专用凭据，不能使用患者、医生或运维令牌。"}
     Patient: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
     Doctor: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
     Admin: {"type": "http", "scheme": "bearer", "bearerFormat": "ADMIN_TOKEN", "description": "仅限运维或受控管理端使用的部署令牌；不得配置到正式浏览器。"}
     ScheduleAdmin: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "联合演示排班管理员。令牌角色为 SCHEDULE_ADMIN。"}
   parameters:
+    ExamOrderId: {"name":"id","in":"path","required":true,"schema":{"type":"string","pattern":"^EXAM_[A-Za-z0-9_-]{1,59}$"}}
+    ExamLimit: {"name":"limit","in":"query","schema":{"type":"integer","minimum":1,"maximum":100,"default":50}}
     RequestId: {"name": "X-Request-ID", "in": "header", "required": true, "description": "每次新操作用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
     WalletRequestId: {"name":"X-Request-ID","in":"header","description":"充值或提现时，正文未传 request_id 则必须传此请求头。两处同时提供时按正文去重。同一笔重试始终复用原值。","schema":{"type":"string","pattern":"^[A-Za-z0-9_.:-]{1,64}$"}}
     TriageBookingRequestId: {"name": "X-Request-ID", "in": "header", "required": true, "description": "每次手动预约用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
@@ -1321,6 +1621,18 @@ components:
     TriageLimit: {"name": "limit", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 1, "maximum": 100, "default": 20}}
     TriageOffset: {"name": "offset", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 0}}
   responses:
+    PharmacyQueueResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/PharmacyQueue"}},"required":["data"]}]}}}}
+    PharmacyPickupReceiptResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/PharmacyPickupReceipt"}},"required":["data"]}]}}}}
+    PrevisitResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/Previsit"}},"required":["data"]}]}}}}
+    PrevisitSuggestionResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/PrevisitSuggestion"}},"required":["data"]}]}}}}
+    ExamCatalogResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ExamCatalog"}},"required":["data"]}]}}}}
+    ExamOrderResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ExamOrder"}},"required":["data"]}]}}}}
+    ExamOrderPageResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ExamOrderPage"}},"required":["data"]}]}}}}
+    DoctorOrderStatusResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/DoctorOrderStatus"}},"required":["data"]}]}}}}
+    OutpatientAssistanceResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/OutpatientAssistance"}},"required":["data"]}]}}}}
+    DispenserStatusResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/DispenserStatus"}},"required":["data"]}]}}}}
+    PickupReceiptResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/PickupReceipt"}},"required":["data"]}]}}}}
+    DoctorInventoryResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/DoctorInventory"}},"required":["data"]}]}}}}
     Failure: {"description": "按 code 分支，见接入指南", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
     AuthPatientResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AuthPatientResp"}}, "required": ["data"]}]}}}}
     AuthDoctorResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AuthDoctorResp"}}, "required": ["data"]}]}}}}
@@ -1336,10 +1648,13 @@ components:
     ListOrdersResp: {"description":"本人的药费订单页","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ListOrdersResp"}},"required":["data"]}]}}}}
     OrderResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/OrderResp"}}, "required": ["data"]}]}}}}
     UpdateDoctorStatusResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/UpdateDoctorStatusResp"}}, "required": ["data"]}]}}}}
+    CreateDoctorResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/CreateDoctorResp"}}, "required": ["data"]}]}}}}
+    UpdateDoctorResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/UpdateDoctorResp"}}, "required": ["data"]}]}}}}
     ListDoctorSessionsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ListDoctorSessionsResp"}}, "required": ["data"]}]}}}}
     GetDoctorSessionViewResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/GetDoctorSessionViewResp"}}, "required": ["data"]}]}}}}
     QueryDrugSpecsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QueryDrugSpecsResp"}}, "required": ["data"]}]}}}}
     UpdateDrugStockResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/UpdateDrugStockResp"}}, "required": ["data"]}]}}}}
+    ListDrugsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ListDrugsResp"}}, "required": ["data"]}]}}}}
     TriggerWarmupResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriggerWarmupResp"}}, "required": ["data"]}]}}}}
     TriageSlotsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageSlots"}}, "required": ["data"]}]}}}}
     TriageReplyResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageReply"}}, "required": ["data"]}]}}}}
@@ -1408,6 +1723,64 @@ components:
     CaseAssistantObjectResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "object", "additionalProperties": true}}}]}}}}
     CaseAssistantArchiveListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ArchiveListEnvelope"}}, "required": ["data"]}]}}}}
   schemas:
+    ExamCatalog:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              code: {type: string}
+              name: {type: string}
+              price_cents: {type: integer, format: int64, minimum: 1}
+            required: [code, name, price_cents]
+      required: [items]
+    CreateExamOrder:
+      type: object
+      properties:
+        code: {type: string, description: "当前目录中的检查项目编号"}
+        note: {type: string, maxLength: 500}
+      required: [code]
+    PublishLabReport:
+      type: object
+      properties:
+        summary: {type: string, pattern: '\S', maxLength: 2000}
+        report_text: {type: string, pattern: '\S', maxLength: 4000}
+      required: [summary, report_text]
+    ExamOrderPage:
+      type: object
+      properties:
+        items: {type: array, items: {"$ref":"#/components/schemas/ExamOrder"}}
+        total: {type: integer, format: int64, minimum: 0}
+      required: [items, total]
+    ExamOrder:
+      type: object
+      description: "检查费用以分为单位，时间为 Unix 毫秒。报告发布后患者和原接诊医生可查看结果。"
+      properties:
+        exam_id: {type: string, pattern: "^EXAM_[A-Za-z0-9_-]{1,59}$"}
+        encounter_id: {"$ref":"#/components/schemas/TriageEncounterId"}
+        appointment_id: {type: string}
+        patient_id: {type: string}
+        doctor_id: {type: string}
+        doctor_name: {type: string}
+        department: {type: string}
+        code: {type: string}
+        name: {type: string}
+        note: {type: string}
+        status: {type: string, enum: [UNPAID, PAID, ACCEPTED, PUBLISHED, REVIEWED, CANCELLED]}
+        price_cents: {type: integer, format: int64, minimum: 1}
+        created_at_ms: {type: integer, format: int64}
+        receipt_no: {type: [string, "null"]}
+        paid_at_ms: {type: [integer, "null"], format: int64}
+        accepted_at_ms: {type: [integer, "null"], format: int64}
+        published_at_ms: {type: [integer, "null"], format: int64}
+        reviewed_at_ms: {type: [integer, "null"], format: int64}
+        cancelled_at_ms: {type: [integer, "null"], format: int64}
+        summary: {type: [string, "null"]}
+        report_text: {type: [string, "null"]}
+        lab_id: {type: [string, "null"]}
+      required: [exam_id, encounter_id, appointment_id, patient_id, doctor_id, doctor_name, department, code, name, note, status, price_cents, created_at_ms]
     ScheduleAdminCredentials:
       type: object
       properties:
@@ -1542,7 +1915,34 @@ components:
       type: string
       pattern: "^ENC_[A-Za-z0-9_-]{1,60}$"
       example: "ENC_1234"
-    TriageDraft:
+    Previsit:
+      type: object
+      properties:
+        version: {type: integer, format: int64, minimum: 0}
+        summary: {type: string, maxLength: 1200}
+        confirmed_at_ms: {type: [integer, "null"], format: int64}
+      required: [version, summary, confirmed_at_ms]
+    PrevisitInput:
+      type: object
+      properties:
+        symptoms: {type: string, maxLength: 600, pattern: '\S'}
+        duration: {type: string, maxLength: 120}
+        medication: {type: string, maxLength: 300}
+      required: [symptoms]
+    PrevisitSuggestion:
+      type: object
+      properties:
+        summary: {type: string, minLength: 1, maxLength: 1200}
+        questions: {type: array, maxItems: 3, items: {type: string, minLength: 1, maxLength: 120}}
+        ai_generated: {type: boolean}
+      required: [summary, questions, ai_generated]
+    PrevisitConfirmation:
+      type: object
+      properties:
+        version: {type: integer, format: int64, minimum: 0}
+        summary: {type: string, maxLength: 1200, pattern: '\S'}
+      required: [version, summary]
+    VisitNoteEdit:
       description: "提交整份病历。未传的文本字段按空字符串处理，重试上次成功操作须保留原版本号和完整内容。"
       type: object
       properties:
@@ -1554,6 +1954,91 @@ components:
         diagnosis: {"type":"string","maxLength":2000,"description":"诊断"}
         treatment: {"type":"string","maxLength":2000,"description":"处理意见及医嘱"}
       required: ["version"]
+    DraftDrug:
+      type: object
+      additionalProperties: false
+      description: "草稿保留名称和规格。用量、频次与疗程尚未填写时传空串。"
+      properties:
+        drug_id: {type: integer, format: int64, minimum: 1}
+        drug_name: {type: string, maxLength: 255, pattern: '\S'}
+        spec: {type: string, maxLength: 255, pattern: '\S'}
+        boxes: {type: integer, format: int32, minimum: 1, maximum: 999}
+        unit_price_cents: {type: integer, format: int64, minimum: 1}
+        dosage: {type: string, maxLength: 100}
+        frequency: {type: string, maxLength: 100}
+        duration: {type: string, maxLength: 100}
+      required: [drug_id, drug_name, spec, boxes, unit_price_cents, dosage, frequency, duration]
+    DraftDrugs:
+      type: array
+      description: "同一药品编号只能出现一次。"
+      maxItems: 20
+      uniqueItems: true
+      items: {"$ref":"#/components/schemas/DraftDrug"}
+    TriageDraft:
+      allOf:
+        - {"$ref":"#/components/schemas/VisitNoteEdit"}
+        - type: object
+          properties:
+            rx_items: {"$ref":"#/components/schemas/DraftDrugs"}
+          not: {"anyOf":[{"required":["prescription"]},{"required":["follow_up"]}]}
+    AssistanceMedicines:
+      type: array
+      maxItems: 20
+      items:
+        type: object
+        additionalProperties: false
+        properties:
+          drug_name: {type: string, maxLength: 255, pattern: '\S'}
+          spec: {type: string, maxLength: 255}
+          dosage: {type: string, maxLength: 255}
+          frequency: {type: string, maxLength: 255}
+          duration: {type: string, maxLength: 255}
+        required: [drug_name]
+    OnlineAssistanceInput:
+      type: object
+      additionalProperties: false
+      properties:
+        medicines: {"$ref":"#/components/schemas/AssistanceMedicines"}
+    OutpatientAssistanceInput:
+      description: "至少填写一个非空白病历字段。仅发送本次辅助所需资料。"
+      allOf:
+        - {"$ref":"#/components/schemas/VisitNoteEdit"}
+        - type: object
+          properties:
+            medicines: {"$ref":"#/components/schemas/AssistanceMedicines"}
+            allergies: {type: array, maxItems: 20, items: {type: string, maxLength: 100}}
+            chronic_diseases: {type: array, maxItems: 20, items: {type: string, maxLength: 100}}
+          anyOf:
+            - required: [chief_complaint]
+              properties: {chief_complaint: {pattern: '\S'}}
+            - required: [present_illness]
+              properties: {present_illness: {pattern: '\S'}}
+            - required: [past_history]
+              properties: {past_history: {pattern: '\S'}}
+            - required: [physical_examination]
+              properties: {physical_examination: {pattern: '\S'}}
+            - required: [diagnosis]
+              properties: {diagnosis: {pattern: '\S'}}
+            - required: [treatment]
+              properties: {treatment: {pattern: '\S'}}
+    OutpatientAssistance:
+      type: object
+      properties:
+        draft:
+          type: object
+          properties:
+            chief_complaint: {type: string, maxLength: 2000}
+            present_illness: {type: string, maxLength: 2000}
+            past_history: {type: string, maxLength: 2000}
+            physical_examination: {type: string, maxLength: 2000}
+            diagnosis: {type: string, maxLength: 2000}
+            treatment: {type: string, maxLength: 2000}
+          required: [chief_complaint, present_illness, past_history, physical_examination, diagnosis, treatment]
+        questions: {type: array, maxItems: 8, items: {type: string, maxLength: 1000}}
+        differential: {type: array, maxItems: 8, items: {type: string, maxLength: 1000}}
+        exams: {type: array, maxItems: 8, items: {type: string, maxLength: 1000}}
+        medication_risks: {type: array, maxItems: 8, items: {type: string, maxLength: 1000}}
+      required: [draft, questions, differential, exams, medication_risks]
     OutpatientRxItem:
       type: object
       additionalProperties: false
@@ -1565,21 +2050,23 @@ components:
         duration: {type: string, pattern: '\S', maxLength: 100}
         unit_price_cents: {"type":"integer","format":"int64","minimum":1,"description":"医生核对的每盒价格，取自药品规格查询结果。服务端复核后计价。"}
       required: ["drug_id","boxes","dosage","frequency","duration","unit_price_cents"]
+    SignDrugs:
+      type: array
+      description: "每种 drug_id 只能出现一次，医生确认签署或重新开方时只传六个字段。"
+      minItems: 1
+      maxItems: 20
+      uniqueItems: true
+      items: {"$ref":"#/components/schemas/OutpatientRxItem"}
     TriageSign:
       allOf:
-        - {"$ref":"#/components/schemas/TriageDraft"}
+        - {"$ref":"#/components/schemas/VisitNoteEdit"}
         - type: object
           properties:
             chief_complaint: {type: string, pattern: '\S'}
             diagnosis: {type: string, pattern: '\S'}
             treatment: {type: string, pattern: '\S'}
-            rx_items:
-              type: array
-              description: "每种 drug_id 只能出现一次。无处方时省略本字段。"
-              minItems: 1
-              maxItems: 20
-              uniqueItems: true
-              items: {"$ref":"#/components/schemas/OutpatientRxItem"}
+            follow_up: {type: boolean, default: false, description: "勾选时为本次就诊生成七天后的随访任务。"}
+            rx_items: {"$ref":"#/components/schemas/SignDrugs"}
           required: ["chief_complaint","diagnosis","treatment"]
           not: {"required":["prescription"]}
     OutpatientPrescription:
@@ -1598,6 +2085,43 @@ components:
       required: ["prescription_id","total_amount_cents","items","status","order_no","error_message"]
     OptionalOutpatientPrescription:
       oneOf: [{"$ref":"#/components/schemas/OutpatientPrescription"},{"type":"null"}]
+    PrescriptionHistory:
+      type: array
+      description: "按撤方时间从新到旧保留原处方，旧处方不可取药。"
+      items:
+        type: object
+        properties:
+          prescription: {"$ref":"#/components/schemas/OutpatientPrescription"}
+          reason: {type: string, maxLength: 200}
+          withdrawn_at_ms: {type: integer, format: int64}
+        required: [prescription, reason, withdrawn_at_ms]
+    WithdrawPrescription:
+      type: object
+      additionalProperties: false
+      properties:
+        version: {type: integer, format: int64, minimum: 0}
+        prescription_id: {type: string, pattern: "^RX_[A-Za-z0-9_-]{1,61}$"}
+        reason: {type: string, maxLength: 200, pattern: '\S'}
+      required: [version, prescription_id, reason]
+    ReissuePrescription:
+      type: object
+      additionalProperties: false
+      properties:
+        version: {type: integer, format: int64, minimum: 0}
+        rx_items: {"$ref":"#/components/schemas/SignDrugs"}
+      required: [version, rx_items]
+    DoctorOrderStatus:
+      type: object
+      description: "仅当前处方。尚未建单时 order_no 为空串，order_status 为 PENDING 或 FAILED。存在订单时以计费服务的状态为准。"
+      properties:
+        prescription_id: {type: string}
+        order_no: {type: string}
+        order_status:
+          anyOf:
+            - {"$ref":"#/components/schemas/OrderState"}
+            - {type: string, const: PENDING}
+        total_amount_cents: {type: integer, format: int64, minimum: 1}
+      required: [prescription_id, order_no, order_status, total_amount_cents]
     TriageEncounter:
       type: object
       required: ["chief_complaint","present_illness","past_history","physical_examination","diagnosis","treatment"]
@@ -1613,6 +2137,8 @@ components:
         started_at_ms: 1798074000000
         signed_at_ms: 1798074600000
         triage_summary: null
+        rx_items: []
+        prescription_history: []
         chief_complaint: 演示主诉
         present_illness: 演示现病史
         past_history: ""
@@ -1620,7 +2146,7 @@ components:
         diagnosis: 演示诊断
         treatment: 演示处理意见
       allOf:
-        - {"$ref":"#/components/schemas/TriageDraft"}
+        - {"$ref":"#/components/schemas/VisitNoteEdit"}
         - type: object
           properties:
             encounter_id: {"$ref":"#/components/schemas/TriageEncounterId"}
@@ -1633,8 +2159,11 @@ components:
             started_at_ms: {"type":"integer","format":"int64"}
             signed_at_ms: {"type":["integer","null"],"format":"int64","description":"未签署时为 null"}
             prescription: {"$ref":"#/components/schemas/OptionalOutpatientPrescription"}
+            prescription_history: {"$ref":"#/components/schemas/PrescriptionHistory"}
+            follow_up_due_at_ms: {type: [integer, "null"], format: int64, description: "本次门诊随访时间，未安排时为空。"}
+            rx_items: {"$ref":"#/components/schemas/DraftDrugs"}
             triage_summary: {"type":["string","null"],"maxLength":800,"description":"预约时留存的患者首条导诊陈述，供接诊医生核对。手动挂号或历史预约可为空。"}
-          required: ["encounter_id","appointment_id","patient_id","doctor_id","doctor_name","department","status","started_at_ms","signed_at_ms","triage_summary"]
+          required: ["encounter_id","appointment_id","patient_id","doctor_id","doctor_name","department","status","started_at_ms","signed_at_ms","triage_summary","rx_items","prescription_history"]
     TriageSessionId:
       type: "string"
       pattern: "^SES_TRIAGE_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
@@ -1821,6 +2350,8 @@ components:
           properties:
             appointment_id: {"type":"string","description":"对应的预约编号"}
             prescription: {"$ref":"#/components/schemas/OptionalOutpatientPrescription"}
+            prescription_history: {"$ref":"#/components/schemas/PrescriptionHistory"}
+            follow_up_due_at_ms: {type: [integer, "null"], format: int64, description: "本次门诊随访时间，未安排时为空。"}
             patient_name: {"type":"string"}
             doctor_name: {"type":"string"}
             chief_complaint: {"type":"string"}
@@ -1839,9 +2370,10 @@ components:
     TriageFollowUpPlan:
       type: "object"
       properties:
+        encounter_id: {type: [string, "null"], description: "由门诊签署生成时关联原就诊编号。"}
         id: {"type":"string"}
-        disease: {"type":"string"}
-        plan_type: {"type":"string"}
+        disease: {"type":"string","description":"门诊随访取诊断前 150 个字符"}
+        plan_type: {"type":"string","description":"本次签署产生的计划标记为门诊随访"}
         total_times: {"type":"integer","format":"int32","minimum":0}
         completed_times: {"type":"integer","format":"int32","minimum":0}
         status: {"type":"string","enum":["ACTIVE","COMPLETED"]}
@@ -1871,6 +2403,7 @@ components:
     TriageFollowUpTask:
       type: "object"
       properties:
+        encounter_id: {type: [string, "null"], description: "由门诊签署生成时关联原就诊编号。"}
         id: {"type":"string"}
         plan_id: {"type":"string"}
         due_at_ms: {"type":"integer","format":"int64"}
@@ -1943,6 +2476,41 @@ components:
         max_concurrent: {"type": "integer", "format": "int32"}
         online_status: {"type": "integer", "enum": [0, 1]}
       required: ["doctor_id", "name", "department", "title", "specialties", "bio", "max_concurrent", "online_status"]
+    CreateDoctorRequest:
+      type: "object"
+      properties:
+        username: {"type": "string", "minLength": 1, "maxLength": 64}
+        password: {"type": "string", "minLength": 1, "maxLength": 72, "writeOnly": true, "description": "明文仅用于生成 bcrypt 哈希，最多 72 字节，不会回传"}
+        name: {"type": "string", "minLength": 1, "maxLength": 64}
+        department: {"type": "string", "minLength": 1, "maxLength": 64}
+        title: {"type": "string", "minLength": 1, "maxLength": 64}
+        specialties: {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 64}}
+        bio: {"type": "string", "maxLength": 255, "default": ""}
+        max_concurrent: {"type": "integer", "format": "int32", "minimum": 1, "default": 5}
+        online_status: {"type": "integer", "enum": [0, 1], "default": 1}
+      required: ["username", "password", "name", "department", "title"]
+    UpdateDoctorRequest:
+      type: "object"
+      minProperties: 1
+      description: "只更新给出的字段；specialties 显式传 [] 清空标签。服务端忽略请求体中的 doctor_id，不接收密码或用户名修改。"
+      properties:
+        name: {"type": "string", "minLength": 1, "maxLength": 64}
+        department: {"type": "string", "minLength": 1, "maxLength": 64}
+        title: {"type": "string", "minLength": 1, "maxLength": 64}
+        specialties: {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 64}}
+        bio: {"type": "string", "maxLength": 255}
+        max_concurrent: {"type": "integer", "format": "int32", "minimum": 1}
+        online_status: {"type": "integer", "enum": [0, 1]}
+    CreateDoctorResp:
+      type: "object"
+      properties:
+        doctor: {"$ref": "#/components/schemas/DoctorInfoDTO"}
+      required: ["doctor"]
+    UpdateDoctorResp:
+      type: "object"
+      properties:
+        doctor: {"$ref": "#/components/schemas/DoctorInfoDTO"}
+      required: ["doctor"]
     ListDoctorsResp:
       type: "object"
       properties:
@@ -2194,7 +2762,8 @@ components:
       properties:
         orders: {"type":"array","items":{"$ref":"#/components/schemas/OrderResp"}}
         total: {"type":"integer","format":"int64","minimum":0}
-      required: ["orders","total"]
+        current_balance_cents: {"type":"integer","format":"int64"}
+      required: ["orders","total","current_balance_cents"]
     OrderResp:
       type: "object"
       properties:
@@ -2222,6 +2791,89 @@ components:
       properties:
         data_version: {"type": "integer", "format": "int64"}
       required: ["data_version"]
+    DoctorInventory:
+      type: object
+      properties:
+        can_edit: {type: boolean}
+        drugs: {type: array, items: {"$ref":"#/components/schemas/AdminDrugInfo"}}
+      required: [can_edit, drugs]
+    DoctorInventoryEdit:
+      allOf:
+        - {"$ref":"#/components/schemas/Stock"}
+        - type: object
+          properties:
+            data_version: {type: integer, format: int64, minimum: 1}
+          required: [data_version]
+    PharmacyQueue:
+      type: object
+      properties:
+        total: {type: integer, format: int64, minimum: 0}
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              order_no: {type: string}
+              source: {type: string, enum: [ONLINE, OUTPATIENT]}
+              paid_at_ms: {type: integer, format: int64}
+              items: {type: array, items: {"$ref":"#/components/schemas/PrescriptionItemDTO"}}
+            required: [order_no, source, paid_at_ms, items]
+      required: [total, items]
+    PharmacyPickupInput:
+      type: object
+      additionalProperties: false
+      properties:
+        order_no: {type: string, pattern: "^ORD_[A-Za-z0-9_-]{1,60}$"}
+        pickup_code: {type: string, pattern: "^PICK-[A-Z0-9]{6}$"}
+      required: [order_no, pickup_code]
+    PharmacyPickupReceipt:
+      type: object
+      properties:
+        status: {type: string, const: PICKED_UP}
+      required: [status]
+    DispenserStatus:
+      type: object
+      properties:
+        enabled: {type: boolean, const: true}
+      required: [enabled]
+    PickupInput:
+      type: object
+      additionalProperties: false
+      properties:
+        pickup_code: {type: string, pattern: "^PICK-[A-Z0-9]{6}$"}
+      required: [pickup_code]
+    PickupReceipt:
+      type: object
+      properties:
+        status: {type: string, enum: [PAID, PICKED_UP]}
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            properties:
+              drug_name: {type: string}
+              spec: {type: string}
+              boxes: {type: integer, minimum: 1}
+            required: [drug_name, spec, boxes]
+      required: [status, items]
+    AdminDrugInfo:
+      type: "object"
+      properties:
+        drug_id: {"type": "integer", "format": "int64"}
+        name: {"type": "string"}
+        spec: {"type": "string"}
+        unit_price_cents: {"type": "integer", "format": "int64"}
+        stock: {"type": "integer", "format": "int32", "minimum": 0}
+        status: {"type": "integer", "enum": [0, 1]}
+        data_version: {"type": "integer", "format": "int64"}
+        updated_at_ms: {"type": "integer", "format": "int64"}
+      required: ["drug_id", "name", "spec", "unit_price_cents", "stock", "status", "data_version", "updated_at_ms"]
+    ListDrugsResp:
+      type: "object"
+      properties:
+        drugs: {"type": "array", "items": {"$ref": "#/components/schemas/AdminDrugInfo"}}
+      required: ["drugs"]
     TriggerWarmupResp:
       type: "object"
       properties:
@@ -2232,7 +2884,7 @@ components:
       enum: ["S0_LOAD_RECORD", "S1_CONSULTING", "S_WAIT_DOCTOR", "S_WAIT_EXAM", "S2_QUERY_DRUG", "S3_PRESCRIBE", "S4_WAIT_PAY", "S4_COMPLETED", "S5_PAID_DISPENSED", "S_BUSY", "S_EMERGENCY"]
     OrderState:
       type: "string"
-      enum: ["UNPAID", "PAYING", "PAID", "PICKED_UP", "DISPENSE_PENDING", "REFUNDING", "REFUNDED", "FAILED"]
+      enum: ["UNPAID", "PAYING", "PAID", "PICKED_UP", "DISPENSE_PENDING", "REFUNDING", "REFUNDED", "FAILED", "CANCELLED"]
     ConsultMode:
       type: "string"
       enum: ["AI", "HUMAN"]

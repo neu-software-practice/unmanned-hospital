@@ -21,6 +21,9 @@ type Client interface {
 	RechargeAccount(ctx context.Context, req *billing.RechargeAccountReq, callOptions ...callopt.Option) (r *billing.AccountResp, err error)
 	WithdrawAccount(ctx context.Context, req *billing.WithdrawAccountReq, callOptions ...callopt.Option) (r *billing.AccountResp, err error)
 	UpdateAccountSettings(ctx context.Context, req *billing.UpdateAccountSettingsReq, callOptions ...callopt.Option) (r *billing.AccountResp, err error)
+	CancelOrder(ctx context.Context, req *billing.CancelOrderReq, callOptions ...callopt.Option) (r *billing.OrderResp, err error)
+	RedeemPickup(ctx context.Context, req *billing.RedeemPickupReq, callOptions ...callopt.Option) (r *billing.RedeemPickupResp, err error)
+	ListPickupQueue(ctx context.Context, req *billing.ListPickupQueueReq, callOptions ...callopt.Option) (r *billing.ListPickupQueueResp, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -100,4 +103,19 @@ func (p *kBillingServiceClient) WithdrawAccount(ctx context.Context, req *billin
 func (p *kBillingServiceClient) UpdateAccountSettings(ctx context.Context, req *billing.UpdateAccountSettingsReq, callOptions ...callopt.Option) (r *billing.AccountResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.UpdateAccountSettings(ctx, req)
+}
+
+func (p *kBillingServiceClient) CancelOrder(ctx context.Context, req *billing.CancelOrderReq, callOptions ...callopt.Option) (r *billing.OrderResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CancelOrder(ctx, req)
+}
+
+func (p *kBillingServiceClient) RedeemPickup(ctx context.Context, req *billing.RedeemPickupReq, callOptions ...callopt.Option) (r *billing.RedeemPickupResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RedeemPickup(ctx, req)
+}
+
+func (p *kBillingServiceClient) ListPickupQueue(ctx context.Context, req *billing.ListPickupQueueReq, callOptions ...callopt.Option) (r *billing.ListPickupQueueResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListPickupQueue(ctx, req)
 }

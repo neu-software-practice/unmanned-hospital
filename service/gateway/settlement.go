@@ -96,12 +96,21 @@ func equalLines(a, b []*billing.OrderItem) bool {
 	return slices.EqualFunc(a, b, func(x, y *billing.OrderItem) bool { return x != nil && y != nil && *x == *y })
 }
 
-func (task *settlementTask) reconcile(order *billing.OrderResp) receipt {
-	if order == nil || order.OrderNo == "" || order.PrescriptionId != task.ID || order.SessionId != task.EncounterID ||
-		order.TotalAmountCents != task.Total || !equalLines(order.Items, task.Items) {
+// Both an order summary and a freshly created order must match the same signed snapshot.
+type signedOrder interface {
+	GetOrderNo() string
+	GetPrescriptionId() string
+	GetSessionId() string
+	GetTotalAmountCents() int64
+	GetItems() []*billing.OrderItem
+}
+
+func (task *settlementTask) reconcile(order signedOrder) receipt {
+	if order.GetOrderNo() == "" || order.GetPrescriptionId() != task.ID || order.GetSessionId() != task.EncounterID ||
+		order.GetTotalAmountCents() != task.Total || !equalLines(order.GetItems(), task.Items) {
 		return receipt{Status: "FAILED", Message: "订单与签署处方不符，请联系医院核对"}
 	}
-	return receipt{Status: "ORDERED", OrderNo: order.OrderNo}
+	return receipt{Status: "ORDERED", OrderNo: order.GetOrderNo()}
 }
 
 func (g *Gateway) settle(ctx context.Context, task *settlementTask) receipt {
@@ -109,12 +118,20 @@ func (g *Gateway) settle(ctx context.Context, task *settlementTask) receipt {
 	// After a lost acknowledgement the order may already have consumed the
 	// last box, or even been refunded. Look it up before any stock checks.
 	list, err := invoke(ctx, 2*time.Second, 0, g.clients.Billing.ListOrders, &billing.ListOrdersReq{
-		PatientId: task.PatientID, SessionId: task.EncounterID, Limit: 1,
+		PatientId: task.PatientID, SessionId: task.EncounterID, PrescriptionId: task.ID, Limit: 1,
 	})
 	if status := rpcStatus(list, err); status.Code != 0 {
 		return retry
 	}
+	// Pre-upgrade billing ignores the prescription filter. Its empty result
+	// must never authorize a charge, and unrelated rows must not fail this task.
+	if !list.PrescriptionFilterApplied {
+		return retry
+	}
 	if len(list.Orders) > 0 {
+		if list.Orders[0] == nil {
+			return retry
+		}
 		return task.reconcile(list.Orders[0])
 	}
 	if list.Total != 0 {

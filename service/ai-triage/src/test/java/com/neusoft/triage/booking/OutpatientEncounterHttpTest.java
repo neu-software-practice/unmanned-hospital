@@ -59,12 +59,13 @@ class OutpatientEncounterHttpTest {
 
     @BeforeAll
     static void schema(@Autowired DataSource db) throws IOException {
-        for (String file : List.of("schema.sql", "care-schema.sql")) {
+        for (String file : List.of("schema.sql", "care-schema.sql", "lab-schema.sql")) {
             // MySQL parses strings bound to JSON columns. H2 would double-encode them.
             String sql = new ClassPathResource(file).getContentAsString(StandardCharsets.UTF_8)
                     .replace(" CHARACTER SET ascii COLLATE ascii_bin", "")
                     .replace(" DEFAULT CHARACTER SET utf8mb4", "")
-                    .replace("body JSON", "body TEXT");
+                    .replace("body JSON", "body TEXT")
+                    .replace("answers JSON", "answers TEXT");
             new ResourceDatabasePopulator(new ByteArrayResource(sql.getBytes(StandardCharsets.UTF_8))).execute(db);
         }
     }
@@ -201,13 +202,15 @@ class OutpatientEncounterHttpTest {
         checkIn();
         var before = ok(doctor, post(QUEUE + "/" + appointment + "/start"));
         String path = VISITS + before.required("encounter_id").asText();
-        byte[] body = note(before.required("version").asInt(), "故障测试");
+        byte[] body = json.writeValueAsBytes(Map.of("version", before.required("version").asInt(),
+                "chief_complaint", "演示主诉", "diagnosis", "演示诊断", "treatment", "故障测试", "follow_up", true));
         // Fail the document write in the database, after the transaction has started.
         jdbc.sql("ALTER TABLE ai_triage_care_documents ADD CONSTRAINT fail_publication CHECK (body NOT LIKE '%故障测试%')")
                 .update();
         try {
             rejected(doctor, post(path + "/sign").contentType("application/json").content(body), 50001);
             assertThat(ok(doctor, get(path))).isEqualTo(before);
+            assertThat(ok(patient, get(ROOT + "/follow-ups/plans")).required("total").asInt()).isZero();
             assertThat(ok(patient, get(ROOT + "/appointments/" + appointment)).required("status").asText())
                     .isEqualTo("IN_PROGRESS");
             assertThat(ok(patient, get(RECORDS)).required("total").asInt()).isZero();
@@ -216,6 +219,47 @@ class OutpatientEncounterHttpTest {
         }
         ok(doctor, post(path + "/sign").contentType("application/json").content(body));
         assertThat(ok(patient, get(RECORDS)).required("total").asInt()).isOne();
+    }
+
+    @Test
+    void followUpRequiresExplicitSigningAndIsLinkedToExactlyOnePatientAndVisit() throws Exception {
+        checkIn();
+        var visit = ok(doctor, post(QUEUE + "/" + appointment + "/start"));
+        String id = visit.required("encounter_id").asText();
+        String path = VISITS + id;
+        String followUps = ROOT + "/follow-ups";
+        var body = json.createObjectNode().put("version", 0).put("chief_complaint", "演示主诉")
+                .put("diagnosis", "门诊诊断").put("treatment", "演示医嘱").put("follow_up", true);
+        byte[] content = json.writeValueAsBytes(body);
+        rejected(doctor, put(path + "/draft").contentType("application/json").content(content), 40001);
+        rejected(doctor, post(path + "/sign").contentType("application/json")
+                .content(json.writeValueAsBytes(body.put("follow_up", "true"))), 40001);
+        var signed = ok(doctor, post(path + "/sign").contentType("application/json").content(content));
+        assertThat(ok(doctor, post(path + "/sign").contentType("application/json").content(content)))
+                .isEqualTo(signed);
+        rejected(doctor, post(path + "/sign").contentType("application/json")
+                .content(json.writeValueAsBytes(body.put("follow_up", false))), 40901);
+        long due = signed.required("signed_at_ms").asLong() + TimeUnit.DAYS.toMillis(7);
+        assertThat(signed.required("follow_up_due_at_ms").asLong()).isEqualTo(due);
+        assertThat(ok(patient, get(RECORDS + "/" + id)).required("follow_up_due_at_ms").asLong()).isEqualTo(due);
+        var plans = ok(patient, get(followUps + "/plans"));
+        assertThat(plans.required("total").asInt()).isOne();
+        assertThat(plans.at("/items/0/disease").asText()).isEqualTo("门诊诊断");
+        assertThat(plans.at("/items/0/encounter_id").asText()).isEqualTo(id);
+        assertThat(plans.at("/items/0/demo").booleanValue()).isFalse();
+        var tasks = ok(patient, get(followUps + "/pending"));
+        assertThat(tasks.required("total").asInt()).isOne();
+        assertThat(tasks.at("/items/0/due_at_ms").asLong()).isEqualTo(due);
+        assertThat(tasks.at("/items/0/encounter_id").asText()).isEqualTo(id);
+        String task = followUps + "/" + tasks.at("/items/0/id").asText();
+        rejected("P_OTHER", get(task), 40401);
+        String answers = "{\"answers\":{\"symptoms\":\"演示反馈\"}}";
+        rejected("P_OTHER", post(task + "/submit").contentType("application/json").content(answers), 40401);
+        ok(patient, post(task + "/submit").contentType("application/json").content(answers));
+        assertThat(ok(patient, get(followUps + "/pending")).required("total").asInt()).isZero();
+        var updated = ok(patient, get(followUps + "/plans"));
+        assertThat(updated.at("/items/0/completed_times").asInt()).isOne();
+        assertThat(updated.at("/items/0/status").asText()).isEqualTo("COMPLETED");
     }
 
     private void checkIn() throws Exception {

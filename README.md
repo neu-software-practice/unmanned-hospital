@@ -38,7 +38,23 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 - 契约变更须同步更新 [接口规范](docs/cross-service-interface-spec.md) 与 `idl/`，执行 `make generate` 并一同提交 `kitex_gen/`。Kitex 为避免命名冲突将 Go 方法生成为 `SubmitExamResult_`、结构体生成为 `ExamItemResult_`，Thrift 原名不变。
 - `pkg/drugcatalog.All()` 返回 30 条独立的联调样例。规格、价格、库存与过敏标签均为模拟数据，不能用于临床判断。
 
-## 文档体系导航（按架构结构分册 · v3.6）
+## 五端联合演示
+
+使用同一版本的前端与后端。医生默认只读库存，按需在 `deploy/.env` 设置 `INVENTORY_MANAGER_IDS=DOC_001` 为演示医生张文远开放调整权限。多名医生用逗号分隔。检验科、药房和取药端分别配置 `LAB_TOKEN`、`PHARMACY_TOKEN`、`DISPENSER_TOKEN`，每项使用独立的随机值，例如分别执行 `openssl rand -hex 32`。未配置的终端不开放接口。仅在对应工作站输入凭据，勿将其写入前端构建变量。
+
+后端执行 `make up`。在配套前端仓库根目录执行 `bash scripts/dev-clinic.sh`，需要 Bash 4.3+ 和 npm。首次运行会为缺少工具的子工程安装依赖。已安装旧版依赖的患者端升级后需在 `patient-frontend` 执行一次 `npm ci`。脚本退出时会关闭本次启动的前端服务，保留后端和数据卷。
+
+| 本地入口 | 登录及验收 |
+| --- | --- |
+| 患者端 http://127.0.0.1:5177/ | `patient_zhang`，查看就医动态、挂号、预问诊、检查、缴费、取药码与随访 |
+| 医生端 http://127.0.0.1:5178/doctor/ | `doc_zhang`，查看线上与线下工作台、申请检查、阅报告、撤方重开及库存 |
+| 检验科 http://127.0.0.1:5176/ | 检验科凭据，受理缴费后的申请并发布报告 |
+| 药房 http://127.0.0.1:5179/ | 药房凭据，核对待取药清单与取药码 |
+| 自助取药端 http://127.0.0.1:5180/ | 取药端凭据，摄像头扫码、扫码枪或手输取药码，二次确认模拟发药 |
+
+手机二维码仅含取药码，应视为取药凭证。取药码由患者端本地生成二维码，不发送第三方。摄像头需要浏览器权限与本机或 HTTPS 环境。演示不涉及真实支付或发药硬件。详见[接口指南](docs/api/README.md)和[门诊模块](docs/modules/ai-triage.md)。
+
+## 文档体系导航（按架构结构分册 · v3.7）
 
 > **汇报展示首推入口**：**[📊 项目结构与核心流程展示简报（3 分钟图文汇报版）](./docs/project-showcase.md)**
 > **组员开发首推入口**：**[⚡ 组员上手指南（业务 CRUD 与 AI 看病调用）](./docs/crud-onboarding.md)** · **[仓库工程硬规则（AGENTS.md）](./AGENTS.md)**

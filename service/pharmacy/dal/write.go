@@ -44,7 +44,24 @@ func affected(result sql.Result, err error) (int64, error) {
 	return result.RowsAffected()
 }
 
-func SetStock(ctx context.Context, tx *sqlx.Tx, id int64, stock, status int32) error {
+func SetStock(ctx context.Context, tx *sqlx.Tx, id int64, stock, status int32, expectedVersion *int64) error {
+	// Existing operations clients may omit the precondition. Workstation
+	// updates always compare the version read by the doctor.
+	if expectedVersion != nil {
+		n, err := affected(tx.ExecContext(ctx, `UPDATE drugs SET stock=?,status=?,data_version=data_version+1 WHERE drug_id=? AND data_version=?`, stock, status, id, *expectedVersion))
+		if err != nil || n == 1 {
+			return err
+		}
+		var current int64
+		err = tx.QueryRowContext(ctx, "SELECT data_version FROM drugs WHERE drug_id=? FOR UPDATE", id).Scan(&current)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errno.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return errno.ErrSessionBusy.WithMsg("库存已变动，请刷新后重新核对")
+	}
 	n, err := affected(tx.ExecContext(ctx, `UPDATE drugs SET stock=?,status=?,data_version=data_version+1 WHERE drug_id=?`, stock, status, id))
 	if err == nil && n == 0 {
 		return errno.ErrNotFound

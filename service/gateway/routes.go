@@ -24,6 +24,10 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 	jsonLimit := maxBody(jsonBodyLimit)
 	patientRole := g.requireRoles(rolePatient)
 	doctorRole := g.requireRoles(roleDoctor)
+	g.registerInventory(h, doctorRole)
+	g.registerOnlineAssist(h, doctorRole)
+	g.registerDispenser(h)
+	g.registerPharmacyDesk(h)
 	limitConsult := limitModelCalls(g.slow)
 	clients := g.clients
 	const sec = time.Second
@@ -153,6 +157,10 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 		q.PatientId, q.OrderNo = c.GetString("sub"), c.Param("no")
 		return errno.OK
 	}, clients.Billing.GetOrder, keepOrderOnError))
+	h.POST("/v1/billing/orders/:no/cancel", jsonLimit, patientRole, routeWithPolicy(g, 2*sec, 0, func(c *app.RequestContext, q *billing.CancelOrderReq) errno.Errno {
+		q.PatientId, q.OrderNo = c.GetString("sub"), c.Param("no")
+		return errno.OK
+	}, clients.Billing.CancelOrder, keepOrderOnError))
 	h.POST("/v1/billing/orders/:no/pay", jsonLimit, patientRole, routeWithPolicy(g, 8*sec, 0, func(c *app.RequestContext, q *billing.PayOrderReq) errno.Errno {
 		if err := bindJSON(c, q); err.Code != 0 {
 			return err
@@ -220,6 +228,18 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 func (g *Gateway) Admin(addr string) *server.Hertz {
 	h := g.engine(addr)
 	jsonLimit := maxBody(jsonBodyLimit)
+	h.GET("/admin/drugs", g.requireAdmin, route(g, time.Second, 1, func(c *app.RequestContext, q *pharmacy.ListDrugsReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		q.Limit, q.Offset = limit, offset
+		return errno.OK
+	}, g.clients.PharmacyAdmin.ListDrugs))
 	h.PUT("/admin/drugs/:drug_id/stock", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *pharmacy.UpdateDrugStockReq) errno.Errno {
 		if err := bindJSON(c, q, "stock", "status"); err.Code != 0 {
 			return err
@@ -231,39 +251,44 @@ func (g *Gateway) Admin(addr string) *server.Hertz {
 		q.DrugId = id
 		return errno.OK
 	}, g.clients.PharmacyAdmin.UpdateDrugStock))
+	h.POST("/admin/doctors", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *record.CreateDoctorReq) errno.Errno {
+		return bindJSON(c, q, "username", "password", "name", "department", "title")
+	}, g.clients.Record.CreateDoctor))
+	h.PUT("/admin/doctors/:doctor_id", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *record.UpdateDoctorReq) errno.Errno {
+		if err := bindJSON(c, q); err.Code != 0 {
+			return err
+		}
+		q.DoctorId = c.Param("doctor_id")
+		return errno.OK
+	}, g.clients.Record.UpdateDoctor))
 	h.POST("/admin/cache/warmup", jsonLimit, g.requireAdmin, route(g, 30*time.Second, 0, func(c *app.RequestContext, q *pharmacy.TriggerWarmupReq) errno.Errno {
 		return bindOptionalJSON(c, q)
 	}, g.clients.PharmacyAdmin.TriggerWarmup))
 	return h
 }
 
+var orderRxID = regexp.MustCompile(`^RX_[A-Za-z0-9_-]{1,61}$`)
 var orderSessionID = regexp.MustCompile(`^(SES|ENC)_[A-Za-z0-9_-]{1,60}$`)
 
 func (g *Gateway) listOrders(ctx context.Context, c *app.RequestContext) {
 	limit, limitErr := parseQueryInt(c.Query("limit"))
 	offset, offsetErr := parseQueryInt(c.Query("offset"))
 	session := c.Query("session_id")
-	if limitErr != nil || offsetErr != nil || limit > 100 || (session != "" && !orderSessionID.MatchString(session)) {
+	if limitErr != nil || offsetErr != nil || limit > 100 || (c.Query("prescription_id") != "" && !orderRxID.MatchString(c.Query("prescription_id"))) || (session != "" && !orderSessionID.MatchString(session)) {
 		reply(c, errno.ErrInvalidParam, nil)
 		return
 	}
 	res, err := invoke(ctx, 500*time.Millisecond, 1, g.clients.Billing.ListOrders, &billing.ListOrdersReq{
-		PatientId: c.GetString("sub"), Limit: limit, Offset: offset, SessionId: session,
+		PatientId: c.GetString("sub"), Limit: limit, Offset: offset, SessionId: session, Status: c.Query("status"), PrescriptionId: c.Query("prescription_id"),
 	})
 	if status := rpcStatus(res, err); status.Code != 0 {
 		reply(c, status, nil)
 		return
 	}
-	// Shadow each RPC envelope while preserving the same fields and i64 amounts as GET /orders/:no.
-	type orderData struct {
-		*billing.OrderResp
-		Base *struct{} `json:"base,omitempty"`
+	if res.Orders == nil {
+		res.Orders = []*billing.OrderSummary{}
 	}
-	orders := make([]orderData, len(res.Orders))
-	for i, order := range res.Orders {
-		orders[i].OrderResp = order
-	}
-	reply(c, errno.OK, map[string]any{"orders": orders, "total": res.Total})
+	reply(c, errno.OK, map[string]any{"orders": res.Orders, "total": res.Total, "current_balance_cents": res.CurrentBalanceCents})
 }
 
 type patientAuthData struct {

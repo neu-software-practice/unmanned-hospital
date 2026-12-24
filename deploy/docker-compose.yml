@@ -74,6 +74,10 @@ services:
       retries: 6
     command: /app/gateway
     environment:
+      PHARMACY_TOKEN: "${PHARMACY_TOKEN:-}"
+      DISPENSER_TOKEN: "${DISPENSER_TOKEN:-}"
+      LAB_TOKEN: "${LAB_TOKEN:-}"
+      INVENTORY_MANAGER_IDS: "${INVENTORY_MANAGER_IDS:-}"
       HTTP_ADDR: ":8080"
       ADMIN_ADDR: ":8090"
       JWT_SECRET: "${JWT_SECRET:-${LOCAL_JWT_SECRET:-}}"

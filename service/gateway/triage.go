@@ -69,6 +69,10 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz) {
 	patient.GET("/appointments/:id", read)
 	patient.POST("/appointments/:id/cancel", jsonLimit, write)
 	patient.POST("/appointments/:id/check-in", jsonLimit, write)
+	patient.GET("/appointments/:id/previsit", read)
+	patient.PUT("/appointments/:id/previsit", jsonLimit, write)
+	patient.POST("/appointments/:id/previsit/suggest", jsonLimit, limitTriage, g.triage.forward(20*time.Second))
+	doctor.GET("/encounters/:id/previsit", read)
 	doctor.GET("/appointments", read)
 	doctor.POST("/appointments/:id/start", jsonLimit, write)
 	doctor.PUT("/appointments/:id/visit-status", jsonLimit, write)
@@ -76,6 +80,20 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz) {
 	doctor.GET("/encounters/:id/chart", g.encounterChart)
 	doctor.PUT("/encounters/:id/draft", jsonLimit, write)
 	doctor.POST("/encounters/:id/sign", jsonLimit, g.signEncounter, write)
+	doctor.POST("/encounters/:id/withdraw", jsonLimit, g.withdrawPrescription, write)
+	doctor.POST("/encounters/:id/reissue", jsonLimit, g.reissuePrescription, write)
+	doctor.GET("/encounters/:id/order-status", g.doctorOrderStatus)
+	doctor.POST("/encounters/:id/assist", jsonLimit, limitTriage, g.triage.forward(30*time.Second))
+	doctor.GET("/exam-catalog", read)
+	doctor.GET("/encounters/:id/exams", read)
+	doctor.POST("/encounters/:id/exams", jsonLimit, requireBookingRequestID, write)
+	doctor.GET("/exam-orders", read)
+	doctor.POST("/exam-orders/:id/cancel", jsonLimit, write)
+	doctor.POST("/exam-orders/:id/review", jsonLimit, write)
+	patient.GET("/exam-orders", read)
+	patient.GET("/exam-orders/:id", read)
+	patient.POST("/exam-orders/:id/pay", jsonLimit, write)
+	g.registerLab(h, read, write)
 
 	patient.GET("/profile", read)
 	patient.PUT("/profile", jsonLimit, g.requireOwnedAvatar, write)
@@ -204,7 +222,7 @@ func requireBookingRequestID(ctx context.Context, c *app.RequestContext) {
 	// A gateway-generated trace ID cannot deduplicate a caller retry.
 	if !requestID.Match(c.GetHeader("X-Request-ID")) {
 		c.Abort()
-		reply(c, errno.ErrInvalidParam.WithMsg("valid X-Request-ID required for booking"), nil)
+		reply(c, errno.ErrInvalidParam.WithMsg("valid X-Request-ID required"), nil)
 		return
 	}
 	c.Next(ctx)
@@ -249,6 +267,8 @@ func (t *triageUpstream) forward(timeout time.Duration) app.HandlerFunc {
 			identityHeader = "X-Patient-ID"
 		case roleDoctor:
 			identityHeader = "X-Doctor-ID"
+		case roleLab:
+			identityHeader = "X-Lab-ID"
 		case roleScheduleAdmin:
 			identityHeader = "X-Schedule-Admin-ID"
 		default:
@@ -278,7 +298,7 @@ func (t *triageUpstream) call(req *http.Request, id string) (json.RawMessage, er
 	}
 	defer res.Body.Close()
 
-	const maxResponse = 1 << 20
+	const maxResponse = 4 << 20
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
 	var result struct {
 		Code *int32          `json:"code"`

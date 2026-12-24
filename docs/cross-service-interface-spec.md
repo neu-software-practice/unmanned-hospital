@@ -1,4 +1,4 @@
-# 无人医院 AI 诊疗系统 — 跨业务接口规范（SSOT 契约 · v3.6）
+# 无人医院 AI 诊疗系统 — 跨业务接口规范（SSOT 契约 · v3.7）
 
 > **文档定位**：**服务间 RPC 与事件契约**（对外 HTTP 以 [OpenAPI](api/openapi.yaml) 为准），供各业务组及各自 Coding Agent 直接对照实现与 Mock 联调。
 > **适用范围**：`gateway`、`consult`、`pharmacy`、`billing`、`record`、`ai-triage`、`pay-mock` 以及 `caseassistant` 之间的同步 RPC、内部 HTTP、异步 Kafka 事件、Go 内部注入接口、双端独立 JWT 鉴权与对外 HTTP API。
@@ -32,7 +32,7 @@
 
 | 服务 | 监听地址 | 数据源及其他配置 | 下游地址 |
 |---|---|---|---|
-| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`MEDIA_DIR`、`TRIAGE_INTERNAL_TOKEN`、`SCHEDULE_ADMIN_USERNAME`、`SCHEDULE_ADMIN_PASSWORD_HASH` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR`、`CASEASSISTANT_ADDR`、`TRIAGE_HTTP_URL` |
+| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`DISPENSER_TOKEN`、`PHARMACY_TOKEN`、`LAB_TOKEN`、`INVENTORY_MANAGER_IDS`、`MEDIA_DIR`、`TRIAGE_INTERNAL_TOKEN`、`SCHEDULE_ADMIN_USERNAME`、`SCHEDULE_ADMIN_PASSWORD_HASH` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR`、`CASEASSISTANT_ADDR`、`TRIAGE_HTTP_URL` |
 | consult | `RPC_ADDR`、`OPS_ADDR` | `REDIS_ADDR`、`KAFKA_BROKERS`、`MEDIA_DIR`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` | `PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR` |
 | pharmacy | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`REDIS_ADDR` | — |
 | billing | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS` | `PHARMACY_ADDR`、`PAY_MOCK_BASE_URL` |
@@ -70,12 +70,27 @@
 
 #### 门诊处方签署与结算回执
 
-1. 门诊处方随病历签署，每次就诊最多一张。无药时省略 `rx_items`。带药时，网关从本人就诊详情确定患者，读最新档案并按药品目录向药房查规格。药品、过敏、盒数、库存、医生确认的单价和金额溢出校验通过后，网关生成 `RX_` 编号，把 `rx_items` 替换为内部 `prescription` 对象，包含 `prescription_id`、`total_amount_cents` 和 `items`（下文 OrderItem 的八个字段）。外部签署请求不能指定该对象。已完成就诊的重试使用原处方，门诊服务复核原版本、正文与药品明细。
+1. 门诊处方随病历签署，每次就诊同时最多一张有效处方，撤销后可重开。无药时省略 `rx_items`。带药时，网关从本人就诊详情确定患者，读最新档案并按药品目录向药房查规格。药品、过敏、盒数、库存、医生确认的单价和金额溢出校验通过后，网关生成 `RX_` 编号，把 `rx_items` 替换为内部 `prescription` 对象，包含 `prescription_id`、`total_amount_cents` 和 `items`（下文 OrderItem 的八个字段）。外部签署请求不能指定该对象。已完成就诊的重试使用原处方，门诊服务复核原版本、正文与药品明细。
 2. 门诊服务在同一短事务内提交病历、预约、患者副本和 `ai_triage_prescription_outbox`。提交前不访问计费。患者可先看到 `PENDING` 的已签处方。仅网关后台任务凭 `X-Triage-Token`、`X-Request-ID` 使用下列内部 HTTP 接口，均沿用标准响应包，单次超时 3 秒。
 3. `POST /internal/outpatient/claim` 无请求体。响应 `data.task` 为空时等待 3 秒再查。有任务时返回 `encounter_id`、`patient_id`、`prescription_id`、`lease_id`、`total_amount_cents` 和 `items`。服务用行锁跳过并发占用，领取租期 30 秒。每次只处理一张处方。
-4. 网关先按患者及就诊编号调用 `billing.ListOrders`。若已存在同一订单，核对处方、金额和明细后直接关联，退款后也不重新扣款。若无订单，重新检查档案、库存及价格，调用 `CreateAndSettleOrder`。其中 `session_id` 复用门诊编号 `ENC_…`，线上保留 `SES_…`。签署明细存入 `item_details`，与药房发药的 `items` 逐项对应。门诊订单不投递在线会话事件。
+4. 网关先按患者、就诊编号及处方编号调用 `billing.ListOrders`。若已存在同一订单，核对处方、金额和明细后直接关联，退款后也不重新扣款。若无订单，重新检查档案、库存及价格，调用 `CreateAndSettleOrder`。其中 `session_id` 复用门诊编号 `ENC_…`，线上保留 `SES_…`。签署明细存入 `item_details`，与药房发药的 `items` 逐项对应。门诊订单不投递在线会话事件。
 5. `POST /internal/outpatient/ack` 携带 `prescription_id`、`lease_id` 和 `status`。建单成功为 `ORDERED` 并带 `order_no`（仅表示订单已关联）。确定不能建单为 `FAILED` 并带 `error_message`。暂时不可用或结果不明为 `RETRY`，按 3 秒起步、最长 60 秒的退避重新领取。过期或不匹配的租约返回 `40901`，相同终态回执可重放。终态和患者病历副本同步写入同一事务。网关重启、超时或回执丢失时，租约到期后按第 4 步恢复。
-6. 支付、退款与取药的实时状态以 `billing.GetOrder` 为准。患者可通过 `GET /v1/billing/orders` 分页查本人订单，按 `session_id` 可选过滤。旧订单缺失用量或单价时不按现价补填。处方签署后不能改写，建单失败时请核对失败原因，尚无撤销补签入口。
+6. 支付、退款与取药的实时状态以 `billing.GetOrder` 为准。患者可通过 `GET /v1/billing/orders` 分页查本人订单，按 `session_id` 可选过滤。旧订单缺失用量或单价时不按现价补填。已签病历正文不可改写。医生可在原就诊中查询订单状态，撤销处方并重开。未支付及支付失败订单可由患者取消为 `CANCELLED`。
+
+#### 撤方与重开
+
+- 草稿的 `rx_items` 可暂存未填写完整的用法和规格。草稿始终不扣费，签署及重开时由网关重新核价并核对过敏史。
+- 撤方以医生本人、就诊编号、版本、当前处方编号和原因校验。网关读取原订单并核对处方与金额，未付或支付失败调用 `CancelOrder`，已付未取药调用 `RefundOrder`，已核销拒绝。处理中的请求须等原订单收敛。确定建单失败且尚无订单时允许撤销。
+- 网关将已核实的 `order_status`、`order_no` 随撤销请求发至门诊服务。原处方历史与患者病历副本在同一本地事务内更新。若退款成功后门诊写入失败，使用原请求重试，按最新订单状态继续。重开必须生成新的处方编号。后台任务按具体处方查单并检查 `prescription_filter_applied`，旧计费服务未明确支持筛选时保留任务重试。
+- 部署时先更新计费和药房服务，再更新门诊服务与网关。面向客户端的字段以 [OpenAPI](api/openapi.yaml) 为准。
+
+#### 工作站授权与检查回诊
+
+- 取药端、检验科、药房分别使用独立的 `DISPENSER_TOKEN`、`LAB_TOKEN`、`PHARMACY_TOKEN`。缺省关闭对应入口。网关对工作站的 Bearer 凭据做等时比较，按角色和客户端地址限流，禁止将工作站密钥写入页面包。当前检验工作站身份固定为 `LAB_001`，网关注入 `X-Lab-ID`。患者和医生继续使用各自的 JWT。
+- 药房队列仅展示已付款待取药订单及药品。自助端通过 `RedeemPickup` 预览或确认，药房人工确认还要求订单编号匹配。两端与患者模拟取药复用同一发药状态。二维码只编码取药码。重复扫码不可再次发药，核销后不可普通退款。
+- 医生的库存写入权限由 `INVENTORY_MANAGER_IDS` 逗号分隔名单控制。库存更新要求提供最新 `data_version`，冲突时刷新重试。保留运维管理端的原接口。
+- 门诊检查按申请编号独立流转。创建时使用请求编号去重。检查费在门诊服务内模拟缴纳，不进入药费钱包。检验科受理后可发布报告，接诊医生确认已阅。未撤销且未阅的申请阻止签署。
+- 候诊摘要只在患者确认后入库。门诊医生辅助仅读取本人当前接诊的资料，医生决定是否使用建议。AI 超时不阻止手填。签署时可选七天随访，与病历同事务写入。
 
 详细部署和业务范围见[门诊导诊与预约模块](modules/ai-triage.md)。
 
@@ -102,8 +117,10 @@
 | `gateway(/v1/doctor) -> pharmacy` | `QueryDrugSpecs` | `200ms` | **0 次** | 天然幂等 | 医生开方选药直查纯 Redis 缓存（0 MySQL QPS）；`50301` 提示缓存维护中 |
 | `gateway -> billing` | `PayOrder` / `RechargeAccount` / `WithdrawAccount` / `RefundOrder` | `8s` | **0 次** | `order_no` / `request_id` | `40902` 缺货自动退款；`50401` 提示重新点击确认（幂等不重扣） |
 | `gateway -> billing` | `PickupOrder` / `UpdateAccountSettings` / `GetOrder` / `GetAccount` | `2s` / `500ms` | 0~1 次 | `order_no` / `patient_id` | 模拟取药后置 `PICKED_UP` 锁死退单 |
+| `gateway -> billing`（患者） | `ListOrders` | `500ms` | 1 次 | `patient_id`（来自 JWT，只读） | 可按订单状态筛选，按下单时间倒序分页；默认 20、最大 100，只返回本人订单及当前余额 |
 | `gateway -> record` | `GetSessionDetail` / `ListPatientRecords` / `GetPatientProfile` / `UpsertPatientProfile` / `ListDoctors` / `UpdateDoctorStatus` | `500ms~1s` | 1 次 | `patient_id` / `doctor_id` | 医生浏览接诊患者历史会话详情时由网关置 `by_doctor=true` |
-| `gateway(:8090) -> pharmacy` | `UpdateDrugStock` / `TriggerWarmup` | `2s` / `30s` | 0 次 | — | 管理口校验 `Authorization: Bearer <ADMIN_TOKEN>` |
+| `gateway(:8090) -> pharmacy` | `ListDrugs` / `UpdateDrugStock` / `TriggerWarmup` | `1s` / `2s` / `30s` | `ListDrugs` 可重试 1 次，写操作 0 次 | — | 管理口校验 `Authorization: Bearer <ADMIN_TOKEN>`；`ListDrugs` 直查 MySQL 仅供后台展示，不回源公共 Redis 读链路 |
+| `gateway(:8090) -> record` | `CreateDoctor` / `UpdateDoctor` | `2s` | 0 次 | `username` 唯一 / `doctor_id` | 管理口校验 `Authorization: Bearer <ADMIN_TOKEN>`；创建时只存 bcrypt 密码哈希，编辑只带业务字段，响应永不返回凭据 |
 | **`consult -> record`** | `GetPatientMedicalRecord` | `500ms` | 1 次 | 天然幂等 | 开诊 `S0` 必调：拉取过敏史、慢病、检查报告及 **`past_visits` 过往就诊记录**（注入 AI 上下文或供医生端浏览） |
 | **`consult -> record`** | `ListDoctors` | `500ms` | 1 次 | 天然幂等 | `TriageRecommend` 与 `StartSession(HUMAN)` 拉取在线医生主攻领域 `specialties` |
 | **`consult -> record`** | `GetPatientProfile` / `GetSessionSnapshot` | `500ms` | 1 次 | 天然幂等 | `S3` 校验前实时合并诊中新保存过敏史；`SubmitExamResult` 跨小时恢复 `S_WAIT_EXAM` 快照 |
@@ -140,7 +157,7 @@ struct BaseResp {
 }
 ```
 
-### 3.2 `idl/pharmacy.thrift`（零改动）
+### 3.2 `idl/pharmacy.thrift`（v3.7 增补管理端库存分页）
 ```thrift
 include "base.thrift"
 namespace go pharmacy
@@ -201,11 +218,33 @@ struct UpdateDrugStockReq {
     1: i64 drug_id
     2: i32 stock
     3: i32 status
+    4: optional i64 data_version     // 医生库存管理必填，版本不符返 40901；原管理接口省略时保留兼容行为
 }
 
 struct UpdateDrugStockResp {
     1: base.BaseResp base           // drug_id 不存在返 40401
     2: i64 data_version
+}
+
+struct AdminDrugInfo {
+    1: i64 drug_id
+    2: string name
+    3: string spec
+    4: i64 unit_price_cents
+    5: i32 stock
+    6: i32 status                   // 1=可售, 0=停售
+    7: i64 data_version
+    8: i64 updated_at_ms
+}
+
+struct ListDrugsReq {
+    1: i32 limit                    // 0 默认 20；超过 100 按 100 处理
+    2: i32 offset                   // 必须 >= 0
+}
+
+struct ListDrugsResp {
+    1: base.BaseResp base
+    2: list<AdminDrugInfo> drugs     // 直查 MySQL，按 drug_id 升序；仅供管理端展示
 }
 
 struct TriggerWarmupReq {}
@@ -222,6 +261,7 @@ service PharmacyService {
     ConfirmPickupResp ConfirmPickup(1: ConfirmPickupReq req)
     UpdateDrugStockResp UpdateDrugStock(1: UpdateDrugStockReq req)
     TriggerWarmupResp TriggerWarmup(1: TriggerWarmupReq req)
+    ListDrugsResp ListDrugs(1: ListDrugsReq req)
 }
 ```
 
@@ -267,7 +307,7 @@ struct OrderResp {
     6: i64 balance_paid_cents
     7: i64 channel_paid_cents
     8: i64 current_balance_cents
-    9: string status                // UNPAID / PAYING / PAID / PICKED_UP / DISPENSE_PENDING / REFUNDING / REFUNDED / FAILED
+    9: string status                // UNPAID / PAYING / PAID / PICKED_UP / DISPENSE_PENDING / REFUNDING / REFUNDED / FAILED / CANCELLED
     10: string channel
     11: string channel_trade_no
     12: string pickup_code
@@ -277,16 +317,80 @@ struct OrderResp {
     16: list<OrderItem> items        // 历史无快照订单只有 drug_id 和 boxes，其他字段为空串或 0
 }
 
+struct OrderSummary {
+    1: string order_no
+    2: string prescription_id
+    3: string session_id
+    4: i64 total_amount_cents
+    5: i64 balance_paid_cents
+    6: i64 channel_paid_cents
+    7: string status                // 同 OrderResp.status
+    8: string channel
+    9: string channel_trade_no
+    10: string pickup_code
+    11: i64 paid_at_ms
+    12: i64 created_at_ms
+    13: string source
+    14: list<OrderItem> items
+    15: i64 current_balance_cents
+}
+
 struct ListOrdersReq {
-    1: string patient_id
-    2: i32 limit                     // 0 默认 20，最大 100
-    3: i32 offset
-    4: string session_id             // 为空时查询本人的全部订单
+    1: string patient_id            // 仅由网关注入 JWT sub，不接受客户端指定
+    2: i32 limit                    // 0 默认 20；超过 100 按 100 处理
+    3: i32 offset                   // 必须 >= 0
+    4: string status                // 空=全部；否则为 OrderResp.status 中的状态值
+    5: string session_id            // 可选的线上会话或门诊就诊编号
+    6: string prescription_id       // 可选的处方编号，与其他条件取交集
 }
 
 struct ListOrdersResp {
     1: base.BaseResp base
-    2: list<OrderResp> orders
+    2: list<OrderSummary> orders     // 按下单时间倒序、单号倒序
+    3: i64 current_balance_cents     // 当前钱包余额，便于一次刷新列表与余额
+    4: i64 total                     // 筛选后的总记录数
+    5: bool prescription_filter_applied // 仅按处方筛选时为 true；旧服务无此字段，结算任务须等待升级
+}
+
+struct CancelOrderReq {
+    1: string order_no
+    2: string patient_id
+}
+
+struct RedeemPickupReq {
+    1: string pickup_code
+    2: bool confirm                  // false 仅预览，true 确认取药
+    3: optional string order_no      // 药房人工核销须同时核对订单号与取药码，重复核销返 40901
+}
+
+struct PickupItem {
+    1: i64 drug_id
+    2: string drug_name
+    3: string spec
+    4: i32 boxes
+}
+
+struct RedeemPickupResp {
+    1: base.BaseResp base
+    2: string status                 // PAID / PICKED_UP
+    3: list<PickupItem> items         // 仅含分发所需药品信息
+}
+
+struct ListPickupQueueReq {
+    1: i32 limit                    // 0 默认 20，最多 100
+    2: i32 offset                   // 从 0 开始
+}
+
+struct PickupQueueEntry {
+    1: string order_no
+    2: string source                // ONLINE / OUTPATIENT
+    3: i64 paid_at_ms
+    4: list<OrderItem> items
+}
+
+struct ListPickupQueueResp {
+    1: base.BaseResp base
+    2: list<PickupQueueEntry> items  // 仅 PAID，按付款时间、单号升序，禁止含取药码及患者标识
     3: i64 total
 }
 
@@ -359,6 +463,9 @@ service BillingService {
     AccountResp RechargeAccount(1: RechargeAccountReq req)
     AccountResp WithdrawAccount(1: WithdrawAccountReq req)
     AccountResp UpdateAccountSettings(1: UpdateAccountSettingsReq req)
+    OrderResp CancelOrder(1: CancelOrderReq req)
+    RedeemPickupResp RedeemPickup(1: RedeemPickupReq req)
+    ListPickupQueueResp ListPickupQueue(1: ListPickupQueueReq req)
 }
 ```
 
@@ -791,6 +898,39 @@ struct GetSessionSnapshotResp {
     4: string snapshot_json
 }
 
+struct CreateDoctorReq {
+    1: string username              // 医生登录账号，全局唯一
+    2: string password              // 明文仅用于本次请求，服务端只保存 bcrypt 哈希
+    3: string name
+    4: string department
+    5: string title
+    6: list<string> specialties     // 主攻领域标签，可传空数组
+    7: string bio
+    8: optional i32 max_concurrent  // 省略时默认 5
+    9: optional i32 online_status   // 省略时默认 1；0=暂停, 1=在线
+}
+
+struct CreateDoctorResp {
+    1: base.BaseResp base
+    2: DoctorInfoDTO doctor
+}
+
+struct UpdateDoctorReq {
+    1: string doctor_id             // 仅由网关从路径注入
+    2: optional string name
+    3: optional string department
+    4: optional string title
+    5: optional list<string> specialties
+    6: optional string bio
+    7: optional i32 max_concurrent
+    8: optional i32 online_status
+}
+
+struct UpdateDoctorResp {
+    1: base.BaseResp base
+    2: DoctorInfoDTO doctor
+}
+
 service RecordService {
     AuthPatientResp RegisterPatient(1: RegisterPatientReq req)
     AuthPatientResp AuthPatient(1: AuthPatientReq req)
@@ -804,6 +944,8 @@ service RecordService {
     GetSessionDetailResp GetSessionDetail(1: GetSessionDetailReq req)
     ListPatientRecordsResp ListPatientRecords(1: ListPatientRecordsReq req)
     GetSessionSnapshotResp GetSessionSnapshot(1: GetSessionSnapshotReq req)
+    CreateDoctorResp CreateDoctor(1: CreateDoctorReq req)
+    UpdateDoctorResp UpdateDoctor(1: UpdateDoctorReq req)
 }
 ```
 
@@ -2363,7 +2505,7 @@ type EventPublisher interface {
   - **`fsm_state`**：`S0_LOAD_RECORD`、`S1_CONSULTING`、`S_WAIT_DOCTOR`、`S_WAIT_EXAM`、`S2_QUERY_DRUG`、`S3_PRESCRIBE`、`S4_WAIT_PAY`、`S4_COMPLETED`、`S5_PAID_DISPENSED`、`S_BUSY`、`S_EMERGENCY`
   - **`action_kind`**：`ASK`、`ADVISE_EXAM`、`PRESCRIBE`、`ADVICE_ONLY`、`WAIT_DOCTOR`、`BUSY`、`EMERGENCY`
   - **`doctor.load_level`**：`IDLE`、`NORMAL`、`BUSY`
-  - **`billing.status`**：`UNPAID`、`PAYING`、`PAID`、`PICKED_UP`、`DISPENSE_PENDING`、`REFUNDED`、`FAILED`
+  - **`billing.status`**：`UNPAID`、`PAYING`、`PAID`、`PICKED_UP`、`DISPENSE_PENDING`、`REFUNDING`、`REFUNDED`、`FAILED`
   - **`pharmacy.dispense_status`**：`READY`、`PICKED_UP`、`CANCELLED`
 
 ---
@@ -2420,5 +2562,9 @@ type EventPublisher interface {
 | **医生工作台** | `GET /v1/doctor/sessions/:id` | 点开某病人窗口（实时图文 + 过敏史 + 过往就诊摘要） | `consult.GetDoctorSessionView` |
 | **医生工作台** | `GET /v1/doctor/patients/:pid/sessions/:id` | 穿透查阅当前接诊患者的某次历史就诊完整图文详情 | `record.GetSessionDetail(by_doctor=true)` |
 | **医生工作台** | `GET /v1/doctor/drugs/specs` | `?names=阿莫西林胶囊,布洛芬缓释胶囊` | `pharmacy.QueryDrugSpecs`（纯读 Redis，0 DB QPS） |
+| **医生工作台** | `POST /v1/doctor/sessions/:id/assist` | 医生确认后获取参考建议，不保存、不发送给患者 | 网关调用 `consult.GetDoctorSessionView` 核对归属、待回复状态和档案，向门诊服务 `POST /internal/online/assist` 发送主诉、最近至多 6 条文字对话（合计至多 2000 字）、过敏史、慢病和待开药品。服务凭据及请求编号同其他门诊调用，`X-Patient-ID` 仅用于身份信息遮蔽。网关返回前复查会话，无图片及历史病历传给模型 |
 | **医生工作台** | `POST /v1/doctor/sessions/:id/decide` | 医生点击 4 大按钮提交 `ASK / ADVISE_EXAM / PRESCRIBE / ADVICE_ONLY` | `consult.DoctorDecide`（走同一 Guard + 自动扣预存出码） |
-| **药房管理口** | `:8090 PUT /admin/drugs/:drug_id/stock` / `POST /admin/cache/warmup` | 补货上下架 / 手动触发限流预热 | `pharmacy.UpdateDrugStock` / `TriggerWarmup` |
+| **运维管理口（`:8090`）** | `GET /admin/drugs` | `?limit=&offset=`，省略 `limit` 默认 20、最大 100，按 `drug_id` 升序 | `pharmacy.ListDrugs`：直接读 `hospital_pharmacy.drugs` 库存、价格、状态、版本与更新时间，仅供管理端展示；不改变公共读链路的纯 Redis 路径 |
+| **运维管理口（`:8090`）** | `PUT /admin/drugs/:drug_id/stock` / `POST /admin/cache/warmup` | 补货上下架 / 手动触发限流预热 | `pharmacy.UpdateDrugStock` / `TriggerWarmup` |
+| **运维管理口（`:8090`）** | `POST /admin/doctors` | 必填 `username`、`password`、`name`、`department`、`title`；可传 `specialties`、`bio`、`max_concurrent`、`online_status` | `record.CreateDoctor`：创建可登录医生档案，bcrypt 存密码，返回不含账号/密码哈希的医生资料；重复 `username` 返 `40001` |
+| **运维管理口（`:8090`）** | `PUT /admin/doctors/:doctor_id` | JSON 至少含 `name`、`department`、`title`、`specialties`、`bio`、`max_concurrent`、`online_status` 中一个；`doctor_id` 只取路径 | `record.UpdateDoctor`：仅更新所给字段（可传空 `specialties` 清空标签），不存在返 `40401`；不接收/不改账号密码 |

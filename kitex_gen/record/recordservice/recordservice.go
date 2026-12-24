@@ -97,6 +97,20 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"CreateDoctor": kitex.NewMethodInfo(
+		createDoctorHandler,
+		newRecordServiceCreateDoctorArgs,
+		newRecordServiceCreateDoctorResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"UpdateDoctor": kitex.NewMethodInfo(
+		updateDoctorHandler,
+		newRecordServiceUpdateDoctorArgs,
+		newRecordServiceUpdateDoctorResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 }
 
 var (
@@ -379,6 +393,42 @@ func newRecordServiceGetSessionSnapshotResult() interface{} {
 	return record.NewRecordServiceGetSessionSnapshotResult()
 }
 
+func createDoctorHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*record.RecordServiceCreateDoctorArgs)
+	realResult := result.(*record.RecordServiceCreateDoctorResult)
+	success, err := handler.(record.RecordService).CreateDoctor(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newRecordServiceCreateDoctorArgs() interface{} {
+	return record.NewRecordServiceCreateDoctorArgs()
+}
+
+func newRecordServiceCreateDoctorResult() interface{} {
+	return record.NewRecordServiceCreateDoctorResult()
+}
+
+func updateDoctorHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*record.RecordServiceUpdateDoctorArgs)
+	realResult := result.(*record.RecordServiceUpdateDoctorResult)
+	success, err := handler.(record.RecordService).UpdateDoctor(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newRecordServiceUpdateDoctorArgs() interface{} {
+	return record.NewRecordServiceUpdateDoctorArgs()
+}
+
+func newRecordServiceUpdateDoctorResult() interface{} {
+	return record.NewRecordServiceUpdateDoctorResult()
+}
+
 type kClient struct {
 	c client.Client
 }
@@ -504,6 +554,26 @@ func (p *kClient) GetSessionSnapshot(ctx context.Context, req *record.GetSession
 	_args.Req = req
 	var _result record.RecordServiceGetSessionSnapshotResult
 	if err = p.c.Call(ctx, "GetSessionSnapshot", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateDoctor(ctx context.Context, req *record.CreateDoctorReq) (r *record.CreateDoctorResp, err error) {
+	var _args record.RecordServiceCreateDoctorArgs
+	_args.Req = req
+	var _result record.RecordServiceCreateDoctorResult
+	if err = p.c.Call(ctx, "CreateDoctor", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) UpdateDoctor(ctx context.Context, req *record.UpdateDoctorReq) (r *record.UpdateDoctorResp, err error) {
+	var _args record.RecordServiceUpdateDoctorArgs
+	_args.Req = req
+	var _result record.RecordServiceUpdateDoctorResult
+	if err = p.c.Call(ctx, "UpdateDoctor", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

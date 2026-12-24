@@ -105,3 +105,23 @@ CREATE TABLE IF NOT EXISTS ai_triage_prescription_outbox (
     CONSTRAINT prescription_encounter FOREIGN KEY (encounter_id) REFERENCES ai_triage_encounters (encounter_id),
     CONSTRAINT prescription_status CHECK (status IN ('PENDING', 'ORDERED', 'FAILED'))
 ) DEFAULT CHARACTER SET utf8mb4;
+
+-- Draft items are editable and never consumed by the settlement worker.
+CREATE TABLE IF NOT EXISTS ai_triage_prescription_drafts (
+    encounter_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    items MEDIUMTEXT NOT NULL,
+    FOREIGN KEY (encounter_id) REFERENCES ai_triage_encounters (encounter_id)
+) DEFAULT CHARACTER SET utf8mb4;
+
+-- Withdrawing a terminal task archives the last effective prescription before freeing its unique slot.
+CREATE TABLE IF NOT EXISTS ai_triage_prescription_history (
+    prescription_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    encounter_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    version BIGINT NOT NULL,
+    withdrawn_at_ms BIGINT NOT NULL,
+    reason VARCHAR(200) NOT NULL,
+    order_status VARCHAR(24) NOT NULL,
+    snapshot MEDIUMTEXT NOT NULL,
+    UNIQUE (encounter_id, version),
+    FOREIGN KEY (encounter_id) REFERENCES ai_triage_encounters (encounter_id)
+) DEFAULT CHARACTER SET utf8mb4;

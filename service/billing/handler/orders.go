@@ -26,6 +26,7 @@ const (
 	picked          = "PICKED_UP"
 	refunding       = "REFUNDING"
 	refunded        = "REFUNDED"
+	cancelled       = "CANCELLED"
 	leaseMS         = 12000
 )
 
@@ -114,6 +115,15 @@ func (h *Handler) GetOrder(ctx context.Context, r *billing.GetOrderReq) (*billin
 	return h.orderResult(ctx, o, nil)
 }
 
+func validOrderStatus(status string) bool {
+	switch status {
+	case "", unpaid, paying, paid, picked, dispensePending, refunding, refunded, failed, cancelled:
+		return true
+	default:
+		return false
+	}
+}
+
 func (h *Handler) withOrder(ctx context.Context, patient, no string, run func(*wallet, *order) error) (*order, error) {
 	if !validID(no) {
 		return nil, errno.ErrInvalidParam
@@ -199,10 +209,11 @@ func (h *Handler) CreateAndSettleOrder(ctx context.Context, r *billing.CreateAnd
 	auto := false
 	isVisit := orderSource(r.SessionId) == outpatient
 	err = h.transact(ctx, r.PatientId, func(a *wallet) error {
-		err := o.load(a.QueryRowContext(a.ctx, selectOrder+`(session_id=? AND (status<>'REFUNDED' OR ?)) OR prescription_id=?
- ORDER BY (status='REFUNDED'), created_at_ms DESC LIMIT 1`+h.dialect.lock, r.SessionId, isVisit, r.PrescriptionId), r.PatientId) //nolint:gosec // G202: static SQL dialect constant.
-		// A signed outpatient prescription is immutable. Never substitute a
-		// different prescription for the same encounter, even after refund.
+		// A previously delivered prescription wins over any newer replacement.
+		// For a new ID, only refunded or cancelled visits may be replaced.
+		err := o.load(a.QueryRowContext(a.ctx, selectOrder+`prescription_id=? OR
+ (session_id=? AND status<>'REFUNDED' AND (status<>'CANCELLED' OR ?=0))
+ ORDER BY (prescription_id=?) DESC, created_at_ms DESC LIMIT 1`+h.dialect.lock, r.PrescriptionId, r.SessionId, isVisit, r.PrescriptionId), r.PatientId) //nolint:gosec // G202: static SQL dialect constant.
 		if err == nil && (isVisit || o.Source == outpatient) {
 			if o.SessionId != r.SessionId || o.PrescriptionId != r.PrescriptionId || o.TotalAmountCents != r.TotalAmountCents ||
 				!slices.EqualFunc(o.Items, items, func(a, b *billing.OrderItem) bool { return a != nil && *a == *b }) {
@@ -252,6 +263,31 @@ func (h *Handler) CreateAndSettleOrder(ctx context.Context, r *billing.CreateAnd
 	return h.orderResult(work, outcome.order, nil)
 }
 
+func (h *Handler) CancelOrder(ctx context.Context, r *billing.CancelOrderReq) (*billing.OrderResp, error) {
+	if r == nil {
+		return orderError(errno.ErrInvalidParam)
+	}
+	changed := false
+	o, err := h.withOrder(ctx, r.PatientId, r.OrderNo, func(a *wallet, current *order) error {
+		if current.Status == cancelled {
+			return nil
+		}
+		if (current.Status != unpaid && current.Status != failed) || current.BalancePaidCents != 0 || current.ChannelPaidCents != 0 || current.PaidAtMs != 0 {
+			return errno.ErrSessionBusy.WithMsg("仅可取消待支付或支付失败的订单，请刷新订单状态")
+		}
+		current.Status = cancelled
+		changed = true
+		return current.save(a)
+	})
+	if err != nil {
+		return orderError(err)
+	}
+	if changed {
+		h.publish(ctx, o)
+	}
+	return h.orderResult(ctx, o, nil)
+}
+
 func (h *Handler) PayOrder(ctx context.Context, r *billing.PayOrderReq) (*billing.OrderResp, error) {
 	if r == nil || !channelOK(r.Channel) {
 		return orderError(errno.ErrInvalidParam)
@@ -260,6 +296,8 @@ func (h *Handler) PayOrder(ctx context.Context, r *billing.PayOrderReq) (*billin
 	needsCharge := false
 	o, err := h.withOrder(ctx, r.PatientId, r.OrderNo, func(a *wallet, o *order) error {
 		switch o.Status {
+		case cancelled:
+			return errno.ErrSessionBusy.WithMsg("订单已取消")
 		case paid, picked, refunded:
 			return nil
 		case paying:
@@ -443,18 +481,28 @@ func (h *Handler) PickupOrder(ctx context.Context, r *billing.PickupOrderReq) (*
 	if err != nil {
 		return orderError(err)
 	}
-	if o.Status == picked {
-		return h.orderResult(ctx, o, nil)
-	}
-	if o.Status != paid || r.PickupCode == "" || r.PickupCode != o.PickupCode {
-		return orderError(errno.ErrInvalidParam)
-	}
-	// Call pharmacy outside any DB transaction; pharmacy serializes pickup vs cancel atomically.
-	if err := h.pharmacy.Pickup(ctx, o.OrderNo, r.PickupCode); err != nil {
+	updated, _, err := h.confirmPickup(ctx, o, r.PickupCode)
+	if err != nil {
 		return orderError(err)
 	}
+	return h.orderResult(ctx, updated, nil)
+}
+
+// Only the first successful state transition authorizes a physical handoff.
+// A repeated self-service request can still read the same final order state.
+func (h *Handler) confirmPickup(ctx context.Context, o *order, code string) (*order, bool, error) {
+	if o.Status == picked {
+		return o, false, nil
+	}
+	if o.Status != paid || code == "" || code != o.PickupCode {
+		return nil, false, errno.ErrInvalidParam
+	}
+	// Pharmacy arbitrates pickup vs cancel atomically, outside our DB transaction.
+	if err := h.pharmacy.Pickup(ctx, o.OrderNo, code); err != nil {
+		return nil, false, err
+	}
 	changed := false
-	updated, err := h.withOrder(ctx, r.PatientId, r.OrderNo, func(a *wallet, current *order) error {
+	updated, err := h.withOrder(ctx, o.patient, o.OrderNo, func(a *wallet, current *order) error {
 		if current.Status == picked {
 			return nil
 		}
@@ -466,12 +514,12 @@ func (h *Handler) PickupOrder(ctx context.Context, r *billing.PickupOrderReq) (*
 		return current.save(a)
 	})
 	if err != nil {
-		return orderError(err)
+		return nil, false, err
 	}
 	if changed {
 		h.publish(ctx, updated)
 	}
-	return h.orderResult(ctx, updated, nil)
+	return updated, changed, nil
 }
 
 func (h *Handler) RefundOrder(ctx context.Context, r *billing.RefundOrderReq) (*billing.OrderResp, error) {

@@ -198,4 +198,103 @@ func TestMySQLVisitOrderReplay(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
+
+	// Verify real MySQL lookup and that a second terminal does not dispense
+	// after the first terminal confirms the pickup.
+	for i, status := range []string{paid, picked, picked} {
+		got, err := h.RedeemPickup(ctx, &b.RedeemPickupReq{PickupCode: order.PickupCode, Confirm: i > 0})
+		if err != nil || got.Base.Code != 0 || got.Status != status || len(got.Items) != 1 ||
+			got.Items[0].DrugName != req.ItemDetails[0].DrugName || stub.pickups != min(i, 1) {
+			t.Fatalf("pickup %d: %v %v calls=%d", i, got, err, stub.pickups)
+		}
+	}
+	if got, err := h.RedeemPickup(ctx, &b.RedeemPickupReq{
+		PickupCode: order.PickupCode, OrderNo: &order.OrderNo, Confirm: true,
+	}); err != nil || got.Base.Code != 40901 {
+		t.Fatalf("pharmacy must refuse a previously collected order: %v %v", got, err)
+	}
+
+	// Two staff terminals can see the same PAID row. Only the request that
+	// commits the transition may tell staff to release medication.
+	req.SessionId, req.PrescriptionId = "ENC_"+idgen.NewEventID(), idgen.NewPrescriptionID()
+	next, err := h.CreateAndSettleOrder(ctx, req)
+	if err != nil || next.Status != unpaid {
+		t.Fatal(next, err)
+	}
+	next, err = h.PayOrder(ctx, &b.PayOrderReq{PatientId: req.PatientId, OrderNo: next.OrderNo})
+	if err != nil || next.Status != paid {
+		t.Fatal(next, err)
+	}
+	codes := make([]int32, 8)
+	for i := range codes {
+		wg.Go(func() {
+			got, err := h.RedeemPickup(ctx, &b.RedeemPickupReq{OrderNo: &next.OrderNo, PickupCode: next.PickupCode, Confirm: true})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			codes[i] = got.Base.Code
+		})
+	}
+	wg.Wait()
+	var successes int
+	for _, code := range codes {
+		if code == 0 {
+			successes++
+		} else if code != 40901 {
+			t.Fatal(codes)
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("expected one authorized release, got %v", codes)
+	}
+
+}
+
+func TestMySQLListOrders(t *testing.T) {
+	if os.Getenv("MYSQL_DSN") == "" {
+		t.Skip("requires disposable MYSQL_DSN")
+	}
+	db, err := sql.Open("mysql", config.MySQLDSN("billing"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	patientID, otherID := idgen.NewPatientID(), idgen.NewPatientID()
+	defer db.Exec("DELETE FROM pay_orders WHERE patient_id IN (?,?)", patientID, otherID)
+	defer db.Exec("DELETE FROM patient_accounts WHERE patient_id=?", patientID)
+	if _, err = db.ExecContext(ctx, "INSERT INTO patient_accounts(patient_id,balance_cents,updated_at_ms) VALUES(?,4321,?)", patientID, now()); err != nil {
+		t.Fatal(err)
+	}
+	stamp := now()
+	insert := func(patient, status string, createdAt int64) {
+		t.Helper()
+		var balance int64
+		if status == paid {
+			balance = 100
+		}
+		_, err := db.ExecContext(ctx, `INSERT INTO pay_orders
+ (order_no,prescription_id,session_id,patient_id,items_json,total_amount_cents,balance_paid_cents,channel_paid_cents,
+  status,channel,created_at_ms,updated_at_ms) VALUES (?,?,?,?,JSON_ARRAY(),100,?,0,?,'mockpay',?,?)`,
+			idgen.NewOrderNo(), idgen.NewPrescriptionID(), idgen.NewSessionID(), patient, balance, status, createdAt, createdAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(patientID, paid, stamp+1)
+	insert(patientID, unpaid, stamp+2)
+	insert(patientID, paid, stamp+3)
+	insert(otherID, paid, stamp+4)
+	stub := &noopIntegrations{}
+	h := New(db, stub, stub, stub)
+	page, err := h.ListOrders(ctx, &b.ListOrdersReq{PatientId: patientID, Limit: 2})
+	if err != nil || page.Base.Code != 0 || page.CurrentBalanceCents != 4321 || len(page.Orders) != 2 ||
+		page.Orders[0].Status != paid || page.Orders[0].CreatedAtMs != stamp+3 || page.Orders[1].Status != unpaid || page.Orders[1].CreatedAtMs != stamp+2 {
+		t.Fatalf("MySQL pagination/ownership mismatch: %+v err=%v", page, err)
+	}
+	filtered, err := h.ListOrders(ctx, &b.ListOrdersReq{PatientId: patientID, Limit: 10, Status: paid})
+	if err != nil || filtered.Base.Code != 0 || len(filtered.Orders) != 2 || filtered.Orders[0].CreatedAtMs != stamp+3 || filtered.Orders[1].CreatedAtMs != stamp+1 {
+		t.Fatalf("MySQL status filter mismatch: %+v err=%v", filtered, err)
+	}
 }

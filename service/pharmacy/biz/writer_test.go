@@ -243,3 +243,44 @@ func TestCancelRestoresDelistedDrugsInOrder(t *testing.T) {
 		t.Fatalf("%v %v %+v", r, err, s)
 	}
 }
+
+func TestInventoryVersionGuard(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want int32
+	}{
+		{"save", 0}, {"stale", 40901}, {"missing", 40401},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, m, s := setup(t)
+			version := int64(8)
+			m.ExpectBegin()
+			update := m.ExpectExec(`UPDATE drugs SET stock=.*WHERE drug_id=\? AND data_version=\?`).WithArgs(0, 0, 7, version)
+			if tc.want == 0 {
+				update.WillReturnResult(sqlmock.NewResult(0, 1))
+				m.ExpectQuery("SELECT drug_id").WithArgs(7).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "spec", "price", "stock", "status", "version"}).AddRow(7, "n", "s", 100, 0, 0, 9))
+				m.ExpectExec("INSERT INTO mock_outbox").WithArgs(7, 9).WillReturnResult(sqlmock.NewResult(1, 1))
+				m.ExpectCommit()
+			} else {
+				update.WillReturnResult(sqlmock.NewResult(0, 0))
+				rows := sqlmock.NewRows([]string{"data_version"})
+				if tc.want == 40901 {
+					rows.AddRow(9)
+				}
+				m.ExpectQuery("SELECT data_version .* FOR UPDATE").WithArgs(7).WillReturnRows(rows)
+				m.ExpectRollback()
+			}
+			r, err := w.UpdateDrugStock(t.Context(), &p.UpdateDrugStockReq{DrugId: 7, DataVersion: &version})
+			if err != nil || r.Base.Code != tc.want {
+				t.Fatal(r, err)
+			}
+			if tc.want == 0 {
+				if r.DataVersion != 9 || len(s.synced) != 1 || len(s.recorded) != 1 {
+					t.Fatal(r, s)
+				}
+			} else if len(s.synced) != 0 || len(s.recorded) != 0 {
+				t.Fatal("stale write changed outbox")
+			}
+		})
+	}
+}

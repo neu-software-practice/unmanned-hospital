@@ -27,9 +27,34 @@ record Prescription(String prescriptionId, long totalAmountCents, List<Item> ite
         if (!id.matches("RX_[A-Za-z0-9_-]{1,61}")) {
             throw new ApiException(40001, "无效的处方编号");
         }
+        var items = parseItems(rows, false);
+        long total = 0;
+        try {
+            for (Item item : items) {
+                total = Math.addExact(total, Math.multiplyExact(item.boxes(), item.unitPriceCents()));
+            }
+        } catch (ArithmeticException error) {
+            throw new ApiException(40001, "处方金额超出范围");
+        }
+        if (positive(input, "total_amount_cents") != total) {
+            throw new ApiException(40001, "处方金额与明细不符");
+        }
+        return new Prescription(id, total, items, "PENDING", null, null);
+    }
+
+    static List<Item> draftItems(JsonNode rows) {
+        if (rows == null) {
+            return List.of();
+        }
+        if (!rows.isArray() || rows.size() > 20) {
+            throw new ApiException(40001, "处方草稿最多包含 20 种药品");
+        }
+        return parseItems(rows, true);
+    }
+
+    private static List<Item> parseItems(JsonNode rows, boolean draft) {
         var items = new ArrayList<Item>();
         var seen = new HashSet<Long>();
-        long total = 0;
         for (JsonNode row : rows) {
             long drug = positive(row, "drug_id");
             long boxes = positive(row, "boxes");
@@ -38,17 +63,18 @@ record Prescription(String prescriptionId, long totalAmountCents, List<Item> ite
                 throw new ApiException(40001, "处方药品不能重复，每种药品最多 999 盒");
             }
             items.add(new Item(drug, (int) boxes, text(row, "drug_name", 255), text(row, "spec", 255), price,
-                    text(row, "dosage", 100), text(row, "frequency", 100), text(row, "duration", 100)));
-            try {
-                total = Math.addExact(total, Math.multiplyExact(boxes, price));
-            } catch (ArithmeticException error) {
-                throw new ApiException(40001, "处方金额超出范围");
-            }
+                    directions(row, "dosage", draft), directions(row, "frequency", draft),
+                    directions(row, "duration", draft)));
         }
-        if (positive(input, "total_amount_cents") != total) {
-            throw new ApiException(40001, "处方金额与明细不符");
+        return List.copyOf(items);
+    }
+
+    private static String directions(JsonNode row, String key, boolean draft) {
+        String value = row.path(key).textValue();
+        if (draft && value != null && value.length() <= 100 && value.isBlank()) {
+            return "";
         }
-        return new Prescription(id, total, List.copyOf(items), "PENDING", null, null);
+        return text(row, key, 100);
     }
 
     private static long positive(JsonNode node, String key) {

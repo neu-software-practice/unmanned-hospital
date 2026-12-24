@@ -8,6 +8,7 @@ import (
 )
 
 type GatewayConfig struct {
+	DispenserToken, LabToken, PharmacyToken            string
 	HTTPAddr, AdminAddr, OpsAddr                       string
 	JWTSecret, AdminToken, MediaDir                    string
 	ConsultAddr, PharmacyAddr, BillingAddr, RecordAddr string
@@ -115,6 +116,9 @@ func LoadGateway() GatewayConfig {
 		OpsAddr:                   env("OPS_ADDR", ":6060"),
 		JWTSecret:                 os.Getenv("JWT_SECRET"),
 		AdminToken:                os.Getenv("ADMIN_TOKEN"),
+		DispenserToken:            os.Getenv("DISPENSER_TOKEN"),
+		LabToken:                  os.Getenv("LAB_TOKEN"),
+		PharmacyToken:             os.Getenv("PHARMACY_TOKEN"),
 		MediaDir:                  env("MEDIA_DIR", "./data/hospital-media"),
 		ConsultAddr:               env("CONSULT_ADDR", "127.0.0.1:8881"),
 		PharmacyAddr:              env("PHARMACY_ADDR", "127.0.0.1:8882"),

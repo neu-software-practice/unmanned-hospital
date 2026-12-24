@@ -60,7 +60,8 @@ func TestDoctorProfileReadsAuthenticatedIdentity(t *testing.T) {
 
 type bills struct {
 	billingservice.Client
-	calls int
+	calls      int
+	orderQuery billing.ListOrdersReq
 }
 
 func (b *bills) GetAccount(context.Context, *billing.GetAccountReq, ...callopt.Option) (*billing.AccountResp, error) {
@@ -76,6 +77,18 @@ func (b *bills) PayOrder(ctx context.Context, q *billing.PayOrderReq, _ ...callo
 		return nil, errno.ErrInvalidParam
 	}
 	return &billing.OrderResp{Base: errno.ToBaseResp(errno.ErrInsufficientStock), Status: "REFUNDED", TotalAmountCents: 9007199254740993}, nil
+}
+
+func (b *bills) ListOrders(_ context.Context, q *billing.ListOrdersReq, _ ...callopt.Option) (*billing.ListOrdersResp, error) {
+	b.orderQuery = *q
+	if q.Status == "BOGUS" {
+		return &billing.ListOrdersResp{Base: errno.ToBaseResp(errno.ErrInvalidParam), Orders: []*billing.OrderSummary{}}, nil
+	}
+	return &billing.ListOrdersResp{Base: errno.OkBaseResp(), CurrentBalanceCents: 1500, Orders: []*billing.OrderSummary{{
+		OrderNo: "O1", PrescriptionId: "RX1", SessionId: "S1", TotalAmountCents: 3500, BalancePaidCents: 1500,
+		ChannelPaidCents: 2000, Status: "PAID", Channel: "mockpay", ChannelTradeNo: "TRADE1", PickupCode: "PICK-ABC123",
+		PaidAtMs: 123, CreatedAtMs: 100,
+	}}}, nil
 }
 
 type consultations struct {

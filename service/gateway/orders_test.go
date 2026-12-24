@@ -30,8 +30,8 @@ func TestListOrdersPatientScopeAndPublicResponse(t *testing.T) {
 	patient, _ := g.sign(rolePatient, "P1")
 	client := &orderListClient{result: &billing.ListOrdersResp{
 		Base: errno.OkBaseResp(), Total: 12,
-		Orders: []*billing.OrderResp{{
-			Base: errno.OkBaseResp(), OrderNo: "ORD_1", SessionId: "ENC_1", Source: "OUTPATIENT",
+		Orders: []*billing.OrderSummary{{
+			OrderNo: "ORD_1", SessionId: "ENC_1", Source: "OUTPATIENT",
 			TotalAmountCents: 9007199254740993, Items: []*billing.OrderItem{{DrugId: 7, Boxes: 2, DrugName: "测试药品"}},
 		}},
 	}}

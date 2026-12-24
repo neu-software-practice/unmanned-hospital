@@ -2181,6 +2181,392 @@ var fieldIDToName_GetSessionSnapshotResp = map[int16]string{
 	4: "snapshot_json",
 }
 
+type CreateDoctorReq struct {
+	Username      string   `thrift:"username,1" frugal:"1,default,string" json:"username"`
+	Password      string   `thrift:"password,2" frugal:"2,default,string" json:"password"`
+	Name          string   `thrift:"name,3" frugal:"3,default,string" json:"name"`
+	Department    string   `thrift:"department,4" frugal:"4,default,string" json:"department"`
+	Title         string   `thrift:"title,5" frugal:"5,default,string" json:"title"`
+	Specialties   []string `thrift:"specialties,6" frugal:"6,default,list<string>" json:"specialties"`
+	Bio           string   `thrift:"bio,7" frugal:"7,default,string" json:"bio"`
+	MaxConcurrent *int32   `thrift:"max_concurrent,8,optional" frugal:"8,optional,i32" json:"max_concurrent,omitempty"`
+	OnlineStatus  *int32   `thrift:"online_status,9,optional" frugal:"9,optional,i32" json:"online_status,omitempty"`
+}
+
+func NewCreateDoctorReq() *CreateDoctorReq {
+	return &CreateDoctorReq{}
+}
+
+func (p *CreateDoctorReq) InitDefault() {
+}
+
+func (p *CreateDoctorReq) GetUsername() (v string) {
+	return p.Username
+}
+
+func (p *CreateDoctorReq) GetPassword() (v string) {
+	return p.Password
+}
+
+func (p *CreateDoctorReq) GetName() (v string) {
+	return p.Name
+}
+
+func (p *CreateDoctorReq) GetDepartment() (v string) {
+	return p.Department
+}
+
+func (p *CreateDoctorReq) GetTitle() (v string) {
+	return p.Title
+}
+
+func (p *CreateDoctorReq) GetSpecialties() (v []string) {
+	return p.Specialties
+}
+
+func (p *CreateDoctorReq) GetBio() (v string) {
+	return p.Bio
+}
+
+var CreateDoctorReq_MaxConcurrent_DEFAULT int32
+
+func (p *CreateDoctorReq) GetMaxConcurrent() (v int32) {
+	if !p.IsSetMaxConcurrent() {
+		return CreateDoctorReq_MaxConcurrent_DEFAULT
+	}
+	return *p.MaxConcurrent
+}
+
+var CreateDoctorReq_OnlineStatus_DEFAULT int32
+
+func (p *CreateDoctorReq) GetOnlineStatus() (v int32) {
+	if !p.IsSetOnlineStatus() {
+		return CreateDoctorReq_OnlineStatus_DEFAULT
+	}
+	return *p.OnlineStatus
+}
+func (p *CreateDoctorReq) SetUsername(val string) {
+	p.Username = val
+}
+func (p *CreateDoctorReq) SetPassword(val string) {
+	p.Password = val
+}
+func (p *CreateDoctorReq) SetName(val string) {
+	p.Name = val
+}
+func (p *CreateDoctorReq) SetDepartment(val string) {
+	p.Department = val
+}
+func (p *CreateDoctorReq) SetTitle(val string) {
+	p.Title = val
+}
+func (p *CreateDoctorReq) SetSpecialties(val []string) {
+	p.Specialties = val
+}
+func (p *CreateDoctorReq) SetBio(val string) {
+	p.Bio = val
+}
+func (p *CreateDoctorReq) SetMaxConcurrent(val *int32) {
+	p.MaxConcurrent = val
+}
+func (p *CreateDoctorReq) SetOnlineStatus(val *int32) {
+	p.OnlineStatus = val
+}
+
+func (p *CreateDoctorReq) IsSetMaxConcurrent() bool {
+	return p.MaxConcurrent != nil
+}
+
+func (p *CreateDoctorReq) IsSetOnlineStatus() bool {
+	return p.OnlineStatus != nil
+}
+
+func (p *CreateDoctorReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CreateDoctorReq(%+v)", *p)
+}
+
+var fieldIDToName_CreateDoctorReq = map[int16]string{
+	1: "username",
+	2: "password",
+	3: "name",
+	4: "department",
+	5: "title",
+	6: "specialties",
+	7: "bio",
+	8: "max_concurrent",
+	9: "online_status",
+}
+
+type CreateDoctorResp struct {
+	Base   *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Doctor *DoctorInfoDTO `thrift:"doctor,2" frugal:"2,default,DoctorInfoDTO" json:"doctor"`
+}
+
+func NewCreateDoctorResp() *CreateDoctorResp {
+	return &CreateDoctorResp{}
+}
+
+func (p *CreateDoctorResp) InitDefault() {
+}
+
+var CreateDoctorResp_Base_DEFAULT *base.BaseResp
+
+func (p *CreateDoctorResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return CreateDoctorResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var CreateDoctorResp_Doctor_DEFAULT *DoctorInfoDTO
+
+func (p *CreateDoctorResp) GetDoctor() (v *DoctorInfoDTO) {
+	if !p.IsSetDoctor() {
+		return CreateDoctorResp_Doctor_DEFAULT
+	}
+	return p.Doctor
+}
+func (p *CreateDoctorResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *CreateDoctorResp) SetDoctor(val *DoctorInfoDTO) {
+	p.Doctor = val
+}
+
+func (p *CreateDoctorResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *CreateDoctorResp) IsSetDoctor() bool {
+	return p.Doctor != nil
+}
+
+func (p *CreateDoctorResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("CreateDoctorResp(%+v)", *p)
+}
+
+var fieldIDToName_CreateDoctorResp = map[int16]string{
+	1: "base",
+	2: "doctor",
+}
+
+type UpdateDoctorReq struct {
+	DoctorId      string   `thrift:"doctor_id,1" frugal:"1,default,string" json:"doctor_id"`
+	Name          *string  `thrift:"name,2,optional" frugal:"2,optional,string" json:"name,omitempty"`
+	Department    *string  `thrift:"department,3,optional" frugal:"3,optional,string" json:"department,omitempty"`
+	Title         *string  `thrift:"title,4,optional" frugal:"4,optional,string" json:"title,omitempty"`
+	Specialties   []string `thrift:"specialties,5,optional" frugal:"5,optional,list<string>" json:"specialties,omitempty"`
+	Bio           *string  `thrift:"bio,6,optional" frugal:"6,optional,string" json:"bio,omitempty"`
+	MaxConcurrent *int32   `thrift:"max_concurrent,7,optional" frugal:"7,optional,i32" json:"max_concurrent,omitempty"`
+	OnlineStatus  *int32   `thrift:"online_status,8,optional" frugal:"8,optional,i32" json:"online_status,omitempty"`
+}
+
+func NewUpdateDoctorReq() *UpdateDoctorReq {
+	return &UpdateDoctorReq{}
+}
+
+func (p *UpdateDoctorReq) InitDefault() {
+}
+
+func (p *UpdateDoctorReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+
+var UpdateDoctorReq_Name_DEFAULT string
+
+func (p *UpdateDoctorReq) GetName() (v string) {
+	if !p.IsSetName() {
+		return UpdateDoctorReq_Name_DEFAULT
+	}
+	return *p.Name
+}
+
+var UpdateDoctorReq_Department_DEFAULT string
+
+func (p *UpdateDoctorReq) GetDepartment() (v string) {
+	if !p.IsSetDepartment() {
+		return UpdateDoctorReq_Department_DEFAULT
+	}
+	return *p.Department
+}
+
+var UpdateDoctorReq_Title_DEFAULT string
+
+func (p *UpdateDoctorReq) GetTitle() (v string) {
+	if !p.IsSetTitle() {
+		return UpdateDoctorReq_Title_DEFAULT
+	}
+	return *p.Title
+}
+
+var UpdateDoctorReq_Specialties_DEFAULT []string
+
+func (p *UpdateDoctorReq) GetSpecialties() (v []string) {
+	if !p.IsSetSpecialties() {
+		return UpdateDoctorReq_Specialties_DEFAULT
+	}
+	return p.Specialties
+}
+
+var UpdateDoctorReq_Bio_DEFAULT string
+
+func (p *UpdateDoctorReq) GetBio() (v string) {
+	if !p.IsSetBio() {
+		return UpdateDoctorReq_Bio_DEFAULT
+	}
+	return *p.Bio
+}
+
+var UpdateDoctorReq_MaxConcurrent_DEFAULT int32
+
+func (p *UpdateDoctorReq) GetMaxConcurrent() (v int32) {
+	if !p.IsSetMaxConcurrent() {
+		return UpdateDoctorReq_MaxConcurrent_DEFAULT
+	}
+	return *p.MaxConcurrent
+}
+
+var UpdateDoctorReq_OnlineStatus_DEFAULT int32
+
+func (p *UpdateDoctorReq) GetOnlineStatus() (v int32) {
+	if !p.IsSetOnlineStatus() {
+		return UpdateDoctorReq_OnlineStatus_DEFAULT
+	}
+	return *p.OnlineStatus
+}
+func (p *UpdateDoctorReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+func (p *UpdateDoctorReq) SetName(val *string) {
+	p.Name = val
+}
+func (p *UpdateDoctorReq) SetDepartment(val *string) {
+	p.Department = val
+}
+func (p *UpdateDoctorReq) SetTitle(val *string) {
+	p.Title = val
+}
+func (p *UpdateDoctorReq) SetSpecialties(val []string) {
+	p.Specialties = val
+}
+func (p *UpdateDoctorReq) SetBio(val *string) {
+	p.Bio = val
+}
+func (p *UpdateDoctorReq) SetMaxConcurrent(val *int32) {
+	p.MaxConcurrent = val
+}
+func (p *UpdateDoctorReq) SetOnlineStatus(val *int32) {
+	p.OnlineStatus = val
+}
+
+func (p *UpdateDoctorReq) IsSetName() bool {
+	return p.Name != nil
+}
+
+func (p *UpdateDoctorReq) IsSetDepartment() bool {
+	return p.Department != nil
+}
+
+func (p *UpdateDoctorReq) IsSetTitle() bool {
+	return p.Title != nil
+}
+
+func (p *UpdateDoctorReq) IsSetSpecialties() bool {
+	return p.Specialties != nil
+}
+
+func (p *UpdateDoctorReq) IsSetBio() bool {
+	return p.Bio != nil
+}
+
+func (p *UpdateDoctorReq) IsSetMaxConcurrent() bool {
+	return p.MaxConcurrent != nil
+}
+
+func (p *UpdateDoctorReq) IsSetOnlineStatus() bool {
+	return p.OnlineStatus != nil
+}
+
+func (p *UpdateDoctorReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("UpdateDoctorReq(%+v)", *p)
+}
+
+var fieldIDToName_UpdateDoctorReq = map[int16]string{
+	1: "doctor_id",
+	2: "name",
+	3: "department",
+	4: "title",
+	5: "specialties",
+	6: "bio",
+	7: "max_concurrent",
+	8: "online_status",
+}
+
+type UpdateDoctorResp struct {
+	Base   *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Doctor *DoctorInfoDTO `thrift:"doctor,2" frugal:"2,default,DoctorInfoDTO" json:"doctor"`
+}
+
+func NewUpdateDoctorResp() *UpdateDoctorResp {
+	return &UpdateDoctorResp{}
+}
+
+func (p *UpdateDoctorResp) InitDefault() {
+}
+
+var UpdateDoctorResp_Base_DEFAULT *base.BaseResp
+
+func (p *UpdateDoctorResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return UpdateDoctorResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var UpdateDoctorResp_Doctor_DEFAULT *DoctorInfoDTO
+
+func (p *UpdateDoctorResp) GetDoctor() (v *DoctorInfoDTO) {
+	if !p.IsSetDoctor() {
+		return UpdateDoctorResp_Doctor_DEFAULT
+	}
+	return p.Doctor
+}
+func (p *UpdateDoctorResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *UpdateDoctorResp) SetDoctor(val *DoctorInfoDTO) {
+	p.Doctor = val
+}
+
+func (p *UpdateDoctorResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *UpdateDoctorResp) IsSetDoctor() bool {
+	return p.Doctor != nil
+}
+
+func (p *UpdateDoctorResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("UpdateDoctorResp(%+v)", *p)
+}
+
+var fieldIDToName_UpdateDoctorResp = map[int16]string{
+	1: "base",
+	2: "doctor",
+}
+
 type RecordService interface {
 	RegisterPatient(ctx context.Context, req *RegisterPatientReq) (r *AuthPatientResp, err error)
 
@@ -2205,6 +2591,10 @@ type RecordService interface {
 	ListPatientRecords(ctx context.Context, req *ListPatientRecordsReq) (r *ListPatientRecordsResp, err error)
 
 	GetSessionSnapshot(ctx context.Context, req *GetSessionSnapshotReq) (r *GetSessionSnapshotResp, err error)
+
+	CreateDoctor(ctx context.Context, req *CreateDoctorReq) (r *CreateDoctorResp, err error)
+
+	UpdateDoctor(ctx context.Context, req *UpdateDoctorReq) (r *UpdateDoctorResp, err error)
 }
 
 type RecordServiceRegisterPatientArgs struct {
@@ -3116,5 +3506,157 @@ func (p *RecordServiceGetSessionSnapshotResult) String() string {
 }
 
 var fieldIDToName_RecordServiceGetSessionSnapshotResult = map[int16]string{
+	0: "success",
+}
+
+type RecordServiceCreateDoctorArgs struct {
+	Req *CreateDoctorReq `thrift:"req,1" frugal:"1,default,CreateDoctorReq" json:"req"`
+}
+
+func NewRecordServiceCreateDoctorArgs() *RecordServiceCreateDoctorArgs {
+	return &RecordServiceCreateDoctorArgs{}
+}
+
+func (p *RecordServiceCreateDoctorArgs) InitDefault() {
+}
+
+var RecordServiceCreateDoctorArgs_Req_DEFAULT *CreateDoctorReq
+
+func (p *RecordServiceCreateDoctorArgs) GetReq() (v *CreateDoctorReq) {
+	if !p.IsSetReq() {
+		return RecordServiceCreateDoctorArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *RecordServiceCreateDoctorArgs) SetReq(val *CreateDoctorReq) {
+	p.Req = val
+}
+
+func (p *RecordServiceCreateDoctorArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *RecordServiceCreateDoctorArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("RecordServiceCreateDoctorArgs(%+v)", *p)
+}
+
+var fieldIDToName_RecordServiceCreateDoctorArgs = map[int16]string{
+	1: "req",
+}
+
+type RecordServiceCreateDoctorResult struct {
+	Success *CreateDoctorResp `thrift:"success,0,optional" frugal:"0,optional,CreateDoctorResp" json:"success,omitempty"`
+}
+
+func NewRecordServiceCreateDoctorResult() *RecordServiceCreateDoctorResult {
+	return &RecordServiceCreateDoctorResult{}
+}
+
+func (p *RecordServiceCreateDoctorResult) InitDefault() {
+}
+
+var RecordServiceCreateDoctorResult_Success_DEFAULT *CreateDoctorResp
+
+func (p *RecordServiceCreateDoctorResult) GetSuccess() (v *CreateDoctorResp) {
+	if !p.IsSetSuccess() {
+		return RecordServiceCreateDoctorResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *RecordServiceCreateDoctorResult) SetSuccess(x interface{}) {
+	p.Success = x.(*CreateDoctorResp)
+}
+
+func (p *RecordServiceCreateDoctorResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *RecordServiceCreateDoctorResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("RecordServiceCreateDoctorResult(%+v)", *p)
+}
+
+var fieldIDToName_RecordServiceCreateDoctorResult = map[int16]string{
+	0: "success",
+}
+
+type RecordServiceUpdateDoctorArgs struct {
+	Req *UpdateDoctorReq `thrift:"req,1" frugal:"1,default,UpdateDoctorReq" json:"req"`
+}
+
+func NewRecordServiceUpdateDoctorArgs() *RecordServiceUpdateDoctorArgs {
+	return &RecordServiceUpdateDoctorArgs{}
+}
+
+func (p *RecordServiceUpdateDoctorArgs) InitDefault() {
+}
+
+var RecordServiceUpdateDoctorArgs_Req_DEFAULT *UpdateDoctorReq
+
+func (p *RecordServiceUpdateDoctorArgs) GetReq() (v *UpdateDoctorReq) {
+	if !p.IsSetReq() {
+		return RecordServiceUpdateDoctorArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *RecordServiceUpdateDoctorArgs) SetReq(val *UpdateDoctorReq) {
+	p.Req = val
+}
+
+func (p *RecordServiceUpdateDoctorArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *RecordServiceUpdateDoctorArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("RecordServiceUpdateDoctorArgs(%+v)", *p)
+}
+
+var fieldIDToName_RecordServiceUpdateDoctorArgs = map[int16]string{
+	1: "req",
+}
+
+type RecordServiceUpdateDoctorResult struct {
+	Success *UpdateDoctorResp `thrift:"success,0,optional" frugal:"0,optional,UpdateDoctorResp" json:"success,omitempty"`
+}
+
+func NewRecordServiceUpdateDoctorResult() *RecordServiceUpdateDoctorResult {
+	return &RecordServiceUpdateDoctorResult{}
+}
+
+func (p *RecordServiceUpdateDoctorResult) InitDefault() {
+}
+
+var RecordServiceUpdateDoctorResult_Success_DEFAULT *UpdateDoctorResp
+
+func (p *RecordServiceUpdateDoctorResult) GetSuccess() (v *UpdateDoctorResp) {
+	if !p.IsSetSuccess() {
+		return RecordServiceUpdateDoctorResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *RecordServiceUpdateDoctorResult) SetSuccess(x interface{}) {
+	p.Success = x.(*UpdateDoctorResp)
+}
+
+func (p *RecordServiceUpdateDoctorResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *RecordServiceUpdateDoctorResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("RecordServiceUpdateDoctorResult(%+v)", *p)
+}
+
+var fieldIDToName_RecordServiceUpdateDoctorResult = map[int16]string{
 	0: "success",
 }

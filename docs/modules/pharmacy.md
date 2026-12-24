@@ -7,7 +7,7 @@
 
 ## 1. 职责边界（你管什么 vs 架构组管什么）
 
-`pharmacy` 服务内部采用**读写物理分治**，你完全不需要手写任何 Redis 代码：
+`pharmacy` 服务内部采用**读写物理分治**，你完全不需要手写任何 Redis 代码；管理端库存分页是为后台展示新增的**独立 MySQL 读入口**，不属于公共 Redis 读链路：
 
 | 模块子域 | 归属方 | 具体内容 |
 |---|---|---|
@@ -77,6 +77,13 @@ stateDiagram-v2
 ### 3.4 `UpdateDrugStock`（管理端补货 / 上下架）
 - 校验 `stock >= 0`、`status` 为 `0` 或 `1`（不允许改 `name`）；事务内更新并 `data_version + 1`（不存在返 `40401`）→ 查完整 7 字段调 `RecordOutboxInTx` → 提交后调 `SyncAfterCommit`。
 
+### 3.5 `ListDrugs`（管理端药品库存分页，直查 DB · v3.7）
+
+- 只注册在运维管理口 `:8090` 的 `GET /admin/drugs?limit=&offset=`，校验 `ADMIN_TOKEN`；不得挂到 `:8080` 的患者/医生读链路，也不得修改 `QueryDrugSpecs` 的纯 Redis、失败即 `50301` 语义。
+- `service/pharmacy/biz` 新增独立的 `DrugInventoryReader`（持有本服务 MySQL 连接），`ListDrugs(limit, offset)` 直接查询 `drugs`，按 `drug_id ASC` 稳定分页，返回 `AdminDrugInfo`：`drug_id/name/spec/unit_price_cents/stock/status/data_version/updated_at_ms`。不得读缓存、写 outbox 或调用 Redis。
+- `limit` 省略或为 `0` 默认 `20`，超过 `100` 按 `100` 处理；`limit < 0` 或 `offset < 0` 返回 `40001`，无数据返回空数组。数据库异常由 RPC `error` 上报并由网关映射稳定 `50001`，不泄露 SQL 细节。
+- 列表严格只读，不增量更新 `data_version`，不修改库存或状态；管理端补货/上下架仍走 `UpdateDrugStock`，每次药品写操作仍必须遵守 `data_version + 1`、同事务 outbox、提交后同步。
+
 ---
 
 ## 4. 数据库表与药品 Seed（`hospital_pharmacy` 库）
@@ -93,3 +100,4 @@ stateDiagram-v2
 1. 100 并发抢购最后 5 盒库存：精确 5 单成功、95 单返 `40902`、库存归 `0` 无超卖；同 `order_no` 10 并发重入均返同一 `pickup_code`；
 2. 并发交替执行多药 `DispenseDrugs` 与 `CancelDispense` 零死锁，退单后库存与 `data_version` 精确回升且幂等不重复回加；
 3. `ConfirmPickup` 核销后再次调 `CancelDispense` 被 `40001` 严格拦截；`CancelDispense` 退单后再次调 `ConfirmPickup` 被 `40001` 拦截。
+4. `ListDrugs` 只通过 `:8090` 暴露；能以有限分页直查 `drugs` 的库存/价格/状态/版本/更新时间，拒绝负分页，且不影响 `QueryDrugSpecs` 在 Redis 离线时仍快速返回 `50301`。
