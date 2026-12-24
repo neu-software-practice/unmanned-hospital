@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
@@ -29,23 +32,38 @@ const (
 type order struct {
 	billing.OrderResp
 	patient string
-	items   []byte
 	fail    int32
 	updated int64
 }
 
 const selectOrder = `SELECT order_no,prescription_id,session_id,patient_id,items_json,total_amount_cents,
- balance_paid_cents,channel_paid_cents,status,fail_code,channel,channel_trade_no,pickup_code,paid_at_ms,updated_at_ms FROM pay_orders WHERE `
+ balance_paid_cents,channel_paid_cents,status,fail_code,channel,channel_trade_no,pickup_code,paid_at_ms,created_at_ms,updated_at_ms FROM pay_orders WHERE `
 
-func (o *order) load(row *sql.Row, patient string) error {
-	err := row.Scan(&o.OrderNo, &o.PrescriptionId, &o.SessionId, &o.patient, &o.items, &o.TotalAmountCents, &o.BalancePaidCents, &o.ChannelPaidCents, &o.Status, &o.fail, &o.Channel, &o.ChannelTradeNo, &o.PickupCode, &o.PaidAtMs, &o.updated)
+const (
+	online     = "ONLINE"
+	outpatient = "OUTPATIENT"
+)
+
+func orderSource(sessionID string) string {
+	if strings.HasPrefix(sessionID, "ENC_") {
+		return outpatient
+	}
+	return online
+}
+
+func (o *order) load(row interface{ Scan(...any) error }, patient string) error {
+	var items []byte
+	err := row.Scan(&o.OrderNo, &o.PrescriptionId, &o.SessionId, &o.patient, &items, &o.TotalAmountCents, &o.BalancePaidCents, &o.ChannelPaidCents, &o.Status, &o.fail, &o.Channel, &o.ChannelTradeNo, &o.PickupCode, &o.PaidAtMs, &o.CreatedAtMs, &o.updated)
 	if err != nil {
 		return err
 	}
 	if o.patient != patient {
 		return errno.ErrUnauthorized
 	}
-	return nil
+	o.Source = orderSource(o.SessionId)
+	// Existing rows only contain drug_id and boxes. Never infer historical
+	// prices or dosage from today's pharmacy catalog.
+	return json.Unmarshal(items, &o.Items)
 }
 
 func (o *order) save(a *wallet) error {
@@ -114,32 +132,90 @@ func (h *Handler) withOrder(ctx context.Context, patient, no string, run func(*w
 	return o, err
 }
 
-func (h *Handler) CreateAndSettleOrder(ctx context.Context, r *billing.CreateAndSettleOrderReq) (*billing.OrderResp, error) {
-	if r == nil || !validID(r.SessionId) || !validID(r.PrescriptionId) || r.TotalAmountCents <= 0 || len(r.Items) == 0 {
-		return orderError(errno.ErrInvalidParam)
+func validVisitLine(item *billing.OrderItem) bool {
+	if item.Boxes > 999 || strings.TrimSpace(item.DrugName) == "" || strings.TrimSpace(item.Spec) == "" {
+		return false
 	}
+	for _, text := range []string{item.Dosage, item.Frequency, item.Duration} {
+		if strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > 100 {
+			return false
+		}
+	}
+	return true
+}
+
+// The signed snapshot must describe exactly what will be dispensed and billed.
+// Pre-upgrade online clients may still send just the pharmacy lines.
+func snapshot(r *billing.CreateAndSettleOrderReq) ([]*billing.OrderItem, error) {
+	if len(r.Items) == 0 || len(r.Items) > 20 || r.TotalAmountCents <= 0 {
+		return nil, errno.ErrInvalidParam
+	}
+	isVisit := orderSource(r.SessionId) == outpatient
+	if (r.ItemDetails != nil || isVisit) && len(r.ItemDetails) != len(r.Items) {
+		return nil, errno.ErrInvalidParam
+	}
+	items := make([]*billing.OrderItem, len(r.Items))
 	seen := map[int64]bool{}
-	for _, item := range r.Items {
+	var total int64
+	for i, item := range r.Items {
 		if item == nil || item.DrugId <= 0 || item.Boxes <= 0 || seen[item.DrugId] {
-			return orderError(errno.ErrInvalidParam)
+			return nil, errno.ErrInvalidParam
 		}
 		seen[item.DrugId] = true
+		if r.ItemDetails == nil {
+			items[i] = &billing.OrderItem{DrugId: item.DrugId, Boxes: item.Boxes}
+			continue
+		}
+		line := r.ItemDetails[i]
+		if line == nil || line.DrugId != item.DrugId || line.Boxes != item.Boxes ||
+			line.UnitPriceCents <= 0 || line.UnitPriceCents > (r.TotalAmountCents-total)/int64(item.Boxes) {
+			return nil, errno.ErrInvalidParam
+		}
+		if isVisit && !validVisitLine(line) {
+			return nil, errno.ErrInvalidParam
+		}
+		total += line.UnitPriceCents * int64(item.Boxes)
+		items[i] = line
+	}
+	if r.ItemDetails != nil && total != r.TotalAmountCents {
+		return nil, errno.ErrInvalidParam
+	}
+	return items, nil
+}
+
+func (h *Handler) CreateAndSettleOrder(ctx context.Context, r *billing.CreateAndSettleOrderReq) (*billing.OrderResp, error) {
+	if r == nil || !validID(r.SessionId) || !validID(r.PrescriptionId) {
+		return orderError(errno.ErrInvalidParam)
+	}
+	items, err := snapshot(r)
+	if err != nil {
+		return orderError(err)
+	}
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return orderError(err)
 	}
 	o := new(order)
 	auto := false
-	err := h.transact(ctx, r.PatientId, func(a *wallet) error {
-		err := o.load(a.QueryRowContext(a.ctx, selectOrder+`(session_id=? AND status<>'REFUNDED') OR prescription_id=?
- ORDER BY (status='REFUNDED'), created_at_ms DESC LIMIT 1`+h.dialect.lock, r.SessionId, r.PrescriptionId), r.PatientId) //nolint:gosec // G202: static SQL dialect constant.
+	isVisit := orderSource(r.SessionId) == outpatient
+	err = h.transact(ctx, r.PatientId, func(a *wallet) error {
+		err := o.load(a.QueryRowContext(a.ctx, selectOrder+`(session_id=? AND (status<>'REFUNDED' OR ?)) OR prescription_id=?
+ ORDER BY (status='REFUNDED'), created_at_ms DESC LIMIT 1`+h.dialect.lock, r.SessionId, isVisit, r.PrescriptionId), r.PatientId) //nolint:gosec // G202: static SQL dialect constant.
+		// A signed outpatient prescription is immutable. Never substitute a
+		// different prescription for the same encounter, even after refund.
+		if err == nil && (isVisit || o.Source == outpatient) {
+			if o.SessionId != r.SessionId || o.PrescriptionId != r.PrescriptionId || o.TotalAmountCents != r.TotalAmountCents ||
+				!slices.EqualFunc(o.Items, items, func(a, b *billing.OrderItem) bool { return a != nil && *a == *b }) {
+				return errno.ErrInvalidParam.WithMsg("门诊处方与原订单不一致")
+			}
+		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		o.patient, o.SessionId, o.PrescriptionId = a.patient, r.SessionId, r.PrescriptionId
 		o.OrderNo, o.Status, o.TotalAmountCents = idgen.NewOrderNo(), unpaid, r.TotalAmountCents
-		o.items, err = json.Marshal(r.Items)
-		if err != nil {
-			return err
-		}
-		o.updated = now()
+		o.Items, o.Source, o.CreatedAtMs = items, orderSource(r.SessionId), now()
+		o.updated = o.CreatedAtMs
 		auto = a.auto && a.balance >= r.TotalAmountCents
 		if auto {
 			o.Status, o.BalancePaidCents, o.PaidAtMs = paying, r.TotalAmountCents, o.updated
@@ -148,13 +224,16 @@ func (h *Handler) CreateAndSettleOrder(ctx context.Context, r *billing.CreateAnd
 			}
 		}
 		_, err = a.ExecContext(a.ctx, `INSERT INTO pay_orders(order_no,prescription_id,session_id,patient_id,items_json,total_amount_cents,status,balance_paid_cents,paid_at_ms,created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,?,?)`, o.OrderNo, o.PrescriptionId, o.SessionId, a.patient, string(o.items), o.TotalAmountCents, o.Status, o.BalancePaidCents, o.PaidAtMs, o.updated, o.updated)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?)`, o.OrderNo, o.PrescriptionId, o.SessionId, a.patient, string(raw), o.TotalAmountCents, o.Status, o.BalancePaidCents, o.PaidAtMs, o.updated, o.updated)
 		return err
 	})
 	if err != nil {
 		return orderError(err)
 	}
 	if !auto {
+		if isVisit && o.Status == refunded && o.fail != 0 {
+			return h.orderResult(ctx, o, errno.Errno{Code: o.fail, Msg: "发药失败，已退款"})
+		}
 		return h.orderResult(ctx, o, nil)
 	}
 	work, cancel := settlementContext(ctx)
@@ -164,6 +243,9 @@ func (h *Handler) CreateAndSettleOrder(ctx context.Context, r *billing.CreateAnd
 		return orderError(txErr)
 	}
 	if dispenseRejected(outcome.err) {
+		if isVisit {
+			return h.orderResult(work, outcome.order, outcome.err)
+		}
 		return orderError(outcome.err)
 	}
 	// A transient failure leaves a funded order for a later pickup-code retry.
@@ -280,7 +362,12 @@ func (h *Handler) settlePayment(ctx context.Context, o *order, needsCharge bool)
 	return h.orderResult(work, outcome.order, outcome.err)
 }
 
-func rollbackReservation(a *wallet, current *order, _ error) error {
+func rollbackReservation(a *wallet, current *order, rejection error) error {
+	if current.Source == outpatient {
+		// Keep a terminal refund so a replayed delivery cannot reserve funds again.
+		current.fail = errno.CodeOf(rejection)
+		return applyLocalRefund(a, current, "dispense rejected")
+	}
 	if err := a.change(current.BalancePaidCents, "ORDER_PAY_ROLLBACK", "", current.OrderNo, "", ""); err != nil {
 		return err
 	}
@@ -312,8 +399,11 @@ type dispenseOutcome struct {
 // A nil error guarantees outcome.order was committed; outcome.err carries any business/upstream error.
 func (h *Handler) dispense(ctx context.Context, o *order, reject func(*wallet, *order, error) error) (dispenseOutcome, error) {
 	req := &pharmacy.DispenseDrugsReq{OrderNo: o.OrderNo, PrescriptionId: o.PrescriptionId}
-	if err := json.Unmarshal(o.items, &req.Items); err != nil {
-		return dispenseOutcome{}, err
+	for _, line := range o.Items {
+		if line == nil {
+			return dispenseOutcome{}, errno.ErrInternal
+		}
+		req.Items = append(req.Items, &pharmacy.DispenseItem{DrugId: line.DrugId, Boxes: line.Boxes})
 	}
 	code, dispErr := h.pharmacy.Dispense(ctx, req)
 	if dispErr == nil && code == "" {

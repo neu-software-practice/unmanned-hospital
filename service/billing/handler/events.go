@@ -12,6 +12,11 @@ import (
 )
 
 func (h *Handler) publish(ctx context.Context, o *order) {
+	// The online record consumer only understands consult sessions. Outpatient
+	// clients read their order directly from billing.
+	if o.Source == outpatient {
+		return
+	}
 	trace, _ := metainfo.GetPersistentValue(ctx, "traceparent")
 	evt := contract.ConsultEventEnvelope{EventID: idgen.NewEventID(), SessionID: o.SessionId, PatientID: o.patient, OccurredAtMs: o.updated, TraceID: trace}
 	if o.Status == paid {

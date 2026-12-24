@@ -9,12 +9,105 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 )
 
+type OrderItem struct {
+	DrugId         int64  `thrift:"drug_id,1" frugal:"1,default,i64" json:"drug_id"`
+	DrugName       string `thrift:"drug_name,2" frugal:"2,default,string" json:"drug_name"`
+	Spec           string `thrift:"spec,3" frugal:"3,default,string" json:"spec"`
+	Boxes          int32  `thrift:"boxes,4" frugal:"4,default,i32" json:"boxes"`
+	UnitPriceCents int64  `thrift:"unit_price_cents,5" frugal:"5,default,i64" json:"unit_price_cents"`
+	Dosage         string `thrift:"dosage,6" frugal:"6,default,string" json:"dosage"`
+	Frequency      string `thrift:"frequency,7" frugal:"7,default,string" json:"frequency"`
+	Duration       string `thrift:"duration,8" frugal:"8,default,string" json:"duration"`
+}
+
+func NewOrderItem() *OrderItem {
+	return &OrderItem{}
+}
+
+func (p *OrderItem) InitDefault() {
+}
+
+func (p *OrderItem) GetDrugId() (v int64) {
+	return p.DrugId
+}
+
+func (p *OrderItem) GetDrugName() (v string) {
+	return p.DrugName
+}
+
+func (p *OrderItem) GetSpec() (v string) {
+	return p.Spec
+}
+
+func (p *OrderItem) GetBoxes() (v int32) {
+	return p.Boxes
+}
+
+func (p *OrderItem) GetUnitPriceCents() (v int64) {
+	return p.UnitPriceCents
+}
+
+func (p *OrderItem) GetDosage() (v string) {
+	return p.Dosage
+}
+
+func (p *OrderItem) GetFrequency() (v string) {
+	return p.Frequency
+}
+
+func (p *OrderItem) GetDuration() (v string) {
+	return p.Duration
+}
+func (p *OrderItem) SetDrugId(val int64) {
+	p.DrugId = val
+}
+func (p *OrderItem) SetDrugName(val string) {
+	p.DrugName = val
+}
+func (p *OrderItem) SetSpec(val string) {
+	p.Spec = val
+}
+func (p *OrderItem) SetBoxes(val int32) {
+	p.Boxes = val
+}
+func (p *OrderItem) SetUnitPriceCents(val int64) {
+	p.UnitPriceCents = val
+}
+func (p *OrderItem) SetDosage(val string) {
+	p.Dosage = val
+}
+func (p *OrderItem) SetFrequency(val string) {
+	p.Frequency = val
+}
+func (p *OrderItem) SetDuration(val string) {
+	p.Duration = val
+}
+
+func (p *OrderItem) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("OrderItem(%+v)", *p)
+}
+
+var fieldIDToName_OrderItem = map[int16]string{
+	1: "drug_id",
+	2: "drug_name",
+	3: "spec",
+	4: "boxes",
+	5: "unit_price_cents",
+	6: "dosage",
+	7: "frequency",
+	8: "duration",
+}
+
 type CreateAndSettleOrderReq struct {
 	PrescriptionId   string                   `thrift:"prescription_id,1" frugal:"1,default,string" json:"prescription_id"`
 	SessionId        string                   `thrift:"session_id,2" frugal:"2,default,string" json:"session_id"`
 	PatientId        string                   `thrift:"patient_id,3" frugal:"3,default,string" json:"patient_id"`
 	Items            []*pharmacy.DispenseItem `thrift:"items,4" frugal:"4,default,list<pharmacy.DispenseItem>" json:"items"`
 	TotalAmountCents int64                    `thrift:"total_amount_cents,5" frugal:"5,default,i64" json:"total_amount_cents"`
+	ItemDetails      []*OrderItem             `thrift:"item_details,6,optional" frugal:"6,optional,list<OrderItem>" json:"item_details,omitempty"`
 }
 
 func NewCreateAndSettleOrderReq() *CreateAndSettleOrderReq {
@@ -43,6 +136,15 @@ func (p *CreateAndSettleOrderReq) GetItems() (v []*pharmacy.DispenseItem) {
 func (p *CreateAndSettleOrderReq) GetTotalAmountCents() (v int64) {
 	return p.TotalAmountCents
 }
+
+var CreateAndSettleOrderReq_ItemDetails_DEFAULT []*OrderItem
+
+func (p *CreateAndSettleOrderReq) GetItemDetails() (v []*OrderItem) {
+	if !p.IsSetItemDetails() {
+		return CreateAndSettleOrderReq_ItemDetails_DEFAULT
+	}
+	return p.ItemDetails
+}
 func (p *CreateAndSettleOrderReq) SetPrescriptionId(val string) {
 	p.PrescriptionId = val
 }
@@ -58,6 +160,13 @@ func (p *CreateAndSettleOrderReq) SetItems(val []*pharmacy.DispenseItem) {
 func (p *CreateAndSettleOrderReq) SetTotalAmountCents(val int64) {
 	p.TotalAmountCents = val
 }
+func (p *CreateAndSettleOrderReq) SetItemDetails(val []*OrderItem) {
+	p.ItemDetails = val
+}
+
+func (p *CreateAndSettleOrderReq) IsSetItemDetails() bool {
+	return p.ItemDetails != nil
+}
 
 func (p *CreateAndSettleOrderReq) String() string {
 	if p == nil {
@@ -72,6 +181,7 @@ var fieldIDToName_CreateAndSettleOrderReq = map[int16]string{
 	3: "patient_id",
 	4: "items",
 	5: "total_amount_cents",
+	6: "item_details",
 }
 
 type PayOrderReq struct {
@@ -144,6 +254,9 @@ type OrderResp struct {
 	ChannelTradeNo      string         `thrift:"channel_trade_no,11" frugal:"11,default,string" json:"channel_trade_no"`
 	PickupCode          string         `thrift:"pickup_code,12" frugal:"12,default,string" json:"pickup_code"`
 	PaidAtMs            int64          `thrift:"paid_at_ms,13" frugal:"13,default,i64" json:"paid_at_ms"`
+	Source              string         `thrift:"source,14" frugal:"14,default,string" json:"source"`
+	CreatedAtMs         int64          `thrift:"created_at_ms,15" frugal:"15,default,i64" json:"created_at_ms"`
+	Items               []*OrderItem   `thrift:"items,16" frugal:"16,default,list<OrderItem>" json:"items"`
 }
 
 func NewOrderResp() *OrderResp {
@@ -209,6 +322,18 @@ func (p *OrderResp) GetPickupCode() (v string) {
 func (p *OrderResp) GetPaidAtMs() (v int64) {
 	return p.PaidAtMs
 }
+
+func (p *OrderResp) GetSource() (v string) {
+	return p.Source
+}
+
+func (p *OrderResp) GetCreatedAtMs() (v int64) {
+	return p.CreatedAtMs
+}
+
+func (p *OrderResp) GetItems() (v []*OrderItem) {
+	return p.Items
+}
 func (p *OrderResp) SetBase(val *base.BaseResp) {
 	p.Base = val
 }
@@ -248,6 +373,15 @@ func (p *OrderResp) SetPickupCode(val string) {
 func (p *OrderResp) SetPaidAtMs(val int64) {
 	p.PaidAtMs = val
 }
+func (p *OrderResp) SetSource(val string) {
+	p.Source = val
+}
+func (p *OrderResp) SetCreatedAtMs(val int64) {
+	p.CreatedAtMs = val
+}
+func (p *OrderResp) SetItems(val []*OrderItem) {
+	p.Items = val
+}
 
 func (p *OrderResp) IsSetBase() bool {
 	return p.Base != nil
@@ -274,6 +408,121 @@ var fieldIDToName_OrderResp = map[int16]string{
 	11: "channel_trade_no",
 	12: "pickup_code",
 	13: "paid_at_ms",
+	14: "source",
+	15: "created_at_ms",
+	16: "items",
+}
+
+type ListOrdersReq struct {
+	PatientId string `thrift:"patient_id,1" frugal:"1,default,string" json:"patient_id"`
+	Limit     int32  `thrift:"limit,2" frugal:"2,default,i32" json:"limit"`
+	Offset    int32  `thrift:"offset,3" frugal:"3,default,i32" json:"offset"`
+	SessionId string `thrift:"session_id,4" frugal:"4,default,string" json:"session_id"`
+}
+
+func NewListOrdersReq() *ListOrdersReq {
+	return &ListOrdersReq{}
+}
+
+func (p *ListOrdersReq) InitDefault() {
+}
+
+func (p *ListOrdersReq) GetPatientId() (v string) {
+	return p.PatientId
+}
+
+func (p *ListOrdersReq) GetLimit() (v int32) {
+	return p.Limit
+}
+
+func (p *ListOrdersReq) GetOffset() (v int32) {
+	return p.Offset
+}
+
+func (p *ListOrdersReq) GetSessionId() (v string) {
+	return p.SessionId
+}
+func (p *ListOrdersReq) SetPatientId(val string) {
+	p.PatientId = val
+}
+func (p *ListOrdersReq) SetLimit(val int32) {
+	p.Limit = val
+}
+func (p *ListOrdersReq) SetOffset(val int32) {
+	p.Offset = val
+}
+func (p *ListOrdersReq) SetSessionId(val string) {
+	p.SessionId = val
+}
+
+func (p *ListOrdersReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListOrdersReq(%+v)", *p)
+}
+
+var fieldIDToName_ListOrdersReq = map[int16]string{
+	1: "patient_id",
+	2: "limit",
+	3: "offset",
+	4: "session_id",
+}
+
+type ListOrdersResp struct {
+	Base   *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Orders []*OrderResp   `thrift:"orders,2" frugal:"2,default,list<OrderResp>" json:"orders"`
+	Total  int64          `thrift:"total,3" frugal:"3,default,i64" json:"total"`
+}
+
+func NewListOrdersResp() *ListOrdersResp {
+	return &ListOrdersResp{}
+}
+
+func (p *ListOrdersResp) InitDefault() {
+}
+
+var ListOrdersResp_Base_DEFAULT *base.BaseResp
+
+func (p *ListOrdersResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return ListOrdersResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *ListOrdersResp) GetOrders() (v []*OrderResp) {
+	return p.Orders
+}
+
+func (p *ListOrdersResp) GetTotal() (v int64) {
+	return p.Total
+}
+func (p *ListOrdersResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *ListOrdersResp) SetOrders(val []*OrderResp) {
+	p.Orders = val
+}
+func (p *ListOrdersResp) SetTotal(val int64) {
+	p.Total = val
+}
+
+func (p *ListOrdersResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *ListOrdersResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListOrdersResp(%+v)", *p)
+}
+
+var fieldIDToName_ListOrdersResp = map[int16]string{
+	1: "base",
+	2: "orders",
+	3: "total",
 }
 
 type GetOrderReq struct {
@@ -751,6 +1000,8 @@ type BillingService interface {
 
 	GetOrder(ctx context.Context, req *GetOrderReq) (r *OrderResp, err error)
 
+	ListOrders(ctx context.Context, req *ListOrdersReq) (r *ListOrdersResp, err error)
+
 	RefundOrder(ctx context.Context, req *RefundOrderReq) (r *OrderResp, err error)
 
 	PickupOrder(ctx context.Context, req *PickupOrderReq) (r *OrderResp, err error)
@@ -989,6 +1240,82 @@ func (p *BillingServiceGetOrderResult) String() string {
 }
 
 var fieldIDToName_BillingServiceGetOrderResult = map[int16]string{
+	0: "success",
+}
+
+type BillingServiceListOrdersArgs struct {
+	Req *ListOrdersReq `thrift:"req,1" frugal:"1,default,ListOrdersReq" json:"req"`
+}
+
+func NewBillingServiceListOrdersArgs() *BillingServiceListOrdersArgs {
+	return &BillingServiceListOrdersArgs{}
+}
+
+func (p *BillingServiceListOrdersArgs) InitDefault() {
+}
+
+var BillingServiceListOrdersArgs_Req_DEFAULT *ListOrdersReq
+
+func (p *BillingServiceListOrdersArgs) GetReq() (v *ListOrdersReq) {
+	if !p.IsSetReq() {
+		return BillingServiceListOrdersArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *BillingServiceListOrdersArgs) SetReq(val *ListOrdersReq) {
+	p.Req = val
+}
+
+func (p *BillingServiceListOrdersArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *BillingServiceListOrdersArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("BillingServiceListOrdersArgs(%+v)", *p)
+}
+
+var fieldIDToName_BillingServiceListOrdersArgs = map[int16]string{
+	1: "req",
+}
+
+type BillingServiceListOrdersResult struct {
+	Success *ListOrdersResp `thrift:"success,0,optional" frugal:"0,optional,ListOrdersResp" json:"success,omitempty"`
+}
+
+func NewBillingServiceListOrdersResult() *BillingServiceListOrdersResult {
+	return &BillingServiceListOrdersResult{}
+}
+
+func (p *BillingServiceListOrdersResult) InitDefault() {
+}
+
+var BillingServiceListOrdersResult_Success_DEFAULT *ListOrdersResp
+
+func (p *BillingServiceListOrdersResult) GetSuccess() (v *ListOrdersResp) {
+	if !p.IsSetSuccess() {
+		return BillingServiceListOrdersResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *BillingServiceListOrdersResult) SetSuccess(x interface{}) {
+	p.Success = x.(*ListOrdersResp)
+}
+
+func (p *BillingServiceListOrdersResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *BillingServiceListOrdersResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("BillingServiceListOrdersResult(%+v)", *p)
+}
+
+var fieldIDToName_BillingServiceListOrdersResult = map[int16]string{
 	0: "success",
 }
 

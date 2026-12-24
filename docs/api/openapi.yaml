@@ -155,7 +155,7 @@ paths:
       summary: "充值"
       operationId: "recharge"
       tags: ["billing"]
-      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      parameters: [{"$ref": "#/components/parameters/WalletRequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Recharge"}}}}
       responses: {"200": {"$ref": "#/components/responses/AccountResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/billing/account/withdraw:
@@ -163,12 +163,32 @@ paths:
       summary: "提现，0 表示退清余额"
       operationId: "withdraw"
       tags: ["billing"]
-      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      parameters: [{"$ref": "#/components/parameters/WalletRequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Withdraw"}}}}
       responses: {"200": {"$ref": "#/components/responses/AccountResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/billing/orders:
+    get:
+      summary: "分页查询本人的线上和门诊药费订单"
+      operationId: "listOrders"
+      tags: ["billing"]
+      description: "按创建时间倒序返回，同时创建时按订单号倒序。省略 session_id 或传空串查询本人全部订单。指定编号时仅查询本人对应的在线问诊或门诊就诊，total 为筛选后的订单总数。"
+      parameters:
+        - name: limit
+          in: query
+          description: "传 0 或省略时取 20"
+          schema: {"type":"integer","format":"int32","minimum":0,"maximum":100,"default":20}
+        - name: offset
+          in: query
+          schema: {"type":"integer","format":"int32","minimum":0,"default":0}
+        - name: session_id
+          in: query
+          description: "在线问诊传 session_id，线下门诊传 encounter_id。不要传挂号编号。"
+          schema: {"type":"string","pattern":"^((SES|ENC)_[A-Za-z0-9_-]{1,60})?$","example":"ENC_1234"}
+      responses: {"200":{"$ref":"#/components/responses/ListOrdersResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/billing/orders/{no}:
     get:
-      summary: "订单实时状态"
+      summary: "订单实时状态与取药码"
+      description: "以本接口的 status 为准。仅 PAID 时可凭本订单的 pickup_code 取药，或在取药前申请退款。"
       operationId: "getOrder"
       tags: ["billing"]
       parameters: [{"name": "no", "in": "path", "required": true, "schema": {"type": "string"}}]
@@ -176,6 +196,7 @@ paths:
   /v1/billing/orders/{no}/pay:
     post:
       summary: "支付或补差价"
+      description: "UNPAID 或 FAILED 可发起支付。DISPENSE_PENDING 表示已付款，重试此接口只重试发药。支付超时先查询原订单，不要重新签发处方。"
       operationId: "payOrder"
       tags: ["billing"]
       parameters: [{"name": "no", "in": "path", "required": true, "schema": {"type": "string"}}]
@@ -368,7 +389,7 @@ paths:
       operationId: "saveOutpatientDraft"
       tags: ["ai-triage"]
       security: [{"Doctor":[]}]
-      description: "按读取时的 version 整份替换草稿，重试复用请求编号、版本和内容。字段无效返回 40001，版本冲突或已经签署返回 40901。冲突时保留本地输入，重新读取后再核对修改。"
+      description: "按读取时的 version 整份替换病历文本。草稿不保存药品明细。重试复用请求编号、版本和内容。字段无效返回 40001，版本冲突或已经签署返回 40901。冲突时保留本地输入，重新读取后再核对修改。"
       parameters: [{"$ref":"#/components/parameters/TriageEncounterId"},{"$ref":"#/components/parameters/TriageEncounterRequestId"}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageDraft"},"example":{"version":0,"chief_complaint":"演示主诉","present_illness":"演示现病史"}}}}
       responses: {"200":{"$ref":"#/components/responses/TriageEncounterResp"},"default":{"$ref":"#/components/responses/Failure"}}
@@ -378,9 +399,30 @@ paths:
       operationId: "signOutpatientEncounter"
       tags: ["ai-triage"]
       security: [{"Doctor":[]}]
-      description: "提交最新版本号与整份病历，主诉、诊断、处理意见须为非空白文本。签署与预约完成一并生效。重试复用请求编号、版本和内容。内容不合要求返回 40001，版本或已签内容冲突返回 40901。"
+      description: >-
+        提交最新版本号与整份病历，主诉、诊断、处理意见须为非空白文本。无处方时省略 rx_items。
+        开药时须由医生核对并确认，服务端校验过敏史、在售状态、库存和价格。禁止客户端提交 prescription。
+        签署与预约完成一并生效，药费订单异步生成。重试复用请求编号、版本和内容。
+        内容不合要求返回 40001，版本或已签内容冲突返回 40901，库存不足返回 40902。
       parameters: [{"$ref":"#/components/parameters/TriageEncounterId"},{"$ref":"#/components/parameters/TriageEncounterRequestId"}]
-      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageSign"},"example":{"version":1,"chief_complaint":"演示主诉","present_illness":"演示现病史","diagnosis":"演示诊断","treatment":"演示处理意见"}}}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/TriageSign"}
+            examples:
+              noteOnly:
+                summary: "仅签署病历"
+                value: {"version":1,"chief_complaint":"演示主诉","diagnosis":"演示诊断","treatment":"演示处理意见"}
+              withPrescription:
+                summary: "附带一张处方。联调时替换成查药接口返回的编号与价格"
+                value:
+                  version: 1
+                  chief_complaint: 演示主诉
+                  diagnosis: 演示诊断
+                  treatment: 演示处理意见
+                  rx_items:
+                    - {"drug_id":123,"boxes":1,"dosage":"演示用量","frequency":"演示频次","duration":"演示疗程","unit_price_cents":1200}
       responses: {"200":{"$ref":"#/components/responses/TriageEncounterResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/doctor/appointments/{id}/visit-status:
     put:
@@ -452,7 +494,8 @@ paths:
       responses: {"200":{"$ref":"#/components/responses/TriageCriticalValuesResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/prescriptions:
     get:
-      summary: "查询患者处方"
+      summary: "查询门诊服务已提供的处方记录"
+      description: "新签署的门诊处方见 outpatient-records 的 prescription。线上和门诊药费订单统一从 /v1/billing/orders 查询。"
       operationId: "listTriagePrescriptions"
       tags: ["ai-triage"]
       parameters: [{"$ref":"#/components/parameters/TriageLimit"},{"$ref":"#/components/parameters/TriageOffset"}]
@@ -1269,6 +1312,7 @@ components:
     ScheduleAdmin: {"type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "联合演示排班管理员。令牌角色为 SCHEDULE_ADMIN。"}
   parameters:
     RequestId: {"name": "X-Request-ID", "in": "header", "required": true, "description": "每次新操作用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
+    WalletRequestId: {"name":"X-Request-ID","in":"header","description":"充值或提现时，正文未传 request_id 则必须传此请求头。两处同时提供时按正文去重。同一笔重试始终复用原值。","schema":{"type":"string","pattern":"^[A-Za-z0-9_.:-]{1,64}$"}}
     TriageBookingRequestId: {"name": "X-Request-ID", "in": "header", "required": true, "description": "每次手动预约用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
     TriageAppointmentId: {"name": "id", "in": "path", "required": true, "description": "预约编号", "schema": {"type": "string", "pattern": "^APPT_[A-Za-z0-9_-]{1,64}$", "example": "APPT_1234"}}
     TriageEncounterId: {"name":"id","in":"path","required":true,"description":"门诊就诊编号","schema":{"$ref":"#/components/schemas/TriageEncounterId"}}
@@ -1289,6 +1333,7 @@ components:
     ConsultStepResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ConsultStepResp"}}, "required": ["data"]}]}}}}
     GetSessionDetailResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/GetSessionDetailResp"}}, "required": ["data"]}]}}}}
     AccountResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AccountResp"}}, "required": ["data"]}]}}}}
+    ListOrdersResp: {"description":"本人的药费订单页","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ListOrdersResp"}},"required":["data"]}]}}}}
     OrderResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/OrderResp"}}, "required": ["data"]}]}}}}
     UpdateDoctorStatusResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/UpdateDoctorStatusResp"}}, "required": ["data"]}]}}}}
     ListDoctorSessionsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ListDoctorSessionsResp"}}, "required": ["data"]}]}}}}
@@ -1509,6 +1554,17 @@ components:
         diagnosis: {"type":"string","maxLength":2000,"description":"诊断"}
         treatment: {"type":"string","maxLength":2000,"description":"处理意见及医嘱"}
       required: ["version"]
+    OutpatientRxItem:
+      type: object
+      additionalProperties: false
+      properties:
+        drug_id: {"type":"integer","format":"int64","minimum":1}
+        boxes: {"type":"integer","format":"int32","minimum":1,"maximum":999}
+        dosage: {type: string, pattern: '\S', maxLength: 100}
+        frequency: {type: string, pattern: '\S', maxLength: 100}
+        duration: {type: string, pattern: '\S', maxLength: 100}
+        unit_price_cents: {"type":"integer","format":"int64","minimum":1,"description":"医生核对的每盒价格，取自药品规格查询结果。服务端复核后计价。"}
+      required: ["drug_id","boxes","dosage","frequency","duration","unit_price_cents"]
     TriageSign:
       allOf:
         - {"$ref":"#/components/schemas/TriageDraft"}
@@ -1517,7 +1573,31 @@ components:
             chief_complaint: {type: string, pattern: '\S'}
             diagnosis: {type: string, pattern: '\S'}
             treatment: {type: string, pattern: '\S'}
+            rx_items:
+              type: array
+              description: "每种 drug_id 只能出现一次。无处方时省略本字段。"
+              minItems: 1
+              maxItems: 20
+              uniqueItems: true
+              items: {"$ref":"#/components/schemas/OutpatientRxItem"}
           required: ["chief_complaint","diagnosis","treatment"]
+          not: {"required":["prescription"]}
+    OutpatientPrescription:
+      type: object
+      description: "门诊签署的处方快照及建单进度。无处方时，病历中的 prescription 为空或省略。"
+      properties:
+        prescription_id: {"type":"string","pattern":"^RX_[A-Za-z0-9_-]{1,61}$","example":"RX_1234"}
+        total_amount_cents: {"type":"integer","format":"int64","minimum":1}
+        items: {"type":"array","minItems":1,"maxItems":20,"items":{"$ref":"#/components/schemas/PrescriptionItemDTO"}}
+        status:
+          type: string
+          enum: [PENDING, ORDERED, FAILED]
+          description: "PENDING 表示等待建单，ORDERED 表示已有订单，FAILED 表示建单失败。付款、退款和取药状态以订单详情为准。"
+        order_no: {"type":["string","null"],"pattern":"^ORD_[A-Za-z0-9_-]{1,60}$","description":"ORDERED 时用于查询药费订单，其他状态为 null"}
+        error_message: {"type":["string","null"],"maxLength":500,"description":"建单失败时的提示，建单成功时为 null"}
+      required: ["prescription_id","total_amount_cents","items","status","order_no","error_message"]
+    OptionalOutpatientPrescription:
+      oneOf: [{"$ref":"#/components/schemas/OutpatientPrescription"},{"type":"null"}]
     TriageEncounter:
       type: object
       required: ["chief_complaint","present_illness","past_history","physical_examination","diagnosis","treatment"]
@@ -1552,6 +1632,7 @@ components:
             status: {"type":"string","enum":["IN_PROGRESS","COMPLETED"]}
             started_at_ms: {"type":"integer","format":"int64"}
             signed_at_ms: {"type":["integer","null"],"format":"int64","description":"未签署时为 null"}
+            prescription: {"$ref":"#/components/schemas/OptionalOutpatientPrescription"}
             triage_summary: {"type":["string","null"],"maxLength":800,"description":"预约时留存的患者首条导诊陈述，供接诊医生核对。手动挂号或历史预约可为空。"}
           required: ["encounter_id","appointment_id","patient_id","doctor_id","doctor_name","department","status","started_at_ms","signed_at_ms","triage_summary"]
     TriageSessionId:
@@ -1733,12 +1814,13 @@ components:
             status: {"type":"string","enum":["COMPLETED"]}
           required: ["prescription_id","prescription_status","medications","print_count","ai_generated"]
     TriageOutpatientRecord:
-      description: "新签署病历使用门诊就诊编号作为 id，created_at_ms 为签署时间，demo 为 false。演示样例可能没有关联预约。"
+      description: "新签署病历使用门诊就诊编号作为 id，created_at_ms 为签署时间，demo 为 false。开药时在 prescription 中返回处方及建单进度。历史记录和演示样例可能没有关联预约或处方。"
       allOf:
         - {"$ref":"#/components/schemas/TriageCareDocument"}
         - type: "object"
           properties:
             appointment_id: {"type":"string","description":"对应的预约编号"}
+            prescription: {"$ref":"#/components/schemas/OptionalOutpatientPrescription"}
             patient_name: {"type":"string"}
             doctor_name: {"type":"string"}
             chief_complaint: {"type":"string"}
@@ -2107,12 +2189,24 @@ components:
         remark: {"type": "string"}
         created_at_ms: {"type": "integer", "format": "int64"}
       required: ["ledger_id", "change_type", "delta_cents", "balance_after_cents", "related_order_no", "remark", "created_at_ms"]
+    ListOrdersResp:
+      type: object
+      properties:
+        orders: {"type":"array","items":{"$ref":"#/components/schemas/OrderResp"}}
+        total: {"type":"integer","format":"int64","minimum":0}
+      required: ["orders","total"]
     OrderResp:
       type: "object"
       properties:
         order_no: {"type": "string"}
         prescription_id: {"type": "string"}
-        session_id: {"type": "string"}
+        source: {"type":"string","enum":["ONLINE","OUTPATIENT"]}
+        session_id: {"type":"string","description":"ONLINE 对应在线会话编号 SES_，OUTPATIENT 对应门诊就诊编号 ENC_。"}
+        created_at_ms: {"type":"integer","format":"int64"}
+        items:
+          type: array
+          description: "签发时的药品明细。历史订单可能仅有 drug_id 和 boxes，其余字段为空串或 0，金额以订单总额为准。"
+          items: {"$ref":"#/components/schemas/PrescriptionItemDTO"}
         total_amount_cents: {"type": "integer", "format": "int64"}
         balance_paid_cents: {"type": "integer", "format": "int64"}
         channel_paid_cents: {"type": "integer", "format": "int64"}
@@ -2122,7 +2216,7 @@ components:
         channel_trade_no: {"type": "string"}
         pickup_code: {"type": "string"}
         paid_at_ms: {"type": "integer", "format": "int64"}
-      required: ["order_no", "prescription_id", "session_id", "total_amount_cents", "balance_paid_cents", "channel_paid_cents", "current_balance_cents", "status", "channel", "channel_trade_no", "pickup_code", "paid_at_ms"]
+      required: ["order_no", "prescription_id", "source", "session_id", "created_at_ms", "items", "total_amount_cents", "balance_paid_cents", "channel_paid_cents", "current_balance_cents", "status", "channel", "channel_trade_no", "pickup_code", "paid_at_ms"]
     UpdateDrugStockResp:
       type: "object"
       properties:
@@ -2138,7 +2232,7 @@ components:
       enum: ["S0_LOAD_RECORD", "S1_CONSULTING", "S_WAIT_DOCTOR", "S_WAIT_EXAM", "S2_QUERY_DRUG", "S3_PRESCRIBE", "S4_WAIT_PAY", "S4_COMPLETED", "S5_PAID_DISPENSED", "S_BUSY", "S_EMERGENCY"]
     OrderState:
       type: "string"
-      enum: ["UNPAID", "PAYING", "PAID", "PICKED_UP", "DISPENSE_PENDING", "REFUNDED", "FAILED"]
+      enum: ["UNPAID", "PAYING", "PAID", "PICKED_UP", "DISPENSE_PENDING", "REFUNDING", "REFUNDED", "FAILED"]
     ConsultMode:
       type: "string"
       enum: ["AI", "HUMAN"]
@@ -2214,7 +2308,7 @@ components:
     Refund:
       type: "object"
       properties:
-        reason: {"type": "string"}
+        reason: {"type": "string", "maxLength": 255}
     Pickup:
       type: "object"
       properties:

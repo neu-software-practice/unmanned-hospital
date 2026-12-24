@@ -2,12 +2,24 @@ include "base.thrift"
 include "pharmacy.thrift"
 namespace go billing
 
+struct OrderItem {
+    1: i64 drug_id
+    2: string drug_name
+    3: string spec
+    4: i32 boxes
+    5: i64 unit_price_cents
+    6: string dosage
+    7: string frequency
+    8: string duration
+}
+
 struct CreateAndSettleOrderReq {
     1: string prescription_id       // RX_xxx
-    2: string session_id            // SES_xxx（防超时重试双扣）
+    2: string session_id            // 线上 SES_xxx 或线下 ENC_xxx（防超时重试双扣）
     3: string patient_id
     4: list<pharmacy.DispenseItem> items
     5: i64 total_amount_cents
+    6: optional list<OrderItem> item_details // 与 items 顺序、药品和盒数一致的签发快照
 }
 
 struct PayOrderReq {
@@ -26,11 +38,27 @@ struct OrderResp {
     6: i64 balance_paid_cents
     7: i64 channel_paid_cents
     8: i64 current_balance_cents
-    9: string status                // UNPAID / PAYING / PAID / PICKED_UP / DISPENSE_PENDING / REFUNDED / FAILED
+    9: string status                // UNPAID / PAYING / PAID / PICKED_UP / DISPENSE_PENDING / REFUNDING / REFUNDED / FAILED
     10: string channel
     11: string channel_trade_no
     12: string pickup_code
     13: i64 paid_at_ms
+    14: string source                // ONLINE / OUTPATIENT
+    15: i64 created_at_ms
+    16: list<OrderItem> items        // 历史无快照订单只有 drug_id 和 boxes，其他字段为空串或 0
+}
+
+struct ListOrdersReq {
+    1: string patient_id
+    2: i32 limit                     // 0 默认 20，最大 100
+    3: i32 offset
+    4: string session_id             // 为空时查询本人的全部订单
+}
+
+struct ListOrdersResp {
+    1: base.BaseResp base
+    2: list<OrderResp> orders
+    3: i64 total
 }
 
 struct GetOrderReq {
@@ -95,6 +123,7 @@ service BillingService {
     OrderResp CreateAndSettleOrder(1: CreateAndSettleOrderReq req)
     OrderResp PayOrder(1: PayOrderReq req)
     OrderResp GetOrder(1: GetOrderReq req)
+    ListOrdersResp ListOrders(1: ListOrdersReq req)
     OrderResp RefundOrder(1: RefundOrderReq req)
     OrderResp PickupOrder(1: PickupOrderReq req)
     AccountResp GetAccount(1: GetAccountReq req)

@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -147,6 +148,7 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 		q.PatientId = c.GetString("sub")
 		return fillRequestID(c, &q.RequestId)
 	}, clients.BillingPay.WithdrawAccount))
+	h.GET("/v1/billing/orders", patientRole, g.listOrders)
 	h.GET("/v1/billing/orders/:no", patientRole, routeWithPolicy(g, read, 1, func(c *app.RequestContext, q *billing.GetOrderReq) errno.Errno {
 		q.PatientId, q.OrderNo = c.GetString("sub"), c.Param("no")
 		return errno.OK
@@ -233,6 +235,35 @@ func (g *Gateway) Admin(addr string) *server.Hertz {
 		return bindOptionalJSON(c, q)
 	}, g.clients.PharmacyAdmin.TriggerWarmup))
 	return h
+}
+
+var orderSessionID = regexp.MustCompile(`^(SES|ENC)_[A-Za-z0-9_-]{1,60}$`)
+
+func (g *Gateway) listOrders(ctx context.Context, c *app.RequestContext) {
+	limit, limitErr := parseQueryInt(c.Query("limit"))
+	offset, offsetErr := parseQueryInt(c.Query("offset"))
+	session := c.Query("session_id")
+	if limitErr != nil || offsetErr != nil || limit > 100 || (session != "" && !orderSessionID.MatchString(session)) {
+		reply(c, errno.ErrInvalidParam, nil)
+		return
+	}
+	res, err := invoke(ctx, 500*time.Millisecond, 1, g.clients.Billing.ListOrders, &billing.ListOrdersReq{
+		PatientId: c.GetString("sub"), Limit: limit, Offset: offset, SessionId: session,
+	})
+	if status := rpcStatus(res, err); status.Code != 0 {
+		reply(c, status, nil)
+		return
+	}
+	// Shadow each RPC envelope while preserving the same fields and i64 amounts as GET /orders/:no.
+	type orderData struct {
+		*billing.OrderResp
+		Base *struct{} `json:"base,omitempty"`
+	}
+	orders := make([]orderData, len(res.Orders))
+	for i, order := range res.Orders {
+		orders[i].OrderResp = order
+	}
+	reply(c, errno.OK, map[string]any{"orders": orders, "total": res.Total})
 }
 
 type patientAuthData struct {

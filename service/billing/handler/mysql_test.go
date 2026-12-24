@@ -147,3 +147,55 @@ func TestMySQLBillingConcurrency(t *testing.T) {
 		t.Fatalf("expected single pharmacy cancel, got %d", stub.cancels)
 	}
 }
+
+// Outbox redelivery may race the first delivery while the pharmacy call is in flight.
+func TestMySQLVisitOrderReplay(t *testing.T) {
+	if os.Getenv("MYSQL_DSN") == "" {
+		t.Skip("requires disposable MYSQL_DSN")
+	}
+	db, err := sql.Open("mysql", config.MySQLDSN("billing"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	req := visitRx()
+	req.SessionId, req.PrescriptionId, req.PatientId = "ENC_"+idgen.NewEventID(), idgen.NewPrescriptionID(), idgen.NewPatientID()
+	defer func() {
+		cleanup := context.WithoutCancel(t.Context())
+		_, _ = db.ExecContext(cleanup, "DELETE FROM pay_orders WHERE patient_id=?", req.PatientId)
+		_, _ = db.ExecContext(cleanup, "DELETE FROM account_ledgers WHERE patient_id=?", req.PatientId)
+		_, _ = db.ExecContext(cleanup, "DELETE FROM patient_accounts WHERE patient_id=?", req.PatientId)
+	}()
+	ctx := t.Context()
+	if _, err = db.ExecContext(ctx, "INSERT INTO patient_accounts(patient_id,balance_cents,auto_deduct,updated_at_ms) VALUES(?,5000,1,?)", req.PatientId, now()); err != nil {
+		t.Fatal(err)
+	}
+	stub := &noopIntegrations{}
+	h := New(db, stub, stub, stub)
+	var wg sync.WaitGroup
+	results := make([]*b.OrderResp, 8)
+	for i := range results {
+		wg.Go(func() {
+			got, err := h.CreateAndSettleOrder(ctx, req)
+			if err != nil || got.Base.Code != 0 {
+				t.Errorf("create: %v %v", got, err)
+				return
+			}
+			results[i] = got
+		})
+	}
+	wg.Wait()
+	page, err := h.ListOrders(ctx, &b.ListOrdersReq{PatientId: req.PatientId, SessionId: req.SessionId})
+	if err != nil || page.Base.Code != 0 || page.Total != 1 || len(page.Orders) != 1 || stub.dispense != 1 {
+		t.Fatal(page, err, stub.dispense)
+	}
+	order := page.Orders[0]
+	if order.Status != paid || order.CurrentBalanceCents != 1500 || order.Source != outpatient || len(order.Items) != 1 || *order.Items[0] != *req.ItemDetails[0] {
+		t.Fatal(order)
+	}
+	for _, r := range results {
+		if r == nil || r.OrderNo != order.OrderNo {
+			t.Fatal(r)
+		}
+	}
+}

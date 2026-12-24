@@ -14,6 +14,7 @@ type Client interface {
 	CreateAndSettleOrder(ctx context.Context, req *billing.CreateAndSettleOrderReq, callOptions ...callopt.Option) (r *billing.OrderResp, err error)
 	PayOrder(ctx context.Context, req *billing.PayOrderReq, callOptions ...callopt.Option) (r *billing.OrderResp, err error)
 	GetOrder(ctx context.Context, req *billing.GetOrderReq, callOptions ...callopt.Option) (r *billing.OrderResp, err error)
+	ListOrders(ctx context.Context, req *billing.ListOrdersReq, callOptions ...callopt.Option) (r *billing.ListOrdersResp, err error)
 	RefundOrder(ctx context.Context, req *billing.RefundOrderReq, callOptions ...callopt.Option) (r *billing.OrderResp, err error)
 	PickupOrder(ctx context.Context, req *billing.PickupOrderReq, callOptions ...callopt.Option) (r *billing.OrderResp, err error)
 	GetAccount(ctx context.Context, req *billing.GetAccountReq, callOptions ...callopt.Option) (r *billing.AccountResp, err error)
@@ -64,6 +65,11 @@ func (p *kBillingServiceClient) PayOrder(ctx context.Context, req *billing.PayOr
 func (p *kBillingServiceClient) GetOrder(ctx context.Context, req *billing.GetOrderReq, callOptions ...callopt.Option) (r *billing.OrderResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.GetOrder(ctx, req)
+}
+
+func (p *kBillingServiceClient) ListOrders(ctx context.Context, req *billing.ListOrdersReq, callOptions ...callopt.Option) (r *billing.ListOrdersResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListOrders(ctx, req)
 }
 
 func (p *kBillingServiceClient) RefundOrder(ctx context.Context, req *billing.RefundOrderReq, callOptions ...callopt.Option) (r *billing.OrderResp, err error) {

@@ -34,6 +34,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"ListOrders": kitex.NewMethodInfo(
+		listOrdersHandler,
+		newBillingServiceListOrdersArgs,
+		newBillingServiceListOrdersResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 	"RefundOrder": kitex.NewMethodInfo(
 		refundOrderHandler,
 		newBillingServiceRefundOrderArgs,
@@ -196,6 +203,24 @@ func newBillingServiceGetOrderResult() interface{} {
 	return billing.NewBillingServiceGetOrderResult()
 }
 
+func listOrdersHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*billing.BillingServiceListOrdersArgs)
+	realResult := result.(*billing.BillingServiceListOrdersResult)
+	success, err := handler.(billing.BillingService).ListOrders(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newBillingServiceListOrdersArgs() interface{} {
+	return billing.NewBillingServiceListOrdersArgs()
+}
+
+func newBillingServiceListOrdersResult() interface{} {
+	return billing.NewBillingServiceListOrdersResult()
+}
+
 func refundOrderHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*billing.BillingServiceRefundOrderArgs)
 	realResult := result.(*billing.BillingServiceRefundOrderResult)
@@ -339,6 +364,16 @@ func (p *kClient) GetOrder(ctx context.Context, req *billing.GetOrderReq) (r *bi
 	_args.Req = req
 	var _result billing.BillingServiceGetOrderResult
 	if err = p.c.Call(ctx, "GetOrder", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListOrders(ctx context.Context, req *billing.ListOrdersReq) (r *billing.ListOrdersResp, err error) {
+	var _args billing.BillingServiceListOrdersArgs
+	_args.Req = req
+	var _result billing.BillingServiceListOrdersResult
+	if err = p.c.Call(ctx, "ListOrders", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

@@ -63,10 +63,19 @@
 
 #### 线下接诊的授权与一致性
 
-- 医生通过 `/v1/ai-triage/doctor` 访问本人预约和病历。除 `/chart` 外，网关使用相同 HTTP 方法及路径转发。查询范围、分页和请求结构见 [OpenAPI](api/openapi.yaml)。导诊确认挂号时留存患者首条陈述供接诊医生核实，门诊就诊不依赖内存中的导诊会话。
+- 医生通过 `/v1/ai-triage/doctor` 访问本人预约和病历。除 `/chart` 外，网关使用相同 HTTP 方法及路径转发。带药品的签署请求先由网关校验并重新构造处方。查询范围、分页和请求结构见 [OpenAPI](api/openapi.yaml)。导诊确认挂号时留存患者首条陈述供接诊医生核实，门诊就诊不依赖内存中的导诊会话。
 - 首次接诊要求预约属于当前医生、当天已报到且尚未取消。以预约编号唯一关联 `ENC_` 前缀的门诊就诊编号。门诊服务在本地短事务内创建就诊、初始病历和在诊状态。已在诊时可跨日恢复。旧 `visit-status` 的 `IN_PROGRESS` 复用开始接诊逻辑，`COMPLETED` 只允许重放已签结果。
 - 版本从 0 开始。草稿保存和签署按就诊编号、操作、原版本与归一化正文判定上一次成功写入的重放，`X-Request-ID` 用于请求追踪。过期版本或签署后改写返回 `40901`。签署在同一门诊库事务中完成病历签署、预约结束和患者可见的病历写入。患者病历的 `id` 对应 `encounter_id`，创建时间对应签署时间。
 - `GET /v1/ai-triage/doctor/encounters/{id}/chart` 由网关聚合。先以医生身份向门诊服务读取 `GET /v1/ai-triage/doctor/encounters/{id}`，校验就诊编号、医生编号、`IN_PROGRESS` 状态和患者编号。仅使用受信响应中的患者编号调用 `record.GetPatientMedicalRecord`，再次核对返回档案归属。授权失败或就诊已完成时禁止读档案。任一上游失败时不得返回其他患者的数据或伪造空病史。
+
+#### 门诊处方签署与结算回执
+
+1. 门诊处方随病历签署，每次就诊最多一张。无药时省略 `rx_items`。带药时，网关从本人就诊详情确定患者，读最新档案并按药品目录向药房查规格。药品、过敏、盒数、库存、医生确认的单价和金额溢出校验通过后，网关生成 `RX_` 编号，把 `rx_items` 替换为内部 `prescription` 对象，包含 `prescription_id`、`total_amount_cents` 和 `items`（下文 OrderItem 的八个字段）。外部签署请求不能指定该对象。已完成就诊的重试使用原处方，门诊服务复核原版本、正文与药品明细。
+2. 门诊服务在同一短事务内提交病历、预约、患者副本和 `ai_triage_prescription_outbox`。提交前不访问计费。患者可先看到 `PENDING` 的已签处方。仅网关后台任务凭 `X-Triage-Token`、`X-Request-ID` 使用下列内部 HTTP 接口，均沿用标准响应包，单次超时 3 秒。
+3. `POST /internal/outpatient/claim` 无请求体。响应 `data.task` 为空时等待 3 秒再查。有任务时返回 `encounter_id`、`patient_id`、`prescription_id`、`lease_id`、`total_amount_cents` 和 `items`。服务用行锁跳过并发占用，领取租期 30 秒。每次只处理一张处方。
+4. 网关先按患者及就诊编号调用 `billing.ListOrders`。若已存在同一订单，核对处方、金额和明细后直接关联，退款后也不重新扣款。若无订单，重新检查档案、库存及价格，调用 `CreateAndSettleOrder`。其中 `session_id` 复用门诊编号 `ENC_…`，线上保留 `SES_…`。签署明细存入 `item_details`，与药房发药的 `items` 逐项对应。门诊订单不投递在线会话事件。
+5. `POST /internal/outpatient/ack` 携带 `prescription_id`、`lease_id` 和 `status`。建单成功为 `ORDERED` 并带 `order_no`（仅表示订单已关联）。确定不能建单为 `FAILED` 并带 `error_message`。暂时不可用或结果不明为 `RETRY`，按 3 秒起步、最长 60 秒的退避重新领取。过期或不匹配的租约返回 `40901`，相同终态回执可重放。终态和患者病历副本同步写入同一事务。网关重启、超时或回执丢失时，租约到期后按第 4 步恢复。
+6. 支付、退款与取药的实时状态以 `billing.GetOrder` 为准。患者可通过 `GET /v1/billing/orders` 分页查本人订单，按 `session_id` 可选过滤。旧订单缺失用量或单价时不按现价补填。处方签署后不能改写，建单失败时请核对失败原因，尚无撤销补签入口。
 
 详细部署和业务范围见[门诊导诊与预约模块](modules/ai-triage.md)。
 
@@ -216,18 +225,30 @@ service PharmacyService {
 }
 ```
 
-### 3.3 `idl/billing.thrift`（零改动）
+### 3.3 `idl/billing.thrift`（药费订单、处方明细和钱包）
 ```thrift
 include "base.thrift"
 include "pharmacy.thrift"
 namespace go billing
 
+struct OrderItem {
+    1: i64 drug_id
+    2: string drug_name
+    3: string spec
+    4: i32 boxes
+    5: i64 unit_price_cents
+    6: string dosage
+    7: string frequency
+    8: string duration
+}
+
 struct CreateAndSettleOrderReq {
     1: string prescription_id       // RX_xxx
-    2: string session_id            // SES_xxx（防超时重试双扣）
+    2: string session_id            // 线上 SES_xxx 或线下 ENC_xxx（防超时重试双扣）
     3: string patient_id
     4: list<pharmacy.DispenseItem> items
     5: i64 total_amount_cents
+    6: optional list<OrderItem> item_details // 与 items 顺序、药品和盒数一致的签发快照
 }
 
 struct PayOrderReq {
@@ -246,11 +267,27 @@ struct OrderResp {
     6: i64 balance_paid_cents
     7: i64 channel_paid_cents
     8: i64 current_balance_cents
-    9: string status                // UNPAID / PAYING / PAID / PICKED_UP / DISPENSE_PENDING / REFUNDED / FAILED
+    9: string status                // UNPAID / PAYING / PAID / PICKED_UP / DISPENSE_PENDING / REFUNDING / REFUNDED / FAILED
     10: string channel
     11: string channel_trade_no
     12: string pickup_code
     13: i64 paid_at_ms
+    14: string source                // ONLINE / OUTPATIENT
+    15: i64 created_at_ms
+    16: list<OrderItem> items        // 历史无快照订单只有 drug_id 和 boxes，其他字段为空串或 0
+}
+
+struct ListOrdersReq {
+    1: string patient_id
+    2: i32 limit                     // 0 默认 20，最大 100
+    3: i32 offset
+    4: string session_id             // 为空时查询本人的全部订单
+}
+
+struct ListOrdersResp {
+    1: base.BaseResp base
+    2: list<OrderResp> orders
+    3: i64 total
 }
 
 struct GetOrderReq {
@@ -315,6 +352,7 @@ service BillingService {
     OrderResp CreateAndSettleOrder(1: CreateAndSettleOrderReq req)
     OrderResp PayOrder(1: PayOrderReq req)
     OrderResp GetOrder(1: GetOrderReq req)
+    ListOrdersResp ListOrders(1: ListOrdersReq req)
     OrderResp RefundOrder(1: RefundOrderReq req)
     OrderResp PickupOrder(1: PickupOrderReq req)
     AccountResp GetAccount(1: GetAccountReq req)
@@ -2374,6 +2412,7 @@ type EventPublisher interface {
 | **患者端** | `POST /v1/billing/account/recharge` / `.../withdraw` | 预存充值 / 前端手动退预存余额 | `billing.RechargeAccount` / `WithdrawAccount` |
 | **患者端** | `POST /v1/billing/orders/:no/pay` | `{"channel":"mockpay","use_balance":true}` | `billing.PayOrder`（补差价或直付） |
 | **患者端** | `POST /v1/billing/orders/:no/pickup` / `.../refund` | 模拟发药机取药(`PICKED_UP`) / 未取药退单退钱 | `billing.PickupOrder` / `RefundOrder` |
+| **患者端** | `GET /v1/billing/orders` | 分页查询本人药费订单，可按在线会话或门诊就诊编号过滤 | `billing.ListOrders` |
 | **患者端** | `GET /v1/billing/orders/:no` | 查缴费单详情 | `billing.GetOrder` |
 | **患者端** | `GET /v1/consult/sessions/:id` / `GET /v1/records/me` | 查归档详情 / 查历史记录列表 | `record.GetSessionDetail` / `ListPatientRecords` |
 | **医生工作台** | `GET /v1/doctor/me` / `PUT /v1/doctor/me/status` | 查医生信息 / 切换 `{"online_status":1或0}` | `record.UpdateDoctorStatus` |

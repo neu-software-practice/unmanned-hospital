@@ -29,7 +29,7 @@ Content-Type: application/json
 
 - 医生登录用 `POST /v1/auth/doctor/login`，测试账号 `doc_li`，同上密码。两端分别保存 `patient_token`、`doctor_token`，按角色发送 `Authorization: Bearer <JWT>`（24 小时）。当前身份由网关注入。
 - 成功读取 `data`。图片上传用 FormData 的 `file`（JPEG、PNG、WebP），读图带令牌取 Blob。仅本人或当前接诊医生可读。
-- 金额用整数分，时间戳用毫秒。开诊、回复、医生决策用 `X-Request-ID`，充值和提现在请求体传 `request_id`。每笔生成独立 UUID，重试复用原值。
+- 金额用整数分，时间戳用毫秒。开诊、回复、医生决策用 `X-Request-ID`，充值和提现可在请求体传 `request_id`，省略时必须传 `X-Request-ID`。每笔生成独立 UUID，重试复用原值。
 - 失败按 `code` 处理，例如 `{"code":40902,"msg":"insufficient stock","request_id":"req2","data":null}`。40001 参数错误，40101 登录或权限失败，40401 未找到，40901 会话忙，40902 缺货，42901 限流，50001 内部错误，50301 暂不可用，50401 超时。支付超时先查单。
 
 ## 最短真人问诊流程（无需 LLM）
@@ -59,9 +59,27 @@ Content-Type: application/json
 
 1. **选择患者。** `GET /appointments?scope=today` 列出当天未取消的预约。选择已报到的 `BOOKED` 预约，向 `POST /appointments/{id}/start` 发送空请求体，取得本次就诊编号和病历。重复接诊可恢复同一份草稿。
 2. **核对病史。** `GET /encounters/{id}` 恢复病历，此处起使用就诊编号。导诊摘要由医生核实，手动挂号时可为空。仅在诊期间可用 `GET /encounters/{id}/chart` 读取关联患者档案。读取失败时提示重试，不能显示为无过敏史。
-3. **保存或签署。** `PUT /encounters/{id}/draft` 保存整份草稿，`POST /encounters/{id}/sign` 提交完整病历并结束接诊。两者都带最新返回的版本号，初始版本为 0。签署须填写主诉、诊断、处理意见。未提交的文本视为空值。超时重试保持版本、正文和请求编号不变。收到 `40901` 时先保留本地输入，重新读取病历并核对差异。
-4. **跨日继续或回看。** `GET /appointments?scope=active` 查本人所有未结就诊，`scope=history` 查已完成预约。医生可查已签病历，不能再改写。旧版 `PUT /appointments/{id}/visit-status` 的 `IN_PROGRESS` 与开始接诊规则一致，`COMPLETED` 仅可确认已签结果。
-5. **患者验证。** 用原患者账号刷新预约详情，状态为 `COMPLETED` 且有 `encounter_id` 时，使用该编号请求 `GET /v1/ai-triage/outpatient-records/{id}`。确认返回的预约编号和签署内容与本次就诊一致。列表也应出现同一条记录。没有关联病历的历史预约不显示详情链接。
+3. **保存草稿。** `PUT /encounters/{id}/draft` 替换整份病历文本，未提交的文本视为空值。草稿不保存选药结果。保存和签署都带最新返回的版本号，初始版本为 0。超时重试保持版本、正文和请求编号不变。收到 `40901` 时先保留本地输入，重新读取病历并核对差异。
+4. **核对处方并签署。** `POST /encounters/{id}/sign` 提交完整病历并结束接诊，须填写主诉、诊断、处理意见。无处方时省略 `rx_items`。如需开药，用医生令牌调用 `GET /v1/doctor/drugs/specs?names=药品通用名`，核对规格、盒数、用法和金额后提交 `rx_items`。服务端复核价格、过敏史和库存。客户端不传 `prescription` 或订单号。
+5. **跨日继续或回看。** `GET /appointments?scope=active` 查本人所有未结就诊，`scope=history` 查已完成预约。医生可查已签病历，不能再改写。旧版 `PUT /appointments/{id}/visit-status` 的 `IN_PROGRESS` 与开始接诊规则一致，`COMPLETED` 仅可确认已签结果。
+6. **患者验证。** 用原患者账号刷新预约详情，状态为 `COMPLETED` 且有 `encounter_id` 时，使用该编号请求 `GET /v1/ai-triage/outpatient-records/{id}`。确认返回的预约编号和签署内容与本次就诊一致。列表也应出现同一条记录。没有关联病历的历史预约不显示详情链接。
+
+## 处方建单、缴费与取药
+
+**先确认订单号。** 门诊病历签署后即可查阅，开药时异步建单。医生重新读取就诊详情，患者重新读取已签门诊病历。两端都查看 `prescription.status`。无处方时不显示药费操作。
+
+| 建单进度 | 客户端处理 |
+| --- | --- |
+| `PENDING` | 处方已签发，稍后刷新原记录。不要重复签署或提示患者再次付款。 |
+| `ORDERED` | 取 `prescription.order_no`，由患者查询实时订单。此状态仅表示已有订单。 |
+| `FAILED` | 展示 `prescription.error_message`，提示联系接诊医生核实。不要自行替换药品。 |
+
+在线问诊仍从 `prescription.pay_order_no` 进入订单。新签署的门诊处方随门诊病历返回，不能依赖演示处方列表查找。以下接口均使用患者令牌，路径相对于 `/v1/billing`。
+
+1. **查单。** `GET /orders?limit=20&offset=0` 分页查询本人全部药费订单。按单次就诊筛选可附加 `session_id`，线上传会话编号，门诊传就诊编号。历史订单可能缺药品名称和单价，展示时以订单总额为准。
+2. **核对钱包。** `GET /account` 读取余额及流水，`PUT /account/settings` 设置自动扣款。已开启且金额充足时，建单可能直接扣款并生成取药码。充值用 `POST /account/recharge`，提现用 `POST /account/withdraw`，提现金额 0 表示退清。金额以分为单位，同一笔重试复用请求编号。
+3. **支付。** 先查 `GET /orders/{no}`。对 `UNPAID` 或 `FAILED` 订单，向 `POST /orders/{no}/pay` 发送 `{"channel":"mockpay","use_balance":true}`，余额不足时走模拟渠道支付差额。传 `false` 表示全额走渠道。遇到超时或 `PAYING`、`REFUNDING` 时先刷新原订单。对 `DISPENSE_PENDING` 重试支付接口只会重试发药。
+4. **取药或退单。** 仅在 `PAID` 时显示取药码。向 `POST /orders/{no}/pickup` 提交该单的 `pickup_code`，成功后状态为 `PICKED_UP`。取药前可改用 `POST /orders/{no}/refund` 申请退款。已取药或已退款的订单不再显示支付和取药按钮。
 
 ## 患者资料和就医记录
 
