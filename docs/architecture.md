@@ -103,7 +103,7 @@ flowchart LR
 | `billing` | `:8883`（Kitex TTHeader） | `:6063` | 轻量缴费订单状态机，联动 `pay-mock` 与 `pharmacy` |
 | `record` | `:8884`（Kitex TTHeader） | `:6064` | 电子病历预读、跨小时快照恢复、消费 `consult.events` 归档 |
 | `caseassistant`（M1-M8 已实现） | `:8885`（Kitex TTHeader） | `:6065` | 独立住院病案域：病案、导入、住院周期、模拟护理、文书与签署、AI 草稿、独立质控、整改、病案首页和 ICD、不可变归档、检索、PDF/数据包、隔离统计及运维保护均已验证 |
-| `ai-triage` | `:8890`（容器内 HTTP） | 同端口 `/livez`、`/readyz`、`/metrics` | 门诊导诊、号源和预约，由患者网关接入 |
+| `ai-triage` | `:8890`（容器内 HTTP） | 同端口 `/livez`、`/readyz`、`/metrics` | 门诊导诊、号源、预约、报到、门诊接诊与签署，由统一网关接入 |
 | `pay-mock` | `:9080`（HTTP） | — | 独立模拟三方支付渠道（支持压测故障模式动态切换） |
 
 ### 2.3 Monorepo 目录树

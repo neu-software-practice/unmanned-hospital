@@ -51,15 +51,22 @@
 
 对外接口遵循 [OpenAPI](api/openapi.yaml) 的患者 JWT、下划线字段、响应包体及错误码约定。门诊模块采用 Java/Spring Boot，网关到该服务的 HTTP 是这条接入链路的约定。现有 Kitex 服务继续使用冻结版 IDL。
 
-- 网关为 `/v1/ai-triage` 的已注册方法建立转发。患者路由校验患者 JWT 并生成 `X-Patient-ID`，医生更新就诊状态的路由校验医生 JWT 并生成 `X-Doctor-ID`。网关传递处理后的 `X-Request-ID` 和追踪上下文，注入服务凭据 `X-Triage-Token`。状态更新校验预约归属医生，患者仅可报到和取消。
+- 网关为 `/v1/ai-triage` 的已注册方法建立转发。患者路由校验患者 JWT 并生成 `X-Patient-ID`，门诊医生路由校验医生 JWT 并生成 `X-Doctor-ID`。网关传递处理后的 `X-Request-ID` 和追踪上下文，注入服务凭据 `X-Triage-Token`。门诊服务按可信身份校验预约与就诊归属。医生查询档案的授权顺序见下文。
 - 小程序用户先按现有联合账号登录并绑定微信。网关通过仅限服务内网的 `/internal/wechat/login` 验证微信登录凭证关联，随后以已绑定的 `patient_id` 签发普通患者 JWT。门诊服务保存微信关联和补充联系资料，账户及医疗档案仍由联合账号和病历服务管理。
 - 网关和服务共同配置 `TRIAGE_INTERNAL_TOKEN`，网关还需配置 HTTP 上游基址 `TRIAGE_HTTP_URL`。直接运行原有网关且两项都未配置时，门诊路由不注册。Compose 的门诊服务端口仅在内部网络使用。
 - 网关查询超时为 2 秒，常规写入为 5 秒，微信凭证交换为 8 秒，健康顾问为 20 秒，门诊导诊消息和确认为 30 秒。网关不重试这些请求。
 - 门诊服务使用自己的 `hospital_triage` MySQL 库。日期按北京时间传递 `YYYY-MM-DD`，时间戳使用 Unix 毫秒。导诊会话编号以 `SES_TRIAGE_` 开头，号源和预约使用本模块的 `SLOT_`、`APPT_` 字符串编号。患者和医生引用继续使用联合项目的 `P`、`DOC_` 编号。
 - 手动预约要求客户端提供 `X-Request-ID`，与患者编号一起做幂等。同一次提交重试必须复用原值。导诊确认另以会话约束同一次挂号，取消以预约编号和状态做幂等。数据库事务只执行本地校验、行锁和写入。模型工具调用在事务外完成。
-- 门诊预约的状态为 `BOOKED`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`。就诊当日报到以 `checked_in_at_ms` 表示。接诊医生按顺序开始、结束门诊。该流程独立于联合在线问诊会话。
+- 门诊预约的状态为 `BOOKED`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`。就诊当日报到以 `checked_in_at_ms` 表示。门诊接诊独立于在线问诊会话，医生的在线接诊开关不改变门诊队列。
 - 患者查号和门诊导诊仅使用已发布且有余号的时段。省略日期时查询北京时间当天及之后 13 天。
-- 患者浏览的检查、处方、门诊病历和随访数据从本模块的患者读库获取。联合演示使用隔离的模拟数据。真实数据由所属服务按接口或事件提供，任何服务都不直接读取其他服务的数据库。
+- 门诊服务持有线下就诊和正式门诊病历，患者仅能读取本人已签记录。已有演示病历通过 `demo` 标记区分。检查、处方和随访继续从本模块的患者读库获取，跨服务资料通过接口或事件传递，各服务不直接访问其他服务的数据库。
+
+#### 线下接诊的授权与一致性
+
+- 医生通过 `/v1/ai-triage/doctor` 访问本人预约和病历。除 `/chart` 外，网关使用相同 HTTP 方法及路径转发。查询范围、分页和请求结构见 [OpenAPI](api/openapi.yaml)。导诊确认挂号时留存患者首条陈述供接诊医生核实，门诊就诊不依赖内存中的导诊会话。
+- 首次接诊要求预约属于当前医生、当天已报到且尚未取消。以预约编号唯一关联 `ENC_` 前缀的门诊就诊编号。门诊服务在本地短事务内创建就诊、初始病历和在诊状态。已在诊时可跨日恢复。旧 `visit-status` 的 `IN_PROGRESS` 复用开始接诊逻辑，`COMPLETED` 只允许重放已签结果。
+- 版本从 0 开始。草稿保存和签署按就诊编号、操作、原版本与归一化正文判定上一次成功写入的重放，`X-Request-ID` 用于请求追踪。过期版本或签署后改写返回 `40901`。签署在同一门诊库事务中完成病历签署、预约结束和患者可见的病历写入。患者病历的 `id` 对应 `encounter_id`，创建时间对应签署时间。
+- `GET /v1/ai-triage/doctor/encounters/{id}/chart` 由网关聚合。先以医生身份向门诊服务读取 `GET /v1/ai-triage/doctor/encounters/{id}`，校验就诊编号、医生编号、`IN_PROGRESS` 状态和患者编号。仅使用受信响应中的患者编号调用 `record.GetPatientMedicalRecord`，再次核对返回档案归属。授权失败或就诊已完成时禁止读档案。任一上游失败时不得返回其他患者的数据或伪造空病史。
 
 详细部署和业务范围见[门诊导诊与预约模块](modules/ai-triage.md)。
 
@@ -77,6 +84,7 @@
 | 调用链路 | RPC 方法 | 超时 | 重试策略 | 幂等键 | 关键错误码与调用方必做处理 |
 |---|---|---:|---|---|---|
 | `gateway -> record`（认证） | `RegisterPatient` / `AuthPatient` / `AuthDoctor` | `1s` | 0 次 | `username` | 校验通过后由网关签发 `PATIENT` 或 `DOCTOR` JWT |
+| `gateway -> record`（门诊档案） | `GetPatientMedicalRecord` | `500ms` | 0 次 | 只读 | 前置门诊就诊详情授权查询为 HTTP `2s`，不重试。只允许在诊医生访问 |
 | `gateway -> consult`（患者） | `TriageRecommend` | `10s` | **0 次** | 天然幂等 | 结合症状/图片 + 在线医生主攻领域（70%）+ Redis 实时空闲度（30%）返回推荐医生列表 |
 | `gateway -> consult`（患者） | `StartSession` / `Chat` / `SubmitExamResult` | `15s` | **0 次** | `session_id` | `AI` 模式同步返回决策；`HUMAN` 模式入医生活跃池立即返 `S_WAIT_DOCTOR`（锁定模式不转 AI） |
 | `gateway -> consult`（患者） | `GetLiveSession` | `200ms` | 1 次 | 天然幂等 | 纯读 Redis `SessionStore`（供 `S_WAIT_DOCTOR` 轮询，0 MySQL QPS） |
@@ -2352,6 +2360,11 @@ type EventPublisher interface {
 | **患者端** | `POST /v1/ai-triage/messages` / `POST /v1/ai-triage/confirm` | 症状与会话编号 / 会话编号和所选号源 | `ai-triage` 多轮导诊、查号及确认预约 |
 | **患者端** | `POST /v1/ai-triage/appointments` / `GET /v1/ai-triage/appointments` | 手动预约或查询本人记录 | `ai-triage` 创建并返回预约 / 分页查询 |
 | **患者端** | `GET /v1/ai-triage/appointments/{id}` / `POST /v1/ai-triage/appointments/{id}/cancel` | 本人预约编号 | `ai-triage` 查询详情 / 取消并释放时段余号 |
+| **患者端** | `POST /v1/ai-triage/appointments/{id}/check-in` | 本人预约编号 | `ai-triage` 当日报到 |
+| **患者端** | `GET /v1/ai-triage/outpatient-records` / `GET /v1/ai-triage/outpatient-records/{id}` | 分页或病历编号 | `ai-triage` 本人门诊病历，包含已签记录和标记样例 |
+| **医生端** | `GET /v1/ai-triage/doctor/appointments` / `POST /v1/ai-triage/doctor/appointments/{id}/start` | 预约范围或预约编号 | `ai-triage` 查询本人预约 / 开始或恢复接诊 |
+| **医生端** | `GET /v1/ai-triage/doctor/encounters/{id}` / `GET .../chart` | 门诊就诊编号 | `ai-triage` 查询就诊详情 / 网关授权后读患者档案 |
+| **医生端** | `PUT /v1/ai-triage/doctor/encounters/{id}/draft` / `POST .../sign` | 当前版本与整份病历 | `ai-triage` 保存草稿 / 签署并完成就诊 |
 | **患者端** | `POST /v1/consult/triage` | `{"chief_complaint":"手背红疹很痒","media_ids":["IMG_1"]}` | `consult.TriageRecommend`（主攻领域+空闲度推荐列表） |
 | **患者端** | `POST /v1/consult/sessions` | `{"chief_complaint":"...","media_ids":[],"consult_mode":"AI"或"HUMAN","doctor_id":"DOC_002"}` | `consult.StartSession`（`HUMAN` 立即入队返 `S_WAIT_DOCTOR`） |
 | **患者端** | `GET /v1/consult/sessions/:id/live` | —（`S_WAIT_DOCTOR` 期间每 2~3s 轮询） | `consult.GetLiveSession`（纯读 Redis，0 DB QPS） |

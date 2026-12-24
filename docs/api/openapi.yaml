@@ -302,6 +302,7 @@ paths:
   /v1/ai-triage/appointments/{id}:
     get:
       summary: "查询当前患者的预约详情"
+      description: "已报到但仍为 BOOKED 表示候诊。仅 COMPLETED 且 encounter_id 非空时可按该编号打开本次已签门诊病历。"
       operationId: "getPatientAppointment"
       tags: ["ai-triage"]
       parameters: [{"$ref": "#/components/parameters/TriageAppointmentId"}]
@@ -322,12 +323,71 @@ paths:
       description: "仅可在北京时间就诊当天为本人的待就诊预约报到。重复报到返回已有报到时间。"
       parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"},{"$ref":"#/components/parameters/RequestId"}]
       responses: {"200":{"$ref":"#/components/responses/TriageAppointmentResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/appointments:
+    get:
+      summary: "查询医生本人的门诊预约、在诊患者或历史记录"
+      operationId: "listDoctorAppointments"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "today 返回北京时间当天未取消的预约，含未报到和已完成记录，按时段和报到时间排序。active 按报到时间返回所有在诊预约，含跨日记录。history 按签署时间倒序返回已完成预约，无签署时间的历史记录按报到时间排序。无效范围或分页参数返回 40001。"
+      parameters:
+        - {"name":"scope","in":"query","schema":{"type":"string","enum":["today","active","history"],"default":"today"},"example":"active"}
+        - {"name":"limit","in":"query","schema":{"type":"integer","format":"int32","minimum":1,"maximum":100,"default":50}}
+        - {"$ref":"#/components/parameters/TriageOffset"}
+      responses: {"200":{"$ref":"#/components/responses/TriageDoctorAppointmentsResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/appointments/{id}/start:
+    post:
+      summary: "开始或恢复门诊接诊"
+      operationId: "startOutpatientEncounter"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "无请求体。预约医生首次接诊要求患者已报到且为北京时间就诊当天。同一预约只创建一次就诊，重复接诊可恢复同一份草稿。预约不存在或不归本人返回 40401，状态不允许返回 40901。"
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"},{"$ref":"#/components/parameters/TriageEncounterRequestId"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageEncounterResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/encounters/{id}:
+    get:
+      summary: "读取本人接诊的门诊病历"
+      operationId: "getOutpatientEncounter"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "按就诊编号返回在诊草稿或已签版本，已签版本只读。就诊不存在或不归本人返回 40401。"
+      parameters: [{"$ref":"#/components/parameters/TriageEncounterId"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageEncounterResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/encounters/{id}/chart:
+    get:
+      summary: "接诊期间查阅患者健康档案"
+      operationId: "getOutpatientChart"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "仅限本人名下的 IN_PROGRESS 就诊。患者身份由就诊关系确定。无权访问或已完成返回 40101，找不到就诊返回 40401。读取失败时不得将缺失数据解释为无过敏或无病史。"
+      parameters: [{"$ref":"#/components/parameters/TriageEncounterId"}]
+      responses: {"200":{"$ref":"#/components/responses/TriageChartResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/encounters/{id}/draft:
+    put:
+      summary: "保存门诊病历草稿"
+      operationId: "saveOutpatientDraft"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "按读取时的 version 整份替换草稿，重试复用请求编号、版本和内容。字段无效返回 40001，版本冲突或已经签署返回 40901。冲突时保留本地输入，重新读取后再核对修改。"
+      parameters: [{"$ref":"#/components/parameters/TriageEncounterId"},{"$ref":"#/components/parameters/TriageEncounterRequestId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageDraft"},"example":{"version":0,"chief_complaint":"演示主诉","present_illness":"演示现病史"}}}}
+      responses: {"200":{"$ref":"#/components/responses/TriageEncounterResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/encounters/{id}/sign:
+    post:
+      summary: "签署门诊病历并完成本次就诊"
+      operationId: "signOutpatientEncounter"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "提交最新版本号与整份病历，主诉、诊断、处理意见须为非空白文本。签署与预约完成一并生效。重试复用请求编号、版本和内容。内容不合要求返回 40001，版本或已签内容冲突返回 40901。"
+      parameters: [{"$ref":"#/components/parameters/TriageEncounterId"},{"$ref":"#/components/parameters/TriageEncounterRequestId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageSign"},"example":{"version":1,"chief_complaint":"演示主诉","present_illness":"演示现病史","diagnosis":"演示诊断","treatment":"演示处理意见"}}}}
+      responses: {"200":{"$ref":"#/components/responses/TriageEncounterResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/doctor/appointments/{id}/visit-status:
     put:
       summary: "医生更新门诊就诊状态"
       operationId: "updateDoctorAppointmentVisitStatus"
       tags: ["ai-triage"]
-      description: "就诊医生可将已报到的 BOOKED 预约转为 IN_PROGRESS，再转为 COMPLETED。重复提交当前状态返回原预约。"
+      description: "兼容入口。IN_PROGRESS 与开始接诊使用相同规则，返回预约。COMPLETED 仅可重放已签署的结果，未签署时返回 40901。新客户端使用 start 和 sign。"
       security: [{"Doctor":[]}]
       parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"},{"$ref":"#/components/parameters/RequestId"}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageVisitUpdate"}}}}
@@ -429,6 +489,7 @@ paths:
       responses: {"200":{"$ref":"#/components/responses/TriageMedicationGuideResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/outpatient-records:
     get:
+      description: "仅返回本人已签门诊病历及已提供的历史记录，不返回未签署草稿。用 demo 区分演示样例。"
       summary: "查询患者门诊病历"
       operationId: "listTriageOutpatientRecords"
       tags: ["ai-triage"]
@@ -436,6 +497,7 @@ paths:
       responses: {"200":{"$ref":"#/components/responses/TriageOutpatientRecordsResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/outpatient-records/{id}:
     get:
+      description: "可使用列表中的 id 或已完成预约的 encounter_id。未签署、非本人或不存在的记录返回 40401。"
       summary: "查询门诊病历详情"
       operationId: "getTriageOutpatientRecord"
       tags: ["ai-triage"]
@@ -1209,6 +1271,8 @@ components:
     RequestId: {"name": "X-Request-ID", "in": "header", "required": true, "description": "每次新操作用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
     TriageBookingRequestId: {"name": "X-Request-ID", "in": "header", "required": true, "description": "每次手动预约用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
     TriageAppointmentId: {"name": "id", "in": "path", "required": true, "description": "预约编号", "schema": {"type": "string", "pattern": "^APPT_[A-Za-z0-9_-]{1,64}$", "example": "APPT_1234"}}
+    TriageEncounterId: {"name":"id","in":"path","required":true,"description":"门诊就诊编号","schema":{"$ref":"#/components/schemas/TriageEncounterId"}}
+    TriageEncounterRequestId: {"name":"X-Request-ID","in":"header","description":"建议每次操作使用独立 UUID，重试时复用。省略时网关生成追踪编号。","schema":{"type":"string","pattern":"^[A-Za-z0-9_.:-]{1,128}$"}}
     TriageCareId: {"name": "id", "in": "path", "required": true, "description": "接口返回的记录编号", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}}
     TriageLimit: {"name": "limit", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 1, "maximum": 100, "default": 20}}
     TriageOffset: {"name": "offset", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 0}}
@@ -1236,6 +1300,9 @@ components:
     TriageReplyResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageReply"}}, "required": ["data"]}]}}}}
     TriageAppointmentResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageAppointment"}}, "required": ["data"]}]}}}}
     TriageAppointmentsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageAppointments"}}, "required": ["data"]}]}}}}
+    TriageDoctorAppointmentsResp: {"description":"医生本人的预约页","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageDoctorAppointments"}},"required":["data"]}]}}}}
+    TriageEncounterResp: {"description":"门诊就诊及当前病历","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageEncounter"}},"required":["data"]}]}}}}
+    TriageChartResp: {"description":"患者健康档案摘要","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"record":{"$ref":"#/components/schemas/MedicalRecordSummary"}},"required":["record"]}},"required":["data"]}]}}}}
     TriageContactProfileResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageContactProfileData"}},"required":["data"]}]}}}}
     TriageWechatStatusResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageWechatStatus"}},"required":["data"]}]}}}}
     TriageWechatLinkResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageWechatLink"}},"required":["data"]}]}}}}
@@ -1408,7 +1475,10 @@ components:
         status: {"$ref": "#/components/schemas/TriageAppointmentStatus"}
         created_at_ms: {"type": "integer", "format": "int64"}
         checked_in_at_ms: {"type": ["integer", "null"], "format": "int64", "description": "未报到时为 null"}
-      required: ["appointment_id", "patient_id", "slot_id", "doctor_id", "doctor_name", "department", "date", "time_slot", "status", "created_at_ms", "checked_in_at_ms"]
+        encounter_id:
+          description: "首次接诊后生成。未接诊或历史预约未关联病历时可为空。"
+          oneOf: [{"$ref":"#/components/schemas/TriageEncounterId"},{"type":"null"}]
+      required: ["appointment_id", "patient_id", "slot_id", "doctor_id", "doctor_name", "department", "date", "time_slot", "status", "created_at_ms", "checked_in_at_ms", "encounter_id"]
     TriageAppointmentStatus: {"type": "string", "enum": ["BOOKED", "IN_PROGRESS", "COMPLETED", "CANCELLED"]}
     TriageVisitUpdate: {"type": "object", "properties": {"status": {"type": "string", "enum": ["IN_PROGRESS", "COMPLETED"]}}, "required": ["status"]}
     TriageAppointments:
@@ -1416,6 +1486,74 @@ components:
       properties:
         appointments: {"type": "array", "items": {"$ref": "#/components/schemas/TriageAppointment"}}
       required: ["appointments"]
+    TriageDoctorAppointments:
+      allOf:
+        - {"$ref":"#/components/schemas/TriageAppointments"}
+        - type: object
+          properties:
+            total: {"type":"integer","format":"int64","minimum":0,"description":"当前查询范围内的预约总数"}
+          required: ["total"]
+    TriageEncounterId:
+      type: string
+      pattern: "^ENC_[A-Za-z0-9_-]{1,60}$"
+      example: "ENC_1234"
+    TriageDraft:
+      description: "提交整份病历。未传的文本字段按空字符串处理，重试上次成功操作须保留原版本号和完整内容。"
+      type: object
+      properties:
+        version: {"type":"integer","format":"int64","minimum":0,"description":"新建时为 0，每次保存或签署后使用返回的版本。"}
+        chief_complaint: {"type":"string","maxLength":2000,"description":"主诉"}
+        present_illness: {"type":"string","maxLength":2000,"description":"现病史"}
+        past_history: {"type":"string","maxLength":2000,"description":"既往史"}
+        physical_examination: {"type":"string","maxLength":2000,"description":"体格检查"}
+        diagnosis: {"type":"string","maxLength":2000,"description":"诊断"}
+        treatment: {"type":"string","maxLength":2000,"description":"处理意见及医嘱"}
+      required: ["version"]
+    TriageSign:
+      allOf:
+        - {"$ref":"#/components/schemas/TriageDraft"}
+        - type: object
+          properties:
+            chief_complaint: {type: string, pattern: '\S'}
+            diagnosis: {type: string, pattern: '\S'}
+            treatment: {type: string, pattern: '\S'}
+          required: ["chief_complaint","diagnosis","treatment"]
+    TriageEncounter:
+      type: object
+      required: ["chief_complaint","present_illness","past_history","physical_examination","diagnosis","treatment"]
+      example:
+        encounter_id: ENC_1234
+        appointment_id: APPT_1234
+        patient_id: P10001
+        doctor_id: DOC_002
+        doctor_name: 李舒雅
+        department: 皮肤科
+        status: COMPLETED
+        version: 2
+        started_at_ms: 1798074000000
+        signed_at_ms: 1798074600000
+        triage_summary: null
+        chief_complaint: 演示主诉
+        present_illness: 演示现病史
+        past_history: ""
+        physical_examination: ""
+        diagnosis: 演示诊断
+        treatment: 演示处理意见
+      allOf:
+        - {"$ref":"#/components/schemas/TriageDraft"}
+        - type: object
+          properties:
+            encounter_id: {"$ref":"#/components/schemas/TriageEncounterId"}
+            appointment_id: {"type":"string","example":"APPT_1234"}
+            patient_id: {"type":"string"}
+            doctor_id: {"type":"string"}
+            doctor_name: {"type":"string"}
+            department: {"type":"string"}
+            status: {"type":"string","enum":["IN_PROGRESS","COMPLETED"]}
+            started_at_ms: {"type":"integer","format":"int64"}
+            signed_at_ms: {"type":["integer","null"],"format":"int64","description":"未签署时为 null"}
+            triage_summary: {"type":["string","null"],"maxLength":800,"description":"预约时留存的患者首条导诊陈述，供接诊医生核对。手动挂号或历史预约可为空。"}
+          required: ["encounter_id","appointment_id","patient_id","doctor_id","doctor_name","department","status","started_at_ms","signed_at_ms","triage_summary"]
     TriageSessionId:
       type: "string"
       pattern: "^SES_TRIAGE_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
@@ -1595,10 +1733,12 @@ components:
             status: {"type":"string","enum":["COMPLETED"]}
           required: ["prescription_id","prescription_status","medications","print_count","ai_generated"]
     TriageOutpatientRecord:
+      description: "新签署病历使用门诊就诊编号作为 id，created_at_ms 为签署时间，demo 为 false。演示样例可能没有关联预约。"
       allOf:
         - {"$ref":"#/components/schemas/TriageCareDocument"}
         - type: "object"
           properties:
+            appointment_id: {"type":"string","description":"对应的预约编号"}
             patient_name: {"type":"string"}
             doctor_name: {"type":"string"}
             chief_complaint: {"type":"string"}

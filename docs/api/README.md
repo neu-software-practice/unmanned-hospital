@@ -50,11 +50,18 @@ Content-Type: application/json
 | 手动预约 | `POST /v1/ai-triage/appointments` | 发送 `{"slot_id":"实际返回的号源编号"}` 并提供 `X-Request-ID`，同一次提交重试时复用原值。无需配置模型。 |
 | 列表、详情和取消 | `GET /v1/ai-triage/appointments`、`GET /v1/ai-triage/appointments/{id}`、`POST /v1/ai-triage/appointments/{id}/cancel` | 列表支持 `status`、`limit` 和 `offset`。取消适用于未报到的待就诊预约。 |
 | 报到 | `POST /v1/ai-triage/appointments/{id}/check-in` | 患者在北京时间就诊当天报到。成功后记录 `checked_in_at_ms`，预约仍处于 `BOOKED`，可以等待接诊。 |
-| 医生更新就诊状态 | `PUT /v1/ai-triage/doctor/appointments/{id}/visit-status` | 使用接诊医生的 `doctor_token`。已报到的预约可以依次提交 `{"status":"IN_PROGRESS"}` 和 `{"status":"COMPLETED"}`。 |
 
 `ASKING` 时继续回答，`SELECT_SLOT` 时展示返回的可选号源，`NO_SLOTS` 时提示换日期，`URGENT` 时展示急诊提醒，`BOOKED` 时读取 `booking` 展示预约结果。如果确认时原号源不可用，接口可能返回新的 `SELECT_SLOT` 或 `NO_SLOTS`。前端应按状态展示结果。会话长时间未使用或服务重启后，收到会话失效的 `40401` 时，清除原会话编号并开始新导诊。预约详情和取消仅对预约本人开放。
 
-门诊报到更新预约记录。在线问诊入口通过 `/v1/consult/triage` 推荐医生，并使用 `/v1/consult/sessions` 另行建立问诊会话。 [OpenAPI](openapi.yaml)
+## 线下门诊接诊与签署
+
+用患者账号为当天有号的医生预约并报到，再用该医生的 `doctor_token` 访问以下相对于 `/v1/ai-triage/doctor` 的路径。手动挂号至签署全程无需模型，也无需创建在线问诊会话。请求示例见 [OpenAPI](openapi.yaml)。
+
+1. **选择患者。** `GET /appointments?scope=today` 列出当天未取消的预约。选择已报到的 `BOOKED` 预约，向 `POST /appointments/{id}/start` 发送空请求体，取得本次就诊编号和病历。重复接诊可恢复同一份草稿。
+2. **核对病史。** `GET /encounters/{id}` 恢复病历，此处起使用就诊编号。导诊摘要由医生核实，手动挂号时可为空。仅在诊期间可用 `GET /encounters/{id}/chart` 读取关联患者档案。读取失败时提示重试，不能显示为无过敏史。
+3. **保存或签署。** `PUT /encounters/{id}/draft` 保存整份草稿，`POST /encounters/{id}/sign` 提交完整病历并结束接诊。两者都带最新返回的版本号，初始版本为 0。签署须填写主诉、诊断、处理意见。未提交的文本视为空值。超时重试保持版本、正文和请求编号不变。收到 `40901` 时先保留本地输入，重新读取病历并核对差异。
+4. **跨日继续或回看。** `GET /appointments?scope=active` 查本人所有未结就诊，`scope=history` 查已完成预约。医生可查已签病历，不能再改写。旧版 `PUT /appointments/{id}/visit-status` 的 `IN_PROGRESS` 与开始接诊规则一致，`COMPLETED` 仅可确认已签结果。
+5. **患者验证。** 用原患者账号刷新预约详情，状态为 `COMPLETED` 且有 `encounter_id` 时，使用该编号请求 `GET /v1/ai-triage/outpatient-records/{id}`。确认返回的预约编号和签署内容与本次就诊一致。列表也应出现同一条记录。没有关联病历的历史预约不显示详情链接。
 
 ## 患者资料和就医记录
 
@@ -64,7 +71,7 @@ Content-Type: application/json
 | --- | --- | --- |
 | 联系资料 | `GET /profile`、`PUT /profile` | 保存整份 `display_name`、`phone`、`avatar_media_id`。上传头像用 `/v1/media/images`。基础健康档案仍用 `/v1/records/profile`。 |
 | 微信绑定 | `GET /profile/wechat`、`POST /profile/wechat` | 先用账号登录，查询 `enabled` 和 `linked`，再传小程序返回的 `{ "code": "…" }` 绑定。之后用 `POST /v1/auth/patient/wechat` 和新授权码登录。 |
-| 门诊病历 | `GET /outpatient-records`、`GET /outpatient-records/{id}` | 展示门诊的主诉、病史、查体、诊断和处理。在线问诊历史使用 `/v1/records/me`。 |
+| 门诊病历 | `GET /outpatient-records`、`GET /outpatient-records/{id}` | 本人已签门诊病历与标记样例共用列表，按 `demo` 区分，不展示草稿。在线问诊历史使用 `/v1/records/me`。 |
 | 检查报告与危急值 | `GET /examinations`、`GET /examinations/{id}`、`GET /examinations/{id}/interpretation`、`GET /critical-values` | 已完成报告可以读取随附解读。危急值支持 `active_only` 筛选。 |
 | 处方与用药说明 | `GET /prescriptions`、`GET /prescriptions/{id}`、`GET` 或 `POST /prescriptions/{id}/medication-guide`、`POST /prescriptions/{id}/medication-guide/print` | 已发药处方可读取用药说明并生成打印单。打印接口返回最新的 `print_count`。 |
 | 随访 | `GET /follow-ups/plans`、`GET /follow-ups/pending`、`GET /follow-ups/{id}`、`POST /follow-ups/{id}/submit` | 在 `answers` 中提交问卷。`abnormal_flag` 为 `1` 时展示风险提示，重复提交同一答卷返回原结果。 |
