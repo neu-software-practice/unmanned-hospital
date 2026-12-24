@@ -22,6 +22,29 @@ type ReadyCheck func(context.Context) error
 // Probes serves /livez, /readyz, /metrics (Prometheus), and /debug/pprof/* on addr,
 // marks /readyz draining when ctx cancels, and shuts down cleanly.
 func Probes(ctx context.Context, addr string, listeners []string, checks ...ReadyCheck) {
+	s := newProbesServer(ctx, addr, listeners, checks)
+	go func() {
+		if err := s.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+}
+
+// ProbesListener serves the same probe endpoints as Probes on an already-bound listener
+// and returns a channel closed once the server exits after ctx cancellation.
+func ProbesListener(ctx context.Context, ln net.Listener, listeners []string, checks ...ReadyCheck) <-chan struct{} {
+	s := newProbesServer(ctx, ln.Addr().String(), listeners, checks)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := s.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+	return done
+}
+
+func newProbesServer(ctx context.Context, addr string, listeners []string, checks []ReadyCheck) *http.Server {
 	var draining atomic.Bool
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
@@ -68,11 +91,7 @@ func Probes(ctx context.Context, addr string, listeners []string, checks ...Read
 		defer cancel()
 		_ = s.Shutdown(stopCtx)
 	}()
-	go func() {
-		if err := s.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatal(err)
-		}
-	}()
+	return s
 }
 
 func runReadyChecks(parent context.Context, checks []ReadyCheck) error {

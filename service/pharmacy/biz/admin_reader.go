@@ -31,8 +31,13 @@ func (r *DrugInventoryReader) ListDrugs(ctx context.Context, req *pharmacy.ListD
 	if limit > 100 {
 		limit = 100
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version,
- CAST(UNIX_TIMESTAMP(updated_at)*1000 AS SIGNED) FROM drugs ORDER BY drug_id ASC LIMIT ? OFFSET ?`, limit, req.Offset)
+	query := `SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version,
+ CAST(UNIX_TIMESTAMP(updated_at)*1000 AS SIGNED) FROM drugs ORDER BY drug_id ASC LIMIT ? OFFSET ?`
+	if r.db.DriverName() == "sqlite3" {
+		query = `SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version,
+ CAST(strftime('%s', updated_at) AS INTEGER)*1000 FROM drugs ORDER BY drug_id ASC LIMIT ? OFFSET ?`
+	}
+	rows, err := r.db.QueryContext(ctx, query, limit, req.Offset)
 	if err != nil {
 		return nil, err
 	}

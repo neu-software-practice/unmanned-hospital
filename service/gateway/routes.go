@@ -9,6 +9,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
+	hertzconfig "github.com/cloudwego/hertz/pkg/common/config"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
@@ -19,8 +20,8 @@ import (
 func keepOrderOnError(r *billing.OrderResp) bool      { return r.Status != "" }
 func keepStepOnError(r *consult.ConsultStepResp) bool { return r.FsmState != "" }
 
-func (g *Gateway) Public(addr string) *server.Hertz {
-	h := g.engine(addr)
+func (g *Gateway) Public(addr string, extra ...hertzconfig.Option) *server.Hertz {
+	h := g.engine(addr, extra...)
 	jsonLimit := maxBody(jsonBodyLimit)
 	patientRole := g.requireRoles(rolePatient)
 	doctorRole := g.requireRoles(roleDoctor)
@@ -225,8 +226,8 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 	return h
 }
 
-func (g *Gateway) Admin(addr string) *server.Hertz {
-	h := g.engine(addr)
+func (g *Gateway) Admin(addr string, extra ...hertzconfig.Option) *server.Hertz {
+	h := g.engine(addr, extra...)
 	jsonLimit := maxBody(jsonBodyLimit)
 	h.GET("/admin/drugs", g.requireAdmin, route(g, time.Second, 1, func(c *app.RequestContext, q *pharmacy.ListDrugsReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))

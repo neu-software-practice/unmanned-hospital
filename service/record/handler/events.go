@@ -22,13 +22,13 @@ func (h *Handler) HandleConsultEvent(ctx context.Context, e contract.ConsultEven
 	}
 	defer tx.Rollback()
 	_, err = tx.ExecContext(ctx, "INSERT INTO processed_events(event_id) VALUES (?)", e.EventID)
-	if duplicate(err) {
+	if h.isDuplicate(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	a := archive{ctx, tx, e}
+	a := archive{ctx: ctx, tx: tx, ConsultEventEnvelope: e, dialect: h.dialect}
 	if err := a.apply(); err != nil {
 		return fmt.Errorf("archive %s: %w", e.EventType, err)
 	}
@@ -39,6 +39,7 @@ type archive struct {
 	ctx context.Context
 	tx  *sql.Tx
 	contract.ConsultEventEnvelope
+	dialect sqlDialect
 }
 
 func (a archive) exec(q string, args ...any) error {
@@ -80,14 +81,14 @@ func (a archive) verifySessionOwner() error {
 }
 
 func (a archive) ensureSession() error {
-	if err := a.exec(ensureSessionSQL, a.SessionID, a.PatientID, a.OccurredAtMs); err != nil {
+	if err := a.exec(a.dialect.ensureSessionSQL, a.SessionID, a.PatientID, a.OccurredAtMs); err != nil {
 		return err
 	}
 	return a.verifySessionOwner()
 }
 
 func (a archive) advanceSessionState(state string) error {
-	if err := a.exec(advanceSessionSQL, a.SessionID, a.PatientID, state, a.OccurredAtMs, a.OccurredAtMs); err != nil {
+	if err := a.exec(a.dialect.advanceSessionSQL, a.SessionID, a.PatientID, state, a.OccurredAtMs, a.OccurredAtMs); err != nil {
 		return err
 	}
 	return a.verifySessionOwner()
@@ -167,10 +168,7 @@ func (a archive) apply() error {
  VALUES (?,?,?,?,?)`, rx.PrescriptionID, a.SessionID, string(raw), rx.TotalAmountCents, a.OccurredAtMs); err != nil {
 			return err
 		}
-		return a.exec(`UPDATE consult_sessions SET diagnosis=IF(diagnosis='',?,diagnosis),
- advice=COALESCE(NULLIF(advice,''),?),pickup_code=IF(pickup_code='',?,pickup_code),
- order_status=IF(order_status='',?,order_status),order_no=IF(order_no='',?,order_no),
- prescription_id=IF(prescription_id='',?,prescription_id) WHERE session_id=?`,
+		return a.exec(a.dialect.prescriptionPatchSQL,
 			rx.Diagnosis, rx.Advice, rx.PickupCode, rx.PayStatus, rx.PayOrderNo, rx.PrescriptionID, a.SessionID)
 	case contract.EventSessionClosed:
 		var p contract.SessionClosedPayload

@@ -17,6 +17,7 @@ import (
 	"github.com/bytedance/gopkg/cloud/metainfo"
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
+	hertzconfig "github.com/cloudwego/hertz/pkg/common/config"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
@@ -91,12 +92,13 @@ func New(cfg config.GatewayConfig, clients Clients) *Gateway {
 	}
 }
 
-func (g *Gateway) engine(addr string) *server.Hertz {
-	h := server.New(
+func (g *Gateway) engine(addr string, extra ...hertzconfig.Option) *server.Hertz {
+	opts := append([]hertzconfig.Option{
 		server.WithHostPorts(addr),
 		server.WithMaxRequestBodySize(mediaBodyLimit),
 		server.WithDisablePreParseMultipartForm(true),
-	)
+	}, extra...)
+	h := server.New(opts...)
 	h.Use(g.common)
 	h.NoRoute(func(_ context.Context, c *app.RequestContext) { reply(c, errno.ErrNotFound, nil) })
 	return h

@@ -71,7 +71,7 @@ func (h *Handler) CreateDoctor(ctx context.Context, r *record.CreateDoctorReq) (
 	if err != nil {
 		return nil, err
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(r.Password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(r.Password), h.bcryptCost)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +83,7 @@ func (h *Handler) CreateDoctor(ctx context.Context, r *record.CreateDoctorReq) (
  (doctor_id,username,password_hash,name,department,title,specialties,bio,max_concurrent,online_status,updated_at_ms)
  VALUES (?,?,?,?,?,?,?,?,?,?,?)`, doctor.DoctorId, username, hash, name, department, title, string(encoded),
 		bio, maxConcurrent, onlineStatus, time.Now().UnixMilli())
-	if duplicate(err) {
+	if h.isDuplicate(err) {
 		return &record.CreateDoctorResp{Base: errno.ToBaseResp(errno.ErrInvalidParam.WithMsg("username already exists"))}, nil
 	}
 	if err != nil {

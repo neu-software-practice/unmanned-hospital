@@ -16,20 +16,76 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+type sqlDialect struct {
+	sqlite               bool
+	timeMS               string
+	reportedDate         string
+	ensureSessionSQL     string
+	advanceSessionSQL    string
+	prescriptionPatchSQL string
+}
+
+var (
+	mysqlDialect = sqlDialect{
+		timeMS:            timeMS,
+		reportedDate:      "COALESCE(DATE_FORMAT(reported_at,'%Y-%m-%d'),'')",
+		ensureSessionSQL:  ensureSessionSQL,
+		advanceSessionSQL: advanceSessionSQL,
+		prescriptionPatchSQL: `UPDATE consult_sessions SET diagnosis=IF(diagnosis='',?,diagnosis),
+ advice=COALESCE(NULLIF(advice,''),?),pickup_code=IF(pickup_code='',?,pickup_code),
+ order_status=IF(order_status='',?,order_status),order_no=IF(order_no='',?,order_no),
+ prescription_id=IF(prescription_id='',?,prescription_id) WHERE session_id=?`,
+	}
+	sqliteDialect = sqlDialect{
+		sqlite:       true,
+		timeMS:       "CAST(strftime('%s',created_at) AS INTEGER)*1000",
+		reportedDate: "COALESCE(strftime('%Y-%m-%d',reported_at),'')",
+		ensureSessionSQL: `INSERT INTO consult_sessions(session_id,patient_id,fsm_state,state_at_ms,created_at)
+ VALUES (?,?,'S0_LOAD_RECORD',0,strftime('%Y-%m-%d %H:%M:%f',?/1000.0,'unixepoch'))
+ ON CONFLICT(session_id) DO UPDATE SET
+ created_at=MIN(created_at,excluded.created_at)`,
+		advanceSessionSQL: `INSERT INTO consult_sessions(session_id,patient_id,fsm_state,state_at_ms,created_at)
+ VALUES (?,?,?,?,strftime('%Y-%m-%d %H:%M:%f',?/1000.0,'unixepoch'))
+ ON CONFLICT(session_id) DO UPDATE SET
+ created_at=MIN(created_at,excluded.created_at),
+ fsm_state=CASE
+ WHEN consult_sessions.fsm_state IN ('S5_PAID_DISPENSED','S4_COMPLETED','S_EMERGENCY') THEN consult_sessions.fsm_state
+ WHEN excluded.fsm_state IN ('S5_PAID_DISPENSED','S4_COMPLETED','S_EMERGENCY') THEN excluded.fsm_state
+ WHEN excluded.state_at_ms<consult_sessions.state_at_ms THEN consult_sessions.fsm_state
+ ELSE excluded.fsm_state END,
+ state_at_ms=MAX(consult_sessions.state_at_ms,excluded.state_at_ms)`,
+		prescriptionPatchSQL: `UPDATE consult_sessions SET diagnosis=IIF(diagnosis='',?,diagnosis),
+ advice=COALESCE(NULLIF(advice,''),?),pickup_code=IIF(pickup_code='',?,pickup_code),
+ order_status=IIF(order_status='',?,order_status),order_no=IIF(order_no='',?,order_no),
+ prescription_id=IIF(prescription_id='',?,prescription_id) WHERE session_id=?`,
+	}
+)
+
 type Handler struct {
 	db          *sql.DB
 	importToken string
+	dialect     sqlDialect
+	bcryptCost  int
 }
 
-func New(db *sql.DB) *Handler { return &Handler{db: db} }
+func New(db *sql.DB) *Handler { return &Handler{db: db, dialect: mysqlDialect, bcryptCost: bcrypt.DefaultCost} }
 
 func NewWithImportToken(db *sql.DB, importToken string) *Handler {
-	return &Handler{db: db, importToken: importToken}
+	return &Handler{db: db, importToken: importToken, dialect: mysqlDialect, bcryptCost: bcrypt.DefaultCost}
 }
 
-func duplicate(err error) bool {
-	e, ok := errors.AsType[*mysql.MySQLError](err)
-	return ok && e.Number == 1062
+// UseSQLiteForTesting switches the handler to SQLite-compatible SQL syntax and
+// minimum bcrypt cost so race-detector test runs remain fast and deterministic.
+func (h *Handler) UseSQLiteForTesting() {
+	h.dialect = sqliteDialect
+	h.bcryptCost = bcrypt.MinCost
+}
+
+func (h *Handler) isDuplicate(err error) bool {
+	if e, ok := errors.AsType[*mysql.MySQLError](err); ok && e.Number == 1062 {
+		return true
+	}
+	return h.dialect.sqlite && err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
 }
 
 func valid(s string, n int) bool { return strings.TrimSpace(s) != "" && utf8.RuneCountInString(s) <= n }
@@ -52,7 +108,7 @@ func (h *Handler) RegisterPatient(ctx context.Context, r *record.RegisterPatient
 		return out, nil
 	}
 	name := strings.TrimSpace(r.Username)
-	hash, err := bcrypt.GenerateFromPassword([]byte(r.Password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(r.Password), h.bcryptCost)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +116,7 @@ func (h *Handler) RegisterPatient(ctx context.Context, r *record.RegisterPatient
 	_, err = h.db.ExecContext(ctx, `INSERT INTO patient_profiles
  (patient_id,username,password_hash,allergies,chronic_diseases,updated_at_ms)
  VALUES (?,?,?,JSON_ARRAY(),JSON_ARRAY(),?)`, id, name, hash, time.Now().UnixMilli())
-	if duplicate(err) {
+	if h.isDuplicate(err) {
 		out.Base = errno.ToBaseResp(errno.ErrInvalidParam.WithMsg("username already exists"))
 		return out, nil
 	}

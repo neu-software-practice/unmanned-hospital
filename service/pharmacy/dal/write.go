@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/jmoiron/sqlx"
@@ -75,7 +76,11 @@ func Deduct(ctx context.Context, tx *sqlx.Tx, id int64, boxes int32) error {
 		return err
 	}
 	var status, stock int32
-	err = tx.QueryRowContext(ctx, "SELECT status,stock FROM drugs WHERE drug_id=? FOR UPDATE", id).Scan(&status, &stock)
+	query := "SELECT status,stock FROM drugs WHERE drug_id=? FOR UPDATE"
+	if tx.DriverName() == "sqlite3" {
+		query = "SELECT status,stock FROM drugs WHERE drug_id=?"
+	}
+	err = tx.QueryRowContext(ctx, query, id).Scan(&status, &stock)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errno.ErrInvalidParam
 	}
@@ -109,6 +114,9 @@ func InsertOrder(ctx context.Context, tx *sqlx.Tx, no, rx string, items []byte, 
 	if e, ok := errors.AsType[*mysql.MySQLError](err); ok && e.Number == 1062 {
 		return ErrDuplicateOrderKey
 	}
+	if tx.DriverName() == "sqlite3" && err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		return ErrDuplicateOrderKey
+	}
 	return err
 }
 
@@ -119,7 +127,11 @@ type Order struct {
 
 func LockOrder(ctx context.Context, tx *sqlx.Tx, no string) (Order, error) {
 	var o Order
-	err := tx.QueryRowContext(ctx, `SELECT pickup_code,status,items_json FROM dispense_orders WHERE order_no=? FOR UPDATE`, no).Scan(&o.Code, &o.Status, &o.Items)
+	query := `SELECT pickup_code,status,items_json FROM dispense_orders WHERE order_no=? FOR UPDATE`
+	if tx.DriverName() == "sqlite3" {
+		query = `SELECT pickup_code,status,items_json FROM dispense_orders WHERE order_no=?`
+	}
+	err := tx.QueryRowContext(ctx, query, no).Scan(&o.Code, &o.Status, &o.Items)
 	if errors.Is(err, sql.ErrNoRows) {
 		return o, errno.ErrNotFound
 	}

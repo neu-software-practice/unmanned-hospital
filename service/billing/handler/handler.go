@@ -49,7 +49,10 @@ func New(db *sql.DB, p Payments, ph Pharmacy, events contract.EventPublisher) *H
 	return &Handler{db: db, payments: p, pharmacy: ph, events: events, dialect: mysqlDialect}
 }
 
-func (h *Handler) useSQLiteForTesting() { h.dialect = sqliteDialect }
+// UseSQLiteForTesting switches the handler to SQLite-compatible SQL syntax for tests.
+func (h *Handler) UseSQLiteForTesting() { h.dialect = sqliteDialect }
+
+func (h *Handler) useSQLiteForTesting() { h.UseSQLiteForTesting() }
 
 func now() int64 { return time.Now().UnixMilli() }
 
