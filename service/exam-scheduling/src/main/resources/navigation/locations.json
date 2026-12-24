@@ -1,0 +1,1433 @@
+[
+  {
+    "id": "lobby",
+    "name": "门诊大厅",
+    "floor": 1,
+    "position": {
+      "x": 11,
+      "y": 0,
+      "z": 9
+    },
+    "positionType": "navigation_point",
+    "code": "101",
+    "zone": "service",
+    "aliases": [
+      "入口"
+    ]
+  },
+  {
+    "id": "blood",
+    "name": "采血处",
+    "floor": 1,
+    "position": {
+      "x": -6.3855,
+      "y": 0,
+      "z": 4.1455
+    },
+    "positionType": "ifc_door_center",
+    "code": "102",
+    "zone": "service",
+    "aliases": [
+      "抽血",
+      "采血"
+    ],
+    "projectTargetPosition": {
+      "x": -7,
+      "y": 0,
+      "z": 5.3
+    }
+  },
+  {
+    "id": "pharmacy",
+    "name": "药房",
+    "floor": 1,
+    "position": {
+      "x": 2.2335,
+      "y": 0,
+      "z": -8.7925
+    },
+    "positionType": "ifc_door_center",
+    "code": "103",
+    "zone": "service",
+    "aliases": [
+      "取药"
+    ],
+    "projectTargetPosition": {
+      "x": -1.5,
+      "y": 0,
+      "z": -6
+    }
+  },
+  {
+    "id": "service",
+    "name": "挂号收费",
+    "floor": 1,
+    "position": {
+      "x": -10.243,
+      "y": 0,
+      "z": -9.4565
+    },
+    "positionType": "ifc_door_center",
+    "code": "104",
+    "zone": "service",
+    "aliases": [
+      "挂号",
+      "缴费"
+    ],
+    "projectTargetPosition": {
+      "x": -8,
+      "y": 0,
+      "z": -6
+    }
+  },
+  {
+    "id": "wait",
+    "name": "影像等候区",
+    "floor": 2,
+    "position": {
+      "x": 24,
+      "y": 6,
+      "z": -7
+    },
+    "positionType": "navigation_point",
+    "code": "201",
+    "zone": "imaging",
+    "aliases": [
+      "候诊"
+    ]
+  },
+  {
+    "id": "ct",
+    "name": "CT检查",
+    "floor": 2,
+    "position": {
+      "x": 37.8555,
+      "y": 6,
+      "z": -1.4135
+    },
+    "positionType": "ifc_door_center",
+    "code": "202",
+    "zone": "imaging",
+    "aliases": [
+      "CT"
+    ],
+    "projectTargetPosition": {
+      "x": 40,
+      "y": 6,
+      "z": -0.6
+    }
+  },
+  {
+    "id": "report",
+    "name": "报告领取",
+    "floor": 2,
+    "position": {
+      "x": 27.0,
+      "y": 6,
+      "z": -10.0
+    },
+    "positionType": "routed_approach",
+    "code": "203",
+    "zone": "imaging",
+    "aliases": [
+      "取报告"
+    ],
+    "projectTargetPosition": {
+      "x": 27,
+      "y": 6,
+      "z": -12
+    }
+  },
+  {
+    "id": "ultrasound",
+    "name": "超声检查",
+    "floor": 2,
+    "position": {
+      "x": 37.535,
+      "y": 6,
+      "z": -2.6095
+    },
+    "positionType": "ifc_door_center",
+    "code": "204",
+    "zone": "imaging",
+    "aliases": [
+      "B超"
+    ],
+    "projectTargetPosition": {
+      "x": 39,
+      "y": 6,
+      "z": -4
+    }
+  },
+  {
+    "id": "clinic3",
+    "name": "住院诊疗室",
+    "floor": 3,
+    "position": {
+      "x": 25.79,
+      "y": 11,
+      "z": 0.19
+    },
+    "positionType": "routed_approach",
+    "code": "301",
+    "zone": "surgicalWard",
+    "aliases": [
+      "三层诊室",
+      "诊室"
+    ],
+    "projectTargetPosition": {
+      "x": 25.79,
+      "y": 11,
+      "z": 2.6
+    }
+  },
+  {
+    "id": "lift1",
+    "name": "电梯厅",
+    "floor": 1,
+    "position": {
+      "x": 8.687,
+      "y": 0,
+      "z": -4.05
+    },
+    "positionType": "navigation_point",
+    "code": "105",
+    "zone": "service",
+    "aliases": [
+      "电梯"
+    ]
+  },
+  {
+    "id": "stairs1",
+    "name": "楼梯间",
+    "floor": 1,
+    "position": {
+      "x": 13.8,
+      "y": 0,
+      "z": -8.48
+    },
+    "positionType": "navigation_point",
+    "code": "106",
+    "zone": "service",
+    "aliases": [
+      "楼梯"
+    ]
+  },
+  {
+    "id": "lift2",
+    "name": "电梯厅",
+    "floor": 2,
+    "position": {
+      "x": 8.687,
+      "y": 6,
+      "z": -4.05
+    },
+    "positionType": "navigation_point",
+    "code": "205",
+    "zone": "service",
+    "aliases": [
+      "电梯"
+    ]
+  },
+  {
+    "id": "stairs2",
+    "name": "楼梯间",
+    "floor": 2,
+    "position": {
+      "x": 13.8,
+      "y": 6,
+      "z": -7.04
+    },
+    "positionType": "navigation_point",
+    "code": "206",
+    "zone": "service",
+    "aliases": [
+      "楼梯"
+    ]
+  },
+  {
+    "id": "lift3",
+    "name": "电梯厅",
+    "floor": 3,
+    "position": {
+      "x": 8.687,
+      "y": 11,
+      "z": -4.05
+    },
+    "positionType": "navigation_point",
+    "code": "305",
+    "zone": "service",
+    "aliases": [
+      "电梯"
+    ]
+  },
+  {
+    "id": "stairs3",
+    "name": "楼梯间",
+    "floor": 3,
+    "position": {
+      "x": 13.8,
+      "y": 11,
+      "z": -7.04
+    },
+    "positionType": "navigation_point",
+    "code": "306",
+    "zone": "service",
+    "aliases": [
+      "楼梯"
+    ]
+  },
+  {
+    "id": "demo-1-01",
+    "name": "保安值班室",
+    "floor": 1,
+    "position": {
+      "x": 13.71475,
+      "y": 0,
+      "z": -13.5195
+    },
+    "positionType": "door_on_route",
+    "code": "1-01",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 14.23,
+      "y": 0,
+      "z": -14.55
+    }
+  },
+  {
+    "id": "demo-1-03",
+    "name": "预检分诊室",
+    "floor": 1,
+    "position": {
+      "x": -14.4195,
+      "y": 0,
+      "z": -8.98037
+    },
+    "positionType": "door_on_route",
+    "code": "1-03",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -12.92,
+      "y": 0,
+      "z": -6.68
+    }
+  },
+  {
+    "id": "demo-1-04",
+    "name": "清洁间",
+    "floor": 1,
+    "position": {
+      "x": -14.21542,
+      "y": 0,
+      "z": -2.19736
+    },
+    "positionType": "routed_approach",
+    "code": "1-04",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -12.92,
+      "y": 0,
+      "z": -3.74
+    }
+  },
+  {
+    "id": "demo-1-05",
+    "name": "心血管内科诊室",
+    "floor": 1,
+    "position": {
+      "x": 37.55945,
+      "y": 0,
+      "z": -2.66743
+    },
+    "positionType": "door_on_route",
+    "code": "1-05",
+    "zone": "medicine",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 39.67,
+      "y": 0,
+      "z": -4.67
+    }
+  },
+  {
+    "id": "demo-1-06",
+    "name": "门诊用药咨询室",
+    "floor": 1,
+    "position": {
+      "x": 2.2335,
+      "y": 0,
+      "z": 0.84443
+    },
+    "positionType": "door_on_route",
+    "code": "1-06",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -1.59,
+      "y": 0,
+      "z": -1.73
+    }
+  },
+  {
+    "id": "demo-1-10",
+    "name": "呼吸内科诊室",
+    "floor": 1,
+    "position": {
+      "x": 37.78788,
+      "y": 0,
+      "z": -1.66623
+    },
+    "positionType": "door_on_route",
+    "code": "1-10",
+    "zone": "medicine",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 40.56,
+      "y": 0,
+      "z": -1.42
+    }
+  },
+  {
+    "id": "demo-1-11",
+    "name": "消化内科诊室",
+    "floor": 1,
+    "position": {
+      "x": 38.62336,
+      "y": 0,
+      "z": 1.45267
+    },
+    "positionType": "door_on_route",
+    "code": "1-11",
+    "zone": "medicine",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 41.37,
+      "y": 0,
+      "z": 1.59
+    }
+  },
+  {
+    "id": "demo-1-12",
+    "name": "急诊抢救室",
+    "floor": 1,
+    "position": {
+      "x": -19.65201,
+      "y": 0,
+      "z": 6.80144
+    },
+    "positionType": "door_on_route",
+    "code": "1-12",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -21.8,
+      "y": 0,
+      "z": 4.99
+    }
+  },
+  {
+    "id": "demo-1-13",
+    "name": "无障碍卫生间",
+    "floor": 1,
+    "position": {
+      "x": -11.7665,
+      "y": 0,
+      "z": 4.80722
+    },
+    "positionType": "door_on_route",
+    "code": "1-13",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -10.27,
+      "y": 0,
+      "z": 6.47
+    }
+  },
+  {
+    "id": "demo-1-14",
+    "name": "注射室",
+    "floor": 1,
+    "position": {
+      "x": -3.60831,
+      "y": 0,
+      "z": 4.1455
+    },
+    "positionType": "door_on_route",
+    "code": "1-14",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -4.27,
+      "y": 0,
+      "z": 5.91
+    }
+  },
+  {
+    "id": "demo-1-15",
+    "name": "内分泌科诊室",
+    "floor": 1,
+    "position": {
+      "x": 30.12797,
+      "y": 0,
+      "z": 8.9455
+    },
+    "positionType": "door_on_route",
+    "code": "1-15",
+    "zone": "medicine",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 29.11,
+      "y": 0,
+      "z": 5.9
+    }
+  },
+  {
+    "id": "demo-1-16",
+    "name": "神经内科诊室",
+    "floor": 1,
+    "position": {
+      "x": 31.9509,
+      "y": 0,
+      "z": 8.9455
+    },
+    "positionType": "door_on_route",
+    "code": "1-16",
+    "zone": "medicine",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 33.44,
+      "y": 0,
+      "z": 5.9
+    }
+  },
+  {
+    "id": "demo-1-17",
+    "name": "肾内科诊室",
+    "floor": 1,
+    "position": {
+      "x": 39.07243,
+      "y": 0,
+      "z": 8.9455
+    },
+    "positionType": "door_on_route",
+    "code": "1-17",
+    "zone": "medicine",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 37.76,
+      "y": 0,
+      "z": 5.9
+    }
+  },
+  {
+    "id": "demo-1-18",
+    "name": "急诊治疗室",
+    "floor": 1,
+    "position": {
+      "x": -20.38588,
+      "y": 0,
+      "z": 9.77235
+    },
+    "positionType": "door_on_route",
+    "code": "1-18",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -22.68,
+      "y": 0,
+      "z": 8.29
+    }
+  },
+  {
+    "id": "demo-1-19",
+    "name": "急诊接诊室",
+    "floor": 1,
+    "position": {
+      "x": -13.7665,
+      "y": 0,
+      "z": 8.215
+    },
+    "positionType": "door_on_route",
+    "code": "1-19",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -15.27,
+      "y": 0,
+      "z": 9.92
+    }
+  },
+  {
+    "id": "demo-1-20",
+    "name": "公共卫生间",
+    "floor": 1,
+    "position": {
+      "x": -11.7665,
+      "y": 0,
+      "z": 8.40972
+    },
+    "positionType": "door_on_route",
+    "code": "1-20",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -10.27,
+      "y": 0,
+      "z": 10.09
+    }
+  },
+  {
+    "id": "demo-1-21",
+    "name": "急诊处置室",
+    "floor": 1,
+    "position": {
+      "x": -6.23254,
+      "y": 0,
+      "z": 11.1455
+    },
+    "positionType": "door_on_route",
+    "code": "1-21",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -7.27,
+      "y": 0,
+      "z": 9.38
+    }
+  },
+  {
+    "id": "demo-1-22",
+    "name": "分诊室",
+    "floor": 1,
+    "position": {
+      "x": -2.7665,
+      "y": 0,
+      "z": 8.6627
+    },
+    "positionType": "door_on_route",
+    "code": "1-22",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -4.27,
+      "y": 0,
+      "z": 9.96
+    }
+  },
+  {
+    "id": "demo-1-23",
+    "name": "内科候诊区",
+    "floor": 1,
+    "position": {
+      "x": 23.09048,
+      "y": 0,
+      "z": 11.8685
+    },
+    "positionType": "door_on_route",
+    "code": "1-23",
+    "zone": "medicine",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 22.59,
+      "y": 0,
+      "z": 5.91
+    }
+  },
+  {
+    "id": "demo-1-24",
+    "name": "血液内科诊室",
+    "floor": 1,
+    "position": {
+      "x": 40.57906,
+      "y": 0,
+      "z": 8.9455
+    },
+    "positionType": "door_on_route",
+    "code": "1-24",
+    "zone": "medicine",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 42.47,
+      "y": 0,
+      "z": 5.92
+    }
+  },
+  {
+    "id": "demo-1-25",
+    "name": "急诊输液室",
+    "floor": 1,
+    "position": {
+      "x": -21.4801,
+      "y": 0,
+      "z": 13.085
+    },
+    "positionType": "routed_approach",
+    "code": "1-25",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -23.52,
+      "y": 0,
+      "z": 11.66
+    }
+  },
+  {
+    "id": "demo-1-26",
+    "name": "留观室",
+    "floor": 1,
+    "position": {
+      "x": 28.4245,
+      "y": 0,
+      "z": 10.03327
+    },
+    "positionType": "door_on_route",
+    "code": "1-26",
+    "zone": "medicine",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 26.92,
+      "y": 0,
+      "z": 11.03
+    }
+  },
+  {
+    "id": "demo-1-27",
+    "name": "内科治疗室",
+    "floor": 1,
+    "position": {
+      "x": 34.0735,
+      "y": 0,
+      "z": 10.07589
+    },
+    "positionType": "door_on_route",
+    "code": "1-27",
+    "zone": "medicine",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 35.57,
+      "y": 0,
+      "z": 11.02
+    }
+  },
+  {
+    "id": "demo-1-28",
+    "name": "内科换药室",
+    "floor": 1,
+    "position": {
+      "x": 42.92,
+      "y": 0,
+      "z": 9.97
+    },
+    "positionType": "routed_approach",
+    "code": "1-28",
+    "zone": "medicine",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 44.63,
+      "y": 0,
+      "z": 10.94
+    }
+  },
+  {
+    "id": "demo-1-29",
+    "name": "急诊留观室",
+    "floor": 1,
+    "position": {
+      "x": -22.9709,
+      "y": 0,
+      "z": 19.42
+    },
+    "positionType": "door_on_route",
+    "code": "1-29",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -24.68,
+      "y": 0,
+      "z": 16.13
+    }
+  },
+  {
+    "id": "demo-1-30",
+    "name": "急诊医生值班室",
+    "floor": 1,
+    "position": {
+      "x": -19.50327,
+      "y": 0,
+      "z": 16.13885
+    },
+    "positionType": "door_on_route",
+    "code": "1-30",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -17.91,
+      "y": 0,
+      "z": 14.49
+    }
+  },
+  {
+    "id": "demo-1-31",
+    "name": "急诊护士站",
+    "floor": 1,
+    "position": {
+      "x": -13.8165,
+      "y": 0,
+      "z": 16.2286
+    },
+    "positionType": "door_on_route",
+    "code": "1-31",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -15.27,
+      "y": 0,
+      "z": 14.58
+    }
+  },
+  {
+    "id": "demo-1-32",
+    "name": "急诊雾化室",
+    "floor": 1,
+    "position": {
+      "x": -11.7665,
+      "y": 0,
+      "z": 15.82
+    },
+    "positionType": "door_on_route",
+    "code": "1-32",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -10.27,
+      "y": 0,
+      "z": 14.43
+    }
+  },
+  {
+    "id": "demo-1-33",
+    "name": "急诊配液室",
+    "floor": 1,
+    "position": {
+      "x": -6.29218,
+      "y": 0,
+      "z": 13.1455
+    },
+    "positionType": "door_on_route",
+    "code": "1-33",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -7.27,
+      "y": 0,
+      "z": 14.98
+    }
+  },
+  {
+    "id": "demo-1-34",
+    "name": "急诊清洁间",
+    "floor": 1,
+    "position": {
+      "x": -2.7665,
+      "y": 0,
+      "z": 15.82
+    },
+    "positionType": "door_on_route",
+    "code": "1-34",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -4.27,
+      "y": 0,
+      "z": 14.44
+    }
+  },
+  {
+    "id": "demo-1-36",
+    "name": "急诊监护室",
+    "floor": 1,
+    "position": {
+      "x": -23.2115,
+      "y": 0,
+      "z": 22.12
+    },
+    "positionType": "door_on_route",
+    "code": "1-36",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -25.97,
+      "y": 0,
+      "z": 20.84
+    }
+  },
+  {
+    "id": "demo-1-37",
+    "name": "急诊隔离诊室",
+    "floor": 1,
+    "position": {
+      "x": -17.49523,
+      "y": 0,
+      "z": 20.5655
+    },
+    "positionType": "door_on_route",
+    "code": "1-37",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -18.49,
+      "y": 0,
+      "z": 18.8
+    }
+  },
+  {
+    "id": "demo-1-38",
+    "name": "急诊隔离缓冲间",
+    "floor": 1,
+    "position": {
+      "x": -13.8165,
+      "y": 0,
+      "z": 19.8313
+    },
+    "positionType": "door_on_route",
+    "code": "1-38",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -15.27,
+      "y": 0,
+      "z": 18.29
+    }
+  },
+  {
+    "id": "demo-1-39",
+    "name": "急诊缝合室",
+    "floor": 1,
+    "position": {
+      "x": -11.7665,
+      "y": 0,
+      "z": 19.65026
+    },
+    "positionType": "door_on_route",
+    "code": "1-39",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -10.27,
+      "y": 0,
+      "z": 18.11
+    }
+  },
+  {
+    "id": "demo-1-40",
+    "name": "急诊器材室",
+    "floor": 1,
+    "position": {
+      "x": -6.23233,
+      "y": 0,
+      "z": 20.5815
+    },
+    "positionType": "door_on_route",
+    "code": "1-40",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -7.27,
+      "y": 0,
+      "z": 18.67
+    }
+  },
+  {
+    "id": "demo-1-41",
+    "name": "急诊备药室",
+    "floor": 1,
+    "position": {
+      "x": -3.5054,
+      "y": 0,
+      "z": 20.5815
+    },
+    "positionType": "door_on_route",
+    "code": "1-41",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -4.27,
+      "y": 0,
+      "z": 18.67
+    }
+  },
+  {
+    "id": "demo-1-42",
+    "name": "外科候诊区",
+    "floor": 1,
+    "position": {
+      "x": 33.4765,
+      "y": 0,
+      "z": 18.77883
+    },
+    "positionType": "door_on_route",
+    "code": "1-42",
+    "zone": "surgery",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 30.54,
+      "y": 0,
+      "z": 18.64
+    }
+  },
+  {
+    "id": "demo-1-43",
+    "name": "外科换药室",
+    "floor": 1,
+    "position": {
+      "x": 37.34125,
+      "y": 0,
+      "z": 19.18063
+    },
+    "positionType": "door_on_route",
+    "code": "1-43",
+    "zone": "surgery",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 35.67,
+      "y": 0,
+      "z": 21.15
+    }
+  },
+  {
+    "id": "demo-1-45",
+    "name": "普外科诊室",
+    "floor": 1,
+    "position": {
+      "x": 29.66859,
+      "y": 0,
+      "z": 26.4685
+    },
+    "positionType": "door_on_route",
+    "code": "1-45",
+    "zone": "surgery",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 29.13,
+      "y": 0,
+      "z": 24.86
+    }
+  },
+  {
+    "id": "demo-1-46",
+    "name": "骨科诊室",
+    "floor": 1,
+    "position": {
+      "x": 31.18914,
+      "y": 0,
+      "z": 26.4685
+    },
+    "positionType": "door_on_route",
+    "code": "1-46",
+    "zone": "surgery",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 32.31,
+      "y": 0,
+      "z": 24.86
+    }
+  },
+  {
+    "id": "demo-1-47",
+    "name": "泌尿外科诊室",
+    "floor": 1,
+    "position": {
+      "x": 34.8236,
+      "y": 0,
+      "z": 23.47531
+    },
+    "positionType": "routed_approach",
+    "code": "1-47",
+    "zone": "surgery",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 36.14,
+      "y": 0,
+      "z": 25.42
+    }
+  },
+  {
+    "id": "demo-1-51",
+    "name": "胸外科诊室",
+    "floor": 1,
+    "position": {
+      "x": 20.6052,
+      "y": 0,
+      "z": 29.0685
+    },
+    "positionType": "door_on_route",
+    "code": "1-51",
+    "zone": "surgery",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 19.89,
+      "y": 0,
+      "z": 30.82
+    }
+  },
+  {
+    "id": "demo-1-52",
+    "name": "神经外科诊室",
+    "floor": 1,
+    "position": {
+      "x": 24.36515,
+      "y": 0,
+      "z": 29.0685
+    },
+    "positionType": "door_on_route",
+    "code": "1-52",
+    "zone": "surgery",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 23.44,
+      "y": 0,
+      "z": 30.82
+    }
+  },
+  {
+    "id": "demo-1-53",
+    "name": "麻醉评估室",
+    "floor": 1,
+    "position": {
+      "x": 28.52,
+      "y": 0,
+      "z": 29.0685
+    },
+    "positionType": "door_on_route",
+    "code": "1-53",
+    "zone": "surgery",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 27.34,
+      "y": 0,
+      "z": 30.82
+    }
+  },
+  {
+    "id": "demo-1-54",
+    "name": "术前准备室",
+    "floor": 1,
+    "position": {
+      "x": 32.5197,
+      "y": 0,
+      "z": 29.0685
+    },
+    "positionType": "door_on_route",
+    "code": "1-54",
+    "zone": "surgery",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 31.44,
+      "y": 0,
+      "z": 30.82
+    }
+  },
+  {
+    "id": "demo-1-61",
+    "name": "便民休息区",
+    "floor": 1,
+    "position": {
+      "x": 2.2335,
+      "y": 0,
+      "z": 43.0765
+    },
+    "positionType": "door_on_route",
+    "code": "1-61",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -1.63,
+      "y": 0,
+      "z": 48.39
+    }
+  },
+  {
+    "id": "demo-2-06",
+    "name": "检查咨询台",
+    "floor": 2,
+    "position": {
+      "x": -3.61417,
+      "y": 6,
+      "z": -3.5925
+    },
+    "positionType": "door_on_route",
+    "code": "2-06",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -9.73,
+      "y": 6,
+      "z": 4.47
+    }
+  },
+  {
+    "id": "demo-2-09",
+    "name": "磁共振检查室",
+    "floor": 2,
+    "position": {
+      "x": 38.63211,
+      "y": 6,
+      "z": 1.48532
+    },
+    "positionType": "door_on_route",
+    "code": "2-09",
+    "zone": "imaging",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 41.37,
+      "y": 6,
+      "z": 1.59
+    }
+  },
+  {
+    "id": "demo-2-25",
+    "name": "检查准备室",
+    "floor": 2,
+    "position": {
+      "x": 30.2335,
+      "y": 6,
+      "z": 23.8794
+    },
+    "positionType": "door_on_route",
+    "code": "2-25",
+    "zone": "imaging",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 32.17,
+      "y": 6,
+      "z": 23.45
+    }
+  },
+  {
+    "id": "demo-2-26",
+    "name": "检查更衣室",
+    "floor": 2,
+    "position": {
+      "x": 34.89002,
+      "y": 6,
+      "z": 26.4685
+    },
+    "positionType": "door_on_route",
+    "code": "2-26",
+    "zone": "imaging",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 35.99,
+      "y": 6,
+      "z": 23.46
+    }
+  },
+  {
+    "id": "demo-2-33",
+    "name": "影像阅片室",
+    "floor": 2,
+    "position": {
+      "x": 27.91655,
+      "y": 6,
+      "z": 30.2685
+    },
+    "positionType": "door_on_route",
+    "code": "2-33",
+    "zone": "imaging",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 27.23,
+      "y": 6,
+      "z": 33.35
+    }
+  },
+  {
+    "id": "demo-2-34",
+    "name": "检查后休息室",
+    "floor": 2,
+    "position": {
+      "x": 34.07622,
+      "y": 6,
+      "z": 30.2685
+    },
+    "positionType": "door_on_route",
+    "code": "2-34",
+    "zone": "imaging",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 33.23,
+      "y": 6,
+      "z": 33.35
+    }
+  },
+  {
+    "id": "demo-3-02",
+    "name": "污物间",
+    "floor": 3,
+    "position": {
+      "x": 29.5,
+      "y": 11,
+      "z": -4.9
+    },
+    "positionType": "navigation_point",
+    "code": "3-02",
+    "zone": "surgicalWard",
+    "aliases": []
+  },
+  {
+    "id": "demo-3-03",
+    "name": "病房入口",
+    "floor": 3,
+    "position": {
+      "x": 41.9,
+      "y": 11,
+      "z": -2.8
+    },
+    "positionType": "navigation_point",
+    "code": "3-03",
+    "zone": "surgicalWard",
+    "aliases": []
+  },
+  {
+    "id": "demo-3-05",
+    "name": "医生值班室",
+    "floor": 3,
+    "position": {
+      "x": 19,
+      "y": 11,
+      "z": 0.2
+    },
+    "positionType": "navigation_point",
+    "code": "3-05",
+    "zone": "surgicalWard",
+    "aliases": []
+  },
+  {
+    "id": "demo-3-06",
+    "name": "病区护士站",
+    "floor": 3,
+    "position": {
+      "x": 25.8,
+      "y": 11,
+      "z": 0.2
+    },
+    "positionType": "navigation_point",
+    "code": "3-06",
+    "zone": "surgicalWard",
+    "aliases": []
+  },
+  {
+    "id": "demo-3-07",
+    "name": "处置室",
+    "floor": 3,
+    "position": {
+      "x": 32.0386,
+      "y": 11,
+      "z": 1.06551
+    },
+    "positionType": "door_on_route",
+    "code": "3-07",
+    "zone": "surgicalWard",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 32,
+      "y": 11,
+      "z": 1.1
+    }
+  },
+  {
+    "id": "demo-3-08",
+    "name": "内科病区清洁间",
+    "floor": 3,
+    "position": {
+      "x": -14.97038,
+      "y": 11,
+      "z": 5.89161
+    },
+    "positionType": "door_on_route",
+    "code": "3-08",
+    "zone": "medicalWard",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -15,
+      "y": 11,
+      "z": 5.9
+    }
+  },
+  {
+    "id": "demo-3-09",
+    "name": "呼吸内科病房",
+    "floor": 3,
+    "position": {
+      "x": -24,
+      "y": 11,
+      "z": 6.8
+    },
+    "positionType": "navigation_point",
+    "code": "3-09",
+    "zone": "medicalWard",
+    "aliases": []
+  },
+  {
+    "id": "demo-3-10",
+    "name": "心血管内科病房",
+    "floor": 3,
+    "position": {
+      "x": -19.47579,
+      "y": 11,
+      "z": 10.98342
+    },
+    "positionType": "door_on_route",
+    "code": "3-10",
+    "zone": "medicalWard",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -19.5,
+      "y": 11,
+      "z": 11
+    }
+  },
+  {
+    "id": "demo-3-11",
+    "name": "内科病房卫生间",
+    "floor": 3,
+    "position": {
+      "x": -10.36845,
+      "y": 11,
+      "z": 12.57125
+    },
+    "positionType": "door_on_route",
+    "code": "3-11",
+    "zone": "medicalWard",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -10.4,
+      "y": 11,
+      "z": 12.6
+    }
+  },
+  {
+    "id": "demo-3-12",
+    "name": "公共卫生间",
+    "floor": 3,
+    "position": {
+      "x": -3.733,
+      "y": 11,
+      "z": 11.77895
+    },
+    "positionType": "door_on_route",
+    "code": "3-12",
+    "zone": "medicalWard",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -3.7,
+      "y": 11,
+      "z": 11.8
+    }
+  }
+]

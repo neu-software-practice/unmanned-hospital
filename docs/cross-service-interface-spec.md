@@ -32,16 +32,17 @@
 
 | 服务 | 监听地址 | 数据源及其他配置 | 下游地址 |
 |---|---|---|---|
-| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`DISPENSER_TOKEN`、`PHARMACY_TOKEN`、`LAB_TOKEN`、`INVENTORY_MANAGER_IDS`、`MEDIA_DIR`、`TRIAGE_INTERNAL_TOKEN`、`SCHEDULE_ADMIN_USERNAME`、`SCHEDULE_ADMIN_PASSWORD_HASH` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR`、`CASEASSISTANT_ADDR`、`TRIAGE_HTTP_URL` |
+| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`DISPENSER_TOKEN`、`PHARMACY_TOKEN`、`LAB_TOKEN`、`INVENTORY_MANAGER_IDS`、`MEDIA_DIR`、`TRIAGE_INTERNAL_TOKEN`、`SCHEDULE_ADMIN_USERNAME`、`SCHEDULE_ADMIN_PASSWORD_HASH` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR`、`CASEASSISTANT_ADDR`、`TRIAGE_HTTP_URL`、`EXAM_SCHEDULING_HTTP_URL` |
 | consult | `RPC_ADDR`、`OPS_ADDR` | `REDIS_ADDR`、`KAFKA_BROKERS`、`MEDIA_DIR`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` | `PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR` |
 | pharmacy | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`REDIS_ADDR` | — |
 | billing | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS` | `PHARMACY_ADDR`、`PAY_MOCK_BASE_URL` |
 | record | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS`、`KAFKA_GROUP_ID`、`CASEASSISTANT_IMPORT_TOKEN` | — |
 | caseassistant | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`RECORD_IMPORT_TOKEN`、`CASEASSISTANT_LLM_*`（文书生成）、`CASEASSISTANT_QC_LLM_*`（独立 AI 质控） | `RECORD_ADDR` |
 | pay-mock | `HTTP_ADDR` | — | — |
-| ai-triage（Spring Boot） | `TRIAGE_HTTP_PORT`，默认 `8890`（容器内） | `TRIAGE_DB_URL`、`TRIAGE_DB_USER`、`TRIAGE_DB_PASSWORD`、`TRIAGE_INTERNAL_TOKEN`、`TRIAGE_LLM_BASE_URL`、`TRIAGE_LLM_API_KEY`、`TRIAGE_LLM_MODEL`、`TRIAGE_WECHAT_APP_ID`、`TRIAGE_WECHAT_APP_SECRET` | 外部模型与微信登录 HTTPS API |
+| ai-triage（Spring Boot） | `TRIAGE_HTTP_PORT`，默认 `8890`（容器内） | `TRIAGE_DB_URL`、`TRIAGE_DB_USER`、`TRIAGE_DB_PASSWORD`、`TRIAGE_INTERNAL_TOKEN`、`EXAM_SCHEDULING_INTERNAL_TOKEN`、`TRIAGE_LLM_BASE_URL`、`TRIAGE_LLM_API_KEY`、`TRIAGE_LLM_MODEL`、`TRIAGE_VISION_URL`、`TRIAGE_VISION_API_KEY`、`TRIAGE_VISION_MODEL`、`TRIAGE_WECHAT_APP_ID`、`TRIAGE_WECHAT_APP_SECRET` | 外部模型与微信登录 HTTPS API、`EXAM_SCHEDULING_HTTP_URL` |
 
 - 监听端口遵循[架构端口表](architecture.md#22-服务端口规划)。下游 RPC 和 Redis 使用 `host:port`，HTTP 基址带协议。宿主机直跑默认连接回环地址，容器使用 Compose 服务名。媒体目录本地默认 `./data/hospital-media`，容器固定为 `/data/hospital-media`。
+- `EXAM_SCHEDULING_HTTP_URL` 与 `EXAM_SCHEDULING_INTERNAL_TOKEN` 同时配置在网关和门诊服务。网关用于患者检查行程与导航转发，门诊服务用于事务外 outbox 投递正式检查任务及队列；令牌只在服务之间使用，不得进入客户端。任一项缺失时对应链路不注册或保持待投递，不影响普通门诊流程。
 - Go 服务 `pharmacy`、`billing`、`record` 和 `caseassistant` 分别使用自己的 MySQL 驱动 DSN。Compose 在插值时使用 `PHARMACY_MYSQL_DSN`、`BILLING_MYSQL_DSN`、`RECORD_MYSQL_DSN`、`CASEASSISTANT_MYSQL_DSN` 分开覆盖，进程内统一映射到 `MYSQL_DSN`。`CASEASSISTANT_INTERNAL_TOKEN` 同时映射到 `record` 的 `CASEASSISTANT_IMPORT_TOKEN` 和病例助手的 `RECORD_IMPORT_TOKEN`，不得传递给正式前端。门诊服务通过 `TRIAGE_DB_URL` 等变量配置本服务的 JDBC 连接。
 - 病例助手 AI 文书模型和 AI 质控模型分别默认关闭，只读取各自独立的 `CASEASSISTANT_LLM_*`、`CASEASSISTANT_QC_LLM_*` 配置，不得互相回退。显式启用前必须确认患者数据出域策略；模型调用在数据库事务外执行，生成内容通过证据/引用校验后才创建 `GENERATED` 草稿，AI 质控只产生独立语义缺陷，不能关闭确定性规则或代替医生裁决。
 - `KAFKA_BROKERS` 为逗号分隔的地址列表，宿主机默认 `127.0.0.1:9092`，容器默认 `kafka:29092`。消费组默认 `hospital-record`，主题固定为 `contract.ConsultTopic`（`consult.events`）。
@@ -89,8 +90,23 @@
 - 取药端、检验科、药房分别使用独立的 `DISPENSER_TOKEN`、`LAB_TOKEN`、`PHARMACY_TOKEN`。缺省关闭对应入口。网关对工作站的 Bearer 凭据做等时比较，按角色和客户端地址限流，禁止将工作站密钥写入页面包。当前检验工作站身份固定为 `LAB_001`，网关注入 `X-Lab-ID`。患者和医生继续使用各自的 JWT。
 - 药房队列仅展示已付款待取药订单及药品。自助端通过 `RedeemPickup` 预览或确认，药房人工确认还要求订单编号匹配。两端与患者模拟取药复用同一发药状态。二维码只编码取药码。重复扫码不可再次发药，核销后不可普通退款。
 - 医生的库存写入权限由 `INVENTORY_MANAGER_IDS` 逗号分隔名单控制。库存更新要求提供最新 `data_version`，冲突时刷新重试。保留运维管理端的原接口。
-- 门诊检查按申请编号独立流转。创建时使用请求编号去重。检查费在门诊服务内模拟缴纳，不进入药费钱包。检验科受理后可发布报告，接诊医生确认已阅。未撤销且未阅的申请阻止签署。
+- 门诊检查按申请编号独立流转。创建时使用请求编号去重。检查费由患者按服务端目录金额在门诊服务内模拟缴纳，生成独立收据，不进入药费钱包。检验科叫号、受理、采样和发布均使用 `LAB_TOKEN` 并返回同一 Exam DTO；接诊医生用医生令牌确认已阅。未撤销且未阅的申请阻止签署。
 - 候诊摘要只在患者确认后入库。门诊医生辅助仅读取本人当前接诊的资料，医生决定是否使用建议。AI 超时不阻止手填。签署时可选七天随访，与病历同事务写入。
+
+#### 门诊叫号与跨端导航
+
+- 患者通过 `GET /v1/ai-triage/appointments/{id}/queue` 读取本人已报到预约的叫号状态，医生通过 `GET /v1/ai-triage/doctor/call-queue` 读取本人北京时间当天已报到患者。队列项统一为 `appointment_id`、`queue_no`、`current_no`、`ahead_count`、`estimated_minutes`、`queue_status`、`called_at_ms`、`location_id`、`location_name`，字段使用 `snake_case`，时间为 Unix 毫秒。`queue_status` 为 `WAITING`、`CALLED`、`SKIPPED`、`IN_PROGRESS` 或 `COMPLETED`。
+- 医生可调用 `POST /doctor/appointments/{id}/call` 叫号或重呼、`/skip` 过号、`/requeue` 将过号患者追加到当前时段末尾；三者均无请求体并返回单个队列项。`POST /doctor/call-next` 无请求体且必须携带 `X-Request-ID`，按上下午时段内的报到先后叫下一位；同一请求编号重试返回同一队列项，不重复叫下一位。单医生同一时刻至多一人 `CALLED`，换人必须先过号或开始接诊。叫号可选，开始接诊、保存草稿和签署病历保持原流程。
+- 诊室导航只在存在映射时返回目标：`DOC_001` 对应 `demo-1-10` 呼吸内科诊室，`DOC_004` 对应 `demo-1-11` 消化内科诊室，其他医生返回 `location_id=null`、`location_name=null`。患者端直接查看叫号，不建设独立叫号屏；点击导航时进入 `/pages/exam-journey/index?mode=normal&target=<location_id>`，前端须支持 `target` 作为初始导航目标。
+- 正式检查任务同样进入 `/v1/ai-triage/journey/view` 等检查行程接口。患者按服务端返回的 `task_id`、`location_id` 和计划版本导航、确认到达；正式任务不得由患者通过 `/journey/completions` 自行完成。完成状态只由检验科 `perform` 或上游任务同步写入。
+
+#### 检验流程、正式任务同步与演示边界
+
+- Exam DTO 保留既有字段，并增加可为空的 `called_at_ms`、`performed_at_ms`，状态增加 `PERFORMED`。患者缴费后状态为 `PAID`，事务内写入 `TASK_SYNC(PENDING)` outbox，提交后在事务外同步调度服务。检验科 `POST /lab/exam-orders/{id}/call` 叫号时保持 `PAID`，只更新 `called_at_ms`，患者从本人检查详情直接看到叫号；`accept` 将状态改为 `ACCEPTED`，`perform` 完成采样并改为 `PERFORMED`，同时写入任务 `COMPLETED` 和队列 `COMPLETED` 事件；`publish` 发布报告并改为 `PUBLISHED`，原接诊医生 `review` 后为 `REVIEWED`。
+- 兼容历史检验客户端：`ACCEPTED` 仍可直接 `publish`，服务在同一本地事务补齐 `performed_at_ms` 并安排任务、队列完成事件。患者没有正式采样或完成接口。所有状态迁移和 outbox 写入均在短事务内完成，网络投递只能由提交后的后台任务执行，失败按租约和退避重试。
+- 正式任务固定映射为 `source_system=outpatient`，`task_id=exam_id=EXAM_...`，`source_order_item_id=exam_id`，`source_order_id=encounter_id`，`source_registration_id=appointment_id`，患者标识使用原始 `patient_id`。`exam_item_id` 保留 `CBC`、`URINE`、`GLU`、`CRP`、`LIVER`、`RENAL`，并映射 `CT→ct`、`US→ultrasound`；队列 `location_id` 对 CT、US 使用 `ct`、`ultrasound`，其余检验任务使用采血处 `blood`。该链路不依赖 `demo` 开关或演示数据。
+- 门诊服务通过 `POST /internal/v1/ai-triage/exam-tasks/sync` 投递任务，通过 `PUT /internal/v1/ai-triage/exam-queues/{taskId}` 投递队列快照，均携带 `X-Internal-Token` 和事件编号作为 `X-Request-ID`。队列条目编号固定为 `JQ_` 加 `UUID.nameUUIDFromBytes(taskId.getBytes(UTF_8)).toString().replace("-","")`，重试沿用同一编号。任务按 `source_system + source_order_item_id` 幂等，迟到事件不得覆盖已完成或已取消终态。
+- 原 `GET /v1/ai-triage/exam-queue` 与 `POST /exam-queue/{task_id}/join` 保留为虚构演示入口，不能作为正式检查任务、检验采样完成或患者完成正式任务的依据。演示地图、演示队列和 `journey/restart` 只服务显式启用的演示数据；正式来源必须使用真实任务同步和检查行程链路。
 
 详细部署和业务范围见[门诊导诊与预约模块](modules/ai-triage.md)。
 
@@ -98,8 +114,9 @@
 
 - 排班管理员是联合演示的业务角色。网关同时配置 `SCHEDULE_ADMIN_USERNAME` 和 `SCHEDULE_ADMIN_PASSWORD_HASH` 后开放登录及周排班入口，校验 BCrypt 哈希后签发 `SCHEDULE_ADMIN` JWT。排班业务通过 `:8080 /v1/admin/*` 接入，运维通过 `:8090 /admin/*` 接入。正式账号来源、角色及目录访问路径待联合架构评审。
 - 网关为排班请求验证角色和账号编号，并注入 `X-Schedule-Admin-ID`、内部服务凭据、请求编号和追踪上下文。医生目录由 `record.ListDoctors` 提供。网关根据科室核对候选医生编号及姓名，再把目录结果交给门诊服务。
-- `ai-triage` 保存每科室每周的版本化草稿和已发布周表，发布时在本地事务更新同一库中的可预约号源。患者查号及预约继续使用原门诊接口。排班服务使用统一 `doctor_id`，医生档案由 `record` 维护。
-- 排班查询超时 2 秒，草稿生成超时 30 秒，保存与发布超时 5 秒。网关直接转发排班操作且不重试。草稿保存和发布按 `revision` 检查并发修改，同版本重复发布返回已有结果。 [排班字段及演示](modules/weekly-scheduling.md) · [OpenAPI](api/openapi.yaml)
+- `ai-triage` 保存每科室每周的不可变草稿修订和已发布周表，发布时在本地事务更新同一库中的可预约号源。患者查号及预约继续使用原门诊接口。排班服务使用统一 `doctor_id`，医生档案由 `record` 维护。
+- 排班草稿生成可以提交 `locked_assignments`，网关验证锁定医生属于已选候选医生，且日期、半天和号源数处于契约范围。排班服务求解时必须保留这些班次。读取历史版本和差异不会修改排班。恢复历史版本必须传来源版本及当前 `revision`，恢复结果追加为新草稿版本，不回退历史编号，也不自动发布。
+- 排班查询、历史版本和差异读取超时 2 秒，草稿生成超时 30 秒，保存、恢复与发布超时 5 秒。网关直接转发排班操作且不重试。草稿保存、恢复和发布按 `revision` 检查并发修改，同版本重复发布返回已有结果。 [排班字段及演示](modules/weekly-scheduling.md) · [OpenAPI](api/openapi.yaml)
 
 ---
 
@@ -2532,6 +2549,9 @@ type EventPublisher interface {
 | **排班管理员** | `GET /v1/admin/doctors` | 统一医生目录 | `record.ListDoctors` |
 | **排班管理员** | `GET /v1/admin/schedules` | `week_start`，可选 `department` | `ai-triage` 查询周总表或科室周表 |
 | **排班管理员** | `POST /v1/admin/schedules/draft` / `PUT /v1/admin/schedules/draft` | 生成规则或调整班次，更新时传 `revision` | `ai-triage` 约束求解、验证与保存 |
+| **排班管理员** | `GET /v1/admin/schedules/revisions` / `GET /v1/admin/schedules/revisions/{revision}` | 按周和科室列出版本或读取一个版本快照 | `ai-triage` 读取不可变草稿修订 |
+| **排班管理员** | `GET /v1/admin/schedules/diff` | 周、科室、`from_revision`、`to_revision` | `ai-triage` 返回新增、移除和变更班次 |
+| **排班管理员** | `POST /v1/admin/schedules/restore` | `source_revision` 和当前 `revision` | `ai-triage` 复制历史内容并创建新草稿版本 |
 | **排班管理员** | `POST /v1/admin/schedules/publish` | 周、科室和 `revision` | `ai-triage` 发布患者预约时段 |
 | **患者端** | `POST /v1/media/images` / `GET /v1/media/images/:id` | `multipart/form-data` (<=5MB) / 读图 | 患者上传；本人或当前接诊医生可凭各自令牌读取 |
 | **患者端** | `GET /v1/records/profile` / `PUT /v1/records/profile` | 查档案(`is_initialized`) / 点击手动保存按钮时上传 | `record.GetPatientProfile` / `UpsertPatientProfile` |

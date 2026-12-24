@@ -86,6 +86,16 @@ class ExaminationController {
         return exams.accept(operator, id);
     }
 
+    @PostMapping("/lab/exam-orders/{id}/call")
+    Exam call(@RequestHeader("X-Lab-ID") String operator, @PathVariable String id) {
+        return exams.call(operator, id);
+    }
+
+    @PostMapping("/lab/exam-orders/{id}/perform")
+    Exam perform(@RequestHeader("X-Lab-ID") String operator, @PathVariable String id) {
+        return exams.perform(operator, id);
+    }
+
     @PostMapping("/lab/exam-orders/{id}/publish")
     Exam publish(@RequestHeader("X-Lab-ID") String operator, @PathVariable String id, @RequestBody Report input) {
         return exams.publish(operator, id, input.summary(), input.reportText());

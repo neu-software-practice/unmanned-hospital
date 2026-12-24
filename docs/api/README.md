@@ -57,11 +57,12 @@ Content-Type: application/json
 | 操作 | HTTP 接口 | 使用方式 |
 | --- | --- | --- |
 | 查号源 | `GET /v1/ai-triage/slots` | 可按医生、科室、日期筛选，只返回已发布且有余号的时段。省略日期时查询北京时间当天起 14 天。 |
-| 发送导诊消息 | `POST /v1/ai-triage/messages` | 发送 `{"text":"演示主诉"}`。继续对话时带上响应中的 `session_id`。配置模型后可演示追问及查号。 |
+| 发送导诊消息 | `POST /v1/ai-triage/messages` | 发送 `{"text":"症状及持续时间"}`。继续对话时带上响应中的 `session_id`。当前首版依次进行 3 轮症状细节追问，再询问就诊日期或“最近有号即可”，收到日期偏好后查询号源。 |
 | 确认导诊预约 | `POST /v1/ai-triage/confirm` | 患者确认后，发送该会话的 `session_id` 和选中的 `slot_id`。 |
 | 手动预约 | `POST /v1/ai-triage/appointments` | 发送 `{"slot_id":"实际返回的号源编号"}` 并提供 `X-Request-ID`，同一次提交重试时复用原值。无需配置模型。 |
 | 列表、详情和取消 | `GET /v1/ai-triage/appointments`、`GET /v1/ai-triage/appointments/{id}`、`POST /v1/ai-triage/appointments/{id}/cancel` | 列表支持 `status`、`limit` 和 `offset`。取消适用于未报到的待就诊预约。 |
 | 报到 | `POST /v1/ai-triage/appointments/{id}/check-in` | 患者在北京时间就诊当天报到。成功后记录 `checked_in_at_ms`，预约仍处于 `BOOKED`，可以等待接诊。 |
+| 查看叫号 | `GET /v1/ai-triage/appointments/{id}/queue` | 仅预约本人已报到后可查。直接返回 `queue_no`、`current_no`、`ahead_count`、`estimated_minutes`、`queue_status`、`called_at_ms` 和诊室位置，不依赖独立叫号屏。 |
 
 `ASKING` 时继续回答，`SELECT_SLOT` 时展示返回的可选号源，`NO_SLOTS` 时提示换日期，`URGENT` 时展示急诊提醒，`BOOKED` 时读取 `booking` 展示预约结果。如果确认时原号源不可用，接口可能返回新的 `SELECT_SLOT` 或 `NO_SLOTS`。前端应按状态展示结果。会话长时间未使用或服务重启后，收到会话失效的 `40401` 时，清除原会话编号并开始新导诊。预约详情和取消仅对预约本人开放。
 
@@ -90,7 +91,7 @@ Content-Type: application/json
 - **医生辅助。** 医生向 `POST /doctor/encounters/{id}/assist` 提交当前病历版本和必要的面诊资料。可选填药品、过敏史及慢性病。返回草稿、待补充问题、鉴别诊断参考、检查建议和用药风险。医生核对后自行采纳，调用本身不会保存或签署病历。模型不可用时仍能手动接诊。
 - **开单。** 医生读取 `GET /doctor/exam-catalog` 后，向 `POST /doctor/encounters/{id}/exams` 提交项目编号和可选备注。同一次申请重试时保持请求体及 `X-Request-ID` 不变。通过同路径 GET 复查本次申请。未缴费时可调用 `POST /doctor/exam-orders/{id}/cancel` 撤销，后续路径中的 `{id}` 为检查编号。
 - **缴费。** 患者从 `GET /exam-orders` 进入 `GET /exam-orders/{id}`，用 `POST /exam-orders/{id}/pay` 完成模拟缴费。检查费只生成独立收据，不扣药费钱包余额。已有的 `/examinations` 继续用于历史和演示报告。
-- **检验。** 使用检验科凭据 `Authorization: Bearer <LAB_TOKEN>` 请求 `GET /lab/exam-orders?status=PAID`。受理时调用 `POST /lab/exam-orders/{id}/accept`，随后由同一操作员向 `POST /lab/exam-orders/{id}/publish` 提交报告摘要和正文。已发布报告对患者和接诊医生可见。
+- **检验。** 使用检验科凭据 `Authorization: Bearer <LAB_TOKEN>` 请求 `GET /lab/exam-orders?status=PAID`。可先调用 `POST /lab/exam-orders/{id}/call` 叫号，状态保持 `PAID` 且患者直接看到 `called_at_ms`；`accept` 后为 `ACCEPTED`，`POST /lab/exam-orders/{id}/perform` 完成采样后为 `PERFORMED`，随后由同一操作员向 `publish` 提交报告摘要和正文。历史客户端仍可从 `ACCEPTED` 直接发布，服务会补齐 `performed_at_ms`。上述动作均返回 Exam DTO，已发布报告对患者和接诊医生可见。
 - **回诊。** 医生从 `GET /doctor/exam-orders?status=PUBLISHED` 返回原就诊，逐份调用 `POST /doctor/exam-orders/{id}/review` 确认已阅。全部检查均已阅或已撤销后，方可签署原病历。
 
 ## 撤销处方和重新开方
@@ -146,17 +147,66 @@ Content-Type: application/json
 
 联合演示账号 `patient_zhang` 对应 `P10001`，可查看本模块的标记样例和演示号源。模型和微信凭据配置、资料来源及待对接的正式数据见[患者门诊服务](../modules/ai-triage.md)。
 
+## 医生叫号、检查任务与导航
+
+### 医生预约、候诊与叫号
+
+医生使用联合医生令牌访问 `GET /v1/ai-triage/doctor/appointments`。新客户端用 `scope=today|active|history` 查询本人预约、在诊患者或历史记录。兼容参数 `date`（默认北京时间当天）、`time_slot`（`AM` 或 `PM`）、`waiting_only`、`limit`、`offset` 继续保留，旧候诊查询仍按上下午分组并返回报到顺序。患者通过 `POST /v1/ai-triage/appointments/{id}/check-in` 报到。
+
+医生通过 `GET /v1/ai-triage/doctor/call-queue` 查看本人北京时间当天已报到患者。叫号可选，不改变开始接诊和病历流程：
+
+| 操作 | HTTP 接口 | 说明 |
+| --- | --- | --- |
+| 叫号或重呼 | `POST /v1/ai-triage/doctor/appointments/{id}/call` | 空请求体，允许重呼同一预约，返回单个 Queue。 |
+| 过号 | `POST /v1/ai-triage/doctor/appointments/{id}/skip` | 空请求体，将 `CALLED` 改为 `SKIPPED` 并释放当前叫号。 |
+| 重新排队 | `POST /v1/ai-triage/doctor/appointments/{id}/requeue` | 空请求体，将过号患者追加到当前时段末尾并恢复 `WAITING`。 |
+| 叫下一位 | `POST /v1/ai-triage/doctor/call-next` | 空请求体且必须提供 `X-Request-ID`；同一请求编号重试返回同一 Queue，不重复叫下一位。 |
+
+单医生同一时刻至多一人 `CALLED`，换人前须过号或开始接诊。患者直接用患者令牌读取 `GET /v1/ai-triage/appointments/{id}/queue`，看到当前号码和前方人数。开始接诊时 `CALLED` 转为 `IN_PROGRESS`，签署时已有队列转为 `COMPLETED`；未叫号也可按原流程直接接诊。
+
+### 正式检查任务与检验流程
+
+医生开单后，患者使用 `GET /v1/ai-triage/exam-orders` 查看检查及服务端目录金额，并通过 `POST /v1/ai-triage/exam-orders/{id}/pay` 完成门诊内模拟缴费。费用生成独立收据，不扣药费钱包。缴费提交后由事务内 outbox 记录 `PENDING` 任务，提交后再同步检查调度服务，网络失败可重试。
+
+检验科使用 `Authorization: Bearer <LAB_TOKEN>` 操作同一 Exam DTO：叫号保持 `PAID`，受理转为 `ACCEPTED`，采样完成转为 `PERFORMED` 并同步任务 `COMPLETED`，发布后为 `PUBLISHED`，原接诊医生确认后为 `REVIEWED`。患者不能调用采样或完成正式任务。历史客户端从 `ACCEPTED` 直接发布时，服务在同一事务补齐 `performed_at_ms`。
+
+正式任务使用 `source_system=outpatient`、`task_id=exam_id=EXAM_...`，来源单号和报到编号分别为 `encounter_id`、`appointment_id`，项目为检查目录 `code`。`CBC`、`URINE`、`GLU`、`CRP`、`LIVER`、`RENAL` 保持项目代码，`CT→ct`、`US→ultrasound`，其余检验任务的队列地点为 `blood`。同步和队列事件只能由后台在事务外调用内部接口，不能持事务访问网络。
+
+### 导航与演示限制
+
+正式任务通过 `/v1/ai-triage/journey/view`、`/journey/start`、`/journey/arrivals` 等检查行程接口规划。患者按服务端返回的任务和位置导航，正式任务完成状态只来自检验科采样或上游同步，患者不能通过 `/journey/completions` 自行完成。
+
+叫号队列存在诊室映射时返回导航目标：`DOC_001 → demo-1-10` 呼吸内科诊室，`DOC_004 → demo-1-11` 消化内科诊室，无匹配时 `location_id` 和 `location_name` 均为 `null`。患者端进入 `/pages/exam-journey/index?mode=normal&target=<location_id>`，前端必须支持 `target` 初始目标；本项目不做独立叫号屏。
+
+原 `GET /v1/ai-triage/exam-queue` 和 `POST /v1/ai-triage/exam-queue/{task_id}/join` 仅保留用于虚构演示任务，不代表正式任务已同步，也不能让患者完成正式检查。正式任务链路不依赖 `demo` 开关或演示种子。
+
+### 院内导航
+
+| 操作 | HTTP 接口 | 说明 |
+| --- | --- | --- |
+| 查询门诊场所目录 | `GET /v1/ai-triage/navigation/clinic-locations` | 返回场所编号、名称、楼层及节点坐标。 |
+| 查询通行成本矩阵 | `GET /v1/ai-triage/navigation/cost-matrix` | 返回场所顺序和距离/时间矩阵，`null` 表示不可达。 |
+| 查询场所对的预计算成本 | `POST /v1/ai-triage/navigation/travel-cost` | 传 `from_location_id` 和 `to_location_id`。 |
+| 计算单条路线 | `POST /v1/ai-triage/navigation/path` | 可选 `objective: "TIME"` 或 `"DISTANCE"`，单次结果的距离和时间对应同一路线。 |
+
+导航种子属于虚构演示地图。启用检查行程服务后，`GET /v1/ai-triage/navigation/locations` 返回该服务的版本化地点目录；仅启动门诊服务时，该路径继续返回门诊场所目录。真实任务的队列地点、到达与完成由正式同步链路驱动，演示 CT 任务仅供演示入口联调。运行配置和数据来源说明见[检查行程](../exam-journey-api.md)、[检查调度](../modules/exam-scheduling.md)及[院内导航](../modules/navigation.md)。
+
 ## 门诊周排班
 
-排班管理员使用 `POST /v1/auth/schedule-admin/login`，传 `username` 和 `password`，取得 `admin_id` 和 `admin_token`。业务请求通过联合网关发送 `Authorization: Bearer <admin_token>`。该令牌角色为 `SCHEDULE_ADMIN`，只适用于排班业务接口。
+排班管理员使用 `POST /v1/auth/schedule-admin/login`，传 `username` 和 `password`，取得 `admin_id` 和 `admin_token`。业务请求通过联合网关发送 `Authorization: Bearer <admin_token>`。该令牌角色为 `SCHEDULE_ADMIN`，用于本组门诊排班与医院知识库管理接口。
 
 | 操作 | HTTP 接口 | 说明 |
 | --- | --- | --- |
 | 选择医生 | `GET /v1/admin/doctors` | 从联合目录选择同一科室中的医生，提交 `doctor_id`。 |
 | 查询排班 | `GET /v1/admin/schedules` | 必传 `week_start`（北京时间周一）。总览返回 `data.schedules`，传入 `department` 时返回 `data.schedule`。数据尚未生成时为空数组或 `null`。 |
-| 生成草稿 | `POST /v1/admin/schedules/draft` | 传 `week_start`、`department`、`candidate_doctor_ids`、`rule_text`。重新生成已有草稿时还需当前 `revision`。 |
+| 生成草稿 | `POST /v1/admin/schedules/draft` | 传 `week_start`、`department`、`candidate_doctor_ids`、`rule_text`。规则支持科室默认号源数及指定医生覆盖值，未单独指定的医生沿用默认号数。重新生成已有草稿时还需当前 `revision`。 |
+| 锁定班次再生成 | `POST /v1/admin/schedules/draft` | 可带 `locked_assignments`。这些班次必须属于候选医生和所选周，求解器须原样保留。 |
 | 保存修改 | `PUT /v1/admin/schedules/draft` | 传 `week_start`、`department`、`revision` 和全部 `slots`。每班包含 `doctor_id`、`date`、`time_slot` 和 `capacity`。 |
+| 查看版本和差异 | `GET /v1/admin/schedules/revisions`、`GET /v1/admin/schedules/revisions/{revision}`、`GET /v1/admin/schedules/diff` | 查询修订摘要、读取完整快照，或按 `from_revision`、`to_revision` 比较新增、移除和变更班次。 |
+| 恢复旧版为新草稿 | `POST /v1/admin/schedules/restore` | 传 `source_revision` 和当前 `revision`。恢复会创建新版本，保留历史快照且不会发布。 |
 | 发布 | `POST /v1/admin/schedules/publish` | 传 `week_start`、`department`、`revision`。发布后可通过患者查号接口验证。 |
+
+全院统一排班可用一条规则为所选科室生成联合草稿。规则支持各科室默认号源数及指定医生覆盖值。管理员可以把草稿拆分成各科室的独立草稿，再使用单科室编辑接口逐科室处理。`GET /v1/admin/schedules/combined?week_start=...`、`POST /v1/admin/schedules/combined/draft`、`POST /v1/admin/schedules/combined/split` 和 `POST /v1/admin/schedules/combined/publish` 支持该流程。生成请求按科室提交医生目录候选，支持 `rest_constraints.max_consecutive_work_days`、`rest_constraints.min_rest_days_per_week`，以及 `BALANCE_WORKLOAD` 和 `AVOID_CONSECUTIVE_DAYS` 软偏好。锁定班次带 `department` 字段。重生成传 `plan_revision`。拆分会在同一数据库事务中写入各科室草稿和排班历史，不发布号源。拆分后联合计划状态为 `SPLIT`，应通过单科室接口分别编辑。保留的整批发布接口仍会在一个 `hospital_triage` 本地事务中更新所有计划科室，任一科室版本或预约容量冲突时整体失败。
 
 成功写入会返回最新 `data.schedule`。遇到规则冲突、过期班次或不符合要求的修改时，响应可为 `code: 0` 且 `data.schedule: null`，具体原因见 `data.issues`。`40901` 表示版本冲突、已发布限制或有预约的时段受影响，刷新数据后再核对。报错字段、鉴权与完整结构见 [OpenAPI](openapi.yaml)。启动配置、演示路径及联合评审事项见[门诊周排班](../modules/weekly-scheduling.md)。
 

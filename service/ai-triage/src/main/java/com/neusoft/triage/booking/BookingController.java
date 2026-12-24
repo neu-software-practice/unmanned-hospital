@@ -67,6 +67,19 @@ class BookingController {
         return booking.checkIn(patientId, id);
     }
 
+    @GetMapping("/doctor/appointments")
+    BookingService.DoctorQueue doctorAppointments(
+            @RequestHeader("X-Doctor-ID") String doctorId,
+            @RequestParam(required = false) String scope,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(name = "time_slot", required = false) String timeSlot,
+            @RequestParam(name = "waiting_only", defaultValue = "false") boolean waitingOnly,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(defaultValue = "0") int offset) {
+        int pageSize = limit == null ? (scope == null ? 20 : 50) : limit;
+        return booking.doctorQueue(doctorId, scope, date, timeSlot, waitingOnly, pageSize, offset);
+    }
+
     @PutMapping("/doctor/appointments/{id}/visit-status")
     BookingService.Appointment updateVisit(@RequestHeader("X-Doctor-ID") String doctorId, @PathVariable String id,
                                           @RequestBody VisitUpdate request) {

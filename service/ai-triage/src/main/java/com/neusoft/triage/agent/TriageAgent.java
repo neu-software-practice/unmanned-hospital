@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -30,10 +31,16 @@ class TriageAgent {
     private static final String QUERY_TOOL = "query_available_slots";
     private static final String BOOK_TOOL = "create_appointment";
     private static final ZoneId HOSPITAL_ZONE = ZoneId.of("Asia/Shanghai");
+    private static final int REQUIRED_SYMPTOM_QUESTIONS = 3;
+    private static final Pattern DATE_PREFERENCE = Pattern.compile(
+            "(?:\\d{4}[-/.年]\\d{1,2}[-/.月]\\d{1,2}(?:日)?|\\d{1,2}月\\d{1,2}[日号]?"
+                    + "|今天|明天|后天|大后天|(?:本周|这周|下周|本星期|这星期|下星期)?(?:周|星期)[一二三四五六日天末]"
+                    + "|(?:本周|这周|下周|本星期|这星期|下星期)(?:一|二|三|四|五|六|日|天|末)"
+                    + "|都可以|都行|不限|无所谓|最近|尽快|有号就行|哪天都行|不指定|没有要求|越快越好)");
 
     record MessageRequest(String sessionId, String text) {}
     record Confirmation(String sessionId, String slotId) {}
-    record Reply(String sessionId, String text, State state, String department, List<Slot> slots, Appointment booking) {}
+    record Reply(String sessionId, String text, State state, String department, List<Slot> slots, Appointment booking, String recommendationId) {}
 
     enum State { ASKING, SELECT_SLOT, NO_SLOTS, URGENT, BOOKED }
 
@@ -49,8 +56,11 @@ class TriageAgent {
         private final List<Message> history = new ArrayList<>();
         private String initialComplaint;
         private Availability availability = Availability.EMPTY;
+        private String recommendationId;
         private String bookedSlot;
         private String appointmentId;
+        private int symptomQuestionsAsked;
+        private boolean dateQuestionAsked;
 
         private Session(String patientId) {
             this.patientId = patientId;
@@ -72,13 +82,15 @@ class TriageAgent {
     private final BookingService booking;
     private final TriageChatModel model;
     private final ObjectMapper json;
+    private final TriageFeedback feedback;
     private final Cache<String, Session> sessions = Caffeine.newBuilder().maximumSize(500)
             .expireAfterAccess(Duration.ofMinutes(30)).build();
 
-    TriageAgent(BookingService booking, TriageChatModel model, ObjectMapper json) {
+    TriageAgent(BookingService booking, TriageChatModel model, ObjectMapper json, TriageFeedback feedback) {
         this.booking = booking;
         this.model = model;
         this.json = json;
+        this.feedback = feedback;
     }
 
     Reply message(String patientId, MessageRequest request) {
@@ -93,6 +105,7 @@ class TriageAgent {
             var user = new UserMessage(request.text().trim());
             if (EmergencySymptomGuard.shouldEscalate(user.getText())) {
                 session.availability = Availability.EMPTY;
+                session.recommendationId = null;
                 String guidance = "你描述的情况可能需要立即处理。若相关症状正在发生或情况严重，请立即拨打 120 或前往最近的急诊。";
                 session.addTurn(user, guidance);
                 return reply(session, guidance, State.URGENT, null);
@@ -100,15 +113,17 @@ class TriageAgent {
 
             List<String> departments = booking.departments();
             List<Message> messages = new ArrayList<>();
+            boolean datePreferenceProvided = session.dateQuestionAsked && hasDatePreference(user.getText());
             messages.add(new SystemMessage("""
                     你是云脑医疗的就医导诊助手。用中文简洁回答。每轮最多追问一个重点。
                     明显紧急的情况优先建议线下急诊。不做诊断或开药，不声称已预约。
-                    信息足够时从医院科室列表选科室，调用 query_available_slots 查询号源。
+                    %s
                     用户指定日期时传 YYYY-MM-DD；否则省略 date。只使用工具返回的医生和时段。
                     有号源时只提示患者从列表选择；无号源时可请患者提供其他日期。
                     患者必须在页面明确确认挂号。
                     今天是 %s，医院科室：%s
-                    """.formatted(LocalDate.now(HOSPITAL_ZONE), String.join("、", departments))));
+                    """.formatted(interviewInstruction(session, datePreferenceProvided),
+                    LocalDate.now(HOSPITAL_ZONE), String.join("、", departments))));
             messages.addAll(session.history);
             messages.add(user);
 
@@ -123,12 +138,12 @@ class TriageAgent {
                     .description("按科室名称和可选日期查询可预约的门诊时段。")
                     .inputType(Search.class).build();
 
-            boolean firstTurn = session.history.isEmpty();
-            AssistantMessage answer = model.chat(messages, firstTurn ? null : callback, false);
+            AssistantMessage answer = model.chat(messages, datePreferenceProvided ? callback : null,
+                    datePreferenceProvided);
             Availability availability = Availability.EMPTY;
             if (answer.hasToolCalls()) {
-                if (firstTurn) {
-                    throw new ApiException(50301, "当前还需要补充症状和持续时间，请重试");
+                if (!datePreferenceProvided) {
+                    throw new ApiException(50301, "当前导诊仍需补充症状信息或就诊日期，请重试");
                 }
                 var call = onlyCall(answer, QUERY_TOOL);
                 availability = query.apply(readToolArguments(call.arguments(), Search.class));
@@ -145,6 +160,17 @@ class TriageAgent {
             if (text == null || text.isBlank()) {
                 text = fallback(availability);
             }
+            if (!datePreferenceProvided) {
+                if (session.symptomQuestionsAsked < REQUIRED_SYMPTOM_QUESTIONS) {
+                    text = symptomQuestionOrFallback(text, session.symptomQuestionsAsked);
+                    session.symptomQuestionsAsked++;
+                } else {
+                    text = dateQuestionOrFallback(text);
+                    session.dateQuestionAsked = true;
+                }
+            }
+            session.recommendationId = availability.department() == null ? null
+                    : feedback.recordRecommendation(patientId, availability.department());
             session.availability = availability;
             session.addTurn(user, text);
             State state = availability.department() == null ? State.ASKING : slotState(availability);
@@ -175,7 +201,8 @@ class TriageAgent {
                 if (!slot.slotId().equals(input.slotId())) {
                     throw new ApiException(50301, "模型返回的号源与确认时段不一致");
                 }
-                return booking.bookFromTriage(patientId, slot.slotId(), session.id, session.initialComplaint);
+                return booking.bookFromTriage(patientId, slot.slotId(), session.id,
+                        session.initialComplaint, session.recommendationId);
             };
             var callback = FunctionToolCallback.builder(BOOK_TOOL, create)
                     .description("按患者明确确认的 slot_id 创建预约。")
@@ -263,12 +290,52 @@ class TriageAgent {
         return availability.slots().isEmpty() ? "所查日期暂无号源，可以换个日期。" : "请选择可预约时段。";
     }
 
+    private String interviewInstruction(Session session, boolean datePreferenceProvided) {
+        if (session.symptomQuestionsAsked < REQUIRED_SYMPTOM_QUESTIONS) {
+            return "当前是第 %d 轮症状补充。必须只追问一个症状细节，重点依次覆盖症状部位或表现、变化及伴随症状、已尝试的治疗或用药效果。"
+                    .formatted(session.symptomQuestionsAsked + 1)
+                    + "暂时不要询问预约日期、推荐科室或查询号源。";
+        }
+        if (!session.dateQuestionAsked) {
+            return "三轮症状补充已完成。现在只询问患者希望就诊的日期，并说明可以回答“最近有号即可”。暂时不要推荐科室或查询号源。";
+        }
+        if (!datePreferenceProvided) {
+            return "患者尚未给出可识别的就诊日期或日期不限偏好。请简短重问日期，不要查询号源。";
+        }
+        return "症状补充和就诊日期收集已完成。必须调用 query_available_slots 查询号源，不要继续追问症状。";
+    }
+
+    private String symptomQuestionFallback(int questionIndex) {
+        return switch (questionIndex) {
+            case 0 -> "请再说说症状主要出现在哪个部位，外观看起来有什么特点？";
+            case 1 -> "最近症状是在加重、减轻还是差不多？有没有疼痛、瘙痒或发热等伴随情况？";
+            default -> "这段时间尝试过哪些治疗或用药？效果怎么样？";
+        };
+    }
+
+    private String symptomQuestionOrFallback(String answer, int questionIndex) {
+        boolean asksSymptomDetail = answer.contains("？") || answer.contains("?");
+        boolean asksDate = answer.contains("日期") || answer.contains("哪天") || answer.contains("几号")
+                || answer.contains("预约时间") || answer.contains("就诊时间");
+        return asksSymptomDetail && !asksDate ? answer : symptomQuestionFallback(questionIndex);
+    }
+
+    private String dateQuestionOrFallback(String answer) {
+        boolean asksDate = answer.contains("日期") || answer.contains("哪天") || answer.contains("几号")
+                || answer.contains("预约时间") || answer.contains("就诊时间") || answer.contains("什么时候");
+        return asksDate ? answer : "最后请告诉我希望就诊的日期。如果日期不限，请回答“最近有号即可”。";
+    }
+
+    private boolean hasDatePreference(String text) {
+        return DATE_PREFERENCE.matcher(text).find();
+    }
+
     private Reply booked(Session session, Appointment appointment) {
         return reply(session, "挂号成功，预约编号 " + appointment.appointmentId() + "。", State.BOOKED, appointment);
     }
 
     private Reply reply(Session session, String text, State state, Appointment appointment) {
         return new Reply(session.id, text, state, session.availability.department(),
-                appointment == null ? session.availability.slots() : List.of(), appointment);
+                appointment == null ? session.availability.slots() : List.of(), appointment, session.recommendationId);
     }
 }

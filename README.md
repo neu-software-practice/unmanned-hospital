@@ -23,14 +23,15 @@
 ```bash
 make lint       # golangci-lint v2 静态检查（含 depguard/gosec/noctx/forbidigo）
 make test       # 全量 Go 离线单测 (-race)、IDL 契约比对与短事务 AST 门禁（无需 Docker）
-make up         # 编译并启动本地全栈（含 Java ai-triage），自动建表、Seed 与药房 Redis 预热
+make up         # 编译并启动本地全栈（含 Java ai-triage 与检查调度），自动建表、基础 Seed、导航演示数据与药房 Redis 预热
 make smoke      # 全链路集成冒烟（鉴权/传图/医生看图/过敏拦截/自动扣预存/取药/补差价退单/Kafka归档）
 make down       # 停止本项目容器，保留 MySQL 和媒体卷
 ```
 
 - 默认本地演示账号（密码均为 `123456`，由 `make up` 自动写入）：患者 `patient_zhang`（余额 ¥500，青霉素过敏）、`patient_li`（余额 ¥10）；医生 `doc_zhang`（全科/呼吸）、`doc_li` / `doc_zhao`（皮肤科）、`doc_wang`（消化内科）。
 - 冒烟页面联调：在 `frontend/` 执行 `npm ci && GATEWAY=http://127.0.0.1:${GATEWAY_PORT:-8080} npm run dev`，浏览器分别打开 `/patient`（患者端）与 `/doctor`（医生工作台）；也可执行 `npm test` 运行前端单测。
-- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，按服务通过 `pkg/config` 的 `LoadGateway` / `LoadConsult` / `LoadPharmacy` / `LoadBilling` / `LoadRecord` / `LoadCaseAssistant` / `LoadPayMock` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
+- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，按服务通过 `pkg/config` 的 `LoadGateway` / `LoadConsult` / `LoadPharmacy` / `LoadBilling` / `LoadRecord` / `LoadCaseAssistant` / `LoadPayMock` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。导航演示数据默认 `auto`，只在导航表为空时导入，已有数据不会覆盖；`false` 完全关闭，`true` 才强制 upsert。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖其他配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
+- `make up` 默认包含检查调度与导航服务，沿用同一个 `hospital_triage` 库且不发布 8891。初始化按原 ai-triage → 导航表 → 导航演示数据 → 检查表 → 检查服务健康 → 网关的顺序执行；网关与 ai-triage 共用 `EXAM_SCHEDULING_HTTP_URL` 和 `EXAM_SCHEDULING_INTERNAL_TOKEN`。导航演示数据在空库时默认导入，但 `demo-exams.sql` 中的演示检查任务默认不导入、也不会自动开始；需要时按[检查调度与三维导航接入](docs/exam-journey-integration.md#数据准备)为专用演示患者手工导入。
 - 8080 被占用时，先执行 `export GATEWAY_PORT=18080` 再运行上述命令。修改服务后重新运行 `make up` 即可重建应用容器。
 - 门诊导诊、号源与预约接口和模型配置见[门诊模块手册](docs/modules/ai-triage.md)。
 - [端口表](docs/architecture.md#22-服务端口规划)中的 6060～6065 提供 `/livez`、`/readyz`、`/metrics`。本地可查看 [Prometheus 目标](http://127.0.0.1:9090/targets) 和 [Jaeger](http://127.0.0.1:16686)。
@@ -53,6 +54,18 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 | 自助取药端 http://127.0.0.1:5180/ | 取药端凭据，摄像头扫码、扫码枪或手输取药码，二次确认模拟发药 |
 
 手机二维码仅含取药码，应视为取药凭证。取药码由患者端本地生成二维码，不发送第三方。摄像头需要浏览器权限与本机或 HTTPS 环境。演示不涉及真实支付或发药硬件。详见[接口指南](docs/api/README.md)和[门诊模块](docs/modules/ai-triage.md)。
+
+### 统一流程运行验收
+
+在仅用于本地演示的环境执行 `make up` 后，可用 `test/joint_workflow.py` 通过真实 HTTP 接口验收预约、报到、叫号、过号重排、接诊、开单缴费、正式检查导航与检验科采样发布流程。脚本不会读取 `.env`，运行时需要提供 `GATEWAY_PORT` 和 `LAB_TOKEN`；本地 `LAB_TOKEN` 位于 `deploy/.env`，不要将其打印到终端或日志。可选参数 `DOCTOR_USERNAME`、`DOCTOR_PASSWORD` 必须成对提供，否则尝试文档中的本地演示医生。
+
+```bash
+export GATEWAY_PORT=8080
+export LAB_TOKEN="<从 deploy/.env 读取，勿输出>"
+python3 test/joint_workflow.py
+```
+
+脚本每次运行都会注册一名新患者，成功预约时会占用当天号源，并继续生成门诊接诊、检查单和病历记录，不会自动清理；不要在生产或共享环境运行。候选医生有未结束叫号队列或当天无可用号源时，脚本会停止，避免干扰其他患者。
 
 ## 文档体系导航（按架构结构分册 · v3.7）
 

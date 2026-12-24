@@ -1,0 +1,70 @@
+server:
+  port: ${SERVER_PORT:8891}
+spring:
+  application:
+    name: member-a-exam-scheduling
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3307/hospital_triage?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+    username: triage
+    password: hospital-triage-local
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  sql:
+    init:
+      mode: never
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: always
+      show-components: always
+app:
+  internal-token: ${TRIAGE_INTERNAL_TOKEN:local-dev-only-change-me}
+  exact-search-max-tasks: ${SCHEDULING_EXACT_MAX_TASKS:8}
+  exact-search-max-states: ${SCHEDULING_MAX_STATES:250000}
+logging:
+  level:
+    org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping: TRACE
+
+# Backend display catalog. These entries belong only to the demo source.
+# Formal sources must configure their own item IDs and names here.
+exam-display:
+  items:
+    - source-system: demo
+      exam-item-id: ITEM_BLOOD
+      name: 血液检验
+    - source-system: demo
+      exam-item-id: ITEM_CT
+      name: CT检查
+    - source-system: demo
+      exam-item-id: ITEM_US
+      name: 超声检查
+    - source-system: outpatient
+      exam-item-id: CBC
+      name: 血常规
+    - source-system: outpatient
+      exam-item-id: URINE
+      name: 尿常规
+    - source-system: outpatient
+      exam-item-id: GLU
+      name: 血糖
+    - source-system: outpatient
+      exam-item-id: CRP
+      name: C反应蛋白
+    - source-system: outpatient
+      exam-item-id: LIVER
+      name: 肝功能
+    - source-system: outpatient
+      exam-item-id: RENAL
+      name: 肾功能
+    - source-system: outpatient
+      exam-item-id: blood
+      name: 采血
+    - source-system: outpatient
+      exam-item-id: CT
+      name: CT检查
+    - source-system: outpatient
+      exam-item-id: US
+      name: 超声检查

@@ -47,4 +47,6 @@ func (g *Gateway) registerLab(h *server.Hertz, read, write app.HandlerFunc) {
 	lab.GET("/exam-orders", read)
 	lab.POST("/exam-orders/:id/accept", write)
 	lab.POST("/exam-orders/:id/publish", write)
+	lab.POST("/exam-orders/:id/call", write)
+	lab.POST("/exam-orders/:id/perform", write)
 }
