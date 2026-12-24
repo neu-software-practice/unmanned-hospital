@@ -20,6 +20,10 @@ struct CreateAndSettleOrderReq {
     4: list<pharmacy.DispenseItem> items
     5: i64 total_amount_cents
     6: optional list<OrderItem> item_details // 与 items 顺序、药品和盒数一致的签发快照
+    7: string order_type = ""        // MEDICATION / EXAMINATION；空按 MEDICATION 处理
+    8: string exam_id = ""           // EXAM_xxx
+    9: string exam_name = ""         // 检查项目真实名称
+    10: bool disable_auto_deduct = false // true=检查单不自动扣预存，留待患者主动支付
 }
 
 struct PayOrderReq {
@@ -46,6 +50,9 @@ struct OrderResp {
     14: string source                // ONLINE / OUTPATIENT
     15: i64 created_at_ms
     16: list<OrderItem> items        // 历史无快照订单只有 drug_id 和 boxes，其他字段为空串或 0
+    17: string order_type = ""        // MEDICATION / EXAMINATION；空按 MEDICATION 处理
+    18: string exam_id = ""           // EXAM_xxx
+    19: string exam_name = ""         // 检查项目真实名称
 }
 
 struct OrderSummary {
@@ -64,6 +71,9 @@ struct OrderSummary {
     13: string source
     14: list<OrderItem> items
     15: i64 current_balance_cents
+    16: string order_type = ""        // MEDICATION / EXAMINATION；空按 MEDICATION 处理
+    17: string exam_id = ""           // EXAM_xxx
+    18: string exam_name = ""         // 检查项目真实名称
 }
 
 struct ListOrdersReq {
@@ -73,6 +83,7 @@ struct ListOrdersReq {
     4: string status                // 空=全部；否则为 OrderResp.status 中的状态值
     5: string session_id            // 可选的线上会话或门诊就诊编号
     6: string prescription_id       // 可选的处方编号，与其他条件取交集
+    7: string category = ""         // unpaid / paid / pickup / refunded；空=全部，非法值拒绝
 }
 
 struct ListOrdersResp {
@@ -134,6 +145,7 @@ struct RefundOrderReq {
     1: string order_no
     2: string patient_id
     3: string reason
+    4: bool exam_refund_authorized = false // 仅网关内部填写，患者不能传入
 }
 
 struct PickupOrderReq {

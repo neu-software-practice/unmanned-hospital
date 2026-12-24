@@ -90,7 +90,7 @@
 - 取药端、检验科、药房分别使用独立的 `DISPENSER_TOKEN`、`LAB_TOKEN`、`PHARMACY_TOKEN`。缺省关闭对应入口。网关对工作站的 Bearer 凭据做等时比较，按角色和客户端地址限流，禁止将工作站密钥写入页面包。当前检验工作站身份固定为 `LAB_001`，网关注入 `X-Lab-ID`。患者和医生继续使用各自的 JWT。
 - 药房队列仅展示已付款待取药订单及药品。自助端通过 `RedeemPickup` 预览或确认，药房人工确认还要求订单编号匹配。两端与患者模拟取药复用同一发药状态。二维码只编码取药码。重复扫码不可再次发药，核销后不可普通退款。
 - 医生的库存写入权限由 `INVENTORY_MANAGER_IDS` 逗号分隔名单控制。库存更新要求提供最新 `data_version`，冲突时刷新重试。保留运维管理端的原接口。
-- 门诊检查按申请编号独立流转。创建时使用请求编号去重。检查费由患者按服务端目录金额在门诊服务内模拟缴纳，生成独立收据，不进入药费钱包。检验科叫号、受理、采样和发布均使用 `LAB_TOKEN` 并返回同一 Exam DTO；接诊医生用医生令牌确认已阅。未撤销且未阅的申请阻止签署。
+- 门诊检查按申请编号独立流转。创建时使用请求编号去重。检查费以 `EXAMINATION` 订单进入计费，请求约束与退款授权见 3.3 节。检验科叫号、受理、采样和发布均使用 `LAB_TOKEN` 并返回同一 Exam DTO；接诊医生用医生令牌确认已阅。未撤销且未阅的申请阻止签署。
 - 候诊摘要只在患者确认后入库。门诊医生辅助仅读取本人当前接诊的资料，医生决定是否使用建议。AI 超时不阻止手填。签署时可选七天随访，与病历同事务写入。
 
 #### 门诊叫号与跨端导航
@@ -132,9 +132,9 @@
 | `gateway -> consult`（医生） | `ListDoctorSessions` / `GetDoctorSessionView` | `500ms` | 1 次 | 天然幂等 | 纯读 Redis 活跃池与会话快照，支持 1 对 N 多病人并发切换 |
 | `gateway -> consult`（医生） | `DoctorDecide` | `5s` | **0 次** | `session_id` | 医生点 4 大功能按钮驱动同一 `ApplyDecision()` 内核（含过敏/库存 Guard 与自动扣预存出码） |
 | `gateway(/v1/doctor) -> pharmacy` | `QueryDrugSpecs` | `200ms` | **0 次** | 天然幂等 | 医生开方选药直查纯 Redis 缓存（0 MySQL QPS）；`50301` 提示缓存维护中 |
-| `gateway -> billing` | `PayOrder` / `RechargeAccount` / `WithdrawAccount` / `RefundOrder` | `8s` | **0 次** | `order_no` / `request_id` | `40902` 缺货自动退款；`50401` 提示重新点击确认（幂等不重扣） |
+| `gateway -> billing` | `PayOrder` / `RechargeAccount` / `WithdrawAccount` / `RefundOrder` | `8s` | **0 次** | `order_no` / `request_id` | `40902` 缺货自动退款；`50401` 提示重新点击确认（幂等不重扣）。患者退款请求不得传入 `exam_refund_authorized` |
 | `gateway -> billing` | `PickupOrder` / `UpdateAccountSettings` / `GetOrder` / `GetAccount` | `2s` / `500ms` | 0~1 次 | `order_no` / `patient_id` | 模拟取药后置 `PICKED_UP` 锁死退单 |
-| `gateway -> billing`（患者） | `ListOrders` | `500ms` | 1 次 | `patient_id`（来自 JWT，只读） | 可按订单状态筛选，按下单时间倒序分页；默认 20、最大 100，只返回本人订单及当前余额 |
+| `gateway -> billing`（患者） | `ListOrders` | `500ms` | 1 次 | `patient_id`（来自 JWT，只读） | 可按订单分类、状态等条件取交集筛选，按下单时间倒序分页；默认 20、最大 100，只返回本人订单及当前余额 |
 | `gateway -> record` | `GetSessionDetail` / `ListPatientRecords` / `GetPatientProfile` / `UpsertPatientProfile` / `ListDoctors` / `UpdateDoctorStatus` | `500ms~1s` | 1 次 | `patient_id` / `doctor_id` | 医生浏览接诊患者历史会话详情时由网关置 `by_doctor=true` |
 | `gateway(:8090) -> pharmacy` | `ListDrugs` / `UpdateDrugStock` / `TriggerWarmup` | `1s` / `2s` / `30s` | `ListDrugs` 可重试 1 次，写操作 0 次 | — | 管理口校验 `Authorization: Bearer <ADMIN_TOKEN>`；`ListDrugs` 直查 MySQL 仅供后台展示，不回源公共 Redis 读链路 |
 | `gateway(:8090) -> record` | `CreateDoctor` / `UpdateDoctor` | `2s` | 0 次 | `username` 唯一 / `doctor_id` | 管理口校验 `Authorization: Bearer <ADMIN_TOKEN>`；创建时只存 bcrypt 密码哈希，编辑只带业务字段，响应永不返回凭据 |
@@ -142,7 +142,7 @@
 | **`consult -> record`** | `ListDoctors` | `500ms` | 1 次 | 天然幂等 | `TriageRecommend` 与 `StartSession(HUMAN)` 拉取在线医生主攻领域 `specialties` |
 | **`consult -> record`** | `GetPatientProfile` / `GetSessionSnapshot` | `500ms` | 1 次 | 天然幂等 | `S3` 校验前实时合并诊中新保存过敏史；`SubmitExamResult` 跨小时恢复 `S_WAIT_EXAM` 快照 |
 | **`consult -> pharmacy`** | `QueryDrugSpecs` | `200ms` | **0 次** | 天然幂等 | **收到 `50301` 立刻返 `code=50301 + S_BUSY`，不覆写原快照，严禁编造药品** |
-| **`consult -> billing`** | `CreateAndSettleOrder` | `3s` | **0 次** | `session_id` + `prescription_id` | AI 与真人医生签发处方**共用**：`auto_deduct && balance>=total` 时自动扣预存直出取药码；`40902` 刚售罄本地回滚预存返错供换药 |
+| **`consult -> billing`** | `CreateAndSettleOrder` | `3s` | **0 次** | `session_id` + `prescription_id` | AI 与真人医生签发的药品订单**共用**：`auto_deduct && balance>=total` 时自动扣预存直出取药码；`40902` 刚售罄本地回滚预存返错供换药 |
 | **`billing -> pharmacy`** | `DispenseDrugs` / `CancelDispense` / `ConfirmPickup` | `1s` | 1 次（超时） | `order_no` | 正向扣库、未取药退单回库、模拟发药机取药核销（与坐诊模式无关，0 改动复用） |
 | **`caseassistant -> record`** | `GetInpatientCaseImportSource` | `1s` | 1 次 | `patient_id`（天然幂等） | 只读导入患者身份和健康资料；超时或不可用时住院端标记 `IMPORT_FAILED`，仍允许人工维护，不得清空已有病案资料 |
 
@@ -306,6 +306,10 @@ struct CreateAndSettleOrderReq {
     4: list<pharmacy.DispenseItem> items
     5: i64 total_amount_cents
     6: optional list<OrderItem> item_details // 与 items 顺序、药品和盒数一致的签发快照
+    7: string order_type = ""        // MEDICATION / EXAMINATION；空按 MEDICATION 处理
+    8: string exam_id = ""           // EXAM_xxx
+    9: string exam_name = ""         // 检查项目真实名称
+    10: bool disable_auto_deduct = false // true=检查单不自动扣预存，留待患者主动支付
 }
 
 struct PayOrderReq {
@@ -332,6 +336,9 @@ struct OrderResp {
     14: string source                // ONLINE / OUTPATIENT
     15: i64 created_at_ms
     16: list<OrderItem> items        // 历史无快照订单只有 drug_id 和 boxes，其他字段为空串或 0
+    17: string order_type = ""        // MEDICATION / EXAMINATION；空按 MEDICATION 处理
+    18: string exam_id = ""           // EXAM_xxx
+    19: string exam_name = ""         // 检查项目真实名称
 }
 
 struct OrderSummary {
@@ -350,6 +357,9 @@ struct OrderSummary {
     13: string source
     14: list<OrderItem> items
     15: i64 current_balance_cents
+    16: string order_type = ""        // MEDICATION / EXAMINATION；空按 MEDICATION 处理
+    17: string exam_id = ""           // EXAM_xxx
+    18: string exam_name = ""         // 检查项目真实名称
 }
 
 struct ListOrdersReq {
@@ -359,6 +369,7 @@ struct ListOrdersReq {
     4: string status                // 空=全部；否则为 OrderResp.status 中的状态值
     5: string session_id            // 可选的线上会话或门诊就诊编号
     6: string prescription_id       // 可选的处方编号，与其他条件取交集
+    7: string category = ""         // unpaid / paid / pickup / refunded；空=全部，非法值拒绝
 }
 
 struct ListOrdersResp {
@@ -420,6 +431,7 @@ struct RefundOrderReq {
     1: string order_no
     2: string patient_id
     3: string reason
+    4: bool exam_refund_authorized = false // 仅网关内部填写，患者不能传入
 }
 
 struct PickupOrderReq {
@@ -485,6 +497,13 @@ service BillingService {
     ListPickupQueueResp ListPickupQueue(1: ListPickupQueueReq req)
 }
 ```
+
+`CreateAndSettleOrder` 的 `order_type` 为 `MEDICATION` 或空值时保持既有药品订单语义。`EXAMINATION` 订单遵循以下约束：
+
+- 请求的 `prescription_id` 为空，`session_id` 为 `ENC_...`，`exam_id` 为 `EXAM_...`，`exam_name` 为真实检查项目名称，`total_amount_cents` 来自门诊服务，`items` 为空列表，`item_details` 为 `nil`。
+- `disable_auto_deduct` 默认为 `false`，新开检查沿用钱包自动扣款设置；补建的历史 `UNPAID` 检查单传 `true`，只创建待支付订单，不自动扣预存，患者仍可主动支付。
+- `OrderResp` 与 `OrderSummary` 中的检查订单返回 `order_type=EXAMINATION` 及对应的 `exam_id`、`exam_name`。响应的 `prescription_id` 与 `items` 为空，`pickup_code` 为空。
+- `RefundOrderReq.exam_refund_authorized` 默认为 `false`，只能由网关在内部核实后填写。面向患者的退款请求不得接受或透传该字段。
 
 ### 3.4 `idl/consult.thrift`（含 AI 智能分诊推荐 + 真人医生多会话接诊工作台）
 ```thrift
@@ -2573,7 +2592,7 @@ type EventPublisher interface {
 | **患者端** | `GET /v1/billing/account` / `PUT .../settings` | 查余额流水 / 切换 `{"auto_deduct":true}` | `billing.GetAccount` / `UpdateAccountSettings` |
 | **患者端** | `POST /v1/billing/account/recharge` / `.../withdraw` | 预存充值 / 前端手动退预存余额 | `billing.RechargeAccount` / `WithdrawAccount` |
 | **患者端** | `POST /v1/billing/orders/:no/pay` | `{"channel":"mockpay","use_balance":true}` | `billing.PayOrder`（补差价或直付） |
-| **患者端** | `POST /v1/billing/orders/:no/pickup` / `.../refund` | 模拟发药机取药(`PICKED_UP`) / 未取药退单退钱 | `billing.PickupOrder` / `RefundOrder` |
+| **患者端** | `POST /v1/billing/orders/:no/pickup` / `.../refund` | 模拟发药机取药(`PICKED_UP`) / 未取药退单退钱（检查退款授权仅由网关内部核实） | `billing.PickupOrder` / `RefundOrder` |
 | **患者端** | `GET /v1/billing/orders` | 分页查询本人药费订单，可按在线会话或门诊就诊编号过滤 | `billing.ListOrders` |
 | **患者端** | `GET /v1/billing/orders/:no` | 查缴费单详情 | `billing.GetOrder` |
 | **患者端** | `GET /v1/consult/sessions/:id` / `GET /v1/records/me` | 查归档详情 / 查历史记录列表 | `record.GetSessionDetail` / `ListPatientRecords` |

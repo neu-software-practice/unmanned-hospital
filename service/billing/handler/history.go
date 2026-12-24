@@ -13,7 +13,8 @@ func (h *Handler) ListOrders(ctx context.Context, r *billing.ListOrdersReq) (*bi
 		return &billing.ListOrdersResp{Base: errno.ToBaseResp(report(err)), Orders: []*billing.OrderSummary{}}, nil
 	}
 	if r == nil || !validID(r.PatientId) || (r.SessionId != "" && !validID(r.SessionId)) ||
-		(r.PrescriptionId != "" && !validID(r.PrescriptionId)) || !validOrderStatus(r.Status) || r.Limit < 0 || r.Offset < 0 {
+		(r.PrescriptionId != "" && !validID(r.PrescriptionId)) || !validOrderStatus(r.Status) ||
+		!validOrderCategory(r.Category) || r.Limit < 0 || r.Offset < 0 {
 		return failure(errno.ErrInvalidParam)
 	}
 	limit := min(r.Limit, 100)
@@ -30,8 +31,12 @@ func (h *Handler) ListOrders(ctx context.Context, r *billing.ListOrdersReq) (*bi
 		Base: errno.OkBaseResp(), Orders: []*billing.OrderSummary{},
 		PrescriptionFilterApplied: r.PrescriptionId != "",
 	}
-	const filter = "patient_id=? AND (?='' OR session_id=?) AND (?='' OR status=?) AND (?='' OR prescription_id=?)"
+	filter := "patient_id=? AND (?='' OR session_id=?) AND (?='' OR status=?) AND (?='' OR prescription_id=?)"
 	args := []any{r.PatientId, r.SessionId, r.SessionId, r.Status, r.Status, r.PrescriptionId, r.PrescriptionId}
+	if clause, values := orderCategoryFilter(r.Category); clause != "" {
+		filter += " AND " + clause
+		args = append(args, values...)
+	}
 	err = tx.QueryRowContext(ctx, `SELECT COUNT(*),
         COALESCE((SELECT balance_cents FROM patient_accounts WHERE patient_id=?),0)
         FROM pay_orders WHERE `+filter, append([]any{r.PatientId}, args...)...).Scan(&resp.Total, &resp.CurrentBalanceCents)
@@ -54,7 +59,7 @@ func (h *Handler) ListOrders(ctx context.Context, r *billing.ListOrdersReq) (*bi
 			ChannelPaidCents: o.ChannelPaidCents, CurrentBalanceCents: resp.CurrentBalanceCents,
 			Status: o.Status, Channel: o.Channel, ChannelTradeNo: o.ChannelTradeNo,
 			PickupCode: o.PickupCode, PaidAtMs: o.PaidAtMs, CreatedAtMs: o.CreatedAtMs,
-			Source: o.Source, Items: o.Items,
+			Source: o.Source, Items: o.Items, OrderType: o.OrderType, ExamId: o.ExamId, ExamName: o.ExamName,
 		})
 	}
 	if err = rows.Err(); err != nil {
@@ -64,4 +69,28 @@ func (h *Handler) ListOrders(ctx context.Context, r *billing.ListOrdersReq) (*bi
 		return failure(err)
 	}
 	return resp, nil
+}
+
+func validOrderCategory(category string) bool {
+	switch category {
+	case "", "unpaid", "paid", "pickup", "refunded":
+		return true
+	default:
+		return false
+	}
+}
+
+func orderCategoryFilter(category string) (string, []any) {
+	switch category {
+	case "unpaid":
+		return "status IN (?,?)", []any{unpaid, failed}
+	case "paid":
+		return "status IN (?,?,?,?)", []any{paid, dispensePending, picked, refunding}
+	case "pickup":
+		return "order_type IN (?,?) AND status=? AND pickup_code<>''", []any{"MEDICATION", "", paid}
+	case "refunded":
+		return "status=?", []any{refunded}
+	default:
+		return "", nil
+	}
 }

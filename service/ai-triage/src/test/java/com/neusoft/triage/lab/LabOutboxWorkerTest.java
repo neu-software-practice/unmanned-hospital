@@ -86,7 +86,7 @@ class LabOutboxWorkerTest {
     @Test
     void failedDeliveryRetriesSameEventBeforeLaterStatesForTheSameOrder() {
         var order = exams.order(doctor, visit, UUID.randomUUID().toString(), "CBC", "");
-        exams.simulatePayment(patient, order.examId());
+        pay(order.examId());
         exams.accept(operator, order.examId());
         exams.perform(operator, order.examId());
         List<String> eventIds = jdbc.sql("""
@@ -126,10 +126,16 @@ class LabOutboxWorkerTest {
     @Test
     void blankEndpointLeavesDurableEventsUntouched() {
         var order = exams.order(doctor, visit, UUID.randomUUID().toString(), "CBC", "");
-        exams.simulatePayment(patient, order.examId());
+        pay(order.examId());
         var worker = new LabOutboxWorker(jdbc, (LabOutboxWorker.Transport) null);
         assertThat(worker.drain()).isZero();
         assertThat(outboxStatus(order.examId(), 10)).isEqualTo("PENDING");
+    }
+
+    private void pay(String examId) {
+        var task = exams.claim(examId, patient, null);
+        exams.acknowledge(new ExaminationService.Ack(examId, task.leaseId(),
+                "ORD_" + examId, "PAID", 2500L));
     }
 
     @Test

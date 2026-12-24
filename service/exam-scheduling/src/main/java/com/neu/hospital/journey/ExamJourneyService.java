@@ -69,8 +69,8 @@ public class ExamJourneyService {
         var header=headers.get(0); var scopedIds=new HashSet<String>();
         tasks.forEach(t->scopedIds.add((String)t.get("task_id")));
         String location=pending.isEmpty()?null:(String)header.get("start_location_id");
-        // A completed plan item preserves the last confirmed room across process restarts.
-        var completed=jdbc.queryForList("SELECT i.location_id,i.task_id FROM ai_triage_exam_plan_items i JOIN ai_triage_exam_plans p ON p.plan_id=i.plan_id AND p.revision=i.revision JOIN ai_triage_exam_tasks t ON t.task_id=i.task_id WHERE p.patient_id=? AND t.patient_id=? AND p.plan_id=? AND p.revision=? AND t.status='COMPLETED' AND i.arrived_at_ms IS NOT NULL ORDER BY t.completed_at_ms DESC,i.order_index DESC",patient,patient,header.get("plan_id"),header.get("revision"));
+        // A terminal plan item preserves the last confirmed room across cancellation and restarts.
+        var completed=jdbc.queryForList("SELECT i.location_id,i.task_id FROM ai_triage_exam_plan_items i JOIN ai_triage_exam_plans p ON p.plan_id=i.plan_id AND p.revision=i.revision JOIN ai_triage_exam_tasks t ON t.task_id=i.task_id WHERE p.patient_id=? AND t.patient_id=? AND p.plan_id=? AND p.revision=? AND t.status IN ('COMPLETED','CANCELLED') AND i.arrived_at_ms IS NOT NULL ORDER BY COALESCE(t.completed_at_ms,i.arrived_at_ms) DESC,i.order_index DESC",patient,patient,header.get("plan_id"),header.get("revision"));
         var completedLocation=completed.stream().filter(row->row.get("task_id")==null||scopedIds.contains(row.get("task_id")))
                 .map(row->(String)row.get("location_id")).findFirst();
         if(completedLocation.isPresent()) location=completedLocation.get();

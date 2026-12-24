@@ -161,11 +161,11 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz, examJourneyEnabled bool
 	doctor.GET("/encounters/:id/exams", read)
 	doctor.POST("/encounters/:id/exams", jsonLimit, requireBookingRequestID, write)
 	doctor.GET("/exam-orders", read)
-	doctor.POST("/exam-orders/:id/cancel", jsonLimit, write)
+	doctor.POST("/exam-orders/:id/cancel", jsonLimit, g.cancelExamOrder)
 	doctor.POST("/exam-orders/:id/review", jsonLimit, write)
 	patient.GET("/exam-orders", read)
 	patient.GET("/exam-orders/:id", read)
-	patient.POST("/exam-orders/:id/pay", jsonLimit, write)
+	patient.POST("/exam-orders/:id/pay", jsonLimit, g.payExamOrder)
 	g.registerLab(h, read, write)
 
 	patient.GET("/profile", read)

@@ -412,6 +412,17 @@ func openE2ESQLiteDB(t *testing.T, migrationPaths ...string) *sql.DB {
 	return db
 }
 
+func applySQLiteFixture(t *testing.T, db *sql.DB, path string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read sqlite fixture %s: %v", path, err)
+	}
+	if _, err := db.Exec(string(raw)); err != nil {
+		t.Fatalf("apply sqlite fixture %s: %v", path, err)
+	}
+}
+
 func seedPharmacyCatalog(t *testing.T, db *sql.DB) {
 	t.Helper()
 	for _, d := range drugcatalog.All() {
@@ -457,6 +468,7 @@ func startE2EStack(t *testing.T) *e2eStack {
 	mr := miniredis.RunT(t)
 	recordDB := openE2ESQLiteDB(t, "../migrations/record/000001_record.up.sql")
 	billingDB := openE2ESQLiteDB(t, "../migrations/billing/000001_billing.up.sql")
+	applySQLiteFixture(t, billingDB, "fixtures/sqlite/billing_exam_orders.sql")
 	pharmacyDB := openE2ESQLiteDB(t,
 		"../migrations/pharmacy/000001_outbox.up.sql",
 		"../migrations/pharmacy/000002_pharmacy.up.sql",

@@ -16,6 +16,7 @@ class LabOutbox {
     static final int IN_SERVICE_SEQ = 20;
     static final int COMPLETED_TASK_SEQ = 30;
     static final int COMPLETED_QUEUE_SEQ = 40;
+    static final int CANCELLED_TASK_SEQ = 50;
 
     record Task(String task_id, String patient_id, String source_patient_id, String source_order_id,
                 String source_order_item_id, String source_registration_id, String exam_item_id,
@@ -51,6 +52,12 @@ class LabOutbox {
         enqueueQueue(order, IN_SERVICE_SEQ, "IN_SERVICE", acceptedAt, null, completedAt);
         enqueueTask(order, COMPLETED_TASK_SEQ, "COMPLETED", completedAt, completedAt);
         enqueueQueue(order, COMPLETED_QUEUE_SEQ, "COMPLETED", acceptedAt, completedAt, completedAt);
+    }
+
+    /** Records a paid-before-acceptance refund after the payment event in the same local transaction. */
+    void cancelled(ExaminationService.Exam order, long now) {
+        ensurePayment(order, now);
+        enqueueTask(order, CANCELLED_TASK_SEQ, "CANCELLED", null, now);
     }
 
     private void enqueueTask(ExaminationService.Exam order, int sequence, String status,

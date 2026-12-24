@@ -159,24 +159,9 @@ func (g *Gateway) Public(addr string, extra ...hertzconfig.Option) *server.Hertz
 		q.PatientId, q.OrderNo = c.GetString("sub"), c.Param("no")
 		return errno.OK
 	}, clients.Billing.GetOrder, keepOrderOnError))
-	h.POST("/v1/billing/orders/:no/cancel", jsonLimit, patientRole, routeWithPolicy(g, 2*sec, 0, func(c *app.RequestContext, q *billing.CancelOrderReq) errno.Errno {
-		q.PatientId, q.OrderNo = c.GetString("sub"), c.Param("no")
-		return errno.OK
-	}, clients.Billing.CancelOrder, keepOrderOnError))
-	h.POST("/v1/billing/orders/:no/pay", jsonLimit, patientRole, routeWithPolicy(g, 8*sec, 0, func(c *app.RequestContext, q *billing.PayOrderReq) errno.Errno {
-		if err := bindJSON(c, q); err.Code != 0 {
-			return err
-		}
-		q.PatientId, q.OrderNo = c.GetString("sub"), c.Param("no")
-		return errno.OK
-	}, clients.BillingPay.PayOrder, keepOrderOnError))
-	h.POST("/v1/billing/orders/:no/refund", jsonLimit, patientRole, routeWithPolicy(g, 8*sec, 0, func(c *app.RequestContext, q *billing.RefundOrderReq) errno.Errno {
-		if err := bindOptionalJSON(c, q); err.Code != 0 {
-			return err
-		}
-		q.PatientId, q.OrderNo = c.GetString("sub"), c.Param("no")
-		return errno.OK
-	}, clients.BillingPay.RefundOrder, keepOrderOnError))
+	h.POST("/v1/billing/orders/:no/cancel", jsonLimit, patientRole, g.cancelBillingOrder)
+	h.POST("/v1/billing/orders/:no/pay", jsonLimit, patientRole, g.payBillingOrder)
+	h.POST("/v1/billing/orders/:no/refund", jsonLimit, patientRole, g.refundBillingOrder)
 	h.POST("/v1/billing/orders/:no/pickup", jsonLimit, patientRole, routeWithPolicy(g, 2*sec, 0, func(c *app.RequestContext, q *billing.PickupOrderReq) errno.Errno {
 		if err := bindJSON(c, q); err.Code != 0 {
 			return err
@@ -276,12 +261,19 @@ func (g *Gateway) listOrders(ctx context.Context, c *app.RequestContext) {
 	limit, limitErr := parseQueryInt(c.Query("limit"))
 	offset, offsetErr := parseQueryInt(c.Query("offset"))
 	session := c.Query("session_id")
-	if limitErr != nil || offsetErr != nil || limit > 100 || (c.Query("prescription_id") != "" && !orderRxID.MatchString(c.Query("prescription_id"))) || (session != "" && !orderSessionID.MatchString(session)) {
+	category := c.Query("category")
+	validCategory := true
+	switch category {
+	case "", "unpaid", "paid", "pickup", "refunded":
+	default:
+		validCategory = false
+	}
+	if limitErr != nil || offsetErr != nil || limit > 100 || !validCategory || (c.Query("prescription_id") != "" && !orderRxID.MatchString(c.Query("prescription_id"))) || (session != "" && !orderSessionID.MatchString(session)) {
 		reply(c, errno.ErrInvalidParam, nil)
 		return
 	}
 	res, err := invoke(ctx, 500*time.Millisecond, 1, g.clients.Billing.ListOrders, &billing.ListOrdersReq{
-		PatientId: c.GetString("sub"), Limit: limit, Offset: offset, SessionId: session, Status: c.Query("status"), PrescriptionId: c.Query("prescription_id"),
+		PatientId: c.GetString("sub"), Limit: limit, Offset: offset, SessionId: session, Status: c.Query("status"), PrescriptionId: c.Query("prescription_id"), Category: category,
 	})
 	if status := rpcStatus(res, err); status.Code != 0 {
 		reply(c, status, nil)

@@ -34,7 +34,7 @@ Content-Type: application/json
 
 ## 订单历史与运维目录
 
-- 患者使用 `patient_token` 调用 `GET /v1/billing/orders`。可同时按订单状态、就诊编号和处方编号筛选。结果按下单时间及单号倒序排列，同时返回匹配总数和当前余额。每页默认 20 条，最多 100 条，偏移量从 0 开始。
+- 患者使用 `patient_token` 调用 `GET /v1/billing/orders`。列表包含药费与检查费订单，按 `order_type` 区分（省略或空串按药品处理）。可同时按订单状态、就诊编号和处方编号筛选。结果按下单时间及单号倒序排列，同时返回匹配总数和当前余额。每页默认 20 条，最多 100 条，偏移量从 0 开始。
 - 医生使用 `doctor_token` 调用 `GET /v1/doctor/inventory` 分页查看药品库存。仅当响应中 `can_edit` 为真时显示调整入口。修改时向 `PUT /v1/doctor/inventory/{drug_id}/stock` 一并提交库存、销售状态及原 `data_version`。遇到 `40901` 时重新读取并核对库存，不自动覆盖。写权限由网关按 `INVENTORY_MANAGER_IDS` 分配，默认只读。
 - 以下目录接口只部署在运维管理口 `:8090`，须由受控后台携带 `Authorization: Bearer <ADMIN_TOKEN>` 调用，不能放入正式浏览器，也不是排班管理员使用的 `:8080 /v1/admin/doctors`。
 
@@ -90,7 +90,7 @@ Content-Type: application/json
 - **在线医生辅助。** 在线接诊医生在待回复状态调用 `POST /v1/doctor/sessions/{id}/assist`。可选传待核对的 `medicines`，身份和对话由网关读取。生成前医生应确认资料使用授权及近期问诊文字不含身份信息。仅返回医生参考建议，不改变问诊状态，不代替发送、开检查或签发处方。若返回 `40901`，请刷新会话后重新核对。
 - **医生辅助。** 医生向 `POST /doctor/encounters/{id}/assist` 提交当前病历版本和必要的面诊资料。可选填药品、过敏史及慢性病。返回草稿、待补充问题、鉴别诊断参考、检查建议和用药风险。医生核对后自行采纳，调用本身不会保存或签署病历。模型不可用时仍能手动接诊。
 - **开单。** 医生读取 `GET /doctor/exam-catalog` 后，向 `POST /doctor/encounters/{id}/exams` 提交项目编号和可选备注。同一次申请重试时保持请求体及 `X-Request-ID` 不变。通过同路径 GET 复查本次申请。未缴费时可调用 `POST /doctor/exam-orders/{id}/cancel` 撤销，后续路径中的 `{id}` 为检查编号。
-- **缴费。** 患者从 `GET /exam-orders` 进入 `GET /exam-orders/{id}`，用 `POST /exam-orders/{id}/pay` 完成模拟缴费。检查费只生成独立收据，不扣药费钱包余额。已有的 `/examinations` 继续用于历史和演示报告。
+- **缴费。** 检查费以 `EXAMINATION` 订单进入统一结算，患者从“门诊缴费”或 `GET /v1/billing/orders` 与药费一并查看和支付，自动扣款沿用钱包设置。检查单创建后异步绑定 `order_no`、`billing_status`，可能延迟数秒；临床 `status` 仍按 `UNPAID/PAID/ACCEPTED/PERFORMED/PUBLISHED/REVIEWED/CANCELLED` 流转。旧 `POST /exam-orders/{id}/pay` 保留为兼容通道，网关核对后转调计费支付，不生成新模拟收据，历史 `SIM_` 收据只读。检查仅检验科受理前（未叫号）可退款，退款后撤销检查。已有的 `/examinations` 继续用于历史和演示报告。
 - **检验。** 使用检验科凭据 `Authorization: Bearer <LAB_TOKEN>` 请求 `GET /lab/exam-orders?status=PAID`。可先调用 `POST /lab/exam-orders/{id}/call` 叫号，状态保持 `PAID` 且患者直接看到 `called_at_ms`；`accept` 后为 `ACCEPTED`，`POST /lab/exam-orders/{id}/perform` 完成采样后为 `PERFORMED`，随后由同一操作员向 `publish` 提交报告摘要和正文。历史客户端仍可从 `ACCEPTED` 直接发布，服务会补齐 `performed_at_ms`。上述动作均返回 Exam DTO，已发布报告对患者和接诊医生可见。
 - **回诊。** 医生从 `GET /doctor/exam-orders?status=PUBLISHED` 返回原就诊，逐份调用 `POST /doctor/exam-orders/{id}/review` 确认已阅。全部检查均已阅或已撤销后，方可签署原病历。
 
@@ -102,7 +102,7 @@ Content-Type: application/json
 2. `POST /withdraw` 提交版本、当前处方编号和撤销原因。网关核对订单，取消未扣款订单或为已付未取药订单退款。建单失败时可直接撤方。建单或支付仍在处理中时稍后刷新重试。患者自己取消订单不会自动撤销签署的处方。
 3. `POST /reissue` 仅在已有撤方历史且无有效处方时使用。提交最新版本和新药品列表，使用与签署相同的药品安全校验。重开会生成新处方及新药费订单，已签病历正文和最初的签署时间保留。撤方原因和原处方可在医患双方的 `prescription_history` 中核对。
 
-## 处方建单、缴费与取药
+## 处方建单、统一缴费与取药
 
 **先确认订单号。** 门诊病历签署后即可查阅，开药时异步建单。医生重新读取就诊详情，患者重新读取已签门诊病历。两端都查看 `prescription.status`。无处方时不显示药费操作。
 
@@ -112,12 +112,12 @@ Content-Type: application/json
 | `ORDERED` | 取 `prescription.order_no`，由患者查询实时订单。此状态仅表示已有订单。 |
 | `FAILED` | 展示 `prescription.error_message`，提示联系接诊医生核实。不要自行替换药品。 |
 
-在线问诊仍从 `prescription.pay_order_no` 进入订单。新签署的门诊处方随门诊病历返回，不能依赖演示处方列表查找。以下接口均使用患者令牌，路径相对于 `/v1/billing`。
+在线问诊仍从 `prescription.pay_order_no` 进入订单。新签署的门诊处方随门诊病历返回，不能依赖演示处方列表查找。以下接口均使用患者令牌，路径相对于 `/v1/billing`。药品与检查费共用同一套订单接口，`order_type` 为 `MEDICATION` 或 `EXAMINATION`（省略或空串按药品处理）。检查费订单 `session_id` 为 `ENC_...`，`items` 为空，无 `prescription_id` 和 `pickup_code`，每个检查一单，可与同次就诊的药费并存。仅药品和检查费两种类型已实装，挂号、问诊、住院等为未来扩展方向。
 
-1. **查单。** `GET /orders?limit=20&offset=0` 分页查询本人全部药费订单。按单次就诊筛选可附加 `session_id`，线上传会话编号，门诊传就诊编号。历史订单可能缺药品名称和单价，展示时以订单总额为准。
+1. **查单。** `GET /orders?limit=20&offset=0` 分页查询本人全部药费与检查费订单，按 `order_type` 区分。按单次就诊筛选可附加 `session_id`，线上传会话编号，门诊传就诊编号（同时返回药费与检查费）。历史订单可能缺药品名称和单价，展示时以订单总额为准。
 2. **核对钱包。** `GET /account` 读取余额及流水，`PUT /account/settings` 设置自动扣款。已开启且金额充足时，建单可能直接扣款并生成取药码。充值用 `POST /account/recharge`，提现用 `POST /account/withdraw`，提现金额 0 表示退清。金额以分为单位，同一笔重试复用请求编号。
-3. **支付。** 先查 `GET /orders/{no}`。对 `UNPAID` 或 `FAILED` 订单，向 `POST /orders/{no}/pay` 发送 `{"channel":"mockpay","use_balance":true}`，余额不足时走模拟渠道支付差额。传 `false` 表示全额走渠道。遇到超时或 `PAYING`、`REFUNDING` 时先刷新原订单。对 `DISPENSE_PENDING` 重试支付接口只会重试发药。
-4. **取药或退单。** 仅在 `PAID` 时显示取药码。向 `POST /orders/{no}/pickup` 提交该单的 `pickup_code`，成功后状态为 `PICKED_UP`。取药前可改用 `POST /orders/{no}/refund` 申请退款。只有未扣款的待支付或支付失败订单可用 `POST /orders/{no}/cancel` 取消。已取消、已取药、已退款均为终态。
+3. **支付。** 先查 `GET /orders/{no}`。对 `UNPAID` 或 `FAILED` 订单，向 `POST /orders/{no}/pay` 发送 `{"channel":"mockpay","use_balance":true}`，余额不足时走模拟渠道支付差额。传 `false` 表示全额走渠道。遇到超时或 `PAYING`、`REFUNDING` 时先刷新原订单。对 `DISPENSE_PENDING` 重试支付接口只会重试发药；检查费订单支付后直接为 `PAID`，不生成取药码，自动扣款沿用钱包设置。
+4. **取药或退单。** 药品订单仅在 `PAID` 时显示取药码。向 `POST /orders/{no}/pickup` 提交该单的 `pickup_code`，成功后状态为 `PICKED_UP`。取药前可改用 `POST /orders/{no}/refund` 申请退款。检查费订单不可取药，仅检验科受理前可退款，退款后撤销检查；取消未付款检查单会同步撤销检查申请。只有未扣款的待支付或支付失败订单可用 `POST /orders/{no}/cancel` 取消。已取消、已取药、已退款均为终态。
 
 ## 药师核对与发药
 
@@ -129,7 +129,7 @@ Content-Type: application/json
 
 终端使用独立的 `Authorization: Bearer <DISPENSER_TOKEN>`，通过 `GET /v1/dispenser/status` 验证登录。令牌仅由终端操作员输入，禁止在前端打包凭据或复用运维令牌。
 
-患者端仅在药费订单为 `PAID` 时展示取药码，二维码内容是同一取药码。扫描或手动输入后，向 `POST /v1/dispenser/preview` 发送 `{"pickup_code":"PICK-ABC123"}` 核对药品与数量。确认后向 `POST /v1/dispenser/confirm` 提交同样的内容。若预览或重试已返回 `PICKED_UP`，不得再次发药。取消或退款后原码无法核销。
+患者端仅在药品订单为 `PAID` 时展示取药码，二维码内容是同一取药码。扫描或手动输入后，向 `POST /v1/dispenser/preview` 发送 `{"pickup_code":"PICK-ABC123"}` 核对药品与数量。确认后向 `POST /v1/dispenser/confirm` 提交同样的内容。若预览或重试已返回 `PICKED_UP`，不得再次发药。取消或退款后原码无法核销。
 
 ## 患者资料和就医记录
 
@@ -166,7 +166,7 @@ Content-Type: application/json
 
 ### 正式检查任务与检验流程
 
-医生开单后，患者使用 `GET /v1/ai-triage/exam-orders` 查看检查及服务端目录金额，并通过 `POST /v1/ai-triage/exam-orders/{id}/pay` 完成门诊内模拟缴费。费用生成独立收据，不扣药费钱包。缴费提交后由事务内 outbox 记录 `PENDING` 任务，提交后再同步检查调度服务，网络失败可重试。
+医生开单后，患者使用 `GET /v1/ai-triage/exam-orders` 查看检查及服务端目录金额，检查费以 `EXAMINATION` 订单进入统一结算，与药费共用支付、取消和退款接口，自动扣款沿用钱包设置。检查单创建后异步绑定 `order_no` 和 `billing_status`，可能延迟数秒；临床 `status` 独立维护。旧 `POST /v1/ai-triage/exam-orders/{id}/pay` 保留为兼容通道，转调计费支付，不生成新模拟收据，历史 `SIM_` 收据只读。支付成功后由事务内 outbox 记录 `PENDING` 任务，提交后再同步检查调度服务，网络失败按租约重试。计费状态通过网关后台任务异步回执同步，失败按退避重试；仅检验科受理前（未叫号）可退款，退款后撤销检查。
 
 检验科使用 `Authorization: Bearer <LAB_TOKEN>` 操作同一 Exam DTO：叫号保持 `PAID`，受理转为 `ACCEPTED`，采样完成转为 `PERFORMED` 并同步任务 `COMPLETED`，发布后为 `PUBLISHED`，原接诊医生确认后为 `REVIEWED`。患者不能调用采样或完成正式任务。历史客户端从 `ACCEPTED` 直接发布时，服务在同一事务补齐 `performed_at_ms`。
 

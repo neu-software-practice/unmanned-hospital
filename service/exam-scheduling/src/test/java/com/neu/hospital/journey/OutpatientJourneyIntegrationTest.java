@@ -253,6 +253,90 @@ class OutpatientJourneyIntegrationTest {
     }
 
     @Test
+    void formalCancellationRemovesAnArrivedQueueAndContinuesFromTheConfirmedRoom() throws Exception {
+        data(internal("/internal/v1/ai-triage/exam-tasks/sync", "sync-before-cancel")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(syncBody("PENDING", null)), 200);
+        JsonNode started = data(patient(post("/v1/ai-triage/journey/start"), "start-before-cancel")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"current_location\":\"lobby\"}"), 200);
+        String planId = started.path("plan").path("plan_id").asText();
+        int revision = started.path("plan").path("revision").asInt();
+        data(patient(post("/v1/ai-triage/journey/arrivals"), "arrive-before-cancel")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(stepBody(planId, revision, CBC_TASK)), 200);
+
+        String otherQueue = "JQ_" + UUID.nameUUIDFromBytes(OTHER_PATIENT_TASK.getBytes(StandardCharsets.UTF_8))
+                .toString().replace("-", "");
+        jdbc.update("""
+                INSERT INTO ai_triage_exam_queue_entries
+                    (queue_entry_id,task_id,location_id,status,priority,joined_at_ms)
+                VALUES (?,?,'blood','WAITING',0,?)
+                """, otherQueue, OTHER_PATIENT_TASK, ORDERED_AT_MS + 3);
+
+        data(internal("/internal/v1/ai-triage/exam-tasks/sync", "cancel-arrived")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(syncOneBody(CBC_TASK, "CBC", "ENC_001", "CANCELLED", null)), 200);
+        assertEquals("CANCELLED", taskStatus(CBC_TASK));
+        assertNull(jdbc.queryForObject(
+                "SELECT completed_at_ms FROM ai_triage_exam_tasks WHERE task_id=?", Long.class, CBC_TASK));
+        Long cancelledSyncedAt = jdbc.queryForObject(
+                "SELECT synced_at_ms FROM ai_triage_exam_tasks WHERE task_id=?", Long.class, CBC_TASK);
+        Long cancelledJoinedAt = jdbc.queryForObject(
+                "SELECT joined_at_ms FROM ai_triage_exam_queue_entries WHERE task_id=?", Long.class, CBC_TASK);
+        assertEquals("CANCELLED", jdbc.queryForObject(
+                "SELECT status FROM ai_triage_exam_queue_entries WHERE task_id=?", String.class, CBC_TASK));
+        assertEquals(Math.max(cancelledSyncedAt, cancelledJoinedAt), jdbc.queryForObject(
+                "SELECT service_ended_at_ms FROM ai_triage_exam_queue_entries WHERE task_id=?",
+                Long.class, CBC_TASK));
+        assertEquals("PENDING", taskStatus(CT_TASK));
+        assertEquals("WAITING", jdbc.queryForObject(
+                "SELECT status FROM ai_triage_exam_queue_entries WHERE queue_entry_id=?",
+                String.class, otherQueue));
+
+        JsonNode continued = data(patient(get("/v1/ai-triage/journey"), "journey-after-cancel"), 200);
+        assertEquals("ACTIVE", continued.path("status").asText());
+        assertEquals("blood", continued.path("current_location").asText());
+        assertEquals(CT_TASK, continued.path("current_task").path("task_id").asText());
+        assertEquals(List.of(CT_TASK), continued.path("plan").path("exam_sequence").findValuesAsText("task_id"));
+
+        Long endedAt = jdbc.queryForObject(
+                "SELECT service_ended_at_ms FROM ai_triage_exam_queue_entries WHERE task_id=?",
+                Long.class, CBC_TASK);
+        data(internal(put("/internal/v1/ai-triage/exam-queues/" + CBC_TASK), "late-waiting")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(queueBody("WAITING", ORDERED_AT_MS + 4, null, null)), 200);
+        data(internal("/internal/v1/ai-triage/exam-tasks/sync", "cancel-retry")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(syncOneBody(CBC_TASK, "CBC", "ENC_001", "CANCELLED", null)), 200);
+        data(internal("/internal/v1/ai-triage/exam-tasks/sync", "stale-pending")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(syncOneBody(CBC_TASK, "CBC", "ENC_001", "PENDING", null)), 200);
+        assertEquals("CANCELLED", taskStatus(CBC_TASK));
+        assertEquals("CANCELLED", jdbc.queryForObject(
+                "SELECT status FROM ai_triage_exam_queue_entries WHERE task_id=?", String.class, CBC_TASK));
+        assertEquals(endedAt, jdbc.queryForObject(
+                "SELECT service_ended_at_ms FROM ai_triage_exam_queue_entries WHERE task_id=?",
+                Long.class, CBC_TASK));
+        assertEquals("WAITING", jdbc.queryForObject(
+                "SELECT status FROM ai_triage_exam_queue_entries WHERE queue_entry_id=?",
+                String.class, otherQueue));
+
+        data(internal("/internal/v1/ai-triage/exam-tasks/sync", "cancel-last")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(syncOneBody(CT_TASK, "CT", "ENC_001", "CANCELLED", null)), 200);
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ai_triage_exam_queue_entries WHERE task_id=?", Integer.class, CT_TASK));
+        data(internal(put("/internal/v1/ai-triage/exam-queues/" + CT_TASK), "late-after-cancel")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(queueBody("WAITING", ORDERED_AT_MS + 5, null, null)), 200);
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ai_triage_exam_queue_entries WHERE task_id=?", Integer.class, CT_TASK));
+        assertEquals("COMPLETED", data(patient(get("/v1/ai-triage/journey"), "journey-all-cancelled"), 200)
+                .path("status").asText());
+    }
+
+    @Test
     void bothDemoSourcesParticipateOnlyInAnExplicitDemoWithoutFormalBusiness() {
         jdbc.update("""
                 INSERT INTO ai_triage_exam_item_locations
@@ -413,15 +497,20 @@ class OutpatientJourneyIntegrationTest {
     }
 
     private String syncOneCompletedBody(String taskId, String examItemId, String encounterId) {
+        return syncOneBody(taskId, examItemId, encounterId, "COMPLETED", COMPLETED_AT_MS + 1_000L);
+    }
+
+    private String syncOneBody(String taskId, String examItemId, String encounterId,
+                               String status, Long completedAt) {
         return """
                 {"source_system":"outpatient","tasks":[
                   {"task_id":"%s","patient_id":"%s","source_patient_id":"%s",
                    "source_order_id":"%s","source_order_item_id":"%s",
                    "source_registration_id":"APPT_001","exam_item_id":"%s",
-                   "status":"COMPLETED","ordered_at_ms":%d,"completed_at_ms":%d}
+                   "status":"%s","ordered_at_ms":%d,"completed_at_ms":%s}
                 ]}
-                """.formatted(taskId, PATIENT, PATIENT, encounterId, taskId, examItemId,
-                ORDERED_AT_MS + 1, COMPLETED_AT_MS + 1_000L);
+                """.formatted(taskId, PATIENT, PATIENT, encounterId, taskId, examItemId, status,
+                ORDERED_AT_MS + 1, completedAt == null ? "null" : completedAt);
     }
 
     private static String stepBody(String planId, int revision, String taskId) {

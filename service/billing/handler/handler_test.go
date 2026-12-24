@@ -93,7 +93,14 @@ func setup(t *testing.T, balance int64) (*Handler, *mock) {
 	schema := regexp.MustCompile(",\n INDEX [^\n,]+ \\([^)]+\\)").ReplaceAllString(string(sqlBytes), "")
 	schema = strings.ReplaceAll(schema, " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin", "")
 	if _, err = db.Exec(schema); err != nil {
+		t.Fatalf("apply 000001_billing.up.sql: %v", err)
+	}
+	sqliteFixture, err := os.ReadFile("../../../test/fixtures/sqlite/billing_exam_orders.sql")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err = db.Exec(string(sqliteFixture)); err != nil {
+		t.Fatalf("apply billing SQLite fixture: %v", err)
 	}
 	if balance > 0 {
 		if _, err = db.Exec("INSERT INTO patient_accounts(patient_id,balance_cents,updated_at_ms) VALUES('P',?,0)", balance); err != nil {

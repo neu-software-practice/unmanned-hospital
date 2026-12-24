@@ -38,7 +38,7 @@
 
 重复完成以患者归属、原方案/版本/任务、到达记录和任务终态校验，实现任务级幂等；X-Request-ID 用于链路关联，不再宣称持久化请求编号去重账本。重试不能推进另一任务。
 
-正式门诊检查任务由患者缴费后的本地 outbox 同步，不依赖演示种子：`source_system=outpatient`、`task_id=exam_id=EXAM_...`，`source_order_id=encounter_id`、`source_registration_id=appointment_id`，患者使用原始 `patient_id`。`CBC`、`URINE`、`GLU`、`CRP`、`LIVER`、`RENAL` 保持项目代码，`CT` 映射为 `ct`、`US` 映射为 `ultrasound`，队列地点分别使用 `ct`、`ultrasound`，其余检验任务进入 `blood`。任务按来源和明细编号幂等，事务提交后再投递内部接口。
+正式门诊检查任务由患者完成统一计费的检查费支付后的本地 outbox 同步，不依赖演示种子：`source_system=outpatient`、`task_id=exam_id=EXAM_...`，`source_order_id=encounter_id`、`source_registration_id=appointment_id`，患者使用原始 `patient_id`。`CBC`、`URINE`、`GLU`、`CRP`、`LIVER`、`RENAL` 保持项目代码，`CT` 映射为 `ct`、`US` 映射为 `ultrasound`，队列地点分别使用 `ct`、`ultrasound`，其余检验任务进入 `blood`。任务按来源和明细编号幂等，事务提交后再投递内部接口。检查费以 `EXAMINATION` 订单进入统一计费，支付状态经网关异步回执后才进入待同步状态；仅检验科受理前可退款，退款后撤销检查并同步任务 `CANCELLED`。
 
 正式任务可以进入 Journey 规划并登记到达，但不能由患者提交 completions。检验科 `perform` 在同一本地事务记录 `performed_at_ms` 并写入任务和队列 `COMPLETED` outbox，提交后同步调度服务；患者只读取进度。`source_system=demo` 且 `app.demo-enabled=true` 时才允许演示完成和重新开始；该开关默认关闭，不影响正式任务同步。
 
@@ -120,7 +120,7 @@ journey 保持返回 status、current_location、plan、current_task、tasks、q
 - 患者预约当天号源后必须先报到，未报到时不能查询叫号队列。报到成功进入医生队列，状态为 `WAITING`。
 - 医生使用 `POST /v1/ai-triage/doctor/call-next` 叫下一位；同一 `X-Request-ID` 重试不会重复叫号或改变叫号时间。`POST /v1/ai-triage/doctor/appointments/{appointment_id}/call` 用于重呼，同一医生队列同时至多保留一名 `CALLED` 患者。
 - 医生过号调用 `/skip`，患者变为 `SKIPPED` 且不再占据当前叫号位；随后调用 `/requeue` 恢复为 `WAITING`，排在全部候诊患者末尾。再次叫号并 `/start` 后进入 `IN_PROGRESS` 接诊。
-- 接诊开出的正式检查单在患者缴费后生成正式 Journey 任务。`CBC`、`URINE`、`GLU`、`CRP`、`LIVER`、`RENAL` 进入 `blood`，`CT` 进入 `ct`，`US` 进入 `ultrasound`。
+- 接诊开出的正式检查单在检查费订单支付成功并回执后生成正式 Journey 任务；检查单的 `order_no`、`billing_status` 异步绑定，临床状态独立。`CBC`、`URINE`、`GLU`、`CRP`、`LIVER`、`RENAL` 进入 `blood`，`CT` 进入 `ct`，`US` 进入 `ultrasound`。
 - 正式任务允许患者规划路线、登记到达和查看队列；`POST /journey/completions` 只允许 `source_system=demo`，正式任务必须拒绝患者自行完成。
 
 检验科流程与检查状态相互独立推进：`/call` 只记录叫号时间，检查单仍为 `PAID`；`/accept` 后为 `ACCEPTED`；只有 `/perform` 实际完成采样后才写入 `performed_at_ms`、变为 `PERFORMED`，并同步 Journey 完成该任务。报告 `/publish` 是后续独立动作，变为 `PUBLISHED`，不能用发布报告代替实际采样完成。
@@ -139,4 +139,4 @@ python3 test/joint_workflow.py
 
 ## 边界
 
-演示编排仍是单实例能力，不承诺多副本并发发布。A 的优化计算保留原事务结构；历史方案部分步行指标可能为 `null`，前端不能当作零。正式任务同步不依赖 `demo` 开关；旧 `/exam-queue` 入队入口只用于虚构演示任务，不能用于正式检查完成。演示队列是快照，不会自动叫号或随时间删除候检记录。
+演示编排仍是单实例能力，不承诺多副本并发发布。A 的优化计算保留原事务结构；历史方案部分步行指标可能为 `null`，前端不能当作零。正式任务同步不依赖 `demo` 开关；旧 `/exam-queue` 入队入口只用于虚构演示任务，不能用于正式检查完成。检查费统一走计费，历史 `SIM_` 收据只读，不再生成新模拟收据。演示队列是快照，不会自动叫号或随时间删除候检记录。

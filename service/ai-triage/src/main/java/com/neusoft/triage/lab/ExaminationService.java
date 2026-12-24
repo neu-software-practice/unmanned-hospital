@@ -7,6 +7,8 @@ import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -32,19 +34,38 @@ class ExaminationService implements EncounterSignGuard {
                 long priceCents, String note, String status, long createdAtMs, String receiptNo,
                 Long paidAtMs, Long acceptedAtMs, Long calledAtMs, Long performedAtMs,
                 Long publishedAtMs, Long reviewedAtMs, Long cancelledAtMs, String summary,
-                String reportText, String labId) {}
+                String reportText, String labId, String orderNo, String billingStatus) {}
     record Page(List<Exam> items, long total) {}
+    record Task(String examId, String patientId, String encounterId, String leaseId,
+                String orderNo, String name, long priceCents, String action, boolean autoPayEligible) {}
+    record Ack(String examId, String leaseId, String orderNo, String status, Long paidAtMs) {
+        Ack {
+            if (orderNo != null && orderNo.isBlank()) orderNo = null;
+            if (paidAtMs != null && paidAtMs == 0) paidAtMs = null;
+        }
+    }
+    record Claim(Task task) {}
+
+    private record Settlement(String orderNo, String billingStatus,
+                              boolean refundRequested, boolean cancelRequested, boolean terminal,
+                              String leaseId, Long leaseUntilMs, int attempts, long availableAtMs,
+                              Long paidAtMs, boolean autoPayEligible) {}
 
     private static final String FIELDS = "SELECT x.*, e.appointment_id, a.patient_id, e.doctor_id, "
-            + "e.doctor_name, e.department, s.called_at_ms, s.performed_at_ms ";
+            + "e.doctor_name, e.department, s.called_at_ms, s.performed_at_ms, "
+            + "t.order_no AS billing_order_no, t.billing_status AS billing_status ";
     private static final String FROM = """
               FROM ai_triage_exam_orders x
               JOIN ai_triage_encounters e ON x.encounter_id = e.encounter_id
               JOIN ai_triage_appointments a ON a.appointment_id = e.appointment_id
               LEFT JOIN ai_triage_lab_states s ON s.exam_id = x.exam_id
+              LEFT JOIN ai_triage_exam_settlements t ON t.exam_id = x.exam_id
              WHERE
             """;
     private static final String DETAIL = FIELDS + FROM + " x.exam_id = :id";
+    private static final long LEASE_MS = 30_000;
+    private static final List<String> BILLING_STATUSES = List.of(
+            "UNPAID", "FAILED", "PAYING", "PAID", "REFUNDING", "REFUNDED", "CANCELLED");
     private final JdbcClient jdbc;
     private final LabOutbox outbox;
 
@@ -65,7 +86,7 @@ class ExaminationService implements EncounterSignGuard {
                 rs.getObject("called_at_ms", Long.class), performedAt,
                 rs.getObject("published_at_ms", Long.class), rs.getObject("reviewed_at_ms", Long.class),
                 rs.getObject("cancelled_at_ms", Long.class), rs.getString("summary"), rs.getString("report_text"),
-                rs.getString("lab_id"));
+                rs.getString("lab_id"), rs.getString("billing_order_no"), rs.getString("billing_status"));
     }
 
     private Page page(String filter, Map<String, ?> params, int limit, int offset) {
@@ -174,13 +195,19 @@ class ExaminationService implements EncounterSignGuard {
             throw new ApiException(40901, "该检查项目已有未完成的申请");
         }
         String id = "EXAM_" + UUID.randomUUID();
+        long now = System.currentTimeMillis();
         jdbc.sql("""
                 INSERT INTO ai_triage_exam_orders
                     (exam_id, encounter_id, request_id, code, name, price_cents, note, status, created_at_ms)
                 VALUES (:id, :visit, :request, :code, :name, :price, :note, 'UNPAID', :now)
                 """).param("id", id).param("visit", visit).param("request", request).param("code", code)
                 .param("name", item.name()).param("price", item.priceCents()).param("note", note)
-                .param("now", System.currentTimeMillis()).update();
+                .param("now", now).update();
+        jdbc.sql("""
+                INSERT INTO ai_triage_exam_settlements
+                    (exam_id, action, auto_pay_eligible, available_at_ms, created_at_ms, updated_at_ms)
+                VALUES (:id, 'SYNC', TRUE, :now, :now, :now)
+                """).param("id", id).param("now", now).update();
         return exam(id);
     }
 
@@ -203,34 +230,351 @@ class ExaminationService implements EncounterSignGuard {
         if (!doctor.equals(order.doctorId())) throw notFound();
         if ("CANCELLED".equals(order.status())) return order;
         if (!"UNPAID".equals(order.status())) throw new ApiException(40901, "仅能撤销未缴费的检查申请");
+        long now = System.currentTimeMillis();
+        var settlement = settlement(id).orElse(null);
+        if (settlement != null && "PAID".equals(settlement.billingStatus())
+                && !settlement.refundRequested()) {
+            finishPaid(order, settlement.orderNo(), settlement.paidAtMs(), now);
+            return exam(id);
+        }
+        if (settlement != null && settlement.orderNo() != null) {
+            jdbc.sql("""
+                    UPDATE ai_triage_exam_settlements
+                       SET cancel_requested=TRUE, action='CANCEL', available_at_ms=:now, updated_at_ms=:now
+                     WHERE exam_id=:id
+                    """).param("now", now).param("id", id).update();
+            return exam(id);
+        }
+        if (settlement != null && (settlement.attempts() > 0 || settlement.leaseUntilMs() != null)) {
+            throw new ApiException(40901, "检查缴费正在处理，请稍后重试");
+        }
         jdbc.sql("UPDATE ai_triage_exam_orders SET status='CANCELLED', cancelled_at_ms=:now WHERE exam_id=:id")
-                .param("now", System.currentTimeMillis()).param("id", id).update();
+                .param("now", now).param("id", id).update();
+        if (settlement != null) {
+            jdbc.sql("""
+                    UPDATE ai_triage_exam_settlements
+                       SET action=NULL, cancel_requested=FALSE, refund_requested=FALSE,
+                           terminal=TRUE, lease_until_ms=NULL, updated_at_ms=:now
+                     WHERE exam_id=:id
+                    """).param("now", now).param("id", id).update();
+        }
         return exam(id);
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Exam simulatePayment(String patient, String id) {
-        var order = lock(id);
-        if (!patient.equals(order.patientId())) throw notFound();
-        if (order.receiptNo() != null) {
-            if ("PAID".equals(order.status())) outbox.ensurePayment(order, System.currentTimeMillis());
-            return exam(id);
+        patientExam(patient, id);
+        throw new ApiException(40901, "请通过统一支付订单缴费");
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Task claim() {
+        long now = System.currentTimeMillis();
+        var due = jdbc.sql("""
+                SELECT t.exam_id
+                  FROM ai_triage_exam_settlements t
+                  JOIN ai_triage_exam_orders x ON x.exam_id=t.exam_id
+                 WHERE t.terminal=FALSE AND t.available_at_ms<=:now
+                   AND (t.lease_until_ms IS NULL OR t.lease_until_ms<=:now)
+                   AND x.receipt_no IS NULL
+                   AND (x.status='UNPAID'
+                        OR (x.status='PAID' AND t.refund_requested=TRUE
+                            AND t.order_no IS NOT NULL AND t.order_no<>''
+                            AND SUBSTRING(t.order_no, 1, 4)<>'SIM_'))
+                 ORDER BY t.available_at_ms, t.exam_id LIMIT 20
+                """).param("now", now).query(String.class).list();
+        for (String id : due) {
+            var task = claimLocked(id, false, now);
+            if (task != null) return task;
         }
-        if (!"UNPAID".equals(order.status())) throw new ApiException(40901, "该申请不能缴费");
+        var legacy = jdbc.sql("""
+                SELECT x.exam_id
+                  FROM ai_triage_exam_orders x
+                  LEFT JOIN ai_triage_exam_settlements t ON t.exam_id=x.exam_id
+                 WHERE t.exam_id IS NULL AND x.status='UNPAID' AND x.receipt_no IS NULL
+                 ORDER BY x.created_at_ms, x.exam_id LIMIT 20
+                """).query(String.class).list();
+        for (String id : legacy) {
+            var task = claimLocked(id, false, now);
+            if (task != null) return task;
+        }
+        return null;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Task claim(String examId, String patientId, String doctorId) {
+        if (examId == null || examId.isBlank() || (patientId == null) == (doctorId == null)) {
+            throw new ApiException(40001, "请指定检查申请和患者或医生身份");
+        }
+        var order = lock(examId);
+        if (patientId != null && !patientId.equals(order.patientId())) throw notFound();
+        if (doctorId != null && !doctorId.equals(order.doctorId())) throw notFound();
+        return claimOwnedLocked(order, true, System.currentTimeMillis());
+    }
+
+    private Task claimLocked(String id, boolean ignoreDelay, long now) {
+        return claimOwnedLocked(lock(id), ignoreDelay, now);
+    }
+
+    private Task claimOwnedLocked(Exam order, boolean ignoreDelay, long now) {
+        boolean unpaid = "UNPAID".equals(order.status());
+        boolean paid = "PAID".equals(order.status());
+        if ((!unpaid && !paid) || order.receiptNo() != null) return null;
+        var settlement = settlement(order.examId()).orElseGet(() -> {
+            insertSettlement(order.examId(), now);
+            return settlement(order.examId()).orElseThrow();
+        });
+        if (settlement.terminal()) return null;
+        if (!ignoreDelay && settlement.availableAtMs() > now) return null;
+        if (settlement.leaseUntilMs() != null && settlement.leaseUntilMs() > now) return null;
+        boolean refund = settlement.refundRequested()
+                && settlement.orderNo() != null && !settlement.orderNo().isBlank()
+                && !settlement.orderNo().startsWith("SIM_");
+        if (paid && !refund) return null;
+        if ("PAID".equals(settlement.billingStatus()) && !settlement.refundRequested()) {
+            finishPaid(order, settlement.orderNo(), settlement.paidAtMs(), now);
+            return null;
+        }
+        if (("REFUNDED".equals(settlement.billingStatus()) || "CANCELLED".equals(settlement.billingStatus()))
+                && !settlement.refundRequested()) {
+            finishCancelled(order, "REFUNDED".equals(settlement.billingStatus()), now);
+            return null;
+        }
+        String action = refund ? "REFUND"
+                : settlement.cancelRequested() && settlement.orderNo() != null
+                ? ("PAYING".equals(settlement.billingStatus()) ? "SYNC" : "CANCEL") : "SYNC";
+        String lease = UUID.randomUUID().toString();
+        jdbc.sql("""
+                UPDATE ai_triage_exam_settlements
+                   SET action=:action, lease_id=:lease, lease_until_ms=:expires,
+                       attempts=attempts+1, available_at_ms=:now, updated_at_ms=:now
+                 WHERE exam_id=:id
+                """).param("action", action).param("lease", lease).param("expires", now + LEASE_MS)
+                .param("now", now).param("id", order.examId()).update();
+        return new Task(order.examId(), order.patientId(), order.encounterId(), lease,
+                settlement.orderNo(), order.name(), order.priceCents(), action, settlement.autoPayEligible());
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void refund(String examId, String patientId, String orderNo) {
+        if (examId == null || examId.isBlank() || patientId == null || patientId.isBlank()
+                || orderNo == null || orderNo.isBlank() || orderNo.length() > 64) {
+            throw new ApiException(40001, "无效的检查退款申请");
+        }
+        var order = lock(examId);
+        if (!patientId.equals(order.patientId())) throw notFound();
+        var settlement = settlement(examId).orElseThrow(() -> new ApiException(40901, "该检查申请尚未绑定支付订单"));
+        if (!orderNo.equals(settlement.orderNo())) {
+            throw new ApiException(40901, "检查申请与支付订单不匹配");
+        }
+        if (orderNo.startsWith("SIM_")) {
+            throw new ApiException(40901, "模拟支付订单不能发起退款");
+        }
+        if ("REFUNDED".equals(settlement.billingStatus())) return;
+        if (order.acceptedAtMs() != null || !"PAID".equals(order.status())) {
+            throw new ApiException(40901, "仅未受理的已支付检查申请可以退款");
+        }
+        if (!settlement.refundRequested() && !"PAID".equals(settlement.billingStatus())
+                && !"REFUNDING".equals(settlement.billingStatus())) {
+            throw new ApiException(40901, "检查申请尚未支付");
+        }
         long now = System.currentTimeMillis();
         jdbc.sql("""
-                UPDATE ai_triage_exam_orders
-                   SET status='PAID', paid_at_ms=:now, receipt_no=:receipt WHERE exam_id=:id
-                """).param("now", now).param("receipt", "SIM_" + UUID.randomUUID())
-                .param("id", id).update();
-        var paid = exam(id);
-        outbox.payment(paid, now);
-        return paid;
+                UPDATE ai_triage_exam_settlements
+                   SET refund_requested=TRUE, action='REFUND', terminal=FALSE,
+                       available_at_ms=:now, updated_at_ms=:now
+                 WHERE exam_id=:id
+                """).param("now", now).param("id", examId).update();
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void acknowledge(Ack ack) {
+        if (ack == null || ack.examId() == null || ack.examId().isBlank()
+                || ack.leaseId() == null || ack.leaseId().isBlank() || ack.leaseId().length() > 64
+                || !BILLING_STATUSES.contains(ack.status()) && !"RETRY".equals(ack.status())
+                || ack.orderNo() != null && (ack.orderNo().isBlank() || ack.orderNo().length() > 64)
+                || ack.paidAtMs() != null && ack.paidAtMs() < 0) {
+            throw new ApiException(40001, "无效的检查结算回执");
+        }
+        long now = System.currentTimeMillis();
+        var order = lock(ack.examId());
+        var settlement = settlement(ack.examId())
+                .orElseThrow(() -> new ApiException(40401, "检查结算任务不存在"));
+        String orderNo = bindOrderNo(settlement.orderNo(), ack.orderNo());
+        boolean sameOutcome = Objects.equals(settlement.billingStatus(), ack.status())
+                && (ack.orderNo() == null || Objects.equals(settlement.orderNo(), ack.orderNo()));
+        if (!Objects.equals(settlement.leaseId(), ack.leaseId())) {
+            if (sameOutcome && !"RETRY".equals(ack.status())) return;
+            throw new ApiException(40901, "检查结算租约不匹配");
+        }
+        if (settlement.leaseUntilMs() == null) {
+            if ("RETRY".equals(ack.status()) || sameOutcome) return;
+            throw new ApiException(40901, "检查结算回执已处理");
+        }
+        if (settlement.leaseUntilMs() <= now) {
+            throw new ApiException(40901, "检查结算租约已过期");
+        }
+        long next = now + retryDelay(settlement.attempts());
+        if ("RETRY".equals(ack.status())) {
+            jdbc.sql("""
+                    UPDATE ai_triage_exam_settlements
+                       SET order_no=:order_no, lease_until_ms=NULL, available_at_ms=:next, updated_at_ms=:now
+                     WHERE exam_id=:id
+                    """).param("order_no", orderNo).param("next", next).param("now", now)
+                    .param("id", ack.examId()).update();
+            return;
+        }
+        if (orderNo == null && List.of("PAID", "REFUNDING", "REFUNDED").contains(ack.status())) {
+            throw new ApiException(40001, "支付状态缺少订单号");
+        }
+        switch (ack.status()) {
+            case "PAID" -> {
+                if (settlement.refundRequested()) {
+                    jdbc.sql("""
+                            UPDATE ai_triage_exam_settlements
+                               SET order_no=:order_no, billing_status='PAID', action='REFUND',
+                                   terminal=FALSE, lease_until_ms=NULL, available_at_ms=:next,
+                                   paid_at_ms=COALESCE(:paid, paid_at_ms), updated_at_ms=:now
+                             WHERE exam_id=:id
+                            """).param("order_no", orderNo).param("next", next)
+                            .param("paid", ack.paidAtMs()).param("now", now).param("id", ack.examId()).update();
+                } else {
+                    finishPaid(order, orderNo,
+                            ack.paidAtMs() == null ? now : ack.paidAtMs(), now);
+                }
+            }
+            case "REFUNDING" -> jdbc.sql("""
+                    UPDATE ai_triage_exam_settlements
+                       SET order_no=:order_no, billing_status='REFUNDING', refund_requested=TRUE,
+                           action='REFUND', terminal=FALSE, lease_until_ms=NULL,
+                           available_at_ms=:next, updated_at_ms=:now
+                     WHERE exam_id=:id
+                    """).param("order_no", orderNo).param("next", next).param("now", now)
+                    .param("id", ack.examId()).update();
+            case "REFUNDED" -> {
+                jdbc.sql("""
+                        UPDATE ai_triage_exam_settlements
+                           SET order_no=:order_no, billing_status='REFUNDED', refund_requested=FALSE,
+                               cancel_requested=FALSE, action=NULL, terminal=TRUE,
+                               lease_until_ms=NULL, updated_at_ms=:now
+                         WHERE exam_id=:id
+                        """).param("order_no", orderNo).param("now", now)
+                        .param("id", ack.examId()).update();
+                finishCancelled(order, true, now);
+            }
+            case "CANCELLED" -> {
+                if (settlement.refundRequested()) {
+                    jdbc.sql("""
+                            UPDATE ai_triage_exam_settlements
+                               SET order_no=:order_no, billing_status='CANCELLED', action='REFUND',
+                                   terminal=FALSE, lease_until_ms=NULL, available_at_ms=:next,
+                                   updated_at_ms=:now
+                             WHERE exam_id=:id
+                            """).param("order_no", orderNo).param("next", next).param("now", now)
+                            .param("id", ack.examId()).update();
+                } else {
+                    jdbc.sql("""
+                            UPDATE ai_triage_exam_settlements
+                               SET order_no=:order_no, billing_status='CANCELLED', cancel_requested=FALSE,
+                                   action=NULL, terminal=TRUE, lease_until_ms=NULL, updated_at_ms=:now
+                             WHERE exam_id=:id
+                            """).param("order_no", orderNo).param("now", now)
+                            .param("id", ack.examId()).update();
+                    finishCancelled(order, false, now);
+                }
+            }
+            default -> {
+                String action = settlement.refundRequested() ? "REFUND"
+                        : settlement.cancelRequested() && orderNo != null
+                        ? ("PAYING".equals(ack.status()) ? "SYNC" : "CANCEL") : "SYNC";
+                jdbc.sql("""
+                        UPDATE ai_triage_exam_settlements
+                           SET order_no=:order_no, billing_status=:status, action=:action,
+                               terminal=FALSE, lease_until_ms=NULL, available_at_ms=:next,
+                               updated_at_ms=:now
+                         WHERE exam_id=:id
+                        """).param("order_no", orderNo).param("status", ack.status())
+                        .param("action", action).param("next", next).param("now", now)
+                        .param("id", ack.examId()).update();
+            }
+        }
+    }
+
+    private static String bindOrderNo(String current, String incoming) {
+        if (incoming != null && current != null && !incoming.equals(current)) {
+            throw new ApiException(40901, "支付订单号不匹配");
+        }
+        return current == null ? incoming : current;
+    }
+
+    private static long retryDelay(int attempts) {
+        return Math.min(60_000L, 3_000L << Math.min(Math.max(attempts - 1, 0), 5));
+    }
+
+    private void finishPaid(Exam order, String orderNo, Long paidAt, long now) {
+        long paid = paidAt == null ? now : paidAt;
+        jdbc.sql("""
+                UPDATE ai_triage_exam_settlements
+                   SET order_no=:order_no, billing_status='PAID', action=NULL,
+                       cancel_requested=FALSE, refund_requested=FALSE, terminal=TRUE,
+                       lease_until_ms=NULL, paid_at_ms=:paid, updated_at_ms=:now
+                 WHERE exam_id=:id
+                """).param("order_no", orderNo).param("paid", paid).param("now", now)
+                .param("id", order.examId()).update();
+        if ("UNPAID".equals(order.status())) {
+            jdbc.sql("""
+                    UPDATE ai_triage_exam_orders SET status='PAID', paid_at_ms=:paid WHERE exam_id=:id
+                    """).param("paid", paid).param("id", order.examId()).update();
+            outbox.payment(exam(order.examId()), paid);
+        }
+    }
+
+    private void finishCancelled(Exam order, boolean notifyOutbox, long now) {
+        if (List.of("UNPAID", "PAID").contains(order.status())) {
+            jdbc.sql("""
+                    UPDATE ai_triage_exam_orders
+                       SET status='CANCELLED', cancelled_at_ms=:now
+                     WHERE exam_id=:id
+                    """).param("now", now).param("id", order.examId()).update();
+            if (notifyOutbox) outbox.cancelled(exam(order.examId()), now);
+        }
+    }
+
+    private boolean refundPending(String examId) {
+        return jdbc.sql("""
+                SELECT COUNT(*) FROM ai_triage_exam_settlements
+                 WHERE exam_id=:id AND (refund_requested=TRUE OR action='REFUND'
+                   OR billing_status IN ('REFUNDING','REFUNDED'))
+                """).param("id", examId).query(Long.class).single() > 0;
+    }
+
+    private void insertSettlement(String examId, long now) {
+        // Backfilled historical UNPAID examinations keep the schema default FALSE so
+        // they are never auto-deducted; the patient can still pay the order actively.
+        jdbc.sql("""
+                INSERT INTO ai_triage_exam_settlements
+                    (exam_id, action, available_at_ms, created_at_ms, updated_at_ms)
+                VALUES (:id, 'SYNC', :now, :now, :now)
+                """).param("id", examId).param("now", now).update();
+    }
+
+    private Optional<Settlement> settlement(String examId) {
+        return jdbc.sql("""
+                SELECT exam_id, order_no, billing_status, refund_requested, cancel_requested,
+                       terminal, lease_id, lease_until_ms, attempts, available_at_ms, paid_at_ms,
+                       auto_pay_eligible
+                  FROM ai_triage_exam_settlements WHERE exam_id=:id
+                """).param("id", examId).query((rs, index) -> new Settlement(
+                rs.getString("order_no"), rs.getString("billing_status"),
+                rs.getBoolean("refund_requested"), rs.getBoolean("cancel_requested"), rs.getBoolean("terminal"),
+                rs.getString("lease_id"), rs.getObject("lease_until_ms", Long.class), rs.getInt("attempts"),
+                rs.getLong("available_at_ms"), rs.getObject("paid_at_ms", Long.class),
+                rs.getBoolean("auto_pay_eligible"))).optional();
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Exam call(String operator, String id) {
         var order = lock(id);
+        if (refundPending(id)) throw new ApiException(40901, "检查申请正在退款，不能叫号");
         if (!"PAID".equals(order.status())) {
             throw new ApiException(40901, "仅能呼叫当前已缴费且待采样的检查申请");
         }
@@ -257,6 +601,7 @@ class ExaminationService implements EncounterSignGuard {
             if ("ACCEPTED".equals(order.status())) outbox.inService(order, order.acceptedAtMs());
             return order;
         }
+        if (refundPending(id)) throw new ApiException(40901, "检查申请正在退款，不能受理");
         if (!"PAID".equals(order.status())) throw new ApiException(40901, "仅能受理已缴费且尚未受理的申请");
         long now = System.currentTimeMillis();
         jdbc.sql("UPDATE ai_triage_exam_orders SET status='ACCEPTED', accepted_at_ms=:now, lab_id=:operator WHERE exam_id=:id")

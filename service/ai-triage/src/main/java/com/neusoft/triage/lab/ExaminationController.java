@@ -71,7 +71,7 @@ class ExaminationController {
     }
 
     @PostMapping("/exam-orders/{id}/pay")
-    Exam simulatePayment(@RequestHeader("X-Patient-ID") String patient, @PathVariable String id) {
+    Exam pay(@RequestHeader("X-Patient-ID") String patient, @PathVariable String id) {
         return exams.simulatePayment(patient, id);
     }
 

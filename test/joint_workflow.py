@@ -7,7 +7,8 @@ Required environment variables:
 
 The script creates a fresh patient on every run. It does not load a .env file
 or print credentials. Optional DOCTOR_USERNAME/DOCTOR_PASSWORD override the
-documented local demo doctor accounts.
+documented local demo doctor accounts. Optional EXAM_REFUND_TEST=1 and
+EXAM_AUTO_TEST=1 add isolated exam billing checks.
 """
 
 from __future__ import annotations
@@ -506,7 +507,440 @@ def validate_exam(value: Any, label: str) -> Dict[str, Any]:
     require(status in EXAM_STATUSES, f"{label}.status 值非法：{status}")
     int_value(exam["called_at_ms"], f"{label}.called_at_ms", nullable=True)
     int_value(exam["performed_at_ms"], f"{label}.performed_at_ms", nullable=True)
+    for field in ("order_no", "billing_status"):
+        if field in exam and exam[field] is not None:
+            string_value(exam[field], f"{label}.{field}", allow_empty=True)
+    if "name" in exam:
+        string_value(exam["name"], f"{label}.name")
+    if "price_cents" in exam:
+        int_value(exam["price_cents"], f"{label}.price_cents", minimum=1)
     return exam
+
+
+def optional_text(value: Any, label: str) -> Optional[str]:
+    if value is None:
+        return None
+    text = string_value(value, label, allow_empty=True)
+    return text.strip() or None
+
+
+def catalog_entry(items: Sequence[Any], code: str) -> Dict[str, Any]:
+    for index, raw_item in enumerate(items):
+        item = object_value(raw_item, f"检查目录 items[{index}]")
+        if item.get("code") == code:
+            string_value(item.get("name"), f"检查目录 {code}.name")
+            int_value(item.get("price_cents"), f"检查目录 {code}.price_cents", minimum=1)
+            return item
+    raise CheckFailure(f"检查目录缺少项目 {code}")
+
+
+def extra_catalog_entry(items: Sequence[Any], main_code: str) -> Dict[str, Any]:
+    candidates: List[Dict[str, Any]] = []
+    for index, raw_item in enumerate(items):
+        item = object_value(raw_item, f"检查目录 items[{index}]")
+        code = string_value(item.get("code"), f"检查目录 items[{index}].code")
+        if code == main_code:
+            continue
+        string_value(item.get("name"), f"检查目录 {code}.name")
+        int_value(item.get("price_cents"), f"检查目录 {code}.price_cents", minimum=1)
+        candidates.append(item)
+    require(bool(candidates), "检查目录没有可用于退款验收的第二项检查")
+    candidates.sort(key=lambda item: (item["price_cents"], item["code"]))
+    return candidates[0]
+
+
+def create_exam_order(
+    client: GatewayClient,
+    doctor_token: str,
+    encounter_id: str,
+    appointment_id: str,
+    patient_id: str,
+    doctor_id: str,
+    code: str,
+) -> Dict[str, Any]:
+    response = client.raw(
+        "POST",
+        f"{API_PREFIX}/doctor/encounters/{urllib.parse.quote(encounter_id, safe='')}/exams",
+        token=doctor_token,
+        headers={"X-Request-ID": request_id("order-exam")},
+        body={"code": code, "note": f"联合验收 {uuid.uuid4().hex[:8]}"},
+    )
+    exam = validate_exam(client.data(response, f"开检查 {code}"), f"开检查 {code} 返回 Exam")
+    require(exam["status"] == "UNPAID", f"新开检查 {code} 状态应为 UNPAID")
+    require(exam["encounter_id"] == encounter_id, f"检查单 {code} encounter_id 不一致")
+    require(exam["appointment_id"] == appointment_id, f"检查单 {code} appointment_id 不一致")
+    require(exam["patient_id"] == patient_id, f"检查单 {code} patient_id 不一致")
+    require(exam["doctor_id"] == doctor_id, f"检查单 {code} doctor_id 不一致")
+    require(exam["code"] == code, f"检查单 {code} code 不一致")
+    return exam
+
+
+def patient_exam_detail(client: GatewayClient, patient_token: str, exam_id: str, label: str) -> Dict[str, Any]:
+    response = client.raw(
+        "GET",
+        f"{API_PREFIX}/exam-orders/{urllib.parse.quote(exam_id, safe='')}",
+        token=patient_token,
+    )
+    return validate_exam(client.data(response, label), label)
+
+
+def wait_for_exam_binding(
+    client: GatewayClient,
+    patient_token: str,
+    exam_id: str,
+    timeout_seconds: float = 45.0,
+) -> Dict[str, Any]:
+    deadline = time.monotonic() + timeout_seconds
+    last_state = "未读取到检查单"
+    announced = False
+    while time.monotonic() < deadline:
+        exam = patient_exam_detail(client, patient_token, exam_id, "轮询检查单统一订单绑定")
+        order_no = optional_text(exam.get("order_no"), "Exam.order_no")
+        billing_status = optional_text(exam.get("billing_status"), "Exam.billing_status")
+        last_state = f"order_no={'已绑定' if order_no else '未绑定'}, billing_status={billing_status or '空'}"
+        if order_no:
+            return exam
+        if not announced:
+            progress("等待检查单异步绑定计费订单")
+            announced = True
+        time.sleep(0.75)
+    raise CheckFailure(f"等待检查单 {exam_id} 绑定计费订单超时：{last_state}")
+
+
+def wait_for_exam_status(
+    client: GatewayClient,
+    patient_token: str,
+    exam_id: str,
+    expected: str,
+    timeout_seconds: float = 30.0,
+) -> Dict[str, Any]:
+    require(expected in EXAM_STATUSES, f"非法检查目标状态：{expected}")
+    deadline = time.monotonic() + timeout_seconds
+    last_state = "未读取到检查单"
+    while time.monotonic() < deadline:
+        exam = patient_exam_detail(client, patient_token, exam_id, f"轮询检查状态 {expected}")
+        status = exam["status"]
+        last_state = status
+        if status == expected:
+            return exam
+        if expected != "CANCELLED" and status == "CANCELLED":
+            raise CheckFailure(f"检查单 {exam_id} 在等待 {expected} 时已被撤销")
+        time.sleep(0.75)
+    raise CheckFailure(f"等待检查单 {exam_id} 状态 {expected} 超时：{last_state}")
+
+
+def billing_account(
+    client: GatewayClient,
+    patient_token: str,
+    label: str,
+) -> Tuple[int, List[Dict[str, Any]]]:
+    response = client.raw("GET", "/v1/billing/account?ledger_limit=50", token=patient_token)
+    data = object_value(client.data(response, label), f"{label} data")
+    balance = int_value(data.get("balance_cents"), f"{label}.balance_cents")
+    require(balance is not None, f"{label}.balance_cents 不能为空")
+    raw_ledgers = data.get("recent_ledgers")
+    if raw_ledgers is None:
+        ledgers: List[Dict[str, Any]] = []
+    else:
+        ledgers = [
+            object_value(item, f"{label}.recent_ledgers[{index}]")
+            for index, item in enumerate(list_value(raw_ledgers, f"{label}.recent_ledgers"))
+        ]
+    return balance, ledgers
+
+
+def recharge_account(client: GatewayClient, patient_token: str, amount_cents: int) -> int:
+    recharge_id = request_id("recharge")
+    response = client.raw(
+        "POST",
+        "/v1/billing/account/recharge",
+        token=patient_token,
+        headers={"X-Request-ID": recharge_id},
+        body={
+            "request_id": recharge_id,
+            "amount_cents": amount_cents,
+            "channel": "mockpay",
+        },
+    )
+    data = object_value(client.data(response, "充值预存余额"), "充值余额 data")
+    balance = int_value(data.get("balance_cents"), "充值余额 balance_cents")
+    require(balance is not None, "充值余额 balance_cents 不能为空")
+    return balance
+
+
+def account_balance_and_auto_deduct(
+    client: GatewayClient,
+    patient_token: str,
+    label: str,
+) -> Tuple[int, bool]:
+    response = client.raw("GET", "/v1/billing/account?ledger_limit=0", token=patient_token)
+    data = object_value(client.data(response, label), f"{label} data")
+    balance = int_value(data.get("balance_cents"), f"{label}.balance_cents")
+    auto_deduct = data.get("auto_deduct")
+    require(balance is not None, f"{label}.balance_cents 不能为空")
+    require(isinstance(auto_deduct, bool), f"{label}.auto_deduct 应为布尔值")
+    return balance, auto_deduct
+
+
+def set_auto_deduct(client: GatewayClient, patient_token: str, enabled: bool) -> None:
+    response = client.raw(
+        "PUT",
+        "/v1/billing/account/settings",
+        token=patient_token,
+        body={"auto_deduct": enabled},
+    )
+    data = object_value(client.data(response, "设置自动扣款"), "设置自动扣款 data")
+    actual = data.get("auto_deduct")
+    require(isinstance(actual, bool) and actual == enabled, "自动扣款设置未生效")
+
+
+def withdraw_account(client: GatewayClient, patient_token: str, amount_cents: int) -> int:
+    withdraw_id = request_id("withdraw")
+    response = client.raw(
+        "POST",
+        "/v1/billing/account/withdraw",
+        token=patient_token,
+        headers={"X-Request-ID": withdraw_id},
+        body={"request_id": withdraw_id, "amount_cents": amount_cents},
+    )
+    data = object_value(client.data(response, "提现余额"), "提现余额 data")
+    balance = int_value(data.get("balance_cents"), "提现余额 balance_cents")
+    require(balance is not None, "提现余额 balance_cents 不能为空")
+    return balance
+
+
+def validate_billing_exam_order(
+    value: Any,
+    exam: Dict[str, Any],
+    label: str,
+    expected_order_no: Optional[str] = None,
+) -> Dict[str, Any]:
+    order = object_value(value, label)
+    order_no = string_value(order.get("order_no"), f"{label}.order_no")
+    if expected_order_no is not None:
+        require(order_no == expected_order_no, f"{label}.order_no 应为 {expected_order_no}")
+    require(order.get("order_type") == "EXAMINATION", f"{label}.order_type 应为 EXAMINATION")
+    require(order.get("source") == "OUTPATIENT", f"{label}.source 应为 OUTPATIENT")
+    session_id = string_value(order.get("session_id"), f"{label}.session_id")
+    require(session_id.startswith("ENC_"), f"{label}.session_id 应以 ENC_ 开头")
+    require(session_id == exam["encounter_id"], f"{label}.session_id 与检查就诊不一致")
+    prescription_id = order.get("prescription_id")
+    if prescription_id is not None:
+        require(
+            not string_value(prescription_id, f"{label}.prescription_id", allow_empty=True).strip(),
+            f"{label}.prescription_id 应为空",
+        )
+    items = order.get("items")
+    if items is not None:
+        require(isinstance(items, list) and not items, f"{label}.items 应为空数组")
+    pickup_code = order.get("pickup_code")
+    if pickup_code is not None:
+        require(
+            not string_value(pickup_code, f"{label}.pickup_code", allow_empty=True).strip(),
+            f"{label} 不应生成取药码",
+        )
+    require(order.get("exam_id") == exam["exam_id"], f"{label}.exam_id 与检查单不一致")
+    exam_name = string_value(order.get("exam_name"), f"{label}.exam_name")
+    if exam.get("name") is not None:
+        require(exam_name == exam["name"], f"{label}.exam_name 与检查项目名称不一致")
+    status = string_value(order.get("status"), f"{label}.status")
+    total = int_value(order.get("total_amount_cents"), f"{label}.total_amount_cents", minimum=1)
+    require(total is not None, f"{label}.total_amount_cents 不能为空")
+    if exam.get("price_cents") is not None:
+        require(total == exam["price_cents"], f"{label}.total_amount_cents 与检查目录金额不一致")
+    balance_paid = int_value(order.get("balance_paid_cents"), f"{label}.balance_paid_cents", nullable=True)
+    channel_paid = int_value(order.get("channel_paid_cents"), f"{label}.channel_paid_cents", nullable=True)
+    if balance_paid is not None and channel_paid is not None:
+        require(balance_paid + channel_paid <= total, f"{label} 支付拆分超过订单总额")
+        if status in {"PAID", "REFUNDING", "REFUNDED"}:
+            require(balance_paid + channel_paid == total, f"{label} 已支付订单拆分应等于订单总额")
+    if status in {"PAID", "REFUNDING", "REFUNDED"}:
+        require(
+            int_value(order.get("paid_at_ms"), f"{label}.paid_at_ms", nullable=True) is not None,
+            f"{label}.paid_at_ms 不能为空",
+        )
+    if order.get("current_balance_cents") is not None:
+        int_value(order.get("current_balance_cents"), f"{label}.current_balance_cents")
+    return order
+
+
+def billing_exam_order(
+    client: GatewayClient,
+    patient_token: str,
+    exam: Dict[str, Any],
+    order_no: str,
+    label: str,
+) -> Dict[str, Any]:
+    response = client.raw(
+        "GET",
+        f"/v1/billing/orders/{urllib.parse.quote(order_no, safe='')}",
+        token=patient_token,
+    )
+    return validate_billing_exam_order(
+        client.data(response, label),
+        exam,
+        label,
+        expected_order_no=order_no,
+    )
+
+
+def wait_for_session_exam_orders(
+    client: GatewayClient,
+    patient_token: str,
+    session_id: str,
+    exams: Sequence[Dict[str, Any]],
+    timeout_seconds: float = 30.0,
+) -> List[Dict[str, Any]]:
+    expected: Dict[str, Dict[str, Any]] = {}
+    for exam in exams:
+        order_no = optional_text(exam.get("order_no"), "Exam.order_no")
+        require(order_no is not None, f"检查单 {exam['exam_id']} 尚未绑定 order_no")
+        expected[order_no] = exam
+
+    deadline = time.monotonic() + timeout_seconds
+    last_count = 0
+    while time.monotonic() < deadline:
+        query = urllib.parse.urlencode({"session_id": session_id, "limit": 100, "offset": 0})
+        response = client.raw("GET", f"/v1/billing/orders?{query}", token=patient_token)
+        data = object_value(client.data(response, "查询本次就诊统一订单"), "统一订单列表 data")
+        raw_orders = list_value(data.get("orders"), "统一订单列表 orders")
+        orders = [object_value(item, f"统一订单列表 orders[{index}]") for index, item in enumerate(raw_orders)]
+        by_no = {order.get("order_no"): order for order in orders if isinstance(order.get("order_no"), str)}
+        last_count = len(by_no)
+        if all(order_no in by_no for order_no in expected):
+            matched = [
+                validate_billing_exam_order(
+                    by_no[order_no],
+                    exam,
+                    f"统一订单列表 {order_no}",
+                    expected_order_no=order_no,
+                )
+                for order_no, exam in expected.items()
+            ]
+            return matched
+        time.sleep(0.75)
+    raise CheckFailure(
+        f"等待本次就诊统一订单同步超时：需要 {len(expected)} 笔，当前可见 {last_count} 笔"
+    )
+
+
+def wait_for_billing_order_status(
+    client: GatewayClient,
+    patient_token: str,
+    exam: Dict[str, Any],
+    order_no: str,
+    expected: str,
+    timeout_seconds: float = 30.0,
+) -> Dict[str, Any]:
+    deadline = time.monotonic() + timeout_seconds
+    last_state = "未读取到订单"
+    while time.monotonic() < deadline:
+        order = billing_exam_order(client, patient_token, exam, order_no, f"轮询统一订单 {expected}")
+        last_state = order["status"]
+        if order["status"] == expected:
+            return order
+        time.sleep(0.75)
+    raise CheckFailure(f"等待统一订单 {order_no} 状态 {expected} 超时：{last_state}")
+
+
+def pay_billing_exam_order(
+    client: GatewayClient,
+    patient_token: str,
+    exam: Dict[str, Any],
+    order_no: str,
+    *,
+    use_balance: bool,
+) -> Dict[str, Any]:
+    current = billing_exam_order(client, patient_token, exam, order_no, "读取待支付统一订单")
+    if current["status"] == "PAID":
+        return current
+    if current["status"] == "PAYING":
+        return wait_for_billing_order_status(client, patient_token, exam, order_no, "PAID")
+    require(current["status"] == "UNPAID", f"检查统一订单当前状态不能支付：{current['status']}")
+    response = client.raw(
+        "POST",
+        f"/v1/billing/orders/{urllib.parse.quote(order_no, safe='')}/pay",
+        token=patient_token,
+        headers={"X-Request-ID": request_id("pay-exam")},
+        body={"channel": "mockpay", "use_balance": use_balance},
+    )
+    paid = validate_billing_exam_order(
+        client.data(response, "统一支付检查费"),
+        exam,
+        "统一支付检查费返回订单",
+        expected_order_no=order_no,
+    )
+    if paid["status"] != "PAID":
+        paid = wait_for_billing_order_status(client, patient_token, exam, order_no, "PAID")
+    return paid
+
+
+def refund_billing_exam_order(
+    client: GatewayClient,
+    patient_token: str,
+    exam: Dict[str, Any],
+    order_no: str,
+    reason: str,
+) -> Dict[str, Any]:
+    response = client.raw(
+        "POST",
+        f"/v1/billing/orders/{urllib.parse.quote(order_no, safe='')}/refund",
+        token=patient_token,
+        headers={"X-Request-ID": request_id("refund-exam")},
+        body={"reason": reason},
+    )
+    refunded = validate_billing_exam_order(
+        client.data(response, "统一退款检查费"),
+        exam,
+        "统一退款检查费返回订单",
+        expected_order_no=order_no,
+    )
+    if refunded["status"] != "REFUNDED":
+        refunded = wait_for_billing_order_status(client, patient_token, exam, order_no, "REFUNDED")
+    return refunded
+
+
+def cancel_exam_order_by_doctor(
+    client: GatewayClient,
+    doctor_token: str,
+    exam_id: str,
+    reason: str,
+) -> Dict[str, Any]:
+    response = client.raw(
+        "POST",
+        f"{API_PREFIX}/doctor/exam-orders/{urllib.parse.quote(exam_id, safe='')}/cancel",
+        token=doctor_token,
+        headers={"X-Request-ID": request_id("cancel-exam")},
+        body={"reason": reason},
+    )
+    return validate_exam(client.data(response, "医生撤销检查"), "医生撤销检查返回 Exam")
+
+
+def wait_for_journey_task_status(
+    client: GatewayClient,
+    patient_token: str,
+    task_id: str,
+    expected: str,
+    timeout_seconds: float = 45.0,
+) -> Dict[str, Any]:
+    deadline = time.monotonic() + timeout_seconds
+    last_state = "未读取到 Journey"
+    while time.monotonic() < deadline:
+        response = client.raw("GET", f"{API_PREFIX}/journey", token=patient_token)
+        journey = object_value(client.data(response, "轮询导航任务状态"), "Journey data")
+        tasks = list_value(journey.get("tasks"), "Journey tasks")
+        last_state = f"tasks={len(tasks)}"
+        for raw_task in tasks:
+            task = object_value(raw_task, "Journey task")
+            if task.get("task_id") != task_id:
+                continue
+            status = string_value(task.get("status"), "Journey task.status")
+            last_state = status
+            if status == expected:
+                return task
+            break
+        time.sleep(0.75)
+    raise CheckFailure(f"等待导航任务 {task_id} 状态 {expected} 超时：{last_state}")
 
 
 def lab_action(
@@ -720,37 +1154,316 @@ def run() -> None:
     catalog_response = client.raw("GET", f"{API_PREFIX}/doctor/exam-catalog", token=doctor_token)
     catalog = object_value(client.data(catalog_response, "读取检查目录"), "检查目录 data")
     catalog_items = list_value(catalog.get("items"), "检查目录 items")
-    require(
-        any(isinstance(item, dict) and item.get("code") == "CBC" for item in catalog_items),
-        "检查目录缺少正式任务验收所需的 CBC 项目",
-    )
+    main_catalog = catalog_entry(catalog_items, "CBC")
+    main_price = main_catalog["price_cents"]
+    refund_test = os.environ.get("EXAM_REFUND_TEST") == "1"
+    auto_test = os.environ.get("EXAM_AUTO_TEST") == "1"
+    main_exam: Dict[str, Any]
 
-    order_response = client.raw(
-        "POST",
-        f"{API_PREFIX}/doctor/encounters/{urllib.parse.quote(encounter_id, safe='')}/exams",
-        token=doctor_token,
-        headers={"X-Request-ID": request_id("order-exam")},
-        body={"code": "CBC", "note": f"联合验收 {uuid.uuid4().hex[:8]}"},
-    )
-    ordered = validate_exam(client.data(order_response, "开检查"), "开检查返回 Exam")
-    exam_id = ordered["exam_id"]
-    require(ordered["status"] == "UNPAID", "新开检查状态应为 UNPAID")
-    require(ordered["encounter_id"] == encounter_id, "检查单 encounter_id 不一致")
-    require(ordered["appointment_id"] == appointment_id, "检查单 appointment_id 不一致")
-    require(ordered["patient_id"] == patient_id, "检查单 patient_id 不一致")
-    require(ordered["doctor_id"] == doctor_id, "检查单 doctor_id 不一致")
-    require(ordered["code"] == "CBC", "检查单 code 不一致")
+    if auto_test:
+        progress("开启检查自动建单、自动扣款与兼容缴费验收分支")
+        auto_catalog = extra_catalog_entry(catalog_items, "CBC")
+        auto_price = auto_catalog["price_cents"]
+        initial_balance, initial_auto_deduct = account_balance_and_auto_deduct(
+            client,
+            patient_token,
+            "读取自动扣款验收前账户",
+        )
+        require(initial_balance < auto_price, "当前余额过高，无法用一笔充值精确覆盖检查费")
+
+        set_auto_deduct(client, patient_token, False)
+        cancel_exam = create_exam_order(
+            client,
+            doctor_token,
+            encounter_id,
+            appointment_id,
+            patient_id,
+            doctor_id,
+            auto_catalog["code"],
+        )
+        cancel_exam = wait_for_exam_binding(client, patient_token, cancel_exam["exam_id"])
+        cancel_order_no = string_value(cancel_exam.get("order_no"), "撤销检查单 order_no")
+        cancel_order = billing_exam_order(
+            client,
+            patient_token,
+            cancel_exam,
+            cancel_order_no,
+            "读取医生撤销前检查订单",
+        )
+        require(cancel_order["status"] == "UNPAID", "关闭自动扣款后检查订单应为 UNPAID")
+
+        cancel_exam_order_by_doctor(
+            client,
+            doctor_token,
+            cancel_exam["exam_id"],
+            "联合验收自动建单撤销",
+        )
+        cancelled_exam = wait_for_exam_status(
+            client,
+            patient_token,
+            cancel_exam["exam_id"],
+            "CANCELLED",
+        )
+        require(
+            optional_text(cancelled_exam.get("billing_status"), "撤销检查单 billing_status")
+            == "CANCELLED",
+            "医生撤销后检查单 billing_status 应为 CANCELLED",
+        )
+        cancelled_order = wait_for_billing_order_status(
+            client,
+            patient_token,
+            cancel_exam,
+            cancel_order_no,
+            "CANCELLED",
+        )
+        require(cancelled_order["status"] == "CANCELLED", "医生撤销后检查订单应为 CANCELLED")
+
+        set_auto_deduct(client, patient_token, True)
+        recharge_cents = auto_price - initial_balance
+        recharged_balance = recharge_account(client, patient_token, recharge_cents)
+        require(recharged_balance == auto_price, "精确充值后余额应恰好等于检查费")
+
+        auto_exam = create_exam_order(
+            client,
+            doctor_token,
+            encounter_id,
+            appointment_id,
+            patient_id,
+            doctor_id,
+            auto_catalog["code"],
+        )
+        auto_exam = wait_for_exam_binding(client, patient_token, auto_exam["exam_id"])
+        auto_order_no = string_value(auto_exam.get("order_no"), "自动扣款检查单 order_no")
+        auto_paid = wait_for_billing_order_status(
+            client,
+            patient_token,
+            auto_exam,
+            auto_order_no,
+            "PAID",
+        )
+        require(auto_paid.get("balance_paid_cents") == auto_price, "自动扣款未全额使用余额")
+        require(auto_paid.get("channel_paid_cents") == 0, "自动扣款不应产生渠道支付")
+        require(not auto_paid.get("pickup_code"), "检查自动扣款后不应生成取药码")
+        wait_for_exam_status(client, patient_token, auto_exam["exam_id"], "PAID")
+
+        legacy_pay_id = request_id("legacy-exam-pay")
+        for attempt in range(2):
+            retry_response = client.raw(
+                "POST",
+                f"{API_PREFIX}/exam-orders/{urllib.parse.quote(auto_exam['exam_id'], safe='')}/pay",
+                token=patient_token,
+                headers={"X-Request-ID": legacy_pay_id},
+                body={"channel": "mockpay", "use_balance": True},
+            )
+            retried_exam = validate_exam(
+                client.data(retry_response, f"兼容缴费 URL 重试 {attempt + 1}"),
+                "兼容缴费 URL 重试返回 Exam",
+            )
+            require(retried_exam["status"] == "PAID", "兼容缴费 URL 重试后检查应保持 PAID")
+
+        paid_balance, paid_ledgers = billing_account(client, patient_token, "读取自动扣款后余额")
+        require(paid_balance == 0, "自动扣款后账户余额应为零")
+        require(
+            sum(
+                ledger.get("change_type") == "ORDER_PAY"
+                and ledger.get("related_order_no") == auto_order_no
+                and ledger.get("delta_cents") == -auto_price
+                for ledger in paid_ledgers
+            )
+            == 1,
+            "自动扣款及兼容缴费重试只应产生一笔 ORDER_PAY",
+        )
+        require(
+            any(
+                ledger.get("change_type") == "RECHARGE"
+                and ledger.get("delta_cents") == recharge_cents
+                and ledger.get("balance_after_cents") == auto_price
+                and ledger.get("related_order_no") == ""
+                for ledger in paid_ledgers
+            ),
+            "精确充值流水参数不正确",
+        )
+
+        refunded = refund_billing_exam_order(
+            client,
+            patient_token,
+            auto_exam,
+            auto_order_no,
+            "联合验收受理前自动扣款退款",
+        )
+        require(refunded["status"] == "REFUNDED", "自动扣款检查退款后订单应为 REFUNDED")
+        require(refunded.get("current_balance_cents") == auto_price, "退款后余额应恢复为检查费")
+        wait_for_exam_status(client, patient_token, auto_exam["exam_id"], "CANCELLED")
+
+        refunded_balance, refunded_ledgers = billing_account(client, patient_token, "读取自动扣款退款后余额")
+        require(refunded_balance == auto_price, "自动扣款退款后账户余额不正确")
+        require(
+            any(
+                ledger.get("change_type") == "ORDER_REFUND"
+                and ledger.get("related_order_no") == auto_order_no
+                and ledger.get("delta_cents") == auto_price
+                for ledger in refunded_ledgers
+            ),
+            "自动扣款退款流水参数不正确",
+        )
+
+        restored_balance = withdraw_account(client, patient_token, recharge_cents)
+        require(restored_balance == initial_balance, "提现充值差额后未恢复原余额")
+        set_auto_deduct(client, patient_token, initial_auto_deduct)
+        final_balance, final_ledgers = billing_account(client, patient_token, "读取提现后流水")
+        require(final_balance == initial_balance, "自动扣款验收后未恢复原余额")
+        require(
+            any(
+                ledger.get("change_type") == "BALANCE_WITHDRAW"
+                and ledger.get("delta_cents") == -recharge_cents
+                and ledger.get("balance_after_cents") == initial_balance
+                and ledger.get("related_order_no") == ""
+                and ledger.get("remark") == "REFUNDED"
+                for ledger in final_ledgers
+            ),
+            "提现流水参数不正确",
+        )
+        progress("自动建单撤销、自动扣款、兼容缴费重试及退款验收完成，账户已恢复")
+
+    if refund_test:
+        progress("开启检查费退款与混合支付验收分支")
+        extra_catalog = extra_catalog_entry(catalog_items, "CBC")
+        extra_exam = create_exam_order(
+            client,
+            doctor_token,
+            encounter_id,
+            appointment_id,
+            patient_id,
+            doctor_id,
+            extra_catalog["code"],
+        )
+        extra_exam = wait_for_exam_binding(client, patient_token, extra_exam["exam_id"])
+        extra_order_no = string_value(extra_exam.get("order_no"), "附加检查单 order_no")
+        extra_unpaid = billing_exam_order(
+            client,
+            patient_token,
+            extra_exam,
+            extra_order_no,
+            "读取待充值检查订单",
+        )
+        require(extra_unpaid["status"] == "UNPAID", "附加检查在充值前应为 UNPAID")
+
+        account_before, _ = billing_account(client, patient_token, "读取退款前余额")
+        headroom = min(main_price, extra_catalog["price_cents"]) - account_before - 1
+        desired_recharge = min(main_price, extra_catalog["price_cents"]) // 2
+        recharge_cents = min(desired_recharge, headroom)
+        require(recharge_cents > 0, "当前余额过高，无法构造检查费混合支付场景")
+        recharged_balance = recharge_account(client, patient_token, recharge_cents)
+        require(
+            recharged_balance == account_before + recharge_cents,
+            "充值后余额未按充值金额增加",
+        )
+
+        main_exam = create_exam_order(
+            client,
+            doctor_token,
+            encounter_id,
+            appointment_id,
+            patient_id,
+            doctor_id,
+            "CBC",
+        )
+        main_exam = wait_for_exam_binding(client, patient_token, main_exam["exam_id"])
+        main_order_no = string_value(main_exam.get("order_no"), "主检查单 order_no")
+
+        wait_for_session_exam_orders(
+            client,
+            patient_token,
+            encounter_id,
+            [extra_exam, main_exam],
+        )
+        require(extra_order_no != main_order_no, "同一就诊的多项检查应分别生成订单")
+
+        extra_paid = pay_billing_exam_order(
+            client,
+            patient_token,
+            extra_exam,
+            extra_order_no,
+            use_balance=True,
+        )
+        extra_balance_paid = int_value(extra_paid.get("balance_paid_cents"), "附加检查余额支付")
+        extra_channel_paid = int_value(extra_paid.get("channel_paid_cents"), "附加检查渠道支付")
+        require(extra_balance_paid == recharged_balance, "混合支付未优先使用全部可用余额")
+        require(
+            extra_channel_paid == extra_paid["total_amount_cents"] - recharged_balance,
+            "混合支付渠道补差金额不正确",
+        )
+        require(extra_channel_paid > 0, "混合支付场景必须产生渠道补差")
+        wait_for_exam_status(client, patient_token, extra_exam["exam_id"], "PAID")
+        wait_for_formal_task(client, patient_token, extra_exam["exam_id"])
+
+        extra_refunded = refund_billing_exam_order(
+            client,
+            patient_token,
+            extra_exam,
+            extra_order_no,
+            "联合验收受理前退检查费",
+        )
+        require(extra_refunded["status"] == "REFUNDED", "检查退款后统一订单应为 REFUNDED")
+        require(
+            extra_refunded.get("current_balance_cents") == recharged_balance,
+            "检查退款后返回余额不正确",
+        )
+
+        refunded_balance, refunded_ledgers = billing_account(client, patient_token, "读取退款后余额")
+        require(
+            refunded_balance == recharged_balance,
+            "退款后账户余额未退回预存支付部分",
+        )
+        require(
+            any(
+                ledger.get("change_type") == "ORDER_REFUND"
+                and ledger.get("related_order_no") == extra_order_no
+                and ledger.get("delta_cents") == extra_balance_paid
+                for ledger in refunded_ledgers
+            ),
+            "退款流水缺少对应的 ORDER_REFUND 回款记录",
+        )
+        wait_for_exam_status(client, patient_token, extra_exam["exam_id"], "CANCELLED")
+        wait_for_journey_task_status(client, patient_token, extra_exam["exam_id"], "CANCELLED")
+        progress("退款后检查与导航任务均已撤销，继续主检查签署流程")
+    else:
+        main_exam = create_exam_order(
+            client,
+            doctor_token,
+            encounter_id,
+            appointment_id,
+            patient_id,
+            doctor_id,
+            "CBC",
+        )
+        main_exam = wait_for_exam_binding(client, patient_token, main_exam["exam_id"])
+        main_order_no = string_value(main_exam.get("order_no"), "主检查单 order_no")
+        wait_for_session_exam_orders(client, patient_token, encounter_id, [main_exam])
+
+    exam_id = main_exam["exam_id"]
     progress(f"已开检查 {exam_id}")
-
-    pay_response = client.raw(
-        "POST",
-        f"{API_PREFIX}/exam-orders/{urllib.parse.quote(exam_id, safe='')}/pay",
-        token=patient_token,
-        headers={"X-Request-ID": request_id("pay-exam")},
+    main_unified_order = billing_exam_order(
+        client,
+        patient_token,
+        main_exam,
+        main_order_no,
+        "读取主检查统一订单",
     )
-    paid = validate_exam(client.data(pay_response, "检查缴费"), "缴费返回 Exam")
-    require(paid["status"] == "PAID", "缴费后检查状态应为 PAID")
-    require(int_value(paid.get("paid_at_ms"), "paid_at_ms", nullable=True) is not None, "缴费后 paid_at_ms 不能为空")
+    require(main_unified_order["status"] in {"UNPAID", "PAID"}, "主检查统一订单状态异常")
+    paid_order = pay_billing_exam_order(
+        client,
+        patient_token,
+        main_exam,
+        main_order_no,
+        use_balance=True,
+    )
+    require(paid_order["status"] == "PAID", "主检查统一支付后订单应为 PAID")
+    paid = wait_for_exam_status(client, patient_token, exam_id, "PAID")
+    require(
+        int_value(paid.get("paid_at_ms"), "paid_at_ms", nullable=True) is not None,
+        "缴费后 paid_at_ms 不能为空",
+    )
 
     task = wait_for_formal_task(client, patient_token, exam_id)
     require(task["task_id"] == exam_id, "Journey 中正式任务编号应与检查单编号一致")
@@ -850,6 +1563,26 @@ def run() -> None:
 
     accepted = lab_action(client, lab_token, "POST", f"{lab_base}/accept", "检验科受理")
     require(accepted["status"] == "ACCEPTED", "受理后检查状态应为 ACCEPTED")
+
+    if refund_test:
+        forged_refund = client.raw(
+            "POST",
+            f"/v1/billing/orders/{urllib.parse.quote(main_order_no, safe='')}/refund",
+            token=patient_token,
+            headers={"X-Request-ID": request_id("forged-exam-refund")},
+            body={"reason": "联合验收越权退款", "exam_refund_authorized": True},
+        )
+        require(not forged_refund.succeeded, "检查受理后患者伪造退款授权不应成功")
+        unchanged_order = billing_exam_order(
+            client,
+            patient_token,
+            main_exam,
+            main_order_no,
+            "复核越权退款后的检查订单",
+        )
+        require(unchanged_order["status"] == "PAID", "越权退款失败后检查订单应保持 PAID")
+        unchanged_exam = patient_exam_detail(client, patient_token, exam_id, "复核越权退款后的检查单")
+        require(unchanged_exam["status"] == "ACCEPTED", "越权退款失败后检查状态应保持 ACCEPTED")
 
     performed = lab_action(client, lab_token, "POST", f"{lab_base}/perform", "检验科完成采样")
     require(performed["status"] == "PERFORMED", "采样完成后检查状态应为 PERFORMED")

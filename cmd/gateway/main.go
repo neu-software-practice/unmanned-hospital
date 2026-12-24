@@ -36,6 +36,7 @@ func main() {
 	bootstrap.Probes(ctx, cfg.OpsAddr, []string{public, admin})
 	g := gateway.New(cfg, gateway.NewClients(cfg))
 	go g.RunSettlements(ctx)
+	go g.RunExamSettlements(ctx)
 	pubSrv := g.Public(public)
 	admSrv := g.Admin(admin)
 	go func() {

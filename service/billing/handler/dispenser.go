@@ -25,7 +25,8 @@ func (h *Handler) RedeemPickup(ctx context.Context, r *billing.RedeemPickupReq) 
 	var no, patient string
 	var count int
 	err := h.db.QueryRowContext(ctx, `SELECT MIN(order_no), MIN(patient_id), COUNT(*)
-	    FROM pay_orders WHERE pickup_code=? AND status IN ('PAID','PICKED_UP') HAVING COUNT(*)>0`,
+	    FROM pay_orders WHERE pickup_code=? AND status IN ('PAID','PICKED_UP')
+	    AND order_type <> 'EXAMINATION' HAVING COUNT(*)>0`,
 		r.PickupCode).Scan(&no, &patient, &count)
 	if errors.Is(err, sql.ErrNoRows) {
 		return failure(errno.ErrNotFound)
@@ -43,6 +44,9 @@ func (h *Handler) RedeemPickup(ctx context.Context, r *billing.RedeemPickupReq) 
 	o, err := h.loadOrder(ctx, patient, no)
 	if err != nil {
 		return failure(err)
+	}
+	if o.OrderType == examination {
+		return failure(errno.ErrNotFound)
 	}
 	if o.PickupCode != r.PickupCode || (o.Status != paid && o.Status != picked) {
 		return failure(errno.ErrNotFound)
@@ -91,11 +95,12 @@ func (h *Handler) ListPickupQueue(ctx context.Context, r *billing.ListPickupQueu
 	}
 	defer tx.Rollback()
 	out := &billing.ListPickupQueueResp{Base: errno.OkBaseResp(), Items: []*billing.PickupQueueEntry{}}
-	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM pay_orders WHERE status='PAID'").Scan(&out.Total); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM pay_orders WHERE status='PAID' AND order_type <> 'EXAMINATION'").Scan(&out.Total); err != nil {
 		return failure(err)
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT order_no, session_id, paid_at_ms, items_json
-		FROM pay_orders WHERE status='PAID' ORDER BY paid_at_ms, order_no LIMIT ? OFFSET ?`, limit, r.Offset)
+		FROM pay_orders WHERE status='PAID' AND order_type <> 'EXAMINATION'
+		ORDER BY paid_at_ms, order_no LIMIT ? OFFSET ?`, limit, r.Offset)
 	if err != nil {
 		return failure(err)
 	}

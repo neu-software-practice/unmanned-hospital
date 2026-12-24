@@ -33,6 +33,36 @@ CREATE TABLE IF NOT EXISTS ai_triage_lab_states (
     CONSTRAINT lab_state_exam FOREIGN KEY (exam_id) REFERENCES ai_triage_exam_orders (exam_id)
 ) DEFAULT CHARACTER SET utf8mb4;
 
+-- One durable settlement task per examination order. The examination row keeps
+-- its clinical state; billing state and the current intent live here so older
+-- installations can add the workflow without rewriting existing orders.
+CREATE TABLE IF NOT EXISTS ai_triage_exam_settlements (
+    exam_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    order_no VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin,
+    billing_status VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin,
+    action VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin,
+    auto_pay_eligible BOOLEAN NOT NULL DEFAULT FALSE,
+    refund_requested BOOLEAN NOT NULL DEFAULT FALSE,
+    cancel_requested BOOLEAN NOT NULL DEFAULT FALSE,
+    terminal BOOLEAN NOT NULL DEFAULT FALSE,
+    lease_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin,
+    lease_until_ms BIGINT,
+    attempts INT NOT NULL DEFAULT 0,
+    available_at_ms BIGINT NOT NULL,
+    paid_at_ms BIGINT,
+    created_at_ms BIGINT NOT NULL,
+    updated_at_ms BIGINT NOT NULL,
+    UNIQUE KEY exam_settlement_order (order_no),
+    INDEX exam_settlement_due (terminal, available_at_ms, lease_until_ms, exam_id),
+    CONSTRAINT exam_settlement_exam FOREIGN KEY (exam_id)
+        REFERENCES ai_triage_exam_orders (exam_id),
+    CONSTRAINT exam_settlement_billing_status CHECK
+        (billing_status IS NULL OR billing_status IN
+         ('UNPAID', 'FAILED', 'PAYING', 'PAID', 'REFUNDING', 'REFUNDED', 'CANCELLED')),
+    CONSTRAINT exam_settlement_action CHECK
+        (action IS NULL OR action IN ('SYNC', 'REFUND', 'CANCEL'))
+) DEFAULT CHARACTER SET utf8mb4;
+
 -- One ordered event per lab order. A later state is never delivered before every
 -- earlier event for the same order has been acknowledged by exam-scheduling.
 CREATE TABLE IF NOT EXISTS ai_triage_lab_outbox (

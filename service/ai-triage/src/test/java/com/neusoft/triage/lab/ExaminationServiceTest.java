@@ -104,8 +104,18 @@ class ExaminationServiceTest {
 
         assertThatThrownBy(() -> exams.call(operator, ct.examId()))
                 .isInstanceOf(ApiException.class);
-        var paid = exams.simulatePayment(patient, ct.examId());
+        var paymentTask = exams.claim(ct.examId(), patient, null);
+        assertThat(paymentTask.action()).isEqualTo("SYNC");
+        assertThat(paymentTask.orderNo()).isNull();
+        assertThat(paymentTask.autoPayEligible()).isTrue();
+        assertThat(jdbc.sql("SELECT auto_pay_eligible FROM ai_triage_exam_settlements WHERE exam_id=:id")
+                .param("id", ct.examId()).query(Boolean.class).single()).isTrue();
+        exams.acknowledge(new ExaminationService.Ack(ct.examId(), paymentTask.leaseId(),
+                "ORD_" + ct.examId(), "PAID", 2500L));
+        var paid = exams.patientExam(patient, ct.examId());
         assertThat(paid.status()).isEqualTo("PAID");
+        assertThat(paid.orderNo()).isEqualTo("ORD_" + ct.examId());
+        assertThat(paid.billingStatus()).isEqualTo("PAID");
         assertThat(paid.calledAtMs()).isNull();
         assertThat(outboxRows(ct.examId())).singleElement().satisfies(row -> {
             assertThat(row.path("event_seq").asInt()).isEqualTo(10);
@@ -161,7 +171,9 @@ class ExaminationServiceTest {
         assertThat(outboxRows(ct.examId())).extracting(row -> row.path("event_seq").asInt())
                 .containsExactly(10, 20, 30, 40);
 
-        assertThat(exams.simulatePayment(patient, ct.examId()).status()).isEqualTo("PERFORMED");
+        exams.acknowledge(new ExaminationService.Ack(ct.examId(), paymentTask.leaseId(),
+                "ORD_" + ct.examId(), "PAID", 2500L));
+        assertThat(exams.patientExam(patient, ct.examId()).status()).isEqualTo("PERFORMED");
         assertThat(outboxRows(ct.examId())).hasSize(4);
         var published = exams.publish(operator, ct.examId(), "正常", "未见异常");
         assertThat(published.status()).isEqualTo("PUBLISHED");
@@ -171,7 +183,7 @@ class ExaminationServiceTest {
     @Test
     void directPublishBackfillsSamplingAndHistoricalPerformOnlyBackfillsOnce() throws Exception {
         var direct = exams.order(doctor, visit, UUID.randomUUID().toString(), "CBC", "");
-        exams.simulatePayment(patient, direct.examId());
+        pay(direct.examId());
         exams.accept(operator, direct.examId());
         var published = exams.publish(operator, direct.examId(), "正常", "未见异常");
         assertThat(published.status()).isEqualTo("PUBLISHED");
@@ -182,7 +194,7 @@ class ExaminationServiceTest {
         assertThat(outboxRows(direct.examId())).hasSize(4);
 
         var legacy = exams.order(doctor, visit, UUID.randomUUID().toString(), "US", "");
-        exams.simulatePayment(patient, legacy.examId());
+        pay(legacy.examId());
         var accepted = exams.accept(operator, legacy.examId());
         long legacyPublishedAt = accepted.acceptedAtMs() + 1000;
         jdbc.sql("""
@@ -204,6 +216,155 @@ class ExaminationServiceTest {
         for (String code : List.of("CBC", "URINE", "GLU", "CRP", "LIVER", "RENAL", "CT", "US")) {
             assertThat(LabOutbox.examItemId(code)).isEqualTo(code);
         }
+    }
+
+    @Test
+    void refundIsRepeatableBlocksServiceAndCancelsOnlyAfterBillingConfirmation() throws Exception {
+        var order = exams.order(doctor, visit, UUID.randomUUID().toString(), "US", "腹部");
+        pay(order.examId());
+        String orderNo = "ORD_" + order.examId();
+
+        exams.refund(order.examId(), patient, orderNo);
+        exams.refund(order.examId(), patient, orderNo);
+        assertThat(exams.patientExam(patient, order.examId()).status()).isEqualTo("PAID");
+        assertThatThrownBy(() -> exams.call(operator, order.examId())).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> exams.accept(operator, order.examId())).isInstanceOf(ApiException.class);
+
+        var refund = exams.claim(order.examId(), patient, null);
+        assertThat(refund.action()).isEqualTo("REFUND");
+        assertThat(refund.orderNo()).isEqualTo(orderNo);
+        exams.acknowledge(new ExaminationService.Ack(order.examId(), refund.leaseId(), orderNo,
+                "REFUNDING", null));
+        assertThat(exams.patientExam(patient, order.examId()).status()).isEqualTo("PAID");
+
+        var confirming = exams.claim(order.examId(), patient, null);
+        assertThat(confirming.action()).isEqualTo("REFUND");
+        exams.acknowledge(new ExaminationService.Ack(order.examId(), confirming.leaseId(), orderNo,
+                "REFUNDED", null));
+        var refunded = exams.patientExam(patient, order.examId());
+        assertThat(refunded.status()).isEqualTo("CANCELLED");
+        assertThat(refunded.billingStatus()).isEqualTo("REFUNDED");
+        assertThat(outboxRows(order.examId())).extracting(row -> row.path("event_seq").asInt())
+                .containsExactly(10, 50);
+        exams.refund(order.examId(), patient, orderNo);
+
+        var reopened = exams.order(doctor, visit, UUID.randomUUID().toString(), "US", "复查");
+        assertThat(reopened.status()).isEqualTo("UNPAID");
+    }
+
+    @Test
+    void doctorCancelWaitsForBoundOrderButPaymentWinsTheRace() throws Exception {
+        var order = exams.order(doctor, visit, UUID.randomUUID().toString(), "CBC", "");
+        var create = exams.claim(order.examId(), patient, null);
+        String orderNo = "ORD_" + order.examId();
+        exams.acknowledge(new ExaminationService.Ack(order.examId(), create.leaseId(), orderNo,
+                "UNPAID", null));
+
+        assertThat(exams.cancel(doctor, order.examId()).status()).isEqualTo("UNPAID");
+        var cancel = exams.claim(order.examId(), patient, null);
+        assertThat(cancel.action()).isEqualTo("CANCEL");
+        exams.acknowledge(new ExaminationService.Ack(order.examId(), cancel.leaseId(), orderNo,
+                "PAYING", null));
+        var recovery = exams.claim(order.examId(), patient, null);
+        assertThat(recovery.action()).isEqualTo("SYNC");
+        exams.acknowledge(new ExaminationService.Ack(order.examId(), recovery.leaseId(), orderNo,
+                "PAID", 2600L));
+        var paid = exams.patientExam(patient, order.examId());
+        assertThat(paid.status()).isEqualTo("PAID");
+        assertThat(paid.billingStatus()).isEqualTo("PAID");
+        assertThat(exams.claim(order.examId(), patient, null)).isNull();
+        assertThat(outboxRows(order.examId())).extracting(row -> row.path("event_seq").asInt())
+                .containsExactly(10);
+    }
+
+    @Test
+    void doctorCannotRaceDirectCancelWithAnUnboundCreationLease() throws Exception {
+        var order = exams.order(doctor, visit, UUID.randomUUID().toString(), "GLU", "");
+        var create = exams.claim(order.examId(), patient, null);
+        assertThatThrownBy(() -> exams.cancel(doctor, order.examId()))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("稍后重试");
+        exams.acknowledge(new ExaminationService.Ack(order.examId(), create.leaseId(), "",
+                "RETRY", 0L));
+        assertThatThrownBy(() -> exams.cancel(doctor, order.examId()))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void unpaidAndRetryAcksReleaseTheLeaseForBoundedPolling() throws Exception {
+        var order = exams.order(doctor, visit, UUID.randomUUID().toString(), "CRP", "");
+        var first = exams.claim(order.examId(), patient, null);
+        String orderNo = "ORD_" + order.examId();
+        exams.acknowledge(new ExaminationService.Ack(order.examId(), first.leaseId(), orderNo,
+                "UNPAID", null));
+        assertThat(exams.claim()).isNull();
+
+        jdbc.sql("UPDATE ai_triage_exam_settlements SET available_at_ms=0 WHERE exam_id=:id")
+                .param("id", order.examId()).update();
+        var retry = exams.claim();
+        assertThat(retry.action()).isEqualTo("SYNC");
+        assertThat(retry.orderNo()).isEqualTo(orderNo);
+        exams.acknowledge(new ExaminationService.Ack(order.examId(), retry.leaseId(), orderNo,
+                "RETRY", null));
+        assertThat(exams.claim()).isNull();
+
+        jdbc.sql("UPDATE ai_triage_exam_settlements SET available_at_ms=0 WHERE exam_id=:id")
+                .param("id", order.examId()).update();
+        var failed = exams.claim();
+        var failedAck = new ExaminationService.Ack(order.examId(), failed.leaseId(), orderNo,
+                "FAILED", null);
+        exams.acknowledge(failedAck);
+        exams.acknowledge(failedAck);
+        assertThat(exams.patientExam(patient, order.examId()).billingStatus()).isEqualTo("FAILED");
+        assertThat(exams.claim()).isNull();
+    }
+
+    @Test
+    void legacyUnpaidIsBackfilledButHistoricalSimReceiptIsReadOnly() throws Exception {
+        String legacy = insertOrder("CT");
+        var backfilled = exams.claim();
+        assertThat(backfilled).isNotNull();
+        assertThat(backfilled.autoPayEligible()).isFalse();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ai_triage_exam_settlements WHERE exam_id=:id")
+                .param("id", legacy).query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT auto_pay_eligible FROM ai_triage_exam_settlements WHERE exam_id=:id")
+                .param("id", legacy).query(Boolean.class).single()).isFalse();
+
+        String historical = insertOrder("US");
+        jdbc.sql("""
+                UPDATE ai_triage_exam_orders
+                   SET status='PAID', receipt_no=:receipt, paid_at_ms=1000
+                 WHERE exam_id=:id
+                """).param("receipt", "SIM_" + historical).param("id", historical).update();
+        assertThat(exams.claim(historical, patient, null)).isNull();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ai_triage_exam_settlements WHERE exam_id=:id")
+                .param("id", historical).query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void specifiedClaimsEnforcePatientAndDoctorOwnership() {
+        var order = exams.order(doctor, visit, UUID.randomUUID().toString(), "CBC", "");
+        assertThatThrownBy(() -> exams.claim(order.examId(), "P_OTHER", null))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> exams.claim(order.examId(), null, "DOC_OTHER"))
+                .isInstanceOf(ApiException.class);
+        assertThat(exams.claim(order.examId(), null, doctor).action()).isEqualTo("SYNC");
+    }
+
+    @Test
+    void expiredLeaseCanBeReclaimedWhileLateAcknowledgementIsRejected() {
+        var order = exams.order(doctor, visit, UUID.randomUUID().toString(), "RENAL", "");
+        var first = exams.claim(order.examId(), patient, null);
+        jdbc.sql("UPDATE ai_triage_exam_settlements SET lease_until_ms=0 WHERE exam_id=:id")
+                .param("id", order.examId()).update();
+        var second = exams.claim(order.examId(), patient, null);
+        assertThat(second.leaseId()).isNotEqualTo(first.leaseId());
+        assertThatThrownBy(() -> exams.acknowledge(new ExaminationService.Ack(
+                order.examId(), first.leaseId(), "ORD_" + order.examId(), "PAID", 2500L)))
+                .isInstanceOf(ApiException.class);
+        exams.acknowledge(new ExaminationService.Ack(order.examId(), second.leaseId(),
+                "ORD_" + order.examId(), "UNPAID", null));
+        assertThat(exams.patientExam(patient, order.examId()).billingStatus()).isEqualTo("UNPAID");
     }
 
     @Test
@@ -295,6 +456,12 @@ class ExaminationServiceTest {
                         throw new IllegalStateException(error);
                     }
                 }).list();
+    }
+
+    private void pay(String examId) {
+        var task = exams.claim(examId, patient, null);
+        exams.acknowledge(new ExaminationService.Ack(examId, task.leaseId(),
+                "ORD_" + examId, "PAID", 2500L));
     }
 
     private JsonNode payload(String examId, int sequence) throws Exception {

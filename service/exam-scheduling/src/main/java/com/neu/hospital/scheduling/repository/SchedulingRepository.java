@@ -2,6 +2,7 @@ package com.neu.hospital.scheduling.repository;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
@@ -132,7 +133,12 @@ public class SchedulingRepository {
         return at;
     }
 
+    @Transactional
     public void syncTask(String sourceSystem, com.neu.hospital.scheduling.api.TaskSyncRequest.Task t, long syncedAt) {
+        List<String> locked=jdbc.query("SELECT status FROM ai_triage_exam_tasks WHERE task_id=? FOR UPDATE",
+                (rs,n)->rs.getString(1),t.task_id());
+        String previous=locked.isEmpty()?null:locked.get(0);
+        Long completedAt="COMPLETED".equals(t.status())?t.completed_at_ms():null;
         jdbc.update("INSERT INTO ai_triage_exam_tasks(task_id,patient_id,source_system,source_patient_id,source_order_id,source_order_item_id,source_registration_id,exam_item_id,status,ordered_at_ms,completed_at_ms,synced_at_ms) " +
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE " +
                 "patient_id=IF(status IN ('COMPLETED','CANCELLED'),patient_id,VALUES(patient_id)), " +
@@ -147,7 +153,14 @@ public class SchedulingRepository {
                 "WHEN VALUES(status)='CANCELLED' THEN NULL ELSE completed_at_ms END, " +
                 "synced_at_ms=IF(status IN ('COMPLETED','CANCELLED'),synced_at_ms,VALUES(synced_at_ms)), " +
                 "status=IF(status IN ('COMPLETED','CANCELLED'),status,VALUES(status))",
-                t.task_id(),t.patient_id(),sourceSystem,t.source_patient_id(),t.source_order_id(),t.source_order_item_id(),t.source_registration_id(),t.exam_item_id(),t.status(),t.ordered_at_ms(),t.completed_at_ms(),syncedAt);
+                t.task_id(),t.patient_id(),sourceSystem,t.source_patient_id(),t.source_order_id(),t.source_order_item_id(),t.source_registration_id(),t.exam_item_id(),t.status(),t.ordered_at_ms(),completedAt,syncedAt);
+        // The task lock serializes this cancellation with every queue insert. All queue rows change
+        // in the same transaction, including a WAITING row created after the patient arrived.
+        if("CANCELLED".equals(t.status())&&!"COMPLETED".equals(previous)){
+            jdbc.update("UPDATE ai_triage_exam_queue_entries SET status='CANCELLED', " +
+                    "service_ended_at_ms=COALESCE(service_ended_at_ms,GREATEST(COALESCE(service_started_at_ms,joined_at_ms),?)) " +
+                    "WHERE task_id=? AND status IN ('WAITING','IN_SERVICE')",syncedAt,t.task_id());
+        }
     }
 
     /** The queue identity is shared by Journey arrivals and the internal queue update API. */
@@ -155,7 +168,16 @@ public class SchedulingRepository {
         return "JQ_" + UUID.nameUUIDFromBytes(taskId.getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
     }
 
+    @Transactional
     public void upsertQueue(String suppliedQueueEntryId,String taskId,String locationId,String status,int priority,long joinedAt,Long startedAt,Long endedAt) {
+        List<String> taskStatus=jdbc.query("SELECT status FROM ai_triage_exam_tasks WHERE task_id=? FOR UPDATE",
+                (rs,n)->rs.getString(1),taskId);
+        // The terminal task and queue events are delivered independently. A completed task may
+        // still receive its matching queue completion, while cancelled tasks and stale active
+        // queue snapshots must never create or revive an entry.
+        if(taskStatus.isEmpty())return;
+        String taskState=taskStatus.get(0);
+        if(!"PENDING".equals(taskState)&&!("COMPLETED".equals(taskState)&&"COMPLETED".equals(status)))return;
         jdbc.update("INSERT INTO ai_triage_exam_queue_entries(queue_entry_id,task_id,location_id,status,priority,joined_at_ms,service_started_at_ms,service_ended_at_ms) VALUES(?,?,?,?,?,?,?,?) " +
                 "ON DUPLICATE KEY UPDATE " +
                 "priority=IF(status='WAITING',VALUES(priority),priority), " +
