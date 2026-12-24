@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"strings"
 	"time"
 
+	"github.com/neu-software-practice/unmanned-hospital/internal/prescription"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
 	c "github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
@@ -241,7 +241,7 @@ func (s *Service) applyDecision(ctx context.Context, t *turn, d clinicalDecision
 		if t.ConsultMode == fsm.ModeHuman {
 			var names []string
 			for _, x := range d.rxItems {
-				names = append(names, catalogByID[x.DrugID].Name)
+				names = append(names, prescription.DrugName(x.DrugID))
 			}
 			var err error
 			drugs, err = s.query(ctx, t, names)
@@ -256,14 +256,12 @@ func (s *Service) applyDecision(ctx context.Context, t *turn, d clinicalDecision
 	return nil
 }
 
-var catalogByID, allowedNames = func() (map[int64]drugcatalog.CatalogItem, map[string]bool) {
-	byID := map[int64]drugcatalog.CatalogItem{}
+var allowedNames = func() map[string]bool {
 	names := map[string]bool{}
 	for _, d := range drugcatalog.All() {
-		byID[d.DrugID] = d
 		names[d.Name] = true
 	}
-	return byID, names
+	return names
 }()
 
 func (s *Service) query(ctx context.Context, t *turn, names []string) ([]*pharmacy.DrugSpecInfo, error) {
@@ -291,7 +289,7 @@ func (s *Service) query(ctx context.Context, t *turn, names []string) ([]*pharma
 	}
 	drugs := []*pharmacy.DrugSpecInfo{}
 	for _, x := range r.Drugs {
-		if x == nil || !requested[x.Name] || catalogByID[x.DrugId].Name != x.Name || blank(x.Spec) || x.UnitPriceCents <= 0 {
+		if x == nil || !requested[x.Name] || prescription.DrugName(x.DrugId) != x.Name || blank(x.Spec) || x.UnitPriceCents <= 0 {
 			return nil, errors.New("invalid pharmacy result")
 		}
 		drugs = append(drugs, x)
@@ -319,37 +317,23 @@ func (s *Service) prescribe(ctx context.Context, t *turn, d clinicalDecision, dr
 		return errno.ErrUnauthorized
 	}
 	allergies := append(summary.Allergies, r.Profile.Allergies...)
-	specs := map[int64]*pharmacy.DrugSpecInfo{}
-	for _, x := range drugs {
-		specs[x.DrugId] = x
-	}
-	rx := &c.PrescriptionDTO{PrescriptionId: idgen.NewPrescriptionID(), Diagnosis: d.diagnosis, Basis: d.basis, Advice: d.advice}
+	items := make([]*billing.OrderItem, 0, len(d.rxItems))
 	for _, item := range d.rxItems {
-		x := specs[item.DrugID]
-		if x == nil || x.Status != 1 || x.Stock < item.Boxes {
-			return errno.ErrInsufficientStock
-		}
-		for _, a := range allergies {
-			for _, tag := range catalogByID[x.DrugId].ContraindicatedAllergens {
-				if strings.Contains(strings.ToLower(a), strings.ToLower(tag)) {
-					return errno.ErrInvalidParam.WithMsg(x.Name + " 禁忌过敏原：" + tag)
-				}
-			}
-		}
-		if x.UnitPriceCents > (math.MaxInt64-rx.TotalAmountCents)/int64(item.Boxes) {
-			return errno.ErrInvalidParam
-		}
-		rx.TotalAmountCents += int64(item.Boxes) * x.UnitPriceCents
-		rx.Items = append(rx.Items, &c.PrescriptionItemDTO{
-			DrugId:         x.DrugId,
-			DrugName:       x.Name,
-			Spec:           x.Spec,
-			Boxes:          item.Boxes,
-			UnitPriceCents: x.UnitPriceCents,
-			Dosage:         item.Dosage,
-			Frequency:      item.Frequency,
-			Duration:       item.Duration,
+		items = append(items, &billing.OrderItem{
+			DrugId: item.DrugID, Boxes: item.Boxes, Dosage: item.Dosage,
+			Frequency: item.Frequency, Duration: item.Duration,
 		})
+	}
+	snapshot, total, err := prescription.Price(items, drugs, allergies)
+	if err != nil {
+		return err
+	}
+	rx := &c.PrescriptionDTO{
+		PrescriptionId: idgen.NewPrescriptionID(), Diagnosis: d.diagnosis,
+		Basis: d.basis, Advice: d.advice, TotalAmountCents: total,
+	}
+	for _, item := range snapshot {
+		rx.Items = append(rx.Items, (*c.PrescriptionItemDTO)(item))
 	}
 	// Preserve the previous visible turn until billing confirms the outcome.
 	// A transport failure can mean billing already committed. Replay exactly
@@ -369,6 +353,7 @@ func (s *Service) settle(ctx context.Context, t *turn, rx *c.PrescriptionDTO) er
 	req := &billing.CreateAndSettleOrderReq{SessionId: t.SessionID, PatientId: t.PatientID, PrescriptionId: rx.PrescriptionId, TotalAmountCents: rx.TotalAmountCents}
 	for _, x := range rx.Items {
 		req.Items = append(req.Items, &pharmacy.DispenseItem{DrugId: x.DrugId, Boxes: x.Boxes})
+		req.ItemDetails = append(req.ItemDetails, (*billing.OrderItem)(x))
 	}
 	sub, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()

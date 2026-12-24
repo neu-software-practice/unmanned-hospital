@@ -303,6 +303,11 @@ func TestHumanGuardsAndSettlementReplay(t *testing.T) {
 	if m.orders[1].PrescriptionId != m.orders[2].PrescriptionId || r.Prescription.TotalAmountCents != 246 || r.Prescription.PickupCode != "PICK-123456" || m.active[id] != "" {
 		t.Fatal(r)
 	}
+	for _, req := range m.orders[1:] {
+		if len(req.ItemDetails) != 1 || *req.ItemDetails[0] != billing.OrderItem(*r.Prescription.Items[0]) {
+			t.Fatal("billing and retry must receive the same signed drug snapshot")
+		}
+	}
 	r, e = m.GetLiveSession(ctx, &c.GetLiveSessionReq{SessionId: id, PatientId: "X"})
 	expect(t, r, e, "", 40101)
 	r, e = m.GetLiveSession(ctx, &c.GetLiveSessionReq{SessionId: id, PatientId: "P"})
