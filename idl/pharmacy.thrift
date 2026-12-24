@@ -86,6 +86,35 @@ struct ListDrugsResp {
     2: list<AdminDrugInfo> drugs     // 直查 MySQL，按 drug_id 升序；仅供管理端展示
 }
 
+struct CreateDrugReq {
+    1: i64 drug_id                   // 可选：0 自动分配 MAX(drug_id)+1；>0 指定编号
+    2: string name                   // 必填，标准通用名，全库唯一
+    3: string spec                   // 必填，规格描述
+    4: i64 unit_price_cents          // 必填，单盒价格（人民币分 > 0）
+    5: i32 stock                     // 初始库存 >= 0
+    6: i32 status                    // 1=可售, 0=停售
+}
+
+struct CreateDrugResp {
+    1: base.BaseResp base            // 名称或编号冲突返 40901；参数非法返 40001
+    2: AdminDrugInfo drug
+}
+
+struct UpdateDrugReq {
+    1: i64 drug_id                   // 路径参数 > 0
+    2: optional string name          // 可选，修改名称时通过 Lua CAS 原子清理旧 name_idx
+    3: optional string spec          // 可选，非空规格
+    4: optional i64 unit_price_cents // 可选，> 0
+    5: optional i32 stock            // 可选，>= 0
+    6: optional i32 status           // 可选，0 或 1
+    7: optional i64 data_version     // 可选乐观锁版本号，不符返 40901
+}
+
+struct UpdateDrugResp {
+    1: base.BaseResp base            // 不存在返 40401；重名或版本冲突返 40901
+    2: AdminDrugInfo drug
+}
+
 struct TriggerWarmupReq {}
 
 struct TriggerWarmupResp {
@@ -101,4 +130,6 @@ service PharmacyService {
     UpdateDrugStockResp UpdateDrugStock(1: UpdateDrugStockReq req)
     TriggerWarmupResp TriggerWarmup(1: TriggerWarmupReq req)
     ListDrugsResp ListDrugs(1: ListDrugsReq req)
+    CreateDrugResp CreateDrug(1: CreateDrugReq req)
+    UpdateDrugResp UpdateDrug(1: UpdateDrugReq req)
 }

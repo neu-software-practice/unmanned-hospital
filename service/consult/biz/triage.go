@@ -11,6 +11,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/engine"
+	"github.com/neu-software-practice/unmanned-hospital/service/consult/openaicompat"
 )
 
 func (s *Service) online(ctx context.Context) ([]*record.DoctorInfoDTO, error) {
@@ -53,22 +54,30 @@ func (s *Service) TriageRecommend(ctx context.Context, q *c.TriageRecommendReq) 
 	if err != nil {
 		return nil, err
 	}
-	ranks, err := s.Engine.Evaluate(ctx, q.ChiefComplaint, q.MediaIds, candidates)
-	if err != nil {
-		return nil, mapLLMError(err)
+	triageCtx := openaicompat.WithAuditSession(ctx, "triage_"+q.PatientId)
+	var (
+		ranks   engine.Ranking
+		matches map[string]engine.Match
+	)
+	for attempt := 0; ; attempt++ {
+		ranks, err = s.Engine.Evaluate(triageCtx, q.ChiefComplaint, q.MediaIds, candidates)
+		if err != nil {
+			if errors.Is(err, openaicompat.ErrInvalidToolOutput) && attempt < s.SelfFixLimit && ctx.Err() == nil {
+				continue
+			}
+			return nil, mapLLMError(err)
+		}
+		matches, err = validateTriageMatches(ranks.Matches, docs)
+		if err == nil {
+			break
+		}
+		if attempt < s.SelfFixLimit && ctx.Err() == nil {
+			continue
+		}
+		return nil, err
 	}
 	out.TriageDepartment = ranks.Department
 	out.TriageSummary = ranks.Summary
-	matches := map[string]engine.Match{}
-	for _, m := range ranks.Matches {
-		if _, ok := matches[m.ID]; ok || m.Score < 0 || m.Score > 100 || blank(m.Reason) {
-			return nil, errors.New("invalid doctor match")
-		}
-		matches[m.ID] = m
-	}
-	if len(matches) != len(docs) {
-		return nil, errors.New("incomplete doctor match")
-	}
 	for _, d := range docs {
 		m, ok := matches[d.DoctorId]
 		if !ok {
@@ -135,4 +144,23 @@ func (s *Service) assign(ctx context.Context, q *c.StartSessionReq) (string, str
 		}
 	}
 	return "", "", errno.ErrNotFound.WithMsg("医生不在线")
+}
+
+func validateTriageMatches(in []engine.Match, docs []*record.DoctorInfoDTO) (map[string]engine.Match, error) {
+	matches := make(map[string]engine.Match, len(in))
+	for _, m := range in {
+		if _, ok := matches[m.ID]; ok || m.Score < 0 || m.Score > 100 || blank(m.Reason) {
+			return nil, errors.New("invalid doctor match")
+		}
+		matches[m.ID] = m
+	}
+	if len(matches) != len(docs) {
+		return nil, errors.New("incomplete doctor match")
+	}
+	for _, d := range docs {
+		if _, ok := matches[d.DoctorId]; !ok {
+			return nil, errors.New("missing doctor match")
+		}
+	}
+	return matches, nil
 }

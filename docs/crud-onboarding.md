@@ -186,14 +186,17 @@ go test -race -count=1 ./service/consult/...
 
 ---
 
-## 4. 当前可直接认领的任务清单（CRUD + AI 实测）
+## 4. 当前可直接认领的任务清单（AI 实测调优）
 
 | 归属服务 | 待办任务 | 建议接口 / 入口 | 备注 |
 |---|---|---|---|
-| `consult` | AI 看病大模型实测、Prompt 临床调优、多模态看图/化验单适配与模型切换 | `service/consult/{openaicompat,engine,biz}/`、`cmd/llm-smoke`、`test/llm_eval_test.go` | 先跑 `cmd/llm-smoke` 与 `TestLiveConsultEval` 验证真实模型效果 |
-| `pharmacy` | 管理端新增 / 编辑药品基础信息（名称、规格、单价） | `POST /admin/drugs`、`PUT /admin/drugs/:drug_id` | 必须递增 `data_version` + `RecordOutboxInTx` + 事务后 `SyncAfterCommit` |
+| `consult` | AI 看病真实大模型实测、Prompt 临床调优、多模态看图/化验单适配与模型切换 | `service/consult/{openaicompat,engine,biz}/`、`cmd/llm-smoke`、`test/llm_eval_test.go` | 离线健壮性加固已完成；先跑 `cmd/llm-smoke` 与 `TestLiveConsultEval` 验证真实模型效果 |
 
-> v3.7 已完成并移出认领清单：`billing` 患者订单历史分页（`GET /v1/billing/orders`）、`pharmacy` 管理端药品库存分页（`GET /admin/drugs`，直查 DB）、`record` 管理端新增/编辑医生档案与主攻标签（`POST /admin/doctors`、`PUT /admin/doctors/:doctor_id`）。契约与验收见各模块手册及 OpenAPI。剩余两项为 `consult` 实测调优和 `pharmacy` 管理端新增/编辑药品基础信息；后者涉及修改药品名称与 Redis `name_idx` 一致性的设计冲突，动工前须先确认名称变更方案，不能直接绕过现有 outbox 同步链路。
+> 已完成并移出认领清单：
+> - `billing` 患者订单历史分页（`GET /v1/billing/orders`）；
+> - `record` 管理端新增/编辑医生档案与主攻标签（`POST /admin/doctors`、`PUT /admin/doctors/:doctor_id`）；
+> - `pharmacy` 管理端药品库存分页（`GET /admin/drugs`，直查 DB）及新增/编辑药品基础信息（`POST /admin/drugs`、`PUT /admin/drugs/:drug_id`），药品改名缓存一致性已通过 Lua CAS 原子清理旧 `name_idx` 与 `Warmup` 孤儿索引剪枝彻底解决（见 [modules/pharmacy.md](./modules/pharmacy.md)）；
+> - `consult` 离线安全与稳定性加固：`engine` 异常工具名/参数 JSON 解析统一包装为 `ErrInvalidToolOutput` 及 `Media` 空指针防护、`TriageRecommend` 基于 `SelfFixLimit` 的有界自纠重试、以及高危急症确定性前置护栏（含分句否定词过滤）。契约与验收见各模块手册及 OpenAPI。
 
 ---
 

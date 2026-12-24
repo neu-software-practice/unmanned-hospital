@@ -50,3 +50,11 @@ func (h *Handler) TriggerWarmup(ctx context.Context, _ *pharmacy.TriggerWarmupRe
 func (h *Handler) ListDrugs(ctx context.Context, req *pharmacy.ListDrugsReq) (*pharmacy.ListDrugsResp, error) {
 	return h.Inventory.ListDrugs(ctx, req)
 }
+
+func (h *Handler) CreateDrug(ctx context.Context, req *pharmacy.CreateDrugReq) (*pharmacy.CreateDrugResp, error) {
+	return h.Writer.CreateDrug(ctx, req)
+}
+
+func (h *Handler) UpdateDrug(ctx context.Context, req *pharmacy.UpdateDrugReq) (*pharmacy.UpdateDrugResp, error) {
+	return h.Writer.UpdateDrug(ctx, req)
+}

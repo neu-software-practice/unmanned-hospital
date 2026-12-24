@@ -9,6 +9,7 @@ import (
 	"github.com/cloudwego/kitex/client/callopt"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
@@ -53,8 +54,13 @@ func TestBillingOrderHistoryUsesVerifiedIdentity(t *testing.T) {
 
 type adminDrugs struct {
 	drugs
-	query  pharmacy.ListDrugsReq
-	called int
+	query            pharmacy.ListDrugsReq
+	createReq        pharmacy.CreateDrugReq
+	updateReq        pharmacy.UpdateDrugReq
+	called           int
+	created, updated int
+	createResp       *pharmacy.CreateDrugResp
+	updateResp       *pharmacy.UpdateDrugResp
 }
 
 func (d *adminDrugs) ListDrugs(_ context.Context, req *pharmacy.ListDrugsReq, _ ...callopt.Option) (*pharmacy.ListDrugsResp, error) {
@@ -63,6 +69,52 @@ func (d *adminDrugs) ListDrugs(_ context.Context, req *pharmacy.ListDrugsReq, _ 
 	return &pharmacy.ListDrugsResp{Base: errno.OkBaseResp(), Drugs: []*pharmacy.AdminDrugInfo{{
 		DrugId: 7, Name: "阿莫西林胶囊", Spec: "0.25g*24粒/盒", UnitPriceCents: 1280, Stock: 15, Status: 0, DataVersion: 9, UpdatedAtMs: 1766500000000,
 	}}}, nil
+}
+
+func (d *adminDrugs) CreateDrug(_ context.Context, req *pharmacy.CreateDrugReq, _ ...callopt.Option) (*pharmacy.CreateDrugResp, error) {
+	d.created++
+	d.createReq = *req
+	if d.createResp != nil {
+		return d.createResp, nil
+	}
+	id := req.DrugId
+	if id == 0 {
+		id = 101
+	}
+	return &pharmacy.CreateDrugResp{Base: errno.OkBaseResp(), Drug: &pharmacy.AdminDrugInfo{
+		DrugId: id, Name: req.Name, Spec: req.Spec, UnitPriceCents: req.UnitPriceCents, Stock: req.Stock, Status: req.Status, DataVersion: 1, UpdatedAtMs: 1766500001000,
+	}}, nil
+}
+
+func (d *adminDrugs) UpdateDrug(_ context.Context, req *pharmacy.UpdateDrugReq, _ ...callopt.Option) (*pharmacy.UpdateDrugResp, error) {
+	d.updated++
+	d.updateReq = *req
+	if d.updateResp != nil {
+		return d.updateResp, nil
+	}
+	name := "阿莫西林胶囊"
+	if req.Name != nil {
+		name = *req.Name
+	}
+	spec := "0.25g*24粒/盒"
+	if req.Spec != nil {
+		spec = *req.Spec
+	}
+	price := int64(1280)
+	if req.UnitPriceCents != nil {
+		price = *req.UnitPriceCents
+	}
+	stock := int32(15)
+	if req.Stock != nil {
+		stock = *req.Stock
+	}
+	status := int32(1)
+	if req.Status != nil {
+		status = *req.Status
+	}
+	return &pharmacy.UpdateDrugResp{Base: errno.OkBaseResp(), Drug: &pharmacy.AdminDrugInfo{
+		DrugId: req.DrugId, Name: name, Spec: spec, UnitPriceCents: price, Stock: stock, Status: status, DataVersion: 2, UpdatedAtMs: 1766500002000,
+	}}, nil
 }
 
 func TestAdminDrugInventoryIsOnlyOnAdminListener(t *testing.T) {
@@ -88,6 +140,114 @@ func TestAdminDrugInventoryIsOnlyOnAdminListener(t *testing.T) {
 		if r = send(admin, "GET", bad, "ops", ""); r.Code != 400 || drugs.called != 1 {
 			t.Fatalf("invalid page %q reached RPC: %d %s calls=%d", bad, r.Code, r.Body, drugs.called)
 		}
+	}
+}
+
+func TestAdminDrugCreateAndUpdateRoutes(t *testing.T) {
+	g, _, _ := setupWithConfig(t, config.GatewayConfig{
+		MediaDir: t.TempDir(), JWTSecret: "testing", AdminToken: "ops", RateLimitRate: 100, RateLimitBurst: 100,
+	})
+	store := &adminDrugs{}
+	g.clients.PharmacyAdmin = store
+	public, admin := g.Public(":8080"), g.Admin(":8090")
+	patient, _ := g.sign(rolePatient, "P1")
+	doctor, _ := g.sign(roleDoctor, "D1")
+
+	createBody := `{"drug_id":42,"name":"阿莫西林胶囊","spec":"0.25g*24粒/盒","unit_price_cents":1280,"stock":20,"status":1}`
+	// Admin-only port isolation.
+	if r := send(public, "POST", "/admin/drugs", "ops", createBody); r.Code != 404 || store.created != 0 {
+		t.Fatalf("drug create reachable from public gateway: %d %s calls=%d", r.Code, r.Body, store.created)
+	}
+	// Auth 401 checks.
+	for _, cred := range []string{"", patient, doctor, "wrong"} {
+		if r := send(admin, "POST", "/admin/drugs", cred, createBody); r.Code != 401 || store.created != 0 {
+			t.Fatalf("unauthorized drug create (%q): %d %s calls=%d", cred, r.Code, r.Body, store.created)
+		}
+	}
+	// Invalid JSON / missing required fields -> 400 without hitting RPC.
+	for _, bad := range []string{
+		`{}`,
+		`[]`,
+		`null`,
+		`{bad`,
+		`{"name":"阿莫西林","spec":"0.25g","unit_price_cents":1280,"stock":20}`,
+		`{"name":"阿莫西林","spec":"0.25g","unit_price_cents":1280,"stock":null,"status":1}`,
+		`{"name":"阿莫西林","spec":"0.25g","stock":20,"status":1}`,
+	} {
+		if r := send(admin, "POST", "/admin/drugs", "ops", bad); r.Code != 400 || !strings.Contains(r.Body.String(), `"code":40001`) || store.created != 0 {
+			t.Fatalf("invalid drug create %s reached RPC: %d %s calls=%d", bad, r.Code, r.Body, store.created)
+		}
+	}
+	// Valid POST with explicit drug_id.
+	r := send(admin, "POST", "/admin/drugs", "ops", createBody)
+	if r.Code != 200 || store.created != 1 || store.createReq.DrugId != 42 || store.createReq.Name != "阿莫西林胶囊" ||
+		store.createReq.Spec != "0.25g*24粒/盒" || store.createReq.UnitPriceCents != 1280 || store.createReq.Stock != 20 || store.createReq.Status != 1 {
+		t.Fatalf("drug create binding failed: %d %s req=%+v calls=%d", r.Code, r.Body, store.createReq, store.created)
+	}
+	if strings.Contains(r.Body.String(), `"base"`) || !strings.Contains(r.Body.String(), `"drug_id":42`) || !strings.Contains(r.Body.String(), `"data_version":1`) {
+		t.Fatalf("drug create response mismatch: %s", r.Body)
+	}
+	// Valid POST with omitted drug_id and explicit zero stock/status.
+	zeroCreate := `{"name":"停售药","spec":"10mg*10片","unit_price_cents":500,"stock":0,"status":0}`
+	r = send(admin, "POST", "/admin/drugs", "ops", zeroCreate)
+	if r.Code != 200 || store.created != 2 || store.createReq.DrugId != 0 || store.createReq.Stock != 0 || store.createReq.Status != 0 {
+		t.Fatalf("zero-field drug create failed: %d %s req=%+v calls=%d", r.Code, r.Body, store.createReq, store.created)
+	}
+	if !strings.Contains(r.Body.String(), `"drug_id":101`) {
+		t.Fatalf("auto-allocated drug_id missing in response: %s", r.Body)
+	}
+	// Conflict response mapping (40901 -> HTTP 409).
+	store.createResp = &pharmacy.CreateDrugResp{Base: errno.ToBaseResp(errno.ErrSessionBusy)}
+	if r = send(admin, "POST", "/admin/drugs", "ops", createBody); r.Code != 409 || !strings.Contains(r.Body.String(), `"code":40901`) {
+		t.Fatalf("conflict create response mismatch: %d %s", r.Code, r.Body)
+	}
+	store.createResp = nil
+
+	// PUT /admin/drugs/:drug_id
+	updateBody := `{"drug_id":999,"name":"阿莫西林新名","spec":"0.5g*12粒/盒","unit_price_cents":1600,"stock":0,"status":0,"data_version":3}`
+	if r = send(public, "PUT", "/admin/drugs/42", "ops", updateBody); r.Code != 404 || store.updated != 0 {
+		t.Fatalf("drug update reachable from public gateway: %d %s calls=%d", r.Code, r.Body, store.updated)
+	}
+	for _, cred := range []string{"", patient, doctor, "wrong"} {
+		if r = send(admin, "PUT", "/admin/drugs/42", cred, updateBody); r.Code != 401 || store.updated != 0 {
+			t.Fatalf("unauthorized drug update (%q): %d %s calls=%d", cred, r.Code, r.Body, store.updated)
+		}
+	}
+	for _, tc := range []struct {
+		path, body string
+	}{
+		{"/admin/drugs/0", `{"name":"新名"}`},
+		{"/admin/drugs/-5", `{"name":"新名"}`},
+		{"/admin/drugs/abc", `{"name":"新名"}`},
+		{"/admin/drugs/42", `null`},
+		{"/admin/drugs/42", `[]`},
+		{"/admin/drugs/42", `{bad`},
+	} {
+		if r = send(admin, "PUT", tc.path, "ops", tc.body); r.Code != 400 || !strings.Contains(r.Body.String(), `"code":40001`) || store.updated != 0 {
+			t.Fatalf("invalid drug update %s %s reached RPC: %d %s calls=%d", tc.path, tc.body, r.Code, r.Body, store.updated)
+		}
+	}
+	r = send(admin, "PUT", "/admin/drugs/42", "ops", updateBody)
+	if r.Code != 200 || store.updated != 1 || store.updateReq.DrugId != 42 ||
+		store.updateReq.Name == nil || *store.updateReq.Name != "阿莫西林新名" ||
+		store.updateReq.Spec == nil || *store.updateReq.Spec != "0.5g*12粒/盒" ||
+		store.updateReq.UnitPriceCents == nil || *store.updateReq.UnitPriceCents != 1600 ||
+		store.updateReq.Stock == nil || *store.updateReq.Stock != 0 ||
+		store.updateReq.Status == nil || *store.updateReq.Status != 0 ||
+		store.updateReq.DataVersion == nil || *store.updateReq.DataVersion != 3 {
+		t.Fatalf("drug update binding failed: %d %s req=%+v calls=%d", r.Code, r.Body, store.updateReq, store.updated)
+	}
+	if strings.Contains(r.Body.String(), `"base"`) || !strings.Contains(r.Body.String(), `"drug_id":42`) || !strings.Contains(r.Body.String(), `"阿莫西林新名"`) || !strings.Contains(r.Body.String(), `"data_version":2`) {
+		t.Fatalf("drug update response mismatch: %s", r.Body)
+	}
+	// Business error mapping on PUT (40401 -> 404, 40901 -> 409).
+	store.updateResp = &pharmacy.UpdateDrugResp{Base: errno.ToBaseResp(errno.ErrNotFound)}
+	if r = send(admin, "PUT", "/admin/drugs/42", "ops", `{"name":"x"}`); r.Code != 404 || !strings.Contains(r.Body.String(), `"code":40401`) {
+		t.Fatalf("not-found update response mismatch: %d %s", r.Code, r.Body)
+	}
+	store.updateResp = &pharmacy.UpdateDrugResp{Base: errno.ToBaseResp(errno.ErrSessionBusy)}
+	if r = send(admin, "PUT", "/admin/drugs/42", "ops", `{"name":"x","data_version":1}`); r.Code != 409 || !strings.Contains(r.Body.String(), `"code":40901`) {
+		t.Fatalf("conflict update response mismatch: %d %s", r.Code, r.Body)
 	}
 }
 

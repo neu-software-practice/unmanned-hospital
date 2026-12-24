@@ -145,8 +145,76 @@ func validateDecision(d clinicalDecision) error {
 	return errno.ErrInvalidParam
 }
 
+const emergencyReplyText = "可能存在紧急情况，请立即联系当地急救服务。"
+
+var (
+	emergencyRedFlags = []string{
+		"剧烈胸痛",
+		"压榨性胸痛",
+		"呼吸困难",
+		"意识模糊",
+		"意识丧失",
+		"昏迷",
+		"大出血",
+		"口角歪斜",
+		"肢体偏瘫",
+		"突发偏瘫",
+		"窒息",
+	}
+	emergencyNegations = []string{
+		"无",
+		"没有",
+		"未见",
+		"未出现",
+		"并未",
+		"否认",
+		"不伴",
+		"不是",
+		"非",
+		"排除",
+	}
+)
+
+func isClauseSep(r rune) bool {
+	switch r {
+	case '，', ',', '。', '；', ';', '！', '!', '？', '?', '\n', '\r':
+		return true
+	default:
+		return false
+	}
+}
+
+func isNegatedPrefix(prefix string) bool {
+	if i := strings.LastIndex(prefix, "但"); i >= 0 {
+		prefix = prefix[i+len("但"):]
+	}
+	cleaned := strings.ReplaceAll(prefix, "非常", "")
+	for _, neg := range emergencyNegations {
+		if strings.Contains(cleaned, neg) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasEmergencyRedFlag(text string) bool {
+	for _, clause := range strings.FieldsFunc(text, isClauseSep) {
+		for _, kw := range emergencyRedFlags {
+			if idx := strings.Index(clause, kw); idx >= 0 && !isNegatedPrefix(clause[:idx]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *Service) infer(ctx context.Context, t *turn) error {
 	ctx = openaicompat.WithAuditSession(ctx, t.SessionID)
+	if t.input != nil && t.input.Role == "patient" && hasEmergencyRedFlag(t.input.Content) {
+		t.respond(fsm.StateEmergency, engine.KindEmergency, emergencyReplyText)
+		t.advice = t.Last.ReplyText
+		return nil
+	}
 	var turnMedia []string
 	if t.input != nil {
 		turnMedia = t.input.MediaIds
@@ -193,7 +261,7 @@ func (s *Service) infer(ctx context.Context, t *turn) error {
 			continue
 		}
 		if step.Kind == engine.KindEmergency {
-			t.respond(fsm.StateEmergency, engine.KindEmergency, "可能存在紧急情况，请立即联系当地急救服务。")
+			t.respond(fsm.StateEmergency, engine.KindEmergency, emergencyReplyText)
 			t.advice = t.Last.ReplyText
 			return nil
 		}

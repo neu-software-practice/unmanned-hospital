@@ -45,6 +45,110 @@ func affected(result sql.Result, err error) (int64, error) {
 	return result.RowsAffected()
 }
 
+func isDuplicate(tx *sqlx.Tx, err error) bool {
+	if err == nil {
+		return false
+	}
+	if e, ok := errors.AsType[*mysql.MySQLError](err); ok && e.Number == 1062 {
+		return true
+	}
+	return tx.DriverName() == "sqlite3" && strings.Contains(err.Error(), "UNIQUE constraint failed")
+}
+
+func forUpdate(tx *sqlx.Tx) string {
+	if tx.DriverName() == "sqlite3" {
+		return ""
+	}
+	return " FOR UPDATE"
+}
+
+// DrugPatch holds optional field mutations for admin drug editing.
+type DrugPatch struct {
+	Name            *string
+	Spec            *string
+	UnitPriceCents  *int64
+	Stock           *int32
+	Status          *int32
+	ExpectedVersion *int64
+}
+
+func LoadUpdatedAtMs(ctx context.Context, tx *sqlx.Tx, id int64) (int64, error) {
+	query := "SELECT COALESCE(FLOOR(UNIX_TIMESTAMP(updated_at) * 1000), 0) FROM drugs WHERE drug_id=?"
+	if tx.DriverName() == "sqlite3" {
+		query = "SELECT COALESCE(CAST(strftime('%s', updated_at) AS INTEGER) * 1000, 0) FROM drugs WHERE drug_id=?"
+	}
+	var ms int64
+	if err := tx.QueryRowContext(ctx, query, id).Scan(&ms); err != nil {
+		return 0, err
+	}
+	return ms, nil
+}
+
+func CreateDrug(ctx context.Context, tx *sqlx.Tx, id int64, name, spec string, price int64, stock, status int32) (int64, error) {
+	if id == 0 {
+		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(drug_id), 0) + 1 FROM drugs").Scan(&id); err != nil {
+			return 0, err
+		}
+	}
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO drugs (drug_id,name,spec,unit_price_cents,stock,status,data_version) VALUES (?,?,?,?,?,?,1)`,
+		id, name, spec, price, stock, status,
+	)
+	if isDuplicate(tx, err) {
+		return 0, errno.ErrSessionBusy.WithMsg("药品编号或名称已存在")
+	}
+	if err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+func UpdateDrug(ctx context.Context, tx *sqlx.Tx, id int64, patch DrugPatch) error {
+	var cur DrugRow
+	err := tx.QueryRowContext(ctx,
+		"SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=?"+forUpdate(tx), //nolint:gosec // G202: static SQL lock suffix.
+		id,
+	).Scan(&cur.DrugID, &cur.Name, &cur.Spec, &cur.UnitPriceCents, &cur.Stock, &cur.Status, &cur.DataVersion)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errno.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if patch.ExpectedVersion != nil && cur.DataVersion != *patch.ExpectedVersion {
+		return errno.ErrSessionBusy.WithMsg("药品数据已变动，请刷新后重新核对")
+	}
+	if patch.Name != nil {
+		cur.Name = *patch.Name
+	}
+	if patch.Spec != nil {
+		cur.Spec = *patch.Spec
+	}
+	if patch.UnitPriceCents != nil {
+		cur.UnitPriceCents = *patch.UnitPriceCents
+	}
+	if patch.Stock != nil {
+		cur.Stock = *patch.Stock
+	}
+	if patch.Status != nil {
+		cur.Status = *patch.Status
+	}
+	n, err := affected(tx.ExecContext(ctx,
+		`UPDATE drugs SET name=?,spec=?,unit_price_cents=?,stock=?,status=?,data_version=data_version+1 WHERE drug_id=? AND data_version=?`,
+		cur.Name, cur.Spec, cur.UnitPriceCents, cur.Stock, cur.Status, id, cur.DataVersion,
+	))
+	if isDuplicate(tx, err) {
+		return errno.ErrSessionBusy.WithMsg("药品名称已存在")
+	}
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errno.ErrSessionBusy.WithMsg("药品数据已变动，请刷新后重新核对")
+	}
+	return nil
+}
+
 func SetStock(ctx context.Context, tx *sqlx.Tx, id int64, stock, status int32, expectedVersion *int64) error {
 	// Existing operations clients may omit the precondition. Workstation
 	// updates always compare the version read by the doctor.
@@ -54,7 +158,7 @@ func SetStock(ctx context.Context, tx *sqlx.Tx, id int64, stock, status int32, e
 			return err
 		}
 		var current int64
-		err = tx.QueryRowContext(ctx, "SELECT data_version FROM drugs WHERE drug_id=? FOR UPDATE", id).Scan(&current)
+		err = tx.QueryRowContext(ctx, "SELECT data_version FROM drugs WHERE drug_id=?"+forUpdate(tx), id).Scan(&current) //nolint:gosec // G202: static SQL lock suffix.
 		if errors.Is(err, sql.ErrNoRows) {
 			return errno.ErrNotFound
 		}

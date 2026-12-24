@@ -18,6 +18,8 @@ type Client interface {
 	UpdateDrugStock(ctx context.Context, req *pharmacy.UpdateDrugStockReq, callOptions ...callopt.Option) (r *pharmacy.UpdateDrugStockResp, err error)
 	TriggerWarmup(ctx context.Context, req *pharmacy.TriggerWarmupReq, callOptions ...callopt.Option) (r *pharmacy.TriggerWarmupResp, err error)
 	ListDrugs(ctx context.Context, req *pharmacy.ListDrugsReq, callOptions ...callopt.Option) (r *pharmacy.ListDrugsResp, err error)
+	CreateDrug(ctx context.Context, req *pharmacy.CreateDrugReq, callOptions ...callopt.Option) (r *pharmacy.CreateDrugResp, err error)
+	UpdateDrug(ctx context.Context, req *pharmacy.UpdateDrugReq, callOptions ...callopt.Option) (r *pharmacy.UpdateDrugResp, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -82,4 +84,14 @@ func (p *kPharmacyServiceClient) TriggerWarmup(ctx context.Context, req *pharmac
 func (p *kPharmacyServiceClient) ListDrugs(ctx context.Context, req *pharmacy.ListDrugsReq, callOptions ...callopt.Option) (r *pharmacy.ListDrugsResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.ListDrugs(ctx, req)
+}
+
+func (p *kPharmacyServiceClient) CreateDrug(ctx context.Context, req *pharmacy.CreateDrugReq, callOptions ...callopt.Option) (r *pharmacy.CreateDrugResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateDrug(ctx, req)
+}
+
+func (p *kPharmacyServiceClient) UpdateDrug(ctx context.Context, req *pharmacy.UpdateDrugReq, callOptions ...callopt.Option) (r *pharmacy.UpdateDrugResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.UpdateDrug(ctx, req)
 }

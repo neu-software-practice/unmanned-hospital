@@ -115,6 +115,9 @@ func (m Model) invoke(ctx context.Context, prompt string, input any, ids []strin
 	}
 	parts := []any{schema{"type": "text", "text": string(data)}}
 	for _, id := range ids {
+		if m.Media == nil {
+			return openaicompat.Call{}, fmt.Errorf("media reader not configured")
+		}
 		mime, b, e := m.Media.LoadImage(ctx, id)
 		if e != nil {
 			return openaicompat.Call{}, e
@@ -134,10 +137,12 @@ func (m Model) Evaluate(ctx context.Context, complaint string, ids []string, doc
 		return r, err
 	}
 	if call.Name != "evaluate_doctor_match" {
-		return r, fmt.Errorf("unexpected triage tool")
+		return r, fmt.Errorf("%w: unexpected triage tool %q", openaicompat.ErrInvalidToolOutput, call.Name)
 	}
-	err = json.Unmarshal([]byte(call.Arguments), &r)
-	return r, err
+	if err = json.Unmarshal([]byte(call.Arguments), &r); err != nil {
+		return r, fmt.Errorf("%w: decode triage arguments: %w", openaicompat.ErrInvalidToolOutput, err)
+	}
+	return r, nil
 }
 
 func (m Model) Step(ctx context.Context, in Input) (Decision, error) {
@@ -196,7 +201,10 @@ func (m Model) Step(ctx context.Context, in Input) (Decision, error) {
 		out.Kind = KindPrescribe
 		out.Diagnosis, out.Basis, out.Advice, out.RxItems = v.Diagnosis, v.Basis, v.Advice, v.RxItems
 	default:
-		return Decision{}, fmt.Errorf("unexpected consult tool")
+		return Decision{}, fmt.Errorf("%w: unexpected consult tool %q", openaicompat.ErrInvalidToolOutput, call.Name)
 	}
-	return out, err
+	if err != nil {
+		return Decision{}, fmt.Errorf("%w: decode %s arguments: %w", openaicompat.ErrInvalidToolOutput, call.Name, err)
+	}
+	return out, nil
 }

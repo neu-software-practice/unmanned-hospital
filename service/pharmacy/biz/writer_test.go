@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -283,4 +284,317 @@ func TestInventoryVersionGuard(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCreateDrugValidation(t *testing.T) {
+	w, _, s := setup(t)
+	longText := strings.Repeat("药", 129)
+	invalidUTF8 := string([]byte{0xff, 0xfe})
+	for _, req := range []*p.CreateDrugReq{
+		nil,
+		{DrugId: -1, Name: "阿莫西林", Spec: "0.25g", UnitPriceCents: 100, Stock: 1, Status: 1},
+		{DrugId: 1, Name: "   ", Spec: "0.25g", UnitPriceCents: 100, Stock: 1, Status: 1},
+		{DrugId: 1, Name: longText, Spec: "0.25g", UnitPriceCents: 100, Stock: 1, Status: 1},
+		{DrugId: 1, Name: invalidUTF8, Spec: "0.25g", UnitPriceCents: 100, Stock: 1, Status: 1},
+		{DrugId: 1, Name: "阿莫西林", Spec: "", UnitPriceCents: 100, Stock: 1, Status: 1},
+		{DrugId: 1, Name: "阿莫西林", Spec: longText, UnitPriceCents: 100, Stock: 1, Status: 1},
+		{DrugId: 1, Name: "阿莫西林", Spec: "0.25g", UnitPriceCents: 0, Stock: 1, Status: 1},
+		{DrugId: 1, Name: "阿莫西林", Spec: "0.25g", UnitPriceCents: -10, Stock: 1, Status: 1},
+		{DrugId: 1, Name: "阿莫西林", Spec: "0.25g", UnitPriceCents: 100, Stock: -1, Status: 1},
+		{DrugId: 1, Name: "阿莫西林", Spec: "0.25g", UnitPriceCents: 100, Stock: 1, Status: 2},
+		{DrugId: 1, Name: "阿莫西林", Spec: "0.25g", UnitPriceCents: 100, Stock: 1, Status: -1},
+	} {
+		resp, err := w.CreateDrug(t.Context(), req)
+		if err != nil || resp.Base.Code != 40001 || resp.Drug != nil {
+			t.Fatalf("invalid create %+v accepted: resp=%+v err=%v", req, resp, err)
+		}
+	}
+	if len(s.recorded) != 0 || len(s.synced) != 0 {
+		t.Fatalf("validation failure touched outbox: %+v", s)
+	}
+}
+
+func TestCreateDrugExplicitAutoDuplicateAndOutbox(t *testing.T) {
+	t.Run("explicit_id_and_trim", func(t *testing.T) {
+		w, m, s := setup(t)
+		m.ExpectBegin()
+		m.ExpectExec(`INSERT INTO drugs \(drug_id,name,spec,unit_price_cents,stock,status,data_version\) VALUES \(\?,\?,\?,\?,\?,\?,1\)`).
+			WithArgs(int64(42), "阿莫西林胶囊", "0.25g*24粒/盒", int64(1280), int32(20), int32(1)).
+			WillReturnResult(sqlmock.NewResult(42, 1))
+		m.ExpectQuery(`SELECT COALESCE\(FLOOR\(UNIX_TIMESTAMP\(updated_at\) \* 1000\), 0\) FROM drugs WHERE drug_id=\?`).
+			WithArgs(int64(42)).
+			WillReturnRows(sqlmock.NewRows([]string{"ms"}).AddRow(int64(1766500001000)))
+		m.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\?`).
+			WithArgs(int64(42)).
+			WillReturnRows(sqlmock.NewRows([]string{"drug_id", "name", "spec", "unit_price_cents", "stock", "status", "data_version"}).
+				AddRow(int64(42), "阿莫西林胶囊", "0.25g*24粒/盒", int64(1280), int32(20), int32(1), int64(1)))
+		m.ExpectExec("INSERT INTO mock_outbox").WithArgs(int64(42), int64(1)).WillReturnResult(sqlmock.NewResult(1, 1))
+		m.ExpectCommit()
+
+		resp, err := w.CreateDrug(t.Context(), &p.CreateDrugReq{
+			DrugId: 42, Name: " 阿莫西林胶囊 ", Spec: " 0.25g*24粒/盒 ", UnitPriceCents: 1280, Stock: 20, Status: 1,
+		})
+		if err != nil || resp.Base.Code != 0 || resp.Drug == nil {
+			t.Fatalf("explicit create failed: resp=%+v err=%v", resp, err)
+		}
+		wantSnap := cache.DrugSnapshot{
+			DrugID: 42, Name: "阿莫西林胶囊", Spec: "0.25g*24粒/盒", UnitPriceCents: 1280, Stock: 20, Status: 1, DataVersion: 1,
+		}
+		if resp.Drug.DrugId != 42 || resp.Drug.Name != "阿莫西林胶囊" || resp.Drug.Spec != "0.25g*24粒/盒" ||
+			resp.Drug.UnitPriceCents != 1280 || resp.Drug.Stock != 20 || resp.Drug.Status != 1 ||
+			resp.Drug.DataVersion != 1 || resp.Drug.UpdatedAtMs != 1766500001000 {
+			t.Fatalf("unexpected created drug: %+v", resp.Drug)
+		}
+		if len(s.recorded) != 1 || s.recorded[0] != wantSnap || len(s.synced) != 1 || s.synced[0] != wantSnap {
+			t.Fatalf("outbox/sync mismatch: recorded=%+v synced=%+v", s.recorded, s.synced)
+		}
+	})
+
+	t.Run("auto_id", func(t *testing.T) {
+		w, m, s := setup(t)
+		m.ExpectBegin()
+		m.ExpectQuery(`SELECT COALESCE\(MAX\(drug_id\), 0\) \+ 1 FROM drugs`).
+			WillReturnRows(sqlmock.NewRows([]string{"next_id"}).AddRow(int64(101)))
+		m.ExpectExec(`INSERT INTO drugs`).
+			WithArgs(int64(101), "布洛芬缓释胶囊", "0.3g*20粒/盒", int64(1850), int32(0), int32(0)).
+			WillReturnResult(sqlmock.NewResult(101, 1))
+		m.ExpectQuery(`SELECT COALESCE\(FLOOR\(UNIX_TIMESTAMP\(updated_at\) \* 1000\), 0\) FROM drugs WHERE drug_id=\?`).
+			WithArgs(int64(101)).
+			WillReturnRows(sqlmock.NewRows([]string{"ms"}).AddRow(int64(1766500002000)))
+		m.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\?`).
+			WithArgs(int64(101)).
+			WillReturnRows(sqlmock.NewRows([]string{"drug_id", "name", "spec", "unit_price_cents", "stock", "status", "data_version"}).
+				AddRow(int64(101), "布洛芬缓释胶囊", "0.3g*20粒/盒", int64(1850), int32(0), int32(0), int64(1)))
+		m.ExpectExec("INSERT INTO mock_outbox").WithArgs(int64(101), int64(1)).WillReturnResult(sqlmock.NewResult(1, 1))
+		m.ExpectCommit()
+
+		resp, err := w.CreateDrug(t.Context(), &p.CreateDrugReq{
+			DrugId: 0, Name: "布洛芬缓释胶囊", Spec: "0.3g*20粒/盒", UnitPriceCents: 1850, Stock: 0, Status: 0,
+		})
+		if err != nil || resp.Base.Code != 0 || resp.Drug == nil || resp.Drug.DrugId != 101 || resp.Drug.DataVersion != 1 {
+			t.Fatalf("auto id create failed: resp=%+v err=%v", resp, err)
+		}
+		if len(s.recorded) != 1 || len(s.synced) != 1 || s.synced[0].DrugID != 101 {
+			t.Fatalf("outbox/sync mismatch: recorded=%+v synced=%+v", s.recorded, s.synced)
+		}
+	})
+
+	t.Run("duplicate_40901", func(t *testing.T) {
+		w, m, s := setup(t)
+		m.ExpectBegin()
+		m.ExpectExec(`INSERT INTO drugs`).
+			WithArgs(int64(7), "阿莫西林胶囊", "0.25g*24粒/盒", int64(1280), int32(10), int32(1)).
+			WillReturnError(&mysql.MySQLError{Number: 1062, Message: "Duplicate entry"})
+		m.ExpectRollback()
+
+		resp, err := w.CreateDrug(t.Context(), &p.CreateDrugReq{
+			DrugId: 7, Name: "阿莫西林胶囊", Spec: "0.25g*24粒/盒", UnitPriceCents: 1280, Stock: 10, Status: 1,
+		})
+		if err != nil || resp.Base.Code != 40901 || resp.Drug != nil {
+			t.Fatalf("duplicate create expected 40901, got resp=%+v err=%v", resp, err)
+		}
+		if len(s.recorded) != 0 || len(s.synced) != 0 {
+			t.Fatalf("duplicate create touched outbox: %+v", s)
+		}
+	})
+
+	for _, mode := range []string{"outbox_fail", "commit_fail"} {
+		t.Run(mode, func(t *testing.T) {
+			w, m, s := setup(t)
+			failure := errors.New("tx failure")
+			m.ExpectBegin()
+			m.ExpectExec(`INSERT INTO drugs`).
+				WithArgs(int64(50), "对乙酰氨基酚片", "0.5g*10片", int64(600), int32(5), int32(1)).
+				WillReturnResult(sqlmock.NewResult(50, 1))
+			m.ExpectQuery(`SELECT COALESCE\(FLOOR\(UNIX_TIMESTAMP\(updated_at\) \* 1000\), 0\) FROM drugs WHERE drug_id=\?`).
+				WithArgs(int64(50)).
+				WillReturnRows(sqlmock.NewRows([]string{"ms"}).AddRow(int64(1766500003000)))
+			m.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\?`).
+				WithArgs(int64(50)).
+				WillReturnRows(sqlmock.NewRows([]string{"drug_id", "name", "spec", "unit_price_cents", "stock", "status", "data_version"}).
+					AddRow(int64(50), "对乙酰氨基酚片", "0.5g*10片", int64(600), int32(5), int32(1), int64(1)))
+			m.ExpectExec("INSERT INTO mock_outbox").WithArgs(int64(50), int64(1)).WillReturnResult(sqlmock.NewResult(1, 1))
+			if mode == "outbox_fail" {
+				s.fail = failure
+				m.ExpectRollback()
+			} else {
+				m.ExpectCommit().WillReturnError(failure)
+			}
+
+			resp, err := w.CreateDrug(t.Context(), &p.CreateDrugReq{
+				DrugId: 50, Name: "对乙酰氨基酚片", Spec: "0.5g*10片", UnitPriceCents: 600, Stock: 5, Status: 1,
+			})
+			if !errors.Is(err, failure) || resp != nil || len(s.synced) != 0 {
+				t.Fatalf("%s expected error without sync: resp=%+v err=%v synced=%+v", mode, resp, err, s.synced)
+			}
+		})
+	}
+}
+
+func TestUpdateDrugValidationAndEmptyPatch(t *testing.T) {
+	w, _, s := setup(t)
+	blank := "   "
+	longText := strings.Repeat("规", 129)
+	badPrice := int64(0)
+	negStock := int32(-1)
+	badStatus := int32(2)
+	badVer := int64(0)
+	goodVer := int64(1)
+	for _, req := range []*p.UpdateDrugReq{
+		nil,
+		{DrugId: 0, Name: &longText},
+		{DrugId: -1, Stock: &negStock},
+		{DrugId: 1}, // empty patch
+		{DrugId: 1, DataVersion: &goodVer}, // empty patch with version
+		{DrugId: 1, DataVersion: &badVer, Spec: &blank},
+		{DrugId: 1, Name: &blank},
+		{DrugId: 1, Name: &longText},
+		{DrugId: 1, Spec: &blank},
+		{DrugId: 1, Spec: &longText},
+		{DrugId: 1, UnitPriceCents: &badPrice},
+		{DrugId: 1, Stock: &negStock},
+		{DrugId: 1, Status: &badStatus},
+	} {
+		resp, err := w.UpdateDrug(t.Context(), req)
+		if err != nil || resp.Base.Code != 40001 || resp.Drug != nil {
+			t.Fatalf("invalid update %+v accepted: resp=%+v err=%v", req, resp, err)
+		}
+	}
+	if len(s.recorded) != 0 || len(s.synced) != 0 {
+		t.Fatalf("invalid update touched outbox: %+v", s)
+	}
+}
+
+func TestUpdateDrugPatchRenameAndConflicts(t *testing.T) {
+	cols := []string{"drug_id", "name", "spec", "unit_price_cents", "stock", "status", "data_version"}
+
+	t.Run("partial_patch", func(t *testing.T) {
+		w, m, s := setup(t)
+		newPrice := int64(1500)
+		newStatus := int32(0)
+		m.ExpectBegin()
+		m.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\? FOR UPDATE`).
+			WithArgs(int64(7)).
+			WillReturnRows(sqlmock.NewRows(cols).AddRow(int64(7), "阿莫西林胶囊", "0.25g*24粒/盒", int64(1280), int32(15), int32(1), int64(3)))
+		m.ExpectExec(`UPDATE drugs SET name=\?,spec=\?,unit_price_cents=\?,stock=\?,status=\?,data_version=data_version\+1 WHERE drug_id=\? AND data_version=\?`).
+			WithArgs("阿莫西林胶囊", "0.25g*24粒/盒", int64(1500), int32(15), int32(0), int64(7), int64(3)).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectQuery(`SELECT COALESCE\(FLOOR\(UNIX_TIMESTAMP\(updated_at\) \* 1000\), 0\) FROM drugs WHERE drug_id=\?`).
+			WithArgs(int64(7)).
+			WillReturnRows(sqlmock.NewRows([]string{"ms"}).AddRow(int64(1766500010000)))
+		m.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\?`).
+			WithArgs(int64(7)).
+			WillReturnRows(sqlmock.NewRows(cols).AddRow(int64(7), "阿莫西林胶囊", "0.25g*24粒/盒", int64(1500), int32(15), int32(0), int64(4)))
+		m.ExpectExec("INSERT INTO mock_outbox").WithArgs(int64(7), int64(4)).WillReturnResult(sqlmock.NewResult(1, 1))
+		m.ExpectCommit()
+
+		resp, err := w.UpdateDrug(t.Context(), &p.UpdateDrugReq{
+			DrugId: 7, UnitPriceCents: &newPrice, Status: &newStatus,
+		})
+		if err != nil || resp.Base.Code != 0 || resp.Drug == nil {
+			t.Fatalf("partial patch failed: resp=%+v err=%v", resp, err)
+		}
+		if resp.Drug.Name != "阿莫西林胶囊" || resp.Drug.Spec != "0.25g*24粒/盒" || resp.Drug.UnitPriceCents != 1500 ||
+			resp.Drug.Stock != 15 || resp.Drug.Status != 0 || resp.Drug.DataVersion != 4 || resp.Drug.UpdatedAtMs != 1766500010000 {
+			t.Fatalf("partial patch result mismatch: %+v", resp.Drug)
+		}
+		if len(s.recorded) != 1 || len(s.synced) != 1 || s.synced[0].DataVersion != 4 || s.synced[0].UnitPriceCents != 1500 {
+			t.Fatalf("outbox/sync mismatch: recorded=%+v synced=%+v", s.recorded, s.synced)
+		}
+	})
+
+	t.Run("rename_with_version", func(t *testing.T) {
+		w, m, s := setup(t)
+		newName := " 阿莫西林克拉维酸钾片 "
+		newSpec := " 0.375g*12片/盒 "
+		newStock := int32(30)
+		ver := int64(4)
+		m.ExpectBegin()
+		m.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\? FOR UPDATE`).
+			WithArgs(int64(7)).
+			WillReturnRows(sqlmock.NewRows(cols).AddRow(int64(7), "阿莫西林胶囊", "0.25g*24粒/盒", int64(1500), int32(15), int32(1), int64(4)))
+		m.ExpectExec(`UPDATE drugs SET name=\?,spec=\?,unit_price_cents=\?,stock=\?,status=\?,data_version=data_version\+1 WHERE drug_id=\? AND data_version=\?`).
+			WithArgs("阿莫西林克拉维酸钾片", "0.375g*12片/盒", int64(1500), int32(30), int32(1), int64(7), int64(4)).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectQuery(`SELECT COALESCE\(FLOOR\(UNIX_TIMESTAMP\(updated_at\) \* 1000\), 0\) FROM drugs WHERE drug_id=\?`).
+			WithArgs(int64(7)).
+			WillReturnRows(sqlmock.NewRows([]string{"ms"}).AddRow(int64(1766500020000)))
+		m.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\?`).
+			WithArgs(int64(7)).
+			WillReturnRows(sqlmock.NewRows(cols).AddRow(int64(7), "阿莫西林克拉维酸钾片", "0.375g*12片/盒", int64(1500), int32(30), int32(1), int64(5)))
+		m.ExpectExec("INSERT INTO mock_outbox").WithArgs(int64(7), int64(5)).WillReturnResult(sqlmock.NewResult(1, 1))
+		m.ExpectCommit()
+
+		resp, err := w.UpdateDrug(t.Context(), &p.UpdateDrugReq{
+			DrugId: 7, Name: &newName, Spec: &newSpec, Stock: &newStock, DataVersion: &ver,
+		})
+		if err != nil || resp.Base.Code != 0 || resp.Drug == nil {
+			t.Fatalf("rename failed: resp=%+v err=%v", resp, err)
+		}
+		if resp.Drug.Name != "阿莫西林克拉维酸钾片" || resp.Drug.Spec != "0.375g*12片/盒" ||
+			resp.Drug.Stock != 30 || resp.Drug.DataVersion != 5 {
+			t.Fatalf("rename result mismatch: %+v", resp.Drug)
+		}
+		if len(s.synced) != 1 || s.synced[0].Name != "阿莫西林克拉维酸钾片" || s.synced[0].DataVersion != 5 {
+			t.Fatalf("rename sync mismatch: %+v", s.synced)
+		}
+	})
+
+	t.Run("missing_40401", func(t *testing.T) {
+		w, m, s := setup(t)
+		newName := "新药名"
+		m.ExpectBegin()
+		m.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\? FOR UPDATE`).
+			WithArgs(int64(999)).
+			WillReturnRows(sqlmock.NewRows(cols))
+		m.ExpectRollback()
+
+		resp, err := w.UpdateDrug(t.Context(), &p.UpdateDrugReq{DrugId: 999, Name: &newName})
+		if err != nil || resp.Base.Code != 40401 || resp.Drug != nil {
+			t.Fatalf("missing drug expected 40401, got resp=%+v err=%v", resp, err)
+		}
+		if len(s.recorded) != 0 || len(s.synced) != 0 {
+			t.Fatalf("missing drug touched outbox: %+v", s)
+		}
+	})
+
+	t.Run("version_conflict_40901", func(t *testing.T) {
+		w, m, s := setup(t)
+		newName := "新药名"
+		staleVer := int64(2)
+		m.ExpectBegin()
+		m.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\? FOR UPDATE`).
+			WithArgs(int64(7)).
+			WillReturnRows(sqlmock.NewRows(cols).AddRow(int64(7), "阿莫西林胶囊", "0.25g*24粒/盒", int64(1280), int32(15), int32(1), int64(5)))
+		m.ExpectRollback()
+
+		resp, err := w.UpdateDrug(t.Context(), &p.UpdateDrugReq{DrugId: 7, Name: &newName, DataVersion: &staleVer})
+		if err != nil || resp.Base.Code != 40901 || resp.Drug != nil {
+			t.Fatalf("version conflict expected 40901, got resp=%+v err=%v", resp, err)
+		}
+		if len(s.recorded) != 0 || len(s.synced) != 0 {
+			t.Fatalf("version conflict touched outbox: %+v", s)
+		}
+	})
+
+	t.Run("duplicate_name_40901", func(t *testing.T) {
+		w, m, s := setup(t)
+		dupName := "已存在药品名"
+		m.ExpectBegin()
+		m.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\? FOR UPDATE`).
+			WithArgs(int64(7)).
+			WillReturnRows(sqlmock.NewRows(cols).AddRow(int64(7), "阿莫西林胶囊", "0.25g*24粒/盒", int64(1280), int32(15), int32(1), int64(5)))
+		m.ExpectExec(`UPDATE drugs SET name=\?,spec=\?,unit_price_cents=\?,stock=\?,status=\?,data_version=data_version\+1 WHERE drug_id=\? AND data_version=\?`).
+			WithArgs(dupName, "0.25g*24粒/盒", int64(1280), int32(15), int32(1), int64(7), int64(5)).
+			WillReturnError(&mysql.MySQLError{Number: 1062, Message: "Duplicate entry"})
+		m.ExpectRollback()
+
+		resp, err := w.UpdateDrug(t.Context(), &p.UpdateDrugReq{DrugId: 7, Name: &dupName})
+		if err != nil || resp.Base.Code != 40901 || resp.Drug != nil {
+			t.Fatalf("duplicate name expected 40901, got resp=%+v err=%v", resp, err)
+		}
+		if len(s.recorded) != 0 || len(s.synced) != 0 {
+			t.Fatalf("duplicate name touched outbox: %+v", s)
+		}
+	})
 }

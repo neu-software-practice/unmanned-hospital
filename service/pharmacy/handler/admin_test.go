@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/service/pharmacy/biz"
+	"github.com/neu-software-practice/unmanned-hospital/service/pharmacy/cache"
 )
 
 func TestAdminDrugInventoryReadsMySQLPage(t *testing.T) {
@@ -64,6 +66,110 @@ func TestAdminDrugInventoryValidationAndFailure(t *testing.T) {
 	if resp, err := h.ListDrugs(t.Context(), &pharmacy.ListDrugsReq{}); !errors.Is(err, failure) || resp != nil {
 		t.Fatalf("database failure was not returned to the RPC layer: %+v err=%v", resp, err)
 	}
+	if err = mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type adminStubSyncer struct {
+	recorded, synced []cache.DrugSnapshot
+}
+
+func (s *adminStubSyncer) RecordOutboxInTx(_ context.Context, _ *sqlx.Tx, d cache.DrugSnapshot) error {
+	s.recorded = append(s.recorded, d)
+	return nil
+}
+
+func (s *adminStubSyncer) SyncAfterCommit(_ context.Context, d cache.DrugSnapshot) {
+	s.synced = append(s.synced, d)
+}
+
+func TestAdminDrugCreateAndUpdateDelegation(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	syncer := &adminStubSyncer{}
+	h := &Handler{Writer: biz.NewDrugWriter(sqlx.NewDb(db, "mysql"), syncer)}
+	cols := []string{"drug_id", "name", "spec", "unit_price_cents", "stock", "status", "data_version"}
+
+	// Validation errors delegate cleanly through Writer.
+	if resp, err := h.CreateDrug(t.Context(), &pharmacy.CreateDrugReq{}); err != nil || resp.Base.Code != 40001 {
+		t.Fatalf("invalid create not rejected: resp=%+v err=%v", resp, err)
+	}
+	if resp, err := h.UpdateDrug(t.Context(), &pharmacy.UpdateDrugReq{DrugId: 7}); err != nil || resp.Base.Code != 40001 {
+		t.Fatalf("empty patch not rejected: resp=%+v err=%v", resp, err)
+	}
+
+	// CreateDrug happy path.
+	mock.ExpectBegin()
+	mock.ExpectExec(`INSERT INTO drugs`).
+		WithArgs(int64(12), "阿莫西林胶囊", "0.25g*24粒/盒", int64(1280), int32(25), int32(1)).
+		WillReturnResult(sqlmock.NewResult(12, 1))
+	mock.ExpectQuery(`SELECT COALESCE\(FLOOR\(UNIX_TIMESTAMP\(updated_at\) \* 1000\), 0\) FROM drugs WHERE drug_id=\?`).
+		WithArgs(int64(12)).
+		WillReturnRows(sqlmock.NewRows([]string{"ms"}).AddRow(int64(1766500001000)))
+	mock.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\?`).
+		WithArgs(int64(12)).
+		WillReturnRows(sqlmock.NewRows(cols).AddRow(int64(12), "阿莫西林胶囊", "0.25g*24粒/盒", int64(1280), int32(25), int32(1), int64(1)))
+	mock.ExpectCommit()
+
+	createResp, err := h.CreateDrug(t.Context(), &pharmacy.CreateDrugReq{
+		DrugId: 12, Name: "阿莫西林胶囊", Spec: "0.25g*24粒/盒", UnitPriceCents: 1280, Stock: 25, Status: 1,
+	})
+	if err != nil || createResp.Base.Code != 0 || createResp.Drug == nil ||
+		createResp.Drug.DrugId != 12 || createResp.Drug.DataVersion != 1 || createResp.Drug.UpdatedAtMs != 1766500001000 {
+		t.Fatalf("CreateDrug delegation failed: resp=%+v err=%v", createResp, err)
+	}
+
+	// UpdateDrug happy path.
+	newName := "阿莫西林颗粒"
+	ver := int64(1)
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\? FOR UPDATE`).
+		WithArgs(int64(12)).
+		WillReturnRows(sqlmock.NewRows(cols).AddRow(int64(12), "阿莫西林胶囊", "0.25g*24粒/盒", int64(1280), int32(25), int32(1), int64(1)))
+	mock.ExpectExec(`UPDATE drugs SET name=\?,spec=\?,unit_price_cents=\?,stock=\?,status=\?,data_version=data_version\+1 WHERE drug_id=\? AND data_version=\?`).
+		WithArgs(newName, "0.25g*24粒/盒", int64(1280), int32(25), int32(1), int64(12), int64(1)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`SELECT COALESCE\(FLOOR\(UNIX_TIMESTAMP\(updated_at\) \* 1000\), 0\) FROM drugs WHERE drug_id=\?`).
+		WithArgs(int64(12)).
+		WillReturnRows(sqlmock.NewRows([]string{"ms"}).AddRow(int64(1766500002000)))
+	mock.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\?`).
+		WithArgs(int64(12)).
+		WillReturnRows(sqlmock.NewRows(cols).AddRow(int64(12), newName, "0.25g*24粒/盒", int64(1280), int32(25), int32(1), int64(2)))
+	mock.ExpectCommit()
+
+	updateResp, err := h.UpdateDrug(t.Context(), &pharmacy.UpdateDrugReq{
+		DrugId: 12, Name: &newName, DataVersion: &ver,
+	})
+	if err != nil || updateResp.Base.Code != 0 || updateResp.Drug == nil ||
+		updateResp.Drug.DrugId != 12 || updateResp.Drug.Name != newName || updateResp.Drug.DataVersion != 2 || updateResp.Drug.UpdatedAtMs != 1766500002000 {
+		t.Fatalf("UpdateDrug delegation failed: resp=%+v err=%v", updateResp, err)
+	}
+	if len(syncer.recorded) != 2 || len(syncer.synced) != 2 || syncer.synced[1].Name != newName {
+		t.Fatalf("syncer mismatch: recorded=%+v synced=%+v", syncer.recorded, syncer.synced)
+	}
+
+	// Business error (40401) and DB error propagation.
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=\? FOR UPDATE`).
+		WithArgs(int64(999)).
+		WillReturnRows(sqlmock.NewRows(cols))
+	mock.ExpectRollback()
+	if resp, err := h.UpdateDrug(t.Context(), &pharmacy.UpdateDrugReq{DrugId: 999, Name: &newName}); err != nil || resp.Base.Code != 40401 {
+		t.Fatalf("missing drug expected 40401: resp=%+v err=%v", resp, err)
+	}
+
+	dbErr := errors.New("mysql down")
+	mock.ExpectBegin().WillReturnError(dbErr)
+	if resp, err := h.CreateDrug(t.Context(), &pharmacy.CreateDrugReq{
+		DrugId: 13, Name: "布洛芬片", Spec: "0.2g*20片", UnitPriceCents: 800, Stock: 10, Status: 1,
+	}); !errors.Is(err, dbErr) || resp != nil {
+		t.Fatalf("DB failure was not returned to RPC layer: resp=%+v err=%v", resp, err)
+	}
+
 	if err = mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}

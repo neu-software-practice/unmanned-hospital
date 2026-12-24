@@ -942,6 +942,26 @@ paths:
         - {"name": "limit", "in": "query", "required": false, "description": "默认 20；超过 100 按 100 处理", "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 20}}
         - {"name": "offset", "in": "query", "required": false, "schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 0}}
       responses: {"200": {"$ref": "#/components/responses/ListDrugsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    post:
+      summary: "管理端新增药品"
+      description: "新建药品基础信息与初始库存。drug_id 省略或传 0 时自动分配 MAX(drug_id)+1；name 全局唯一，名称或编号冲突返回 40901，参数非法返回 40001。写入成功后经 Outbox 与 Lua CAS 同步至药房 Redis 镜像。"
+      operationId: "createAdminDrug"
+      tags: ["admin"]
+      security: [{"Admin": []}]
+      servers: [{"url": "http://127.0.0.1:8090"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateDrugRequest"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CreateDrugResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/drugs/{drug_id}:
+    put:
+      summary: "管理端编辑药品基础信息与库存"
+      description: "仅更新请求中出现的可选字段（至少提供一个业务字段），并递增 data_version。可选提交 data_version 做乐观锁校验；修改 name 时通过 Lua CAS 原子清理旧 name_idx 并写入新索引。药品不存在返回 40401，重名或版本冲突返回 40901。"
+      operationId: "updateAdminDrug"
+      tags: ["admin"]
+      security: [{"Admin": []}]
+      servers: [{"url": "http://127.0.0.1:8090"}]
+      parameters: [{"name": "drug_id", "in": "path", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdateDrugRequest"}}}}
+      responses: {"200": {"$ref": "#/components/responses/UpdateDrugResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /admin/drugs/{drug_id}/stock:
     put:
       summary: "调整库存和上下架"
@@ -1655,6 +1675,8 @@ components:
     QueryDrugSpecsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QueryDrugSpecsResp"}}, "required": ["data"]}]}}}}
     UpdateDrugStockResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/UpdateDrugStockResp"}}, "required": ["data"]}]}}}}
     ListDrugsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ListDrugsResp"}}, "required": ["data"]}]}}}}
+    CreateDrugResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/CreateDrugResp"}}, "required": ["data"]}]}}}}
+    UpdateDrugResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/UpdateDrugResp"}}, "required": ["data"]}]}}}}
     TriggerWarmupResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriggerWarmupResp"}}, "required": ["data"]}]}}}}
     TriageSlotsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageSlots"}}, "required": ["data"]}]}}}}
     TriageReplyResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageReply"}}, "required": ["data"]}]}}}}
@@ -2874,6 +2896,37 @@ components:
       properties:
         drugs: {"type": "array", "items": {"$ref": "#/components/schemas/AdminDrugInfo"}}
       required: ["drugs"]
+    CreateDrugRequest:
+      type: "object"
+      properties:
+        drug_id: {"type": "integer", "format": "int64", "minimum": 0, "default": 0, "description": "可选，0 或省略时自动分配 MAX(drug_id)+1"}
+        name: {"type": "string", "minLength": 1, "maxLength": 128}
+        spec: {"type": "string", "minLength": 1, "maxLength": 128}
+        unit_price_cents: {"type": "integer", "format": "int64", "minimum": 1}
+        stock: {"type": "integer", "format": "int32", "minimum": 0}
+        status: {"type": "integer", "enum": [0, 1]}
+      required: ["name", "spec", "unit_price_cents", "stock", "status"]
+    UpdateDrugRequest:
+      type: "object"
+      minProperties: 1
+      description: "至少包含 name、spec、unit_price_cents、stock、status 中一个待更新字段；可选传 data_version 做乐观锁校验，服务端忽略请求体中的 drug_id。"
+      properties:
+        name: {"type": "string", "minLength": 1, "maxLength": 128}
+        spec: {"type": "string", "minLength": 1, "maxLength": 128}
+        unit_price_cents: {"type": "integer", "format": "int64", "minimum": 1}
+        stock: {"type": "integer", "format": "int32", "minimum": 0}
+        status: {"type": "integer", "enum": [0, 1]}
+        data_version: {"type": "integer", "format": "int64", "minimum": 1}
+    CreateDrugResp:
+      type: "object"
+      properties:
+        drug: {"$ref": "#/components/schemas/AdminDrugInfo"}
+      required: ["drug"]
+    UpdateDrugResp:
+      type: "object"
+      properties:
+        drug: {"$ref": "#/components/schemas/AdminDrugInfo"}
+      required: ["drug"]
     TriggerWarmupResp:
       type: "object"
       properties:

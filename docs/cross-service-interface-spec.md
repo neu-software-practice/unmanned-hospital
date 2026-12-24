@@ -119,7 +119,7 @@
 | `gateway -> billing` | `PickupOrder` / `UpdateAccountSettings` / `GetOrder` / `GetAccount` | `2s` / `500ms` | 0~1 次 | `order_no` / `patient_id` | 模拟取药后置 `PICKED_UP` 锁死退单 |
 | `gateway -> billing`（患者） | `ListOrders` | `500ms` | 1 次 | `patient_id`（来自 JWT，只读） | 可按订单状态筛选，按下单时间倒序分页；默认 20、最大 100，只返回本人订单及当前余额 |
 | `gateway -> record` | `GetSessionDetail` / `ListPatientRecords` / `GetPatientProfile` / `UpsertPatientProfile` / `ListDoctors` / `UpdateDoctorStatus` | `500ms~1s` | 1 次 | `patient_id` / `doctor_id` | 医生浏览接诊患者历史会话详情时由网关置 `by_doctor=true` |
-| `gateway(:8090) -> pharmacy` | `ListDrugs` / `UpdateDrugStock` / `TriggerWarmup` | `1s` / `2s` / `30s` | `ListDrugs` 可重试 1 次，写操作 0 次 | — | 管理口校验 `Authorization: Bearer <ADMIN_TOKEN>`；`ListDrugs` 直查 MySQL 仅供后台展示，不回源公共 Redis 读链路 |
+| `gateway(:8090) -> pharmacy` | `ListDrugs` / `CreateDrug` / `UpdateDrug` / `UpdateDrugStock` / `TriggerWarmup` | `1s` / `2s` / `2s` / `2s` / `30s` | `ListDrugs` 可重试 1 次，写操作 0 次 | `drug_id` + `name` 唯一 / `data_version` | 管理口校验 `Authorization: Bearer <ADMIN_TOKEN>`；`ListDrugs` 直查 MySQL 仅供后台展示；`CreateDrug` / `UpdateDrug` 写库递增 `data_version` + 同事务 Outbox + 提交后 Lua CAS 原子维护 `name_idx` |
 | `gateway(:8090) -> record` | `CreateDoctor` / `UpdateDoctor` | `2s` | 0 次 | `username` 唯一 / `doctor_id` | 管理口校验 `Authorization: Bearer <ADMIN_TOKEN>`；创建时只存 bcrypt 密码哈希，编辑只带业务字段，响应永不返回凭据 |
 | **`consult -> record`** | `GetPatientMedicalRecord` | `500ms` | 1 次 | 天然幂等 | 开诊 `S0` 必调：拉取过敏史、慢病、检查报告及 **`past_visits` 过往就诊记录**（注入 AI 上下文或供医生端浏览） |
 | **`consult -> record`** | `ListDoctors` | `500ms` | 1 次 | 天然幂等 | `TriageRecommend` 与 `StartSession(HUMAN)` 拉取在线医生主攻领域 `specialties` |
@@ -157,7 +157,7 @@ struct BaseResp {
 }
 ```
 
-### 3.2 `idl/pharmacy.thrift`（v3.7 增补管理端库存分页）
+### 3.2 `idl/pharmacy.thrift`（含管理端库存分页与药品基础信息增改）
 ```thrift
 include "base.thrift"
 namespace go pharmacy
@@ -247,6 +247,35 @@ struct ListDrugsResp {
     2: list<AdminDrugInfo> drugs     // 直查 MySQL，按 drug_id 升序；仅供管理端展示
 }
 
+struct CreateDrugReq {
+    1: i64 drug_id                   // 可选：0 自动分配 MAX(drug_id)+1；>0 指定编号
+    2: string name                   // 必填，标准通用名，全库唯一
+    3: string spec                   // 必填，规格描述
+    4: i64 unit_price_cents          // 必填，单盒价格（人民币分 > 0）
+    5: i32 stock                     // 初始库存 >= 0
+    6: i32 status                    // 1=可售, 0=停售
+}
+
+struct CreateDrugResp {
+    1: base.BaseResp base            // 名称或编号冲突返 40901；参数非法返 40001
+    2: AdminDrugInfo drug
+}
+
+struct UpdateDrugReq {
+    1: i64 drug_id                   // 路径参数 > 0
+    2: optional string name          // 可选，修改名称时通过 Lua CAS 原子清理旧 name_idx
+    3: optional string spec          // 可选，非空规格
+    4: optional i64 unit_price_cents // 可选，> 0
+    5: optional i32 stock            // 可选，>= 0
+    6: optional i32 status           // 可选，0 或 1
+    7: optional i64 data_version     // 可选乐观锁版本号，不符返 40901
+}
+
+struct UpdateDrugResp {
+    1: base.BaseResp base            // 不存在返 40401；重名或版本冲突返 40901
+    2: AdminDrugInfo drug
+}
+
 struct TriggerWarmupReq {}
 
 struct TriggerWarmupResp {
@@ -262,6 +291,8 @@ service PharmacyService {
     UpdateDrugStockResp UpdateDrugStock(1: UpdateDrugStockReq req)
     TriggerWarmupResp TriggerWarmup(1: TriggerWarmupReq req)
     ListDrugsResp ListDrugs(1: ListDrugsReq req)
+    CreateDrugResp CreateDrug(1: CreateDrugReq req)
+    UpdateDrugResp UpdateDrug(1: UpdateDrugReq req)
 }
 ```
 
@@ -2565,6 +2596,8 @@ type EventPublisher interface {
 | **医生工作台** | `POST /v1/doctor/sessions/:id/assist` | 医生确认后获取参考建议，不保存、不发送给患者 | 网关调用 `consult.GetDoctorSessionView` 核对归属、待回复状态和档案，向门诊服务 `POST /internal/online/assist` 发送主诉、最近至多 6 条文字对话（合计至多 2000 字）、过敏史、慢病和待开药品。服务凭据及请求编号同其他门诊调用，`X-Patient-ID` 仅用于身份信息遮蔽。网关返回前复查会话，无图片及历史病历传给模型 |
 | **医生工作台** | `POST /v1/doctor/sessions/:id/decide` | 医生点击 4 大按钮提交 `ASK / ADVISE_EXAM / PRESCRIBE / ADVICE_ONLY` | `consult.DoctorDecide`（走同一 Guard + 自动扣预存出码） |
 | **运维管理口（`:8090`）** | `GET /admin/drugs` | `?limit=&offset=`，省略 `limit` 默认 20、最大 100，按 `drug_id` 升序 | `pharmacy.ListDrugs`：直接读 `hospital_pharmacy.drugs` 库存、价格、状态、版本与更新时间，仅供管理端展示；不改变公共读链路的纯 Redis 路径 |
+| **运维管理口（`:8090`）** | `POST /admin/drugs` | 必填 `name`、`spec`、`unit_price_cents`、`stock`、`status`；可选 `drug_id`（`0` 或省略自动分配 `MAX(drug_id)+1`） | `pharmacy.CreateDrug`：新建药品（初始 `data_version=1`）并经 Outbox + Lua CAS 同步至 Redis 镜像；名称或编号冲突返 `40901`，参数非法返 `40001` |
+| **运维管理口（`:8090`）** | `PUT /admin/drugs/:drug_id` | JSON 至少含 `name`、`spec`、`unit_price_cents`、`stock`、`status` 中一个；可选 `data_version` 乐观锁；`drug_id` 只取路径 | `pharmacy.UpdateDrug`：按需更新并递增 `data_version`，改名时经 Lua CAS 原子清理旧 `name_idx` 并写入新映射；不存在返 `40401`，重名或版本冲突返 `40901` |
 | **运维管理口（`:8090`）** | `PUT /admin/drugs/:drug_id/stock` / `POST /admin/cache/warmup` | 补货上下架 / 手动触发限流预热 | `pharmacy.UpdateDrugStock` / `TriggerWarmup` |
 | **运维管理口（`:8090`）** | `POST /admin/doctors` | 必填 `username`、`password`、`name`、`department`、`title`；可传 `specialties`、`bio`、`max_concurrent`、`online_status` | `record.CreateDoctor`：创建可登录医生档案，bcrypt 存密码，返回不含账号/密码哈希的医生资料；重复 `username` 返 `40001` |
 | **运维管理口（`:8090`）** | `PUT /admin/doctors/:doctor_id` | JSON 至少含 `name`、`department`、`title`、`specialties`、`bio`、`max_concurrent`、`online_status` 中一个；`doctor_id` 只取路径 | `record.UpdateDoctor`：仅更新所给字段（可传空 `specialties` 清空标签），不存在返 `40401`；不接收/不改账号密码 |

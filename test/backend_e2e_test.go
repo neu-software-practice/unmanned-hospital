@@ -12,9 +12,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +37,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/drugcatalog"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
 	billinghandler "github.com/neu-software-practice/unmanned-hospital/service/billing/handler"
 	"github.com/neu-software-practice/unmanned-hospital/service/billing/payment"
@@ -978,6 +981,162 @@ func TestBackendE2E(t *testing.T) {
 		}
 		if code, _ := st.fetchImage(t, doctorToken, mediaID); code != http.StatusUnauthorized {
 			t.Fatalf("unrelated doctor must receive 401 on image, got %d", code)
+		}
+	})
+
+	// Scenario 1b: Admin drug create, rename/price/spec update, atomic Redis name_idx swap, and optimistic lock conflict.
+	t.Run("AdminDrugCRUDAndRenameSync", func(t *testing.T) {
+		type adminDrug struct {
+			DrugID         int64  `json:"drug_id"`
+			Name           string `json:"name"`
+			Spec           string `json:"spec"`
+			UnitPriceCents int64  `json:"unit_price_cents"`
+			Stock          int32  `json:"stock"`
+			Status         int32  `json:"status"`
+			DataVersion    int64  `json:"data_version"`
+			UpdatedAtMs    int64  `json:"updated_at_ms"`
+		}
+		type drugSpec struct {
+			DrugID         int64  `json:"drug_id"`
+			Name           string `json:"name"`
+			Spec           string `json:"spec"`
+			UnitPriceCents int64  `json:"unit_price_cents"`
+			Stock          int32  `json:"stock"`
+			Status         int32  `json:"status"`
+		}
+
+		const (
+			createdName = "蒙脱石散E2E测试"
+			createdSpec = "3g*10袋/盒"
+			renamedName = "双八面体蒙脱石散E2E"
+			renamedSpec = "3g*12袋/盒"
+		)
+
+		// 1. POST /admin/drugs with auto-allocated drug_id -> data_version == 1.
+		status, resp := st.doJSON(t, http.MethodPost, st.adminBase+"/admin/drugs", st.adminToken, map[string]any{
+			"name":             createdName,
+			"spec":             createdSpec,
+			"unit_price_cents": 2450,
+			"stock":            35,
+			"status":           1,
+		})
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("POST /admin/drugs failed: status=%d resp=%+v", status, resp)
+		}
+		var createData struct {
+			Drug adminDrug `json:"drug"`
+		}
+		if err := json.Unmarshal(resp.Data, &createData); err != nil {
+			t.Fatalf("decode POST /admin/drugs response: %v (data=%s)", err, string(resp.Data))
+		}
+		created := createData.Drug
+		if created.DrugID <= int64(len(drugcatalog.All())) ||
+			created.Name != createdName ||
+			created.Spec != createdSpec ||
+			created.UnitPriceCents != 2450 ||
+			created.Stock != 35 ||
+			created.Status != 1 ||
+			created.DataVersion != 1 ||
+			created.UpdatedAtMs <= 0 {
+			t.Fatalf("unexpected created AdminDrugInfo: %+v (raw=%s)", created, string(resp.Data))
+		}
+
+		// Immediately queryable via GET /v1/doctor/drugs/specs (Redis mirror).
+		status, resp = st.doJSON(t, http.MethodGet, st.publicBase+"/v1/doctor/drugs/specs?names="+url.QueryEscape(createdName), doctorToken, nil)
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("GET /v1/doctor/drugs/specs for created drug failed: status=%d resp=%+v", status, resp)
+		}
+		var mirrorSpecs struct {
+			Drugs []drugSpec `json:"drugs"`
+		}
+		if err := json.Unmarshal(resp.Data, &mirrorSpecs); err != nil || len(mirrorSpecs.Drugs) != 1 {
+			t.Fatalf("expected 1 created drug in Redis mirror, got err=%v data=%s", err, string(resp.Data))
+		}
+		if d := mirrorSpecs.Drugs[0]; d.DrugID != created.DrugID || d.Name != createdName || d.Spec != createdSpec || d.UnitPriceCents != 2450 || d.Stock != 35 || d.Status != 1 {
+			t.Fatalf("Redis mirror mismatch for created drug: %+v", d)
+		}
+
+		// Immediately queryable via GET /admin/drugs (DB).
+		status, resp = st.doJSON(t, http.MethodGet, st.adminBase+"/admin/drugs?limit=100&offset=0", st.adminToken, nil)
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("GET /admin/drugs failed: status=%d resp=%+v", status, resp)
+		}
+		var adminList struct {
+			Drugs []adminDrug `json:"drugs"`
+		}
+		if err := json.Unmarshal(resp.Data, &adminList); err != nil {
+			t.Fatalf("decode GET /admin/drugs: %v (data=%s)", err, string(resp.Data))
+		}
+		var foundCreated *adminDrug
+		for i := range adminList.Drugs {
+			if adminList.Drugs[i].DrugID == created.DrugID {
+				foundCreated = &adminList.Drugs[i]
+				break
+			}
+		}
+		if foundCreated == nil || foundCreated.Name != createdName || foundCreated.Spec != createdSpec || foundCreated.UnitPriceCents != 2450 || foundCreated.Stock != 35 || foundCreated.DataVersion != 1 {
+			t.Fatalf("created drug missing or mismatched in GET /admin/drugs: found=%+v", foundCreated)
+		}
+
+		// 2. PUT /admin/drugs/:drug_id updates name, spec, unit_price_cents with valid data_version=1 -> data_version == 2.
+		drugURL := st.adminBase + "/admin/drugs/" + strconv.FormatInt(created.DrugID, 10)
+		status, resp = st.doJSON(t, http.MethodPut, drugURL, st.adminToken, map[string]any{
+			"name":             renamedName,
+			"spec":             renamedSpec,
+			"unit_price_cents": 2890,
+			"data_version":     created.DataVersion,
+		})
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("PUT /admin/drugs/:drug_id failed: status=%d resp=%+v", status, resp)
+		}
+		var updateData struct {
+			Drug adminDrug `json:"drug"`
+		}
+		if err := json.Unmarshal(resp.Data, &updateData); err != nil {
+			t.Fatalf("decode PUT /admin/drugs/:drug_id response: %v (data=%s)", err, string(resp.Data))
+		}
+		updated := updateData.Drug
+		if updated.DrugID != created.DrugID ||
+			updated.Name != renamedName ||
+			updated.Spec != renamedSpec ||
+			updated.UnitPriceCents != 2890 ||
+			updated.Stock != 35 ||
+			updated.Status != 1 ||
+			updated.DataVersion != 2 ||
+			updated.UpdatedAtMs <= 0 {
+			t.Fatalf("unexpected updated AdminDrugInfo: %+v (raw=%s)", updated, string(resp.Data))
+		}
+
+		// Old drug name is removed from Redis name_idx and no longer returned.
+		status, resp = st.doJSON(t, http.MethodGet, st.publicBase+"/v1/doctor/drugs/specs?names="+url.QueryEscape(createdName), doctorToken, nil)
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("GET /v1/doctor/drugs/specs for old name failed: status=%d resp=%+v", status, resp)
+		}
+		mirrorSpecs.Drugs = nil
+		if err := json.Unmarshal(resp.Data, &mirrorSpecs); err != nil || len(mirrorSpecs.Drugs) != 0 {
+			t.Fatalf("expected old drug name to be removed from Redis mirror, got err=%v data=%s", err, string(resp.Data))
+		}
+
+		// New drug name immediately resolves with updated spec & unit_price_cents.
+		status, resp = st.doJSON(t, http.MethodGet, st.publicBase+"/v1/doctor/drugs/specs?names="+url.QueryEscape(renamedName), doctorToken, nil)
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("GET /v1/doctor/drugs/specs for renamed drug failed: status=%d resp=%+v", status, resp)
+		}
+		mirrorSpecs.Drugs = nil
+		if err := json.Unmarshal(resp.Data, &mirrorSpecs); err != nil || len(mirrorSpecs.Drugs) != 1 {
+			t.Fatalf("expected renamed drug in Redis mirror, got err=%v data=%s", err, string(resp.Data))
+		}
+		if d := mirrorSpecs.Drugs[0]; d.DrugID != created.DrugID || d.Name != renamedName || d.Spec != renamedSpec || d.UnitPriceCents != 2890 || d.Stock != 35 || d.Status != 1 {
+			t.Fatalf("Redis mirror mismatch for renamed drug: %+v", d)
+		}
+
+		// 3. PUT /admin/drugs/:drug_id with stale data_version returns 409 / 40901 (ErrSessionBusy).
+		status, resp = st.doJSON(t, http.MethodPut, drugURL, st.adminToken, map[string]any{
+			"unit_price_cents": 3100,
+			"data_version":     created.DataVersion,
+		})
+		if status != http.StatusConflict || resp.Code != errno.ErrSessionBusy.Code {
+			t.Fatalf("expected 409/%d on stale data_version, got status=%d resp=%+v", errno.ErrSessionBusy.Code, status, resp)
 		}
 	})
 

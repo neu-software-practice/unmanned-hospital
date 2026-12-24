@@ -241,6 +241,20 @@ func (g *Gateway) Admin(addr string, extra ...hertzconfig.Option) *server.Hertz 
 		q.Limit, q.Offset = limit, offset
 		return errno.OK
 	}, g.clients.PharmacyAdmin.ListDrugs))
+	h.POST("/admin/drugs", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *pharmacy.CreateDrugReq) errno.Errno {
+		return bindJSON(c, q, "name", "spec", "unit_price_cents", "stock", "status")
+	}, g.clients.PharmacyAdmin.CreateDrug))
+	h.PUT("/admin/drugs/:drug_id", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *pharmacy.UpdateDrugReq) errno.Errno {
+		if err := bindJSON(c, q); err.Code != 0 {
+			return err
+		}
+		id, err := strconv.ParseInt(c.Param("drug_id"), 10, 64)
+		if err != nil || id <= 0 {
+			return errno.ErrInvalidParam
+		}
+		q.DrugId = id
+		return errno.OK
+	}, g.clients.PharmacyAdmin.UpdateDrug))
 	h.PUT("/admin/drugs/:drug_id/stock", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *pharmacy.UpdateDrugStockReq) errno.Errno {
 		if err := bindJSON(c, q, "stock", "status"); err.Code != 0 {
 			return err

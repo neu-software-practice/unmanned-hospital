@@ -41,6 +41,8 @@ Content-Type: application/json
 | 操作 | HTTP 接口 | 说明 |
 | --- | --- | --- |
 | 药品库存列表 | `GET /admin/drugs?limit=&offset=` | 直接读取药房库存库，按 `drug_id` 升序返回名称、规格、单价、库存、状态、数据版本与更新时间；默认 20、最大 100。仅供后台展示，不改变患者/医生查药接口的纯 Redis 读路径。 |
+| 新增药品 | `POST /admin/drugs` | 必填 `name`、`spec`、`unit_price_cents`、`stock`、`status`，可选 `drug_id`（`0` 或省略自动分配 `MAX(drug_id)+1`）。名称或编号冲突返 `40901`，参数非法返 `40001`；写入后经 Outbox + Lua CAS 同步至药房 Redis 镜像。 |
+| 编辑药品 | `PUT /admin/drugs/{drug_id}` | 请求体至少传 `name`、`spec`、`unit_price_cents`、`stock`、`status` 中一个字段，可选传 `data_version` 做乐观锁校验；`drug_id` 只以路径为准。不存在返 `40401`，重名或版本冲突返 `40901`；改名时通过 Lua CAS 原子替换 Redis `name_idx`。 |
 | 新增医生档案 | `POST /admin/doctors` | 必填 `username`、`password`、`name`、`department`、`title`，可传 `specialties`、`bio`、`max_concurrent`（默认 5）、`online_status`（默认 1）。`username` 重复返 `40001`；密码只以 bcrypt 哈希保存，响应不会回传账号或密码哈希。 |
 | 编辑医生档案 | `PUT /admin/doctors/{doctor_id}` | 请求体只传要修改的 `name`、`department`、`title`、`specialties`、`bio`、`max_concurrent`、`online_status` 中至少一个字段；传空 `specialties` 会清空主攻标签。`doctor_id` 只以路径为准，医生不存在返 `40401`；账号和密码不由此接口修改。 |
 
