@@ -51,10 +51,15 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
                                   Class<? extends HttpMessageConverter<?>> converterType,
                                   ServerHttpRequest request, ServerHttpResponse response) {
         String path = request.getURI().getPath();
-        if ((!path.startsWith(PREFIX) && !path.equals(WECHAT_LOGIN) && !isSchedulePath(path)) || body instanceof Body) {
+        if ((!path.startsWith(PREFIX) && !isServicePath(path) && !isSchedulePath(path)) || body instanceof Body) {
             return body;
         }
         return new Body(0, "ok", request.getHeaders().getFirst(REQUEST_ID), body);
+    }
+
+    static boolean isServicePath(String path) {
+        return path.equals(WECHAT_LOGIN) || path.equals("/internal/outpatient/claim")
+                || path.equals("/internal/outpatient/ack");
     }
 
     static boolean isSchedulePath(String path) {
@@ -120,7 +125,7 @@ class GatewayIdentityFilter extends OncePerRequestFilter {
         String identity = request.getHeader(identityHeader);
         String id = request.getHeader(PatientHttpApi.REQUEST_ID);
         boolean validId = id != null && REQUEST.matcher(id).matches();
-        boolean identityRequired = !path.equals(PatientHttpApi.WECHAT_LOGIN);
+        boolean identityRequired = !PatientHttpApi.isServicePath(path);
         Pattern identityPattern = scheduleRoute ? SCHEDULE_ADMIN : IDENTITY;
         if (token == null || !MessageDigest.isEqual(internalToken, token.getBytes(StandardCharsets.UTF_8))
                 || (identityRequired && (identity == null || !identityPattern.matcher(identity).matches()))) {

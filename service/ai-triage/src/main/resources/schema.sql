@@ -88,3 +88,20 @@ CREATE TABLE IF NOT EXISTS ai_triage_encounters (
     treatment TEXT NOT NULL,
     CONSTRAINT ai_triage_encounter_appointment FOREIGN KEY (appointment_id) REFERENCES ai_triage_appointments (appointment_id)
 ) DEFAULT CHARACTER SET utf8mb4;
+
+-- One row per signed prescription. Only delivery metadata changes after signature.
+CREATE TABLE IF NOT EXISTS ai_triage_prescription_outbox (
+    prescription_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    encounter_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+    total_amount_cents BIGINT NOT NULL CHECK (total_amount_cents > 0),
+    items MEDIUMTEXT NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+    order_no VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin,
+    error_message VARCHAR(500),
+    available_at_ms BIGINT NOT NULL,
+    attempts INT NOT NULL DEFAULT 0,
+    lease_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin,
+    INDEX prescription_due (status, available_at_ms, prescription_id),
+    CONSTRAINT prescription_encounter FOREIGN KEY (encounter_id) REFERENCES ai_triage_encounters (encounter_id),
+    CONSTRAINT prescription_status CHECK (status IN ('PENDING', 'ORDERED', 'FAILED'))
+) DEFAULT CHARACTER SET utf8mb4;

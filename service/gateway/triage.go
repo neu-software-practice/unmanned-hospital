@@ -75,7 +75,7 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz) {
 	doctor.GET("/encounters/:id", read)
 	doctor.GET("/encounters/:id/chart", g.encounterChart)
 	doctor.PUT("/encounters/:id/draft", jsonLimit, write)
-	doctor.POST("/encounters/:id/sign", jsonLimit, write)
+	doctor.POST("/encounters/:id/sign", jsonLimit, g.signEncounter, write)
 
 	patient.GET("/profile", read)
 	patient.PUT("/profile", jsonLimit, g.requireOwnedAvatar, write)
@@ -106,34 +106,12 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz) {
 // The treating doctor may read a patient's chart only during this encounter.
 // Resolve the patient from the trusted detail response, never from caller input.
 func (g *Gateway) encounterChart(ctx context.Context, c *app.RequestContext) {
-	id := c.Param("id")
-	if !encounterID.MatchString(id) {
-		reply(c, errno.ErrInvalidParam, nil)
-		return
-	}
-	doctorID := c.GetString("sub")
-	target := g.triage.base.ResolveReference(&url.URL{Path: "/v1/ai-triage/doctor/encounters/" + id})
-	authCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(authCtx, http.MethodGet, target.String(), nil)
-	if err != nil {
-		reply(c, errno.ErrInternal, nil)
-		return
-	}
-	req.Header.Set("X-Doctor-ID", doctorID)
-	detail, status := g.triage.call(req, c.GetString("request_id"))
+	encounter, status := g.doctorEncounter(ctx, c)
 	if status.Code != 0 {
 		reply(c, status, nil)
 		return
 	}
-	var encounter struct {
-		EncounterID string `json:"encounter_id"`
-		DoctorID    string `json:"doctor_id"`
-		PatientID   string `json:"patient_id"`
-		Status      string `json:"status"`
-	}
-	if json.Unmarshal(detail, &encounter) != nil || encounter.EncounterID != id || encounter.DoctorID != doctorID ||
-		encounter.Status != "IN_PROGRESS" || !patientRecordID.MatchString(encounter.PatientID) {
+	if encounter.Status != "IN_PROGRESS" {
 		reply(c, errno.ErrUnauthorized, nil)
 		return
 	}
