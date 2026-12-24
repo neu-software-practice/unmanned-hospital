@@ -27,6 +27,7 @@ type triageUpstream struct {
 }
 
 var appointmentID = regexp.MustCompile(`^APPT_[A-Za-z0-9_-]{1,64}$`)
+var encounterID = regexp.MustCompile(`^ENC_[A-Za-z0-9_-]{1,60}$`)
 var patientRecordID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 func newTriageUpstream(address, token string) *triageUpstream {
@@ -68,7 +69,13 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz) {
 	patient.GET("/appointments/:id", read)
 	patient.POST("/appointments/:id/cancel", jsonLimit, write)
 	patient.POST("/appointments/:id/check-in", jsonLimit, write)
+	doctor.GET("/appointments", read)
+	doctor.POST("/appointments/:id/start", jsonLimit, write)
 	doctor.PUT("/appointments/:id/visit-status", jsonLimit, write)
+	doctor.GET("/encounters/:id", read)
+	doctor.GET("/encounters/:id/chart", g.encounterChart)
+	doctor.PUT("/encounters/:id/draft", jsonLimit, write)
+	doctor.POST("/encounters/:id/sign", jsonLimit, write)
 
 	patient.GET("/profile", read)
 	patient.PUT("/profile", jsonLimit, g.requireOwnedAvatar, write)
@@ -96,6 +103,53 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz) {
 	patient.POST("/health-chat/:id/feedback", jsonLimit, write)
 }
 
+// The treating doctor may read a patient's chart only during this encounter.
+// Resolve the patient from the trusted detail response, never from caller input.
+func (g *Gateway) encounterChart(ctx context.Context, c *app.RequestContext) {
+	id := c.Param("id")
+	if !encounterID.MatchString(id) {
+		reply(c, errno.ErrInvalidParam, nil)
+		return
+	}
+	doctorID := c.GetString("sub")
+	target := g.triage.base.ResolveReference(&url.URL{Path: "/v1/ai-triage/doctor/encounters/" + id})
+	authCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(authCtx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		reply(c, errno.ErrInternal, nil)
+		return
+	}
+	req.Header.Set("X-Doctor-ID", doctorID)
+	detail, status := g.triage.call(req, c.GetString("request_id"))
+	if status.Code != 0 {
+		reply(c, status, nil)
+		return
+	}
+	var encounter struct {
+		EncounterID string `json:"encounter_id"`
+		DoctorID    string `json:"doctor_id"`
+		PatientID   string `json:"patient_id"`
+		Status      string `json:"status"`
+	}
+	if json.Unmarshal(detail, &encounter) != nil || encounter.EncounterID != id || encounter.DoctorID != doctorID ||
+		encounter.Status != "IN_PROGRESS" || !patientRecordID.MatchString(encounter.PatientID) {
+		reply(c, errno.ErrUnauthorized, nil)
+		return
+	}
+	chart, err := invoke(ctx, 500*time.Millisecond, 0, g.clients.Record.GetPatientMedicalRecord,
+		&record.GetPatientMedicalRecordReq{PatientId: encounter.PatientID})
+	if status := rpcStatus(chart, err); status.Code != 0 {
+		reply(c, status, nil)
+		return
+	}
+	if chart.Record == nil || chart.Record.PatientId != encounter.PatientID {
+		reply(c, errno.ErrInternal, nil)
+		return
+	}
+	reply(c, errno.OK, map[string]*record.MedicalRecordSummary{"record": chart.Record})
+}
+
 func (g *Gateway) authPatientWechat(ctx context.Context, c *app.RequestContext) {
 	var input struct {
 		Code string `json:"code"`
@@ -113,12 +167,7 @@ func (g *Gateway) authPatientWechat(ctx context.Context, c *app.RequestContext) 
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Triage-Token", g.triage.token)
-	req.Header.Set("X-Request-ID", c.GetString("request_id"))
-	if trace, ok := metainfo.GetPersistentValue(ctx, "traceparent"); ok {
-		req.Header.Set("traceparent", trace)
-	}
-	result, status := g.triage.call(req)
+	result, status := g.triage.call(req, c.GetString("request_id"))
 	if status.Code != 0 {
 		reply(c, status, nil)
 		return
@@ -191,6 +240,8 @@ func (t *triageUpstream) forward(timeout time.Duration) app.HandlerFunc {
 			pattern := patientRecordID
 			if strings.Contains(path, "/appointments/:id") {
 				pattern = appointmentID
+			} else if strings.Contains(path, "/encounters/:id") {
+				pattern = encounterID
 			}
 			if !pattern.MatchString(id) {
 				reply(c, errno.ErrInvalidParam, nil)
@@ -227,19 +278,19 @@ func (t *triageUpstream) forward(timeout time.Duration) app.HandlerFunc {
 			return
 		}
 		req.Header.Set(identityHeader, c.GetString("sub"))
-		req.Header.Set("X-Request-ID", c.GetString("request_id"))
-		req.Header.Set("X-Triage-Token", t.token)
-		if trace, ok := metainfo.GetPersistentValue(ctx, "traceparent"); ok {
-			req.Header.Set("traceparent", trace)
-		}
 
 		// The gateway owns the public request ID and HTTP status mapping.
-		result, status := t.call(req)
+		result, status := t.call(req, c.GetString("request_id"))
 		reply(c, status, result)
 	}
 }
 
-func (t *triageUpstream) call(req *http.Request) (json.RawMessage, errno.Errno) {
+func (t *triageUpstream) call(req *http.Request, id string) (json.RawMessage, errno.Errno) {
+	req.Header.Set("X-Request-ID", id)
+	req.Header.Set("X-Triage-Token", t.token)
+	if trace, ok := metainfo.GetPersistentValue(req.Context(), "traceparent"); ok {
+		req.Header.Set("traceparent", trace)
+	}
 	res, err := t.http.Do(req)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, errno.ErrUpstreamTimeout
@@ -259,7 +310,8 @@ func (t *triageUpstream) call(req *http.Request) (json.RawMessage, errno.Errno) 
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, errno.ErrUpstreamTimeout
 	}
-	if err != nil || len(body) > maxResponse || json.Unmarshal(body, &result) != nil || result.Code == nil || result.Msg == "" || len(result.Data) == 0 {
+	if err != nil || len(body) > maxResponse || json.Unmarshal(body, &result) != nil || result.Code == nil || result.Msg == "" || len(result.Data) == 0 ||
+		(*result.Code == 0 && (res.StatusCode < 200 || res.StatusCode >= 300)) {
 		return nil, errno.ErrCacheUnavailable.WithMsg("AI triage service response unavailable")
 	}
 	return result.Data, errno.Errno{Code: *result.Code, Msg: result.Msg}

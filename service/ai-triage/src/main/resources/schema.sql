@@ -65,3 +65,26 @@ CREATE TABLE IF NOT EXISTS ai_triage_patient_wechat (
     PRIMARY KEY (app_id, open_id),
     UNIQUE (app_id, patient_id)
 ) DEFAULT CHARACTER SET utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_triage_appointment_summaries (
+    appointment_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    triage_summary TEXT NOT NULL
+) DEFAULT CHARACTER SET utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_triage_encounters (
+    encounter_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    appointment_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+    doctor_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    doctor_name VARCHAR(100) NOT NULL,
+    department VARCHAR(100) NOT NULL,
+    started_at_ms BIGINT NOT NULL,
+    signed_at_ms BIGINT,
+    version BIGINT NOT NULL DEFAULT 0,
+    chief_complaint TEXT NOT NULL,
+    present_illness TEXT NOT NULL,
+    past_history TEXT NOT NULL,
+    physical_examination TEXT NOT NULL,
+    diagnosis TEXT NOT NULL,
+    treatment TEXT NOT NULL,
+    CONSTRAINT ai_triage_encounter_appointment FOREIGN KEY (appointment_id) REFERENCES ai_triage_appointments (appointment_id)
+) DEFAULT CHARACTER SET utf8mb4;

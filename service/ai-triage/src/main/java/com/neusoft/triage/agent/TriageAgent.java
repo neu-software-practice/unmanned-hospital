@@ -47,6 +47,7 @@ class TriageAgent {
         private final String id = "SES_TRIAGE_" + UUID.randomUUID();
         private final String patientId;
         private final List<Message> history = new ArrayList<>();
+        private String initialComplaint;
         private Availability availability = Availability.EMPTY;
         private String bookedSlot;
         private String appointmentId;
@@ -56,6 +57,10 @@ class TriageAgent {
         }
 
         private void addTurn(UserMessage user, String answer) {
+            // Keep the patient-authored text shown at confirmation even when older turns roll off.
+            if (history.isEmpty()) {
+                initialComplaint = user.getText();
+            }
             history.add(user);
             history.add(new AssistantMessage(answer));
             if (history.size() > 16) {
@@ -170,7 +175,7 @@ class TriageAgent {
                 if (!slot.slotId().equals(input.slotId())) {
                     throw new ApiException(50301, "模型返回的号源与确认时段不一致");
                 }
-                return booking.bookFromTriage(patientId, slot.slotId(), session.id);
+                return booking.bookFromTriage(patientId, slot.slotId(), session.id, session.initialComplaint);
             };
             var callback = FunctionToolCallback.builder(BOOK_TOOL, create)
                     .description("按患者明确确认的 slot_id 创建预约。")

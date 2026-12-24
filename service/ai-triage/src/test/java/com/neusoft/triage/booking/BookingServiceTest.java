@@ -43,6 +43,8 @@ class BookingServiceTest {
 
     @BeforeEach
     void reset() {
+        jdbc.sql("DELETE FROM ai_triage_encounters").update();
+        jdbc.sql("DELETE FROM ai_triage_appointment_summaries").update();
         jdbc.sql("DELETE FROM ai_triage_appointment_visits").update();
         jdbc.sql("DELETE FROM ai_triage_booking_requests").update();
         jdbc.sql("DELETE FROM ai_triage_appointments").update();
@@ -81,10 +83,10 @@ class BookingServiceTest {
         var manual = booking.book(FIRST_PATIENT, MORNING_SLOT, "triage:SES_TEST");
         booking.cancel(FIRST_PATIENT, manual.appointmentId());
 
-        var triage = booking.bookFromTriage(FIRST_PATIENT, MORNING_SLOT, "SES_TEST");
+        var triage = booking.bookFromTriage(FIRST_PATIENT, MORNING_SLOT, "SES_TEST", "皮肤瘙痒");
         assertThat(triage.status()).isEqualTo("BOOKED");
         assertThat(triage.appointmentId()).isNotEqualTo(manual.appointmentId());
-        assertThat(booking.bookFromTriage(FIRST_PATIENT, MORNING_SLOT, "SES_TEST")).isEqualTo(triage);
+        assertThat(booking.bookFromTriage(FIRST_PATIENT, MORNING_SLOT, "SES_TEST", "皮肤瘙痒")).isEqualTo(triage);
     }
 
     @Test
@@ -105,9 +107,38 @@ class BookingServiceTest {
         assertThatThrownBy(() -> booking.updateVisit("DOC_003", id, "IN_PROGRESS"))
                 .isInstanceOf(ApiException.class).hasMessage("预约不存在");
         assertThat(booking.updateVisit("DOC_002", id, "IN_PROGRESS").status()).isEqualTo("IN_PROGRESS");
-        var completed = booking.updateVisit("DOC_002", id, "COMPLETED");
-        assertThat(booking.list(FIRST_PATIENT, "COMPLETED", 20, 0)).containsExactly(completed);
-        assertThat(booking.updateVisit("DOC_002", id, "COMPLETED")).isEqualTo(completed);
+        var started = booking.detail(FIRST_PATIENT, id);
+        assertThat(started.encounterId()).startsWith("ENC_");
+        assertThat(booking.updateVisit("DOC_002", id, "IN_PROGRESS")).isEqualTo(started);
+        assertThatThrownBy(() -> booking.updateVisit("DOC_002", id, "COMPLETED"))
+                .isInstanceOf(ApiException.class).hasMessage("请先签署门诊病历");
+        assertThat(booking.list(FIRST_PATIENT, "IN_PROGRESS", 20, 0)).containsExactly(started);
+    }
+
+    @Test
+    void queuePagesRespectVisitPeriodAndCheckInTime() {
+        var today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        insertSlot("TODAY_AM", today, "AM", true);
+        insertSlot("TODAY_PM", today, "PM", true);
+        jdbc.sql("UPDATE ai_triage_slots SET capacity = 3 WHERE slot_id = 'TODAY_AM'").update();
+        booking.book(FIRST_PATIENT, MORNING_SLOT, "tomorrow");
+        var pending = booking.book("P10003", "TODAY_AM", "pending");
+        var second = booking.book(SECOND_PATIENT, "TODAY_AM", "second");
+        var first = booking.book(FIRST_PATIENT, "TODAY_AM", "first");
+        var afternoon = booking.book(FIRST_PATIENT, "TODAY_PM", "afternoon");
+        for (var row : List.of(afternoon, first, second)) {
+            booking.checkIn(row.patientId(), row.appointmentId());
+        }
+        jdbc.sql("UPDATE ai_triage_appointment_visits SET checked_in_at_ms = 1 WHERE appointment_id = ?")
+                .param(first.appointmentId()).update();
+
+        var page = booking.doctorQueue("DOC_002", "today", 2, 0);
+        assertThat(page.total()).isEqualTo(4);
+        assertThat(page.appointments()).extracting(BookingService.Appointment::appointmentId)
+                .containsExactly(first.appointmentId(), second.appointmentId());
+        assertThat(booking.doctorQueue("DOC_002", "today", 2, 2).appointments())
+                .extracting(BookingService.Appointment::appointmentId)
+                .containsExactly(pending.appointmentId(), afternoon.appointmentId());
     }
 
     @Test

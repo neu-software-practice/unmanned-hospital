@@ -79,8 +79,8 @@ class TriageHttpTest {
                 tool("create_appointment", "{\"slot_id\":\"SLOT_WRONG\"}"),
                 tool("create_appointment", "{\"slot_id\":\"SLOT_ONE\"}"));
         var appointment = new Appointment("APPT_ONE", PATIENT, slot.slotId(), slot.doctorId(), slot.doctorName(),
-                slot.department(), day, "AM", "BOOKED", 1800000000000L, null);
-        when(booking.bookFromTriage(PATIENT, slot.slotId(), session)).thenReturn(appointment);
+                slot.department(), day, "AM", "BOOKED", 1800000000000L, null, null);
+        when(booking.bookFromTriage(PATIENT, slot.slotId(), session, "手背发痒")).thenReturn(appointment);
         when(booking.detail(PATIENT, appointment.appointmentId())).thenReturn(appointment);
         byte[] accepted = json.writeValueAsBytes(Map.of("session_id", session, "slot_id", slot.slotId()));
         http.perform(post(ROOT + "/confirm").headers(headers(PATIENT)).contentType("application/json").content(accepted))
@@ -91,7 +91,7 @@ class TriageHttpTest {
                     .andExpect(jsonPath("$.request_id").value("req1"))
                     .andExpect(jsonPath("$.data.booking.appointment_id").value("APPT_ONE"));
         }
-        verify(booking).bookFromTriage(PATIENT, slot.slotId(), session);
+        verify(booking).bookFromTriage(PATIENT, slot.slotId(), session, "手背发痒");
     }
 
     private String message(String patient, Object body) throws Exception {
