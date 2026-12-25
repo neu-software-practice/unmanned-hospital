@@ -60,5 +60,3 @@ spring:
         - classpath:schedule-demo-data.sql
         - classpath:knowledge-demo-data.sql
         - classpath:medicine-knowledge-demo-data.sql
-triage:
-  vision-demo-fallback: true

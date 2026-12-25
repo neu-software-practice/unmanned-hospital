@@ -1,4 +1,37 @@
--- Course demo entries based on the named US product labels. Version 2 replaces the original placeholders.
+-- Demo package photographed for the medication assistant. Product identity is confirmed separately from dosing.
+INSERT INTO ai_triage_medicine_articles (medicine_id, latest_version, published_version, demo)
+SELECT 'MED_DEMO_IBUPROFEN_FANGMING', 1, 1, TRUE
+WHERE NOT EXISTS (SELECT 1 FROM ai_triage_medicine_articles WHERE medicine_id = 'MED_DEMO_IBUPROFEN_FANGMING');
+
+INSERT INTO ai_triage_medicine_versions
+    (medicine_id, version_no, status, generic_name, brand_names, aliases, ingredient, strength, dosage_form,
+     route, common_uses, directions, source_title, source_url, source_note, updated_at_ms, updated_by, reviewed_by)
+SELECT 'MED_DEMO_IBUPROFEN_FANGMING', 1, 'PUBLISHED', '布洛芬片', '东方明',
+       CONCAT('Ibuprofen Tablets', CHAR(10), '国药准字H37022628', CHAR(10), '山东方明药业集团股份有限公司'),
+       '布洛芬', '0.1 克/片', '片剂', '口服',
+       '用于缓解轻至中度疼痛，如头痛、牙痛和关节痛，也可用于普通感冒或流行性感冒引起的发热。',
+       '口服。当前资料尚未核对具体用量、服用间隔、餐前餐后和儿童用量。请查阅本盒随附的说明书或咨询药师。',
+       '东方医药网 · 山东方明布洛芬片（H37022628）', 'https://www.yaozs.com/z143543/',
+       '名称、厂家、批准文号与包装照片核对，规格另见 39 药品通（https://ypk.39.net/712313/manual）。公开转载的用量信息有出入，待核对原说明书。',
+       1797609600000, 'demo-package-label', NULL
+WHERE EXISTS (SELECT 1 FROM ai_triage_medicine_articles
+              WHERE medicine_id = 'MED_DEMO_IBUPROFEN_FANGMING' AND demo = TRUE
+                AND latest_version = 1 AND published_version = 1)
+  AND NOT EXISTS (SELECT 1 FROM ai_triage_medicine_versions
+                  WHERE medicine_id = 'MED_DEMO_IBUPROFEN_FANGMING' AND version_no = 1);
+
+-- Refresh the original package entry on both fresh and existing demo databases.
+UPDATE ai_triage_medicine_versions
+SET common_uses = CONCAT_WS(CHAR(10),
+       '缓解轻至中度头痛', '缓解轻至中度关节痛', '缓解轻至中度偏头痛', '缓解轻至中度牙痛',
+       '缓解轻至中度肌肉痛', '缓解轻至中度神经痛', '缓解轻至中度痛经', '用于普通感冒或流行性感冒引起的发热'),
+    directions = '口服。具体用量、服用时间和儿童用量暂无已核实资料。',
+    source_note = '厂家、批准文号和规格已与包装及同文号的药品资料核对。'
+WHERE medicine_id = 'MED_DEMO_IBUPROFEN_FANGMING' AND version_no = 1 AND updated_by = 'demo-package-label'
+  AND common_uses = '用于缓解轻至中度疼痛，如头痛、牙痛和关节痛，也可用于普通感冒或流行性感冒引起的发热。'
+  AND directions = '口服。当前资料尚未核对具体用量、服用间隔、餐前餐后和儿童用量。请查阅本盒随附的说明书或咨询药师。';
+
+-- Demo entries based on the named US product labels. Version 2 replaces the original placeholders.
 INSERT INTO ai_triage_medicine_articles (medicine_id, latest_version, published_version, demo)
 SELECT 'MED_DEMO_PARACETAMOL', 2, NULL, TRUE
 WHERE NOT EXISTS (SELECT 1 FROM ai_triage_medicine_articles WHERE medicine_id = 'MED_DEMO_PARACETAMOL');
@@ -61,7 +94,7 @@ INSERT INTO ai_triage_medicine_versions
     (medicine_id, version_no, status, generic_name, brand_names, aliases, ingredient, strength, dosage_form,
      route, common_uses, directions, pediatric_guidance, contraindications, precautions, storage,
      interaction_notes, source_title, source_url, source_note, updated_at_ms, updated_by, reviewed_by)
-SELECT 'MED_DEMO_IBUPROFEN', 2, 'PUBLISHED', '布洛芬片', 'Advil', '解热镇痛药', '布洛芬',
+SELECT 'MED_DEMO_IBUPROFEN', 2, 'PUBLISHED', '布洛芬片', 'Advil', CONCAT('解热镇痛药', CHAR(10), 'Ibuprofen Tablets'), '布洛芬',
        '200 mg/片', '包衣片', '口服', '暂时退热，缓解头痛、牙痛、肌肉痛和痛经等轻度疼痛。',
        '美国版 Advil 200 mg 包衣片说明书。成人及 12 岁以上（含 12 岁）：有症状时每 4 至 6 小时口服 1 片。1 片效果不足时可用 2 片。使用最低有效剂量，除非医师另有指示，24 小时内最多 6 片。胃部不适时可随食物或牛奶服用。',
        '12 岁以下儿童用药前先咨询医生。',
@@ -119,6 +152,12 @@ WHERE EXISTS (SELECT 1 FROM ai_triage_medicine_articles
                 AND ((latest_version = 1 AND published_version = 1)
                      OR (latest_version = 2 AND published_version IS NULL)))
   AND NOT EXISTS (SELECT 1 FROM ai_triage_medicine_versions WHERE medicine_id = 'MED_DEMO_MONTELUKAST' AND version_no = 2);
+
+-- Add the exact English label to existing copies of the original Advil seed.
+UPDATE ai_triage_medicine_versions
+SET aliases = CONCAT('解热镇痛药', CHAR(10), 'Ibuprofen Tablets')
+WHERE medicine_id = 'MED_DEMO_IBUPROFEN' AND version_no = 2 AND updated_by = 'demo-labels-v2'
+  AND aliases = '解热镇痛药';
 
 -- Advance fresh entries and untouched seed entries only. Keep administrator versions and drafts.
 UPDATE ai_triage_medicine_articles a

@@ -31,4 +31,12 @@
 
 当前后端提供药品知识的管理、发布、患者搜索和知识库问答。点击常见用途、用法用量等信息时，返回对应的已发布资料。自由问答会先处理儿童用药和药物相互作用等资料边界，再将已发布字段提供给模型组织回答。
 
-药盒识别使用独立 OpenAI 兼容视觉模型配置 `TRIAGE_VISION_URL`、`TRIAGE_VISION_MODEL` 和可选的 `TRIAGE_VISION_API_KEY`。课程 `demo` profile 开启目录候选回退，因此没有视觉模型时也能跑通拍照→候选→确认→查看资料的演示链路，页面会明确显示演示模式。正式环境关闭该回退并配置视觉模型。模型只从已发布目录中选择候选 ID，不生成用药资料；患者确认后仍由药品知识库详情接口返回用法与来源。
+## 本地拍照识别
+
+在当前 Compose 项目的本地环境文件中设置 `TRIAGE_MEDICINE_OCR_URL=http://medicine-ocr:8000/package-text`，使用同一套 Compose 项目参数执行 `up -d --build medicine-ocr ai-triage`。OCR 容器使用本机 CPU 识别盒面文字，无需 API 密钥。上传只经过本地网关与 Docker 内部网络。已有 OpenAI 兼容视觉模型的部署仍可使用 `TRIAGE_VISION_URL`、`TRIAGE_VISION_MODEL` 及可选的 `TRIAGE_VISION_API_KEY`。配置 OCR 地址时优先使用 OCR。
+
+本地匹配以盒面的商品名、完整药名、剂型和规格为依据。英文包装可在药品知识库的别名中登记包装原文，例如 `Ibuprofen Tablets`。无法确认匹配时页面显示缺少对应资料，患者也可手动搜索。两种识别服务都未配置时，接口提示直接搜索药名。
+
+国产包装可在别名中登记完整批准文号，例如「国药准字H37022628」。当照片读到了批准文号和完整通用名时，以两者匹配发布条目，规格取自该文号对应的条目。山东方明布洛芬片的演示条目使用这个方式，具体用量待核对盒内说明书。
+
+也可使用 DailyMed 的 [Advil 布洛芬 200 mg 包衣片包装正面](https://dailymed.nlm.nih.gov/dailymed/image.cfm?name=image-04.jpg&setid=1a665e64-9f30-be37-4a83-38789f1f1e89&type=img)。确认候选后，用法资料来自已发布条目及其来源。

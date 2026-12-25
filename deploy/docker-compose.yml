@@ -118,6 +118,7 @@ services:
       TRIAGE_VISION_URL: "${TRIAGE_VISION_URL:-}"
       TRIAGE_VISION_API_KEY: "${TRIAGE_VISION_API_KEY:-}"
       TRIAGE_VISION_MODEL: "${TRIAGE_VISION_MODEL:-}"
+      TRIAGE_MEDICINE_OCR_URL: "${TRIAGE_MEDICINE_OCR_URL:-}"
       TRIAGE_WECHAT_APP_ID: "${TRIAGE_WECHAT_APP_ID:-}"
       TRIAGE_WECHAT_APP_SECRET: "${TRIAGE_WECHAT_APP_SECRET:-}"
     healthcheck:
@@ -127,6 +128,15 @@ services:
   triage-stt:
     profiles: [triage-stt]
     build: ../service/ai-triage/stt
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/readyz', timeout=2).close()"]
+      interval: 5s
+      start_period: 20s
+      retries: 6
+  medicine-ocr:
+    profiles: [medicine-ocr]
+    build: ../service/ai-triage/medicine-ocr
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/readyz', timeout=2).close()"]

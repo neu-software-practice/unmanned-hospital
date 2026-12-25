@@ -2202,7 +2202,7 @@ paths:
       operationId: recognizeMedicineBox
       tags: ["ai-triage"]
       security: [{"Patient":[]}]
-      description: "multipart/form-data，字段 file 为不超过 2 MiB 的 JPG、PNG 或 WebP 图片。响应候选只来自已发布药品目录；患者必须确认候选后才能获取药品用法资料。模型未配置时返回 50301，无法识别时返回 NO_MATCH。"
+      description: "multipart/form-data，字段 file 为不超过 2 MiB 的 JPG、PNG 或 WebP 图片。候选只来自已发布药品目录。支持按包装批准文号和通用名匹配药品，患者确认候选后可查看该条目的资料。识别服务未配置时返回 50301。无法确认药品或目录无对应资料时返回 NO_MATCH，message 可包含从包装读取的名称。"
       requestBody:
         required: true
         content:
