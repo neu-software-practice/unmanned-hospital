@@ -3,6 +3,11 @@ server:
 spring:
   application:
     name: member-a-exam-scheduling
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 2105344B
+      file-size-threshold: 2MB
   datasource:
     url: jdbc:mysql://127.0.0.1:3307/hospital_triage?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
     username: triage
@@ -68,3 +73,20 @@ exam-display:
     - source-system: outpatient
       exam-item-id: US
       name: 超声检查
+
+# Location IDs below belong to the demo map; configure aliases for the actual catalog when replacing it.
+navigation-voice:
+  aliases:
+    blood: [抽血, 验血, 采血, 抽血处]
+    ultrasound: [B超, B超室, 彩超, 彩超室, 超声, 超声科]
+    ct: [CT, CT室, CT检查室]
+    pharmacy: [取药, 拿药, 取药处]
+    service: [挂号, 缴费, 交费, 收费处]
+    lobby: [大厅, 门诊大厅]
+    demo-1-13: [厕所, 洗手间, 卫生间, 无障碍厕所, 无障碍洗手间]
+    demo-1-20: [厕所, 洗手间, 卫生间]
+    demo-3-11: [厕所, 洗手间, 卫生间]
+    demo-3-12: [厕所, 洗手间, 卫生间]
+  # Only confirmed recognition mistakes; these always require patient confirmation.
+  corrections:
+    blood: [裁许处]

@@ -23,6 +23,7 @@ func (g *Gateway) registerExamJourney(h *server.Hertz) bool {
 	patient.GET("/journey", read)
 	patient.GET("/journey/view", read)
 	patient.GET("/navigation/locations", read)
+	patient.POST("/navigation/transcriptions", maxBody(2*1024*1024+8192), limitModelCalls(t.slow), t.forwardNavigationAudio())
 	patient.POST("/journey/start", maxBody(jsonBodyLimit), requireBookingRequestID, write)
 	patient.POST("/journey/arrivals", maxBody(jsonBodyLimit), requireBookingRequestID, write)
 	patient.POST("/journey/completions", maxBody(jsonBodyLimit), requireBookingRequestID, write)

@@ -1968,6 +1968,15 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/NavigationPathRequest'
+  /v1/ai-triage/navigation/transcriptions:
+    post:
+      summary: "转写导航起点和目的地录音"
+      operationId: transcribeNavigationAudio
+      tags: ["navigation"]
+      security: [{"Patient":[]}]
+      description: "导航专用接口，客户端录音最长30秒，服务端校验2 MiB以内MP3或WebM内容（不依赖文件扩展名）；由检查行程服务的导航模块调用识别服务，独立于原AI导诊转写。仅返回文字，不修改位置、检查安排或规划路线；客户端按地点目录匹配起终点，经患者确认后单独请求路径。"
+      requestBody: {"required":true,"content":{"multipart/form-data":{"schema":{"type":"object","properties":{"file":{"type":"string","format":"binary"}},"required":["file"]}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/transcriptions:
     post:
       summary: "转写导诊录音"
