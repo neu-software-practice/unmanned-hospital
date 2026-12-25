@@ -20,16 +20,33 @@ WHERE EXISTS (SELECT 1 FROM ai_triage_medicine_articles
   AND NOT EXISTS (SELECT 1 FROM ai_triage_medicine_versions
                   WHERE medicine_id = 'MED_DEMO_IBUPROFEN_FANGMING' AND version_no = 1);
 
--- Refresh the original package entry on both fresh and existing demo databases.
-UPDATE ai_triage_medicine_versions
-SET common_uses = CONCAT_WS(CHAR(10),
+-- Enrich only the original demo version. A draft or new publication from an administrator takes precedence.
+UPDATE ai_triage_medicine_versions AS version
+JOIN ai_triage_medicine_articles AS article ON article.medicine_id = version.medicine_id
+SET version.common_uses = CONCAT_WS(CHAR(10),
        '缓解轻至中度头痛', '缓解轻至中度关节痛', '缓解轻至中度偏头痛', '缓解轻至中度牙痛',
        '缓解轻至中度肌肉痛', '缓解轻至中度神经痛', '缓解轻至中度痛经', '用于普通感冒或流行性感冒引起的发热'),
-    directions = '口服。具体用量、服用时间和儿童用量暂无已核实资料。',
-    source_note = '厂家、批准文号和规格已与包装及同文号的药品资料核对。'
-WHERE medicine_id = 'MED_DEMO_IBUPROFEN_FANGMING' AND version_no = 1 AND updated_by = 'demo-package-label'
-  AND common_uses = '用于缓解轻至中度疼痛，如头痛、牙痛和关节痛，也可用于普通感冒或流行性感冒引起的发热。'
-  AND directions = '口服。当前资料尚未核对具体用量、服用间隔、餐前餐后和儿童用量。请查阅本盒随附的说明书或咨询药师。';
+    version.directions = '口服，用于短期对症缓解。用于止痛不超过 5 天、退热不超过 3 天，症状未缓解请咨询医生。具体每次剂量、每日上限和饭前饭后安排请核对本盒原说明书或咨询药师。',
+    version.pediatric_guidance = '仅凭 5 岁无法确认这款 0.1 克片剂是否适用。请带上药盒及说明书，并向医生或药师提供孩子的当前体重。同批准文号的公开资料对儿童用量记载不一致，具体剂量未核实，请勿自行换算成人剂量。',
+    version.contraindications = '曾对布洛芬、阿司匹林或其他非甾体抗炎药发生过敏反应者禁用。',
+    version.precautions = '服药期间避免饮酒。止痛超过 5 天或退热超过 3 天仍无缓解时，及时咨询医生。',
+    version.storage = '密封保存，并放在儿童接触不到的地方。有效期以手中包装标注为准。',
+    version.interaction_notes = '避免与其他非甾体抗炎药或成分重复的解热镇痛药自行合用。正在使用抗凝药时，合用前请咨询医生或药师。',
+    version.source_note = '厂商、批准文号和规格与包装一致。对照东方医药网及 39 药品通同文号说明，仅采用相符的警示、短期使用及储存信息。成人和儿童剂量记载有出入，待核对原说明书。'
+WHERE version.medicine_id = 'MED_DEMO_IBUPROFEN_FANGMING' AND version.version_no = 1
+  AND version.updated_by = 'demo-package-label' AND article.demo = TRUE
+  AND article.latest_version = 1 AND article.published_version = 1;
+
+INSERT INTO ai_triage_medicine_adverse_reactions (medicine_id, version_no, adverse_reactions)
+SELECT version.medicine_id, version.version_no,
+       '可能出现恶心、呕吐、烧心或消化不良，也可能出现皮疹。出现黑便、呕血或严重过敏反应时，应停用并立即就医。'
+FROM ai_triage_medicine_versions AS version
+JOIN ai_triage_medicine_articles AS article ON article.medicine_id = version.medicine_id
+WHERE version.medicine_id = 'MED_DEMO_IBUPROFEN_FANGMING' AND version.version_no = 1
+  AND version.updated_by = 'demo-package-label' AND article.demo = TRUE
+  AND article.latest_version = 1 AND article.published_version = 1
+  AND NOT EXISTS (SELECT 1 FROM ai_triage_medicine_adverse_reactions AS adverse
+                  WHERE adverse.medicine_id = version.medicine_id AND adverse.version_no = version.version_no);
 
 -- Demo entries based on the named US product labels. Version 2 replaces the original placeholders.
 INSERT INTO ai_triage_medicine_articles (medicine_id, latest_version, published_version, demo)

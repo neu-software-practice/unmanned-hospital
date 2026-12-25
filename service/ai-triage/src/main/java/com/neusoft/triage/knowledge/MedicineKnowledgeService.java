@@ -27,9 +27,11 @@ class MedicineKnowledgeService {
     private static final Pattern MEDICINE_ID = Pattern.compile("MED_[A-Za-z0-9_-]{1,60}");
     private static final Pattern FORMAT = Pattern.compile("[\\p{P}\\p{Z}\\s]");
     private static final String SELECT_MEDICINE = """
-            SELECT a.demo, a.published_version, v.*
+            SELECT a.demo, a.published_version, v.*, adverse.adverse_reactions
               FROM ai_triage_medicine_articles a
               JOIN ai_triage_medicine_versions v ON a.medicine_id = v.medicine_id
+              LEFT JOIN ai_triage_medicine_adverse_reactions adverse ON adverse.medicine_id = v.medicine_id
+                AND adverse.version_no = v.version_no
             """;
     private static final String INSERT_VERSION = """
             INSERT INTO ai_triage_medicine_versions
@@ -46,7 +48,7 @@ class MedicineKnowledgeService {
 
     record DraftInput(Integer version, String genericName, List<String> brandNames, List<String> aliases, String ingredient,
                       String strength, String dosageForm, String route, List<String> commonUses, String directions,
-                      String pediatricGuidance, String contraindications, String precautions, String storage,
+                      String pediatricGuidance, String contraindications, String adverseReactions, String precautions, String storage,
                       String interactionNotes, String sourceTitle, String sourceUrl, String sourceNote) {}
     record VersionInput(Integer version) {}
     record ImportResult(int imported, int failed, List<String> errors) {}
@@ -55,7 +57,7 @@ class MedicineKnowledgeService {
     record ArticleList<T>(List<T> items) {}
     record PublishedMedicine(String id, int version, String genericName, List<String> brandNames, List<String> aliases,
                              String ingredient, String strength, String dosageForm, String route, List<String> commonUses,
-                             String directions, String pediatricGuidance, String contraindications, String precautions,
+                             String directions, String pediatricGuidance, String contraindications, String adverseReactions, String precautions,
                              String storage, String interactionNotes, String sourceTitle, String sourceUrl,
                              String sourceNote, List<InteractionRule> interactions, long updatedAtMs, boolean demo) {}
     record ManagedMedicine(@JsonUnwrapped PublishedMedicine medicine, Status status, Integer publishedVersion) {}
@@ -217,7 +219,7 @@ class MedicineKnowledgeService {
                 splitCsvList(fields.get("aliases")), fields.get("ingredient"), fields.get("strength"),
                 fields.get("dosage_form"), fields.get("route"), splitCsvList(fields.get("common_uses")),
                 fields.get("directions"), fields.get("pediatric_guidance"), fields.get("contraindications"),
-                fields.get("precautions"), fields.get("storage"), fields.get("interaction_notes"),
+                fields.get("adverse_reactions"), fields.get("precautions"), fields.get("storage"), fields.get("interaction_notes"),
                 fields.get("source_title"), fields.get("source_url"), fields.get("source_note"));
     }
 
@@ -281,6 +283,12 @@ class MedicineKnowledgeService {
                 .param("storage", draft.storage()).param("interactionNotes", draft.interactionNotes())
                 .param("sourceTitle", draft.sourceTitle()).param("sourceUrl", draft.sourceUrl())
                 .param("sourceNote", draft.sourceNote()).param("timestamp", CLOCK.millis()).update();
+        if (draft.adverseReactions() != null) {
+            jdbc.sql("""
+                    INSERT INTO ai_triage_medicine_adverse_reactions (medicine_id, version_no, adverse_reactions)
+                    VALUES (:id, :version, :reactions)
+                    """).param("id", id).param("version", version).param("reactions", draft.adverseReactions()).update();
+        }
     }
 
     private PublishedMedicine mapPublished(ResultSet row, int unused) throws SQLException {
@@ -289,7 +297,8 @@ class MedicineKnowledgeService {
                 decodeList(row.getString("aliases")),
                 row.getString("ingredient"), row.getString("strength"), row.getString("dosage_form"),
                 row.getString("route"), decodeList(row.getString("common_uses")), row.getString("directions"),
-                row.getString("pediatric_guidance"), row.getString("contraindications"), row.getString("precautions"),
+                row.getString("pediatric_guidance"), row.getString("contraindications"), row.getString("adverse_reactions"),
+                row.getString("precautions"),
                 row.getString("storage"), row.getString("interaction_notes"), row.getString("source_title"),
                 row.getString("source_url"), row.getString("source_note"), interactionsFor(row.getString("medicine_id")), row.getLong("updated_at_ms"),
                 row.getBoolean("demo"));
@@ -324,7 +333,8 @@ class MedicineKnowledgeService {
                 optional(input.dosageForm(), 100, "剂型"), optional(input.route(), 100, "给药途径"),
                 optionalList(input.commonUses(), 30, 200, "常见用途"), directions,
                 optional(input.pediatricGuidance(), 5000, "儿童用药说明"),
-                optional(input.contraindications(), 5000, "禁忌"), optional(input.precautions(), 5000, "注意事项"),
+                optional(input.contraindications(), 5000, "禁忌"), optional(input.adverseReactions(), 5000, "不良反应"),
+                optional(input.precautions(), 5000, "注意事项"),
                 optional(input.storage(), 2000, "储存要求"), optional(input.interactionNotes(), 5000, "相互作用"),
                 sourceTitle, sourceUrl, sourceNote);
     }

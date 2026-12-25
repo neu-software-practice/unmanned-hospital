@@ -10,12 +10,12 @@ class MedicinePackageTextTest {
             new MedicineKnowledgeService.PublishedMedicine(
                     "MED_DEMO_IBUPROFEN", 2, "布洛芬片", List.of("Advil"), List.of("Ibuprofen Tablets"),
                     "布洛芬", "200 mg/片", "包衣片", "口服", List.of(),
-                    null, null, null, null, null, null, null, null, null, List.of(), 0, true);
+                    null, null, null, null, null, null, null, null, null, null, List.of(), 0, true);
     private static final MedicineKnowledgeService.PublishedMedicine FANGMING =
             new MedicineKnowledgeService.PublishedMedicine(
                     "MED_DEMO_IBUPROFEN_FANGMING", 1, "布洛芬片", List.of("东方明"),
                     List.of("Ibuprofen Tablets", "国药准字H37022628"), "布洛芬", "0.1 克/片", "片剂", "口服",
-                    List.of(), null, null, null, null, null, null, null, null, null, List.of(), 0, true);
+                    List.of(), null, null, null, null, null, null, null, null, null, null, List.of(), 0, true);
 
     @Test
     void matchesEnglishPackageTextWhenOcrOmitsSpaces() {

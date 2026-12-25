@@ -2859,7 +2859,8 @@ components:
         time_slot: {"type": "string", "enum": ["AM", "PM"], "description": "北京时间上午或下午"}
         capacity: {"type": "integer", "format": "int32", "minimum": 1}
         remaining: {"type": "integer", "format": "int32", "minimum": 1}
-      required: ["slot_id", "doctor_id", "doctor_name", "department", "date", "time_slot", "capacity", "remaining"]
+        registration_fee_cents: {"type": ["integer", "null"], "format": "int32", "minimum": 0, "description": "当前普通门诊挂号费，单位为人民币分。为 null 时表示尚未配置。"}
+      required: ["slot_id", "doctor_id", "doctor_name", "department", "date", "time_slot", "capacity", "remaining", "registration_fee_cents"]
     TriageSlots:
       type: "object"
       properties:
@@ -3247,7 +3248,8 @@ components:
         route: {type: [string, "null"], maxLength: 100}
         common_uses: {type: array, maxItems: 30, items: {type: string, maxLength: 200}}
         directions: {type: string, minLength: 1, maxLength: 5000, description: "管理员核对的用法用量原文或结构化说明，不由模型推算"}
-        pediatric_guidance: {type: [string, "null"], maxLength: 5000, description: "注明适用年龄、体重条件和来源；无资料时留空"}
+        pediatric_guidance: {type: [string, "null"], maxLength: 5000, description: "注明已核对的适用条件。未核实的用量需在资料中标明。"}
+        adverse_reactions: {type: [string, "null"], maxLength: 5000, description: "该药品规格的不良反应及相关警示。"}
         contraindications: {type: [string, "null"], maxLength: 5000}
         precautions: {type: [string, "null"], maxLength: 5000}
         storage: {type: [string, "null"], maxLength: 2000}

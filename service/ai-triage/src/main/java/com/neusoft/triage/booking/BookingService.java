@@ -39,7 +39,7 @@ public class BookingService {
     }
 
     public record Slot(String slotId, String doctorId, String doctorName, String department,
-                       LocalDate date, String timeSlot, int capacity, int remaining) {}
+                       LocalDate date, String timeSlot, int capacity, int remaining, Integer registrationFeeCents) {}
 
     public record Appointment(String appointmentId, String patientId, String slotId, String doctorId,
                               String doctorName, String department, LocalDate date, String timeSlot,
@@ -60,7 +60,9 @@ public class BookingService {
                            s.time_slot, s.capacity, s.capacity - (
                                SELECT COUNT(*) FROM ai_triage_appointments a
                                 WHERE a.slot_id = s.slot_id AND a.status = 'BOOKED'
-                           ) AS remaining
+                           ) AS remaining,
+                           (SELECT fee_cents FROM ai_triage_registration_rates WHERE rate_code = 'STANDARD')
+                               AS registration_fee_cents
                       FROM ai_triage_slots s
                      WHERE s.published = TRUE AND s.visit_date BETWEEN :from AND :through
                        AND (:doctorId IS NULL OR s.doctor_id = :doctorId)
@@ -76,7 +78,8 @@ public class BookingService {
                 .query((rs, row) -> new Slot(rs.getString("slot_id"), rs.getString("doctor_id"),
                         rs.getString("doctor_name"), rs.getString("department"),
                         rs.getObject("visit_date", LocalDate.class), rs.getString("time_slot"),
-                        rs.getInt("capacity"), rs.getInt("remaining")))
+                        rs.getInt("capacity"), rs.getInt("remaining"),
+                        rs.getObject("registration_fee_cents", Integer.class)))
                 .list();
     }
 

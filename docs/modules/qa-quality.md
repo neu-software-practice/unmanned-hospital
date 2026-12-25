@@ -22,3 +22,5 @@
 - `ai_triage_recommendations`、`ai_triage_appointments`、`ai_triage_appointment_visits` 和 `ai_triage_recommendation_feedback` 提供导诊推荐、预约、就诊和反馈统计。
 
 运行 `ai-triage` 时会按 `application.yaml` 自动创建查询日志表。管理端路由位于统一网关排班管理员业务组下，运维端口不提供此业务接口。
+
+启用 `demo` 配置时，`qa-quality-demo-data.sql` 会为本周和上周按上海时间初始化虚构的检索、求助、科室推荐和就诊反馈记录。周初可切换到上周查看完整一周。脚本使用独立的患者 ID 和未发布的历史号源，同一周重复初始化不会重复计数。

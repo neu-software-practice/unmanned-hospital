@@ -1,3 +1,6 @@
+INSERT INTO ai_triage_registration_rates (rate_code, fee_cents) VALUES ('STANDARD', 3500)
+ON DUPLICATE KEY UPDATE fee_cents = ai_triage_registration_rates.fee_cents;
+
 -- Doctor identifiers and display details match cmd/seed-records.
 INSERT INTO ai_triage_slots (slot_id, doctor_id, doctor_name, department, visit_date, time_slot, capacity, published)
 SELECT CONCAT('SLOT_', doctor_id, '_', DATE_FORMAT(visit_date, '%Y%m%d'), '_', time_slot),

@@ -49,6 +49,7 @@ class BookingServiceTest {
         jdbc.sql("DELETE FROM ai_triage_booking_requests").update();
         jdbc.sql("DELETE FROM ai_triage_appointments").update();
         jdbc.sql("DELETE FROM ai_triage_slots").update();
+        jdbc.sql("DELETE FROM ai_triage_registration_rates").update();
         LocalDate date = LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(1);
         insertSlot(MORNING_SLOT, date, "AM", true);
         insertSlot(AFTERNOON_SLOT, date, "PM", false);
@@ -76,6 +77,21 @@ class BookingServiceTest {
                 .extracting(BookingService.Slot::remaining).containsExactly(1);
         assertThat(booking.book(SECOND_PATIENT, MORNING_SLOT, "req-1").appointmentId())
                 .isNotEqualTo(first.appointmentId());
+    }
+
+    @Test
+    void availableSlotsReturnTheConfiguredRegistrationFeeInCents() {
+        assertThat(booking.availableSlots(null, null, null))
+                .singleElement().extracting(BookingService.Slot::registrationFeeCents).isNull();
+
+        jdbc.sql("INSERT INTO ai_triage_registration_rates (rate_code, fee_cents) VALUES ('STANDARD', 3500)")
+                .update();
+        assertThat(booking.availableSlots(null, null, null))
+                .extracting(BookingService.Slot::registrationFeeCents).containsExactly(3500);
+
+        jdbc.sql("UPDATE ai_triage_registration_rates SET fee_cents = 0 WHERE rate_code = 'STANDARD'").update();
+        assertThat(booking.availableSlots(null, null, null))
+                .extracting(BookingService.Slot::registrationFeeCents).containsExactly(0);
     }
 
     @Test
