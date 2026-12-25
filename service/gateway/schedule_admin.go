@@ -61,7 +61,6 @@ func (g *Gateway) registerScheduleAdmin(h *server.Hertz) {
 	admin.GET("/knowledge/:id/feedback", g.triage.forward(2*time.Second))
 	admin.POST("/knowledge", jsonLimit, g.triage.forward(5*time.Second))
 	admin.PUT("/knowledge/:id/draft", jsonLimit, g.triage.forward(5*time.Second))
-	admin.POST("/knowledge/:id/submit", jsonLimit, g.triage.forward(5*time.Second))
 	admin.POST("/knowledge/:id/publish", jsonLimit, g.triage.forward(5*time.Second))
 	admin.GET("/medicine-knowledge", g.triage.forward(2*time.Second))
 	admin.GET("/qa-quality/overview", g.triage.forward(5*time.Second))

@@ -29,7 +29,7 @@ class QaQualityHttpTest {
     @Autowired private MockMvc http;
 
     @Test
-    void aggregatesQuestionsAssistanceAndDepartmentRecommendationsForHalfOpenRange() throws Exception {
+    void aggregatesQuestionsAssistanceAndPatientOnlyDepartmentFeedbackForHalfOpenRange() throws Exception {
         http.perform(get(PATH).headers(admin()).queryParam("from", FROM).queryParam("to", TO))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.period.from").value(FROM))
@@ -48,8 +48,8 @@ class QaQualityHttpTest {
                 .andExpect(jsonPath("$.data.department_recommendations[0].completed_visit_count").value(1))
                 .andExpect(jsonPath("$.data.department_recommendations[0].patient_feedback_count").value(1))
                 .andExpect(jsonPath("$.data.department_recommendations[0].patient_suitable_rate").value(1.0))
-                .andExpect(jsonPath("$.data.department_recommendations[0].doctor_feedback_count").value(1))
-                .andExpect(jsonPath("$.data.department_recommendations[0].doctor_suitable_rate").value(0.0));
+                .andExpect(jsonPath("$.data.department_recommendations[0].doctor_feedback_count").doesNotExist())
+                .andExpect(jsonPath("$.data.department_recommendations[0].doctor_suitable_rate").doesNotExist());
     }
 
     @Test
@@ -88,7 +88,7 @@ class QaQualityHttpTest {
                 statement.execute("CREATE TABLE ai_triage_recommendations (recommendation_id VARCHAR(64), patient_id VARCHAR(64), department VARCHAR(100), created_at_ms BIGINT, appointment_id VARCHAR(64))");
                 statement.execute("CREATE TABLE ai_triage_appointments (appointment_id VARCHAR(64), patient_id VARCHAR(64), slot_id VARCHAR(64), status VARCHAR(10), created_at_ms BIGINT)");
                 statement.execute("CREATE TABLE ai_triage_appointment_visits (appointment_id VARCHAR(64), status VARCHAR(16), checked_in_at_ms BIGINT)");
-                statement.execute("CREATE TABLE ai_triage_recommendation_feedback (recommendation_id VARCHAR(64), actor_role VARCHAR(10), suitable BOOLEAN, reason VARCHAR(300), updated_at_ms BIGINT)");
+                statement.execute("CREATE TABLE ai_triage_recommendation_feedback (recommendation_id VARCHAR(64), actor_role VARCHAR(10), suitable BOOLEAN, reason VARCHAR(300), updated_at_ms BIGINT, PRIMARY KEY (recommendation_id, actor_role))");
 
                 long inside = java.time.LocalDate.parse(FROM).atTime(8, 0).atZone(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();
                 long outside = java.time.LocalDate.parse(TO).atStartOfDay(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();

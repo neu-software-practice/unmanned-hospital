@@ -1988,7 +1988,8 @@ paths:
       responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/recommendations/{id}/feedback:
     put:
-      summary: "患者评价本人的导诊推荐"
+      summary: "患者评价本人已完成就诊的导诊推荐"
+      description: "推荐必须关联本人已完成的预约。同一患者再次提交时更新原反馈。"
       operationId: savePatientTriageFeedback
       tags: ["ai-triage"]
       security: [{"Patient":[]}]
@@ -2016,24 +2017,6 @@ paths:
                         items: {$ref: "#/components/schemas/TriageFeedbackCandidate"}
                     required: [data]
         default: {$ref: "#/components/responses/Failure"}
-  /v1/ai-triage/doctor/appointments/{id}/triage-feedback:
-    get:
-      summary: "接诊医生查看关联的导诊推荐"
-      operationId: getDoctorTriageFeedback
-      tags: ["ai-triage"]
-      security: [{"Doctor":[]}]
-      description: "预约属于当前医生，且已开始或完成接诊。预约没有关联推荐时返回 404。"
-      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
-      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageDoctorFeedback"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
-    put:
-      summary: "接诊医生评价关联的导诊推荐"
-      operationId: saveDoctorTriageFeedback
-      tags: ["ai-triage"]
-      security: [{"Doctor":[]}]
-      description: "预约属于当前医生，且已开始或完成接诊。预约没有关联推荐时返回 404。"
-      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
-      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageFeedbackInput"}}}}
-      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageDoctorFeedback"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/knowledge:
     get:
       summary: "检索已发布的就医指引"
@@ -2051,23 +2034,6 @@ paths:
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeFeedbackInput"}}}}
       responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"recorded":{"type":"boolean"}},"required":["recorded"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
-  /v1/ai-triage/doctor/knowledge:
-    get:
-      summary: "医生查看待审核的知识条目"
-      operationId: listPendingHospitalKnowledge
-      tags: ["ai-triage"]
-      security: [{"Doctor":[]}]
-      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/ManagedKnowledge"}}},"required":["items"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
-  /v1/ai-triage/doctor/knowledge/{id}/review:
-    post:
-      summary: "医生审核知识条目"
-      operationId: reviewHospitalKnowledge
-      tags: ["ai-triage"]
-      security: [{"Doctor":[]}]
-      description: "退回时需要填写审核意见。审核本身不发布条目。"
-      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
-      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeReview"}}}}
-      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/admin/knowledge:
     get:
       summary: "管理员查看知识条目"
@@ -2091,18 +2057,10 @@ paths:
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeDraftEdit"}}}}
       responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
-  /v1/admin/knowledge/{id}/submit:
-    post:
-      summary: "提交医生审核"
-      operationId: submitHospitalKnowledge
-      tags: ["ai-triage"]
-      security: [{"ScheduleAdmin":[]}]
-      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
-      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeVersion"}}}}
-      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/admin/knowledge/{id}/publish:
     post:
-      summary: "发布已通过审核的知识版本"
+      summary: "管理员发布当前知识草稿"
+      description: "管理员核对内容、适用范围和来源后发布当前版本。发布新版前，患者仍可查询上一次发布的版本。"
       operationId: publishHospitalKnowledge
       tags: ["ai-triage"]
       security: [{"ScheduleAdmin":[]}]
@@ -2120,7 +2078,7 @@ paths:
   /v1/admin/qa-quality/overview:
     get:
       summary: "查询问答质量看板"
-      description: "from 和 to 均为 YYYY-MM-DD，统计范围按 Asia/Shanghai 自然日半开区间 [from,to)。常见问题来自就医帮助检索和健康问答；未解决定义为就医帮助检索没有命中已发布知识。转人工次数按成功创建的求助单计数。反馈合适率范围为 0 到 1，没有反馈时为 null。"
+      description: "from 和 to 均为 YYYY-MM-DD，统计范围按 Asia/Shanghai 自然日半开区间 [from,to)。常见问题来自就医帮助检索和健康问答；未解决定义为就医帮助检索没有命中已发布知识。转人工次数按成功创建的求助单计数。科室推荐统计包含患者反馈数和合适率，合适率范围为 0 到 1，没有患者反馈时为 null。"
       operationId: getQaQualityOverview
       tags: ["ai-triage"]
       security: [{"ScheduleAdmin": []}]
@@ -2175,9 +2133,7 @@ paths:
                                 completed_visit_count: {type: integer, format: int64}
                                 patient_feedback_count: {type: integer, format: int64}
                                 patient_suitable_rate: {type: [number, "null"], minimum: 0, maximum: 1}
-                                doctor_feedback_count: {type: integer, format: int64}
-                                doctor_suitable_rate: {type: [number, "null"], minimum: 0, maximum: 1}
-                              required: [department, recommendation_count, booking_count, completed_visit_count, patient_feedback_count, patient_suitable_rate, doctor_feedback_count, doctor_suitable_rate]
+                              required: [department, recommendation_count, booking_count, completed_visit_count, patient_feedback_count, patient_suitable_rate]
                       required: [data]
         default: {$ref: "#/components/responses/Failure"}
   /v1/ai-triage/medicines:
@@ -3273,12 +3229,11 @@ components:
         last_seen_at_ms: {type: integer, format: int64}
         source: {type: string, description: "就医帮助、健康问答或两者"}
       required: [question, count, last_seen_at_ms, source]
-    KnowledgeDraft: {"type":"object","properties":{"category":{"type":"string","enum":["FIRST_VISIT","SERVICE_HOURS","EXAM_PREPARATION","REPORT_PICKUP","LOCATION"]},"question":{"type":"string"},"answer":{"type":"string"},"campus":{"type":["string","null"]},"exam_name":{"type":["string","null"]},"source_title":{"type":"string"},"source_url":{"type":["string","null"]},"source_note":{"type":["string","null"]},"navigation_location_id":{"type":["string","null"]}},"required":["category","question","answer","source_title"]}
+    KnowledgeDraft: {"type":"object","description":"来源必须提供标题和来源网址或说明。来源网址使用 HTTP 或 HTTPS，检查准备类条目须填写具体检查项目。","properties":{"category":{"type":"string","enum":["FIRST_VISIT","SERVICE_HOURS","EXAM_PREPARATION","REPORT_PICKUP","LOCATION"]},"question":{"type":"string"},"answer":{"type":"string"},"campus":{"type":["string","null"]},"exam_name":{"type":["string","null"]},"source_title":{"type":"string"},"source_url":{"type":["string","null"]},"source_note":{"type":["string","null"]},"navigation_location_id":{"type":["string","null"]}},"required":["category","question","answer","source_title"]}
     KnowledgeDraftEdit: {"allOf":[{"$ref":"#/components/schemas/KnowledgeDraft"},{"type":"object","properties":{"version":{"type":"integer","minimum":1}},"required":["version"]}]}
     PublishedKnowledge: {"type":"object","properties":{"id":{"type":"string"},"version":{"type":"integer","minimum":1},"category":{"type":"string","enum":["FIRST_VISIT","SERVICE_HOURS","EXAM_PREPARATION","REPORT_PICKUP","LOCATION"]},"question":{"type":"string"},"answer":{"type":"string"},"campus":{"type":["string","null"]},"exam_name":{"type":["string","null"]},"source_title":{"type":"string"},"source_url":{"type":["string","null"]},"source_note":{"type":["string","null"]},"navigation_location_id":{"type":["string","null"]},"updated_at_ms":{"type":"integer","format":"int64"},"demo":{"type":"boolean"}},"required":["id","version","category","question","answer","campus","exam_name","source_title","source_url","source_note","navigation_location_id","updated_at_ms","demo"]}
-    ManagedKnowledge: {"type":"object","properties":{"id":{"type":"string"},"version":{"type":"integer","minimum":1},"category":{"type":"string","enum":["FIRST_VISIT","SERVICE_HOURS","EXAM_PREPARATION","REPORT_PICKUP","LOCATION"]},"question":{"type":"string"},"answer":{"type":"string"},"campus":{"type":["string","null"]},"exam_name":{"type":["string","null"]},"source_title":{"type":"string"},"source_url":{"type":["string","null"]},"source_note":{"type":["string","null"]},"navigation_location_id":{"type":["string","null"]},"updated_at_ms":{"type":"integer","format":"int64"},"demo":{"type":"boolean"},"status":{"type":"string","enum":["DRAFT","PENDING_REVIEW","APPROVED","REJECTED","PUBLISHED"]},"published_version":{"type":["integer","null"]},"reviewed_by":{"type":["string","null"]},"review_note":{"type":["string","null"]}},"required":["id","version","category","question","answer","campus","exam_name","source_title","source_url","source_note","navigation_location_id","updated_at_ms","demo","status","published_version","reviewed_by","review_note"]}
+    ManagedKnowledge: {"type":"object","properties":{"id":{"type":"string"},"version":{"type":"integer","minimum":1},"category":{"type":"string","enum":["FIRST_VISIT","SERVICE_HOURS","EXAM_PREPARATION","REPORT_PICKUP","LOCATION"]},"question":{"type":"string"},"answer":{"type":"string"},"campus":{"type":["string","null"]},"exam_name":{"type":["string","null"]},"source_title":{"type":"string"},"source_url":{"type":["string","null"]},"source_note":{"type":["string","null"]},"navigation_location_id":{"type":["string","null"]},"updated_at_ms":{"type":"integer","format":"int64"},"demo":{"type":"boolean"},"status":{"type":"string","enum":["DRAFT","PUBLISHED"]},"published_version":{"type":["integer","null"]}},"required":["id","version","category","question","answer","campus","exam_name","source_title","source_url","source_note","navigation_location_id","updated_at_ms","demo","status","published_version"]}
     KnowledgeVersion: {"type":"object","properties":{"version":{"type":"integer","minimum":1}},"required":["version"]}
-    KnowledgeReview: {"type":"object","properties":{"version":{"type":"integer","minimum":1},"approved":{"type":"boolean"},"review_note":{"type":["string","null"]}},"required":["version","approved"]}
     KnowledgeFeedbackInput: {"type":"object","properties":{"version":{"type":"integer","minimum":1},"helpful":{"type":"boolean"},"reason":{"type":["string","null"],"maxLength":300}},"required":["version","helpful"]}
     MedicineKnowledgeDraft:
       type: object
@@ -3401,7 +3356,6 @@ components:
         items: {type: array, items: {$ref: "#/components/schemas/AssistanceRequest"}}
       required: [items]
     TriageFeedbackInput: {"type":"object","properties":{"suitable":{"type":"boolean"},"reason":{"type":["string","null"],"maxLength":300}},"required":["suitable"]}
-    TriageDoctorFeedback: {"type":"object","properties":{"recommendation_id":{"type":"string"},"department":{"type":"string"},"feedback":{"oneOf":[{"type":"object","properties":{"suitable":{"type":"boolean"},"reason":{"type":["string","null"],"maxLength":300}},"required":["suitable","reason"]},{"type":"null"}]}},"required":["recommendation_id","department","feedback"]}
     TriageFeedbackCandidate: {"type":"object","properties":{"recommendation_id":{"type":"string"},"appointment_id":{"type":"string"},"department":{"type":"string"},"doctor_name":{"type":"string"},"date":{"type":"string","format":"date"},"time_slot":{"type":"string","enum":["AM","PM"]}},"required":["recommendation_id","appointment_id","department","doctor_name","date","time_slot"]}
     TriageContactProfile:
       type: "object"

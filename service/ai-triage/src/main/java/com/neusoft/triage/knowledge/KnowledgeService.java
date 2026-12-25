@@ -41,13 +41,12 @@ class KnowledgeService {
     }
 
     enum ArticleVersion {
-        DRAFT, PENDING_REVIEW, APPROVED, REJECTED, PUBLISHED
+        DRAFT, PUBLISHED
     }
 
     record DraftInput(Integer version, Category category, String question, String answer, String campus, String examName,
                       String sourceTitle, String sourceUrl, String sourceNote, String navigationLocationId) {}
     record VersionInput(Integer version) {}
-    record ReviewInput(Integer version, Boolean approved, String reviewNote) {}
     record FeedbackInput(Integer version, Boolean helpful, String reason) {}
     record ArticleList<T>(List<T> items) {}
     record Recorded(boolean recorded) {}
@@ -56,8 +55,7 @@ class KnowledgeService {
     record PublishedArticle(String id, int version, Category category, String question, String answer, String campus,
                             String examName, String sourceTitle, String sourceUrl, String sourceNote,
                             String navigationLocationId, long updatedAtMs, boolean demo) {}
-    record ManagedArticle(@JsonUnwrapped PublishedArticle article, ArticleVersion status, Integer publishedVersion,
-                          String reviewedBy, String reviewNote) {}
+    record ManagedArticle(@JsonUnwrapped PublishedArticle article, ArticleVersion status, Integer publishedVersion) {}
 
     private final JdbcClient jdbc;
     private final TransactionTemplate transactions;
@@ -100,16 +98,11 @@ class KnowledgeService {
         return new ArticleList<>(articles);
     }
 
-    ArticleList<ManagedArticle> managed(ArticleVersion status) {
-        String sql = SELECT_ARTICLE + " WHERE a.latest_version = v.version_no";
-        if (status != null) {
-            sql += " AND v.status = :status";
-        }
-        var statement = jdbc.sql(sql + " ORDER BY v.updated_at_ms DESC, a.article_id LIMIT 100");
-        if (status != null) {
-            statement.param("status", status.name());
-        }
-        return new ArticleList<>(statement.query(this::mapManaged).list());
+    ArticleList<ManagedArticle> managed() {
+        return new ArticleList<>(jdbc.sql(SELECT_ARTICLE + """
+                 WHERE a.latest_version = v.version_no
+                 ORDER BY v.updated_at_ms DESC, a.article_id LIMIT 100
+                """).query(this::mapManaged).list());
     }
 
     ManagedArticle create(String editor, DraftInput input) {
@@ -128,9 +121,6 @@ class KnowledgeService {
     ManagedArticle edit(String editor, String id, DraftInput input) {
         DraftInput draft = validDraft(input);
         return transact(id, draft.version(), latest -> {
-            if (latest.status() == ArticleVersion.PENDING_REVIEW || latest.status() == ArticleVersion.APPROVED) {
-                throw new ApiException(40901, "请先完成当前版本的审核或发布");
-            }
             int nextVersion = latest.article().version() + 1;
             insertDraft(id, nextVersion, editor, draft);
             jdbc.sql("""
@@ -139,38 +129,24 @@ class KnowledgeService {
         });
     }
 
-    ManagedArticle transition(String editor, String id, Integer version, ArticleVersion from, ArticleVersion to) {
+    ManagedArticle publish(String editor, String id, Integer version) {
         return transact(id, version, latest -> {
-            requireStatus(latest, from);
-            jdbc.sql("""
-                    UPDATE ai_triage_knowledge_versions
-                       SET status = :status, updated_by = :editor, updated_at_ms = :timestamp
-                     WHERE article_id = :id AND version_no = :version
-                    """).param("status", to.name()).param("editor", editor).param("timestamp", CLOCK.millis())
-                    .param("id", id).param("version", version).update();
-            if (to == ArticleVersion.PUBLISHED) {
-                jdbc.sql("""
-                        UPDATE ai_triage_knowledge_articles SET published_version = :version WHERE article_id = :id
-                        """).param("version", version).param("id", id).update();
+            if (latest.status() == ArticleVersion.PUBLISHED) {
+                throw new ApiException(40901, "当前知识版本已发布");
             }
-        });
-    }
-
-    ManagedArticle review(String doctor, String id, ReviewInput input) {
-        String note = optional(input.reviewNote(), 500, "审核意见");
-        if (input.approved() == null || (!input.approved() && note == null)) {
-            throw new ApiException(40001, "请选择审核结果，退回时填写审核意见");
-        }
-        return transact(id, input.version(), latest -> {
-            requireStatus(latest, ArticleVersion.PENDING_REVIEW);
-            ArticleVersion status = input.approved() ? ArticleVersion.APPROVED : ArticleVersion.REJECTED;
+            PublishedArticle article = latest.article();
+            required(article.sourceTitle(), 200, "来源标题");
+            validateSource(optional(article.sourceUrl(), 500, "来源网址"),
+                    optional(article.sourceNote(), 2000, "来源说明"));
             jdbc.sql("""
                     UPDATE ai_triage_knowledge_versions
-                       SET status = :status, reviewed_by = :doctor, review_note = :note,
-                           updated_at_ms = :timestamp, updated_by = :doctor
+                       SET status = 'PUBLISHED', updated_by = :editor, updated_at_ms = :timestamp
                      WHERE article_id = :id AND version_no = :version
-                    """).param("status", status.name()).param("doctor", doctor).param("note", note)
-                    .param("timestamp", CLOCK.millis()).param("id", id).param("version", input.version()).update();
+                    """).param("editor", editor).param("timestamp", CLOCK.millis())
+                    .param("id", id).param("version", version).update();
+            jdbc.sql("""
+                    UPDATE ai_triage_knowledge_articles SET published_version = :version WHERE article_id = :id
+                    """).param("version", version).param("id", id).update();
         });
     }
 
@@ -246,9 +222,13 @@ class KnowledgeService {
     }
 
     private ManagedArticle mapManaged(ResultSet row, int index) throws SQLException {
-        return new ManagedArticle(mapPublished(row, index), ArticleVersion.valueOf(row.getString("status")),
-                row.getObject("published_version", Integer.class), row.getString("reviewed_by"),
-                row.getString("review_note"));
+        String storedStatus = row.getString("status");
+        ArticleVersion status = switch (storedStatus) {
+            case "DRAFT", "PENDING_REVIEW", "APPROVED", "REJECTED" -> ArticleVersion.DRAFT;
+            case "PUBLISHED" -> ArticleVersion.PUBLISHED;
+            default -> throw new IllegalStateException("Unexpected knowledge article status: " + storedStatus);
+        };
+        return new ManagedArticle(mapPublished(row, index), status, row.getObject("published_version", Integer.class));
     }
 
     private static boolean matches(String search, PublishedArticle article) {
@@ -283,8 +263,7 @@ class KnowledgeService {
         }
         String url = optional(input.sourceUrl(), 500, "来源网址");
         String note = optional(input.sourceNote(), 2000, "来源说明");
-        if (url == null && note == null) throw new ApiException(40001, "请填写来源网址或来源说明");
-        if (url != null && !validSourceUrl(url)) throw new ApiException(40001, "请填写有效的 HTTP 或 HTTPS 来源网址");
+        validateSource(url, note);
         String location = optional(input.navigationLocationId(), 100, "导航地点编号");
         if (location != null && !LOCATION_ID.matcher(location).matches()) {
             throw new ApiException(40001, "导航地点编号格式错误");
@@ -292,6 +271,11 @@ class KnowledgeService {
         return new DraftInput(input.version(), input.category(), required(input.question(), 200, "常见问题"),
                 required(input.answer(), 4000, "答案"), optional(input.campus(), 100, "院区"), exam,
                 required(input.sourceTitle(), 200, "来源标题"), url, note, location);
+    }
+
+    private static void validateSource(String url, String note) {
+        if (url == null && note == null) throw new ApiException(40001, "请填写来源网址或来源说明");
+        if (url != null && !validSourceUrl(url)) throw new ApiException(40001, "请填写有效的 HTTP 或 HTTPS 来源网址");
     }
 
     private static boolean validSourceUrl(String url) {
@@ -331,10 +315,6 @@ class KnowledgeService {
 
     private static void requireVersion(Integer version) {
         if (version == null || version < 1) throw new ApiException(40001, "请填写有效的知识版本");
-    }
-
-    private static void requireStatus(ManagedArticle latest, ArticleVersion expected) {
-        if (latest.status() != expected) throw new ApiException(40901, "当前知识版本的审核状态不允许此操作");
     }
 
     private static ApiException missing() {

@@ -27,15 +27,4 @@ class TriageFeedbackController {
     java.util.List<TriageFeedback.PatientCandidate> patientCandidates(@RequestHeader("X-Patient-ID") String patient) {
         return feedback.patientCandidates(patient);
     }
-
-    @GetMapping("/doctor/appointments/{id}/triage-feedback")
-    TriageFeedback.DoctorReview doctorReview(@RequestHeader("X-Doctor-ID") String doctor, @PathVariable String id) {
-        return feedback.doctorReview(doctor, id);
-    }
-
-    @PutMapping("/doctor/appointments/{id}/triage-feedback")
-    TriageFeedback.DoctorReview doctorFeedback(@RequestHeader("X-Doctor-ID") String doctor,
-                                                @PathVariable String id, @RequestBody TriageFeedback.Input input) {
-        return feedback.doctorFeedback(doctor, id, input);
-    }
 }

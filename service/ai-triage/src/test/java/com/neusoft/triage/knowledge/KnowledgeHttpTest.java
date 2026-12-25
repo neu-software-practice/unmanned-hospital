@@ -36,7 +36,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class KnowledgeHttpTest {
     private static final String PATIENT = "/v1/ai-triage/knowledge";
     private static final String ADMIN = "/v1/admin/knowledge";
-    private static final String DOCTOR = "/v1/ai-triage/doctor/knowledge";
     private static final String DRAFT = """
             {"category":"EXAM_PREPARATION","question":"演示检查前需要做什么？",
              "answer":"检查前请核对检查单。","campus":"院区甲","exam_name":"演示检查",
@@ -77,29 +76,18 @@ class KnowledgeHttpTest {
                  WHERE query_text = :query AND result_count > 0 AND matched = TRUE
                 """).param("query", "几点开门？").query(Integer.class).single());
         http.perform(get(ADMIN).headers(patient())).andExpect(status().isUnauthorized());
-        http.perform(get(DOCTOR).headers(admin())).andExpect(status().isUnauthorized());
     }
 
     @Test
-    void publishesOnlyDoctorApprovedVersionAndKeepsOldAnswerAndFeedbackDuringReview() throws Exception {
-        var created = send(post(ADMIN), admin(), DRAFT).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("DRAFT"))
-                .andExpect(jsonPath("$.data.version").value(1))
-                .andExpect(jsonPath("$.data.reviewed_by").isEmpty())
-                .andReturn().getResponse().getContentAsString();
-        String id = json.readTree(created).path("data").path("id").asText();
+    void adminPublishesDraftAndPatientsKeepSeeingOldVersionUntilReplacementIsPublished() throws Exception {
+        String id = createDraft();
 
         http.perform(get(PATIENT).headers(patient())).andExpect(jsonPath("$.data.items[*].id", not(hasItem(id))));
-        send(post(ADMIN + "/" + id + "/publish"), admin(), version(1)).andExpect(status().isConflict());
-        send(post(ADMIN + "/" + id + "/submit"), admin(), version(1)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("PENDING_REVIEW"));
-        http.perform(get(DOCTOR).headers(doctor())).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items[*].id", hasItem(id)));
-        send(post(DOCTOR + "/" + id + "/review"), admin(), review(1, true)).andExpect(status().isUnauthorized());
-        send(post(DOCTOR + "/" + id + "/review"), doctor(), review(1, true)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.reviewed_by").value("DOC_TEST"));
+        send(post(ADMIN + "/" + id + "/publish"), doctor(), version(1)).andExpect(status().isUnauthorized());
         send(post(ADMIN + "/" + id + "/publish"), admin(), version(1)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PUBLISHED"))
                 .andExpect(jsonPath("$.data.published_version").value(1));
+        send(post(ADMIN + "/" + id + "/publish"), admin(), version(1)).andExpect(status().isConflict());
 
         var replacement = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(DRAFT);
         replacement.put("version", 1).put("answer", "请先与检查科室确认新版检查单。");
@@ -107,12 +95,11 @@ class KnowledgeHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(2))
                 .andExpect(jsonPath("$.data.published_version").value(1));
         send(put(ADMIN + "/" + id + "/draft"), admin(), replacement.toString()).andExpect(status().isConflict());
-        send(post(ADMIN + "/" + id + "/submit"), admin(), version(2)).andExpect(status().isOk());
+        send(post(ADMIN + "/" + id + "/publish"), admin(), version(1)).andExpect(status().isConflict());
         http.perform(get(PATIENT).headers(patient()).queryParam("q", "演示检查前需要做什么"))
                 .andExpect(jsonPath("$.data.items[?(@.id == '" + id + "')].version", hasItem(1)));
         send(post(PATIENT + "/" + id + "/feedback"), patient(), feedback(2, true, "测试"))
                 .andExpect(status().isNotFound());
-        send(post(DOCTOR + "/" + id + "/review"), doctor(), review(2, true)).andExpect(status().isOk());
         send(post(ADMIN + "/" + id + "/publish"), admin(), version(2)).andExpect(status().isOk());
         http.perform(get(PATIENT).headers(patient()).queryParam("q", "演示检查前需要做什么"))
                 .andExpect(jsonPath("$.data.items[?(@.id == '" + id + "')].version", hasItem(2)));
@@ -128,16 +115,56 @@ class KnowledgeHttpTest {
                 .andExpect(jsonPath("$.data.items[0].patient_id").doesNotExist());
     }
 
+    @Test
+    void resumesLegacyReviewStatusesAsEditableAndPublishableDrafts() throws Exception {
+        for (String legacyStatus : new String[]{"PENDING_REVIEW", "APPROVED", "REJECTED"}) {
+            String id = createDraft();
+            jdbc.sql("""
+                    UPDATE ai_triage_knowledge_versions SET status = :status, reviewed_by = 'DOC_TEST'
+                     WHERE article_id = :id AND version_no = 1
+                    """).param("status", legacyStatus).param("id", id).update();
+            http.perform(get(ADMIN).headers(admin()))
+                    .andExpect(jsonPath("$.data.items[?(@.id == '" + id + "')].status", hasItem("DRAFT")));
+
+            if ("APPROVED".equals(legacyStatus)) {
+                var replacement = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(DRAFT);
+                replacement.put("version", 1).put("answer", "管理员已核对的新版说明。");
+                send(put(ADMIN + "/" + id + "/draft"), admin(), replacement.toString())
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(2))
+                        .andExpect(jsonPath("$.data.status").value("DRAFT"));
+            } else {
+                send(post(ADMIN + "/" + id + "/publish"), admin(), version(1))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.data.published_version").value(1));
+            }
+        }
+    }
+
+    @Test
+    void requiresASourceToPublish() throws Exception {
+        String id = createDraft();
+        jdbc.sql("""
+                UPDATE ai_triage_knowledge_versions SET source_note = NULL
+                 WHERE article_id = :id AND version_no = 1
+                """).param("id", id).update();
+        send(post(ADMIN + "/" + id + "/publish"), admin(), version(1)).andExpect(status().isBadRequest());
+        http.perform(get(PATIENT).headers(patient())).andExpect(jsonPath("$.data.items[*].id", not(hasItem(id))));
+    }
+
+    private String createDraft() throws Exception {
+        String response = send(post(ADMIN), admin(), DRAFT).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.version").value(1))
+                .andExpect(jsonPath("$.data.reviewed_by").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        return json.readTree(response).path("data").path("id").asText();
+    }
+
     private ResultActions send(MockHttpServletRequestBuilder request, HttpHeaders headers, String body) throws Exception {
         return http.perform(request.headers(headers).contentType("application/json").content(body));
     }
 
     private String version(int version) {
         return json.createObjectNode().put("version", version).toString();
-    }
-
-    private String review(int version, boolean approved) {
-        return json.createObjectNode().put("version", version).put("approved", approved).toString();
     }
 
     private String feedback(int version, boolean helpful, String reason) {

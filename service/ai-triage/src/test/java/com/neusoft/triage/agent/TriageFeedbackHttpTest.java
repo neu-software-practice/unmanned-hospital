@@ -43,9 +43,10 @@ class TriageFeedbackHttpTest {
     @Autowired private TriageFeedback feedback;
 
     @Test
-    void linksPatientAndTreatingDoctorFeedbackToTheRecommendationBookedFromTriage() throws Exception {
+    void acceptsOnlyThePatientsFeedbackOnACompletedTriageAppointment() throws Exception {
         String recommendation = feedback.recordRecommendation(PATIENT, "皮肤科");
         String patientPath = ROOT + "/recommendations/" + recommendation + "/feedback";
+        String candidatesPath = ROOT + "/recommendations/feedback-candidates";
         String suitable = """
                 {"suitable":true}
                 """;
@@ -63,12 +64,12 @@ class TriageFeedbackHttpTest {
         var reservation = booking.bookFromTriage(PATIENT, "SLOT_FEEDBACK", "SES_FEEDBACK",
                 "手背发痒", recommendation);
         String appointmentId = reservation.appointmentId();
-        String doctorPath = ROOT + "/doctor/appointments/" + appointmentId + "/triage-feedback";
-        http.perform(get(doctorPath).headers(doctor(DOCTOR))).andExpect(status().isNotFound());
-
         booking.checkIn(PATIENT, appointmentId);
-        http.perform(get(doctorPath).headers(doctor(DOCTOR))).andExpect(status().isNotFound());
         booking.updateVisit(DOCTOR, appointmentId, "IN_PROGRESS");
+        http.perform(get(candidatesPath).headers(patient(PATIENT)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
+        http.perform(put(patientPath).headers(patient(PATIENT)).contentType(MediaType.APPLICATION_JSON).content(suitable))
+                .andExpect(status().isNotFound());
         String encounterId = booking.detail(PATIENT, appointmentId).encounterId();
         jdbc.sql("""
                 UPDATE ai_triage_encounters
@@ -79,41 +80,45 @@ class TriageFeedbackHttpTest {
         jdbc.sql("UPDATE ai_triage_appointment_visits SET status = 'COMPLETED' WHERE appointment_id = :id")
                 .param("id", appointmentId).update();
 
-        http.perform(get(doctorPath).headers(patient(PATIENT))).andExpect(status().isUnauthorized());
-        http.perform(get(doctorPath).headers(doctor("DOC_003"))).andExpect(status().isNotFound());
-        http.perform(get(doctorPath).headers(doctor(DOCTOR)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.recommendation_id").value(recommendation))
-                .andExpect(jsonPath("$.data.department").value("皮肤科")).andExpect(jsonPath("$.data.feedback").isEmpty());
+        http.perform(put(patientPath).headers(patient("P10002")).contentType(MediaType.APPLICATION_JSON).content(suitable))
+                .andExpect(status().isNotFound());
+        http.perform(put(patientPath).headers(identity("X-Doctor-ID", DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON).content(suitable))
+                .andExpect(status().isUnauthorized());
 
-        String unsuitable = """
-                {"suitable":false,"reason":"需要进一步核对"}
-                """;
-        http.perform(put(doctorPath).headers(doctor(DOCTOR)).contentType(MediaType.APPLICATION_JSON).content(unsuitable))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.recommendation_id").value(recommendation))
-                .andExpect(jsonPath("$.data.feedback.suitable").value(false));
-        http.perform(get(ROOT + "/recommendations/feedback-candidates").headers(patient(PATIENT)))
+        jdbc.sql("""
+                INSERT INTO ai_triage_recommendation_feedback
+                    (recommendation_id, actor_role, suitable, reason, updated_at_ms)
+                VALUES (:id, 'DOCTOR', FALSE, 'historical', :now)
+                """).param("id", recommendation).param("now", System.currentTimeMillis()).update();
+        http.perform(get(candidatesPath).headers(patient("P10002")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
+        http.perform(get(candidatesPath).headers(patient(PATIENT)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].recommendation_id").value(recommendation))
+                .andExpect(jsonPath("$.data[0].appointment_id").value(appointmentId))
                 .andExpect(jsonPath("$.data[0].doctor_name").value("演示医生"));
         http.perform(put(patientPath).headers(patient(PATIENT)).contentType(MediaType.APPLICATION_JSON).content(suitable))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.suitable").value(true));
-        http.perform(get(ROOT + "/recommendations/feedback-candidates").headers(patient(PATIENT)))
+        http.perform(get(candidatesPath).headers(patient(PATIENT)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
-        http.perform(put(doctorPath).headers(doctor(DOCTOR)).contentType(MediaType.APPLICATION_JSON).content(suitable))
-                .andExpect(status().isOk());
-        http.perform(get(doctorPath).headers(doctor(DOCTOR))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.feedback.suitable").value(true)).andExpect(jsonPath("$.data.feedback.reason").isEmpty());
+
+        String unsuitable = """
+                {"suitable":false,"reason":"  需要进一步核对  "}
+                """;
+        http.perform(put(patientPath).headers(patient(PATIENT)).contentType(MediaType.APPLICATION_JSON).content(unsuitable))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.suitable").value(false))
+                .andExpect(jsonPath("$.data.reason").value("需要进一步核对"));
         assertThat(jdbc.sql("""
-                 SELECT actor_role FROM ai_triage_recommendation_feedback WHERE recommendation_id = :id
-                 """).param("id", recommendation).query(String.class).list()).containsExactlyInAnyOrder("PATIENT", "DOCTOR");
+                 SELECT reason FROM ai_triage_recommendation_feedback
+                  WHERE recommendation_id = :id ORDER BY actor_role
+                 """).param("id", recommendation).query(String.class).list())
+                .containsExactly("historical", "需要进一步核对");
     }
 
     private static HttpHeaders patient(String id) {
         return identity("X-Patient-ID", id);
-    }
-
-    private static HttpHeaders doctor(String id) {
-        return identity("X-Doctor-ID", id);
     }
 
     private static HttpHeaders identity(String header, String id) {
