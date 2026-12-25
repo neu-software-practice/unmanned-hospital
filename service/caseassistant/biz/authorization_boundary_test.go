@@ -1,0 +1,79 @@
+package biz
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+)
+
+type encounterAccessAllowed struct {
+	AccessStore
+}
+
+func (encounterAccessAllowed) RequireEncounterAccess(context.Context, string, string) error {
+	return nil
+}
+
+type staffAuthorizationStub struct {
+	OrganizationStore
+	kind       string
+	permission string
+}
+
+func (s staffAuthorizationStub) GetStaffAuthorization(
+	_ context.Context, _ string, requestedKind, _ string, action string, _ int64,
+) (bool, []string, *ca.StaffCredentialDTO, error) {
+	if requestedKind != "" && requestedKind != s.kind {
+		return false, []string{"staff_kind_mismatch"}, &ca.StaffCredentialDTO{StaffKind: s.kind}, nil
+	}
+	allowed := action == s.permission
+	return allowed, []string{"test"}, &ca.StaffCredentialDTO{
+		StaffKind: s.kind, Permissions: []string{s.permission},
+	}, nil
+}
+
+func TestDoctorEncounterAccessDoesNotAuthorizeNursingAdministration(t *testing.T) {
+	service := &Service{access: encounterAccessAllowed{}, now: time.Now}
+	err := service.authorizeClinicalActor(
+		context.Background(), "DOC_WITH_ACCESS", "MEDICATION_ADMINISTRATION",
+		"ENC_1", "WARD_1", "INPATIENT_RECORD_TRANSITION",
+	)
+	if errno.CodeOf(err) == 0 {
+		t.Fatal("doctor encounter access authorized medication administration")
+	}
+
+	if err := service.authorizeClinicalActor(
+		context.Background(), "DOC_WITH_ACCESS", "MEDICATION_ORDER",
+		"ENC_1", "WARD_1", "INPATIENT_RECORD_CREATE",
+	); err != nil {
+		t.Fatalf("doctor order creation was rejected: %v", err)
+	}
+}
+
+func TestStaffPermissionDoesNotAuthorizePhysicianOrderCreation(t *testing.T) {
+	service := &Service{
+		access: denyEncounterAccess{AccessStore: nil},
+		organization: staffAuthorizationStub{
+			kind: "PHARMACIST", permission: "ORDER_EXECUTE",
+		},
+		now: time.Now,
+	}
+	err := service.authorizeClinicalActor(
+		context.Background(), "STAFF_1", "MEDICATION_ORDER",
+		"ENC_1", "WARD_1", "INPATIENT_RECORD_CREATE",
+	)
+	if errno.CodeOf(err) == 0 {
+		t.Fatal("staff permission authorized physician order creation")
+	}
+}
+
+type denyEncounterAccess struct {
+	AccessStore
+}
+
+func (denyEncounterAccess) RequireEncounterAccess(context.Context, string, string) error {
+	return errno.ErrNotFound
+}

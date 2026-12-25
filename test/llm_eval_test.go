@@ -38,15 +38,19 @@ func (e *evalStub) Save(_ context.Context, snap *contract.SessionSnapshot) error
 	e.sessions[snap.SessionID] = *snap
 	return nil
 }
-func (e *evalStub) TryLock(context.Context, string) (func(), error)                     { return func() {}, nil }
-func (e *evalStub) AddActiveSession(context.Context, string, string, int64) error       { return nil }
-func (e *evalStub) RemoveActiveSession(context.Context, string, string) error           { return nil }
-func (e *evalStub) ListActiveSessionIDs(context.Context, string) ([]string, error)      { return nil, nil }
+func (e *evalStub) TryLock(context.Context, string) (func(), error)                { return func() {}, nil }
+func (e *evalStub) AddActiveSession(context.Context, string, string, int64) error  { return nil }
+func (e *evalStub) RemoveActiveSession(context.Context, string, string) error      { return nil }
+func (e *evalStub) ListActiveSessionIDs(context.Context, string) ([]string, error) { return nil, nil }
 func (e *evalStub) CountActiveByDoctors(context.Context, []string) (map[string]int32, error) {
 	return map[string]int32{}, nil
 }
-func (e *evalStub) PublishConsultEvent(context.Context, contract.ConsultEventEnvelope) error { return nil }
-func (e *evalStub) LoadImage(context.Context, string) (string, []byte, error)                { return "", nil, errno.ErrNotFound }
+func (e *evalStub) PublishConsultEvent(context.Context, contract.ConsultEventEnvelope) error {
+	return nil
+}
+func (e *evalStub) LoadImage(context.Context, string) (string, []byte, error) {
+	return "", nil, errno.ErrNotFound
+}
 
 func (e *evalStub) ListDoctors(context.Context, *record.ListDoctorsReq, ...callopt.Option) (*record.ListDoctorsResp, error) {
 	return &record.ListDoctorsResp{Base: errno.OkBaseResp()}, nil

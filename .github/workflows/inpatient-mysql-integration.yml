@@ -1,0 +1,63 @@
+name: Inpatient MySQL Integration
+
+on:
+  pull_request:
+    paths:
+      - 'cmd/caseassistant/**'
+      - 'cmd/gateway/**'
+      - 'idl/**'
+      - 'kitex_gen/**'
+      - 'migrations/caseassistant/**'
+      - 'migrations/billing/**'
+      - 'pkg/**'
+      - 'service/caseassistant/**'
+      - 'service/gateway/**'
+      - 'service/billing/handler/**'
+      - 'test/inpatient_mysql_e2e_test.go'
+      - '.github/workflows/inpatient-mysql-integration.yml'
+  workflow_dispatch:
+
+jobs:
+  inpatient-mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Prepare disposable inpatient databases
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y default-mysql-client
+          for db in hospital_billing hospital_caseassistant hospital_pharmacy hospital_record; do
+            mysql -h127.0.0.1 -uroot -proot -e "CREATE DATABASE ${db} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"
+          done
+          for service in billing caseassistant pharmacy record; do
+            for file in migrations/${service}/*.up.sql; do
+              mysql -h127.0.0.1 -uroot -proot "hospital_${service}" < "$file"
+            done
+          done
+
+      - name: Run inpatient MySQL integration tests
+        env:
+          MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/hospital_caseassistant?parseTime=true&charset=utf8mb4
+          CASEASSISTANT_TEST_DSN: root:root@tcp(127.0.0.1:3306)/hospital_caseassistant?parseTime=true&charset=utf8mb4
+          BILLING_TEST_DSN: root:root@tcp(127.0.0.1:3306)/hospital_billing?parseTime=true&charset=utf8mb4
+        run: |
+          go test -race -tags=integration -count=1 ./service/caseassistant/dal
+          go test -race -tags=integration -count=1 ./test -run '^TestInpatientGatewayBillingMySQL$'

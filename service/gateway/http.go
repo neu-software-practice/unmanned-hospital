@@ -31,6 +31,7 @@ import (
 const (
 	rolePatient       = "PATIENT"
 	roleDoctor        = "DOCTOR"
+	roleStaff         = "STAFF"
 	roleScheduleAdmin = "SCHEDULE_ADMIN"
 )
 

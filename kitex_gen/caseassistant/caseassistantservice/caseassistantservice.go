@@ -69,6 +69,27 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"CreatePatientMergeCandidate": kitex.NewMethodInfo(
+		createPatientMergeCandidateHandler,
+		newCaseAssistantServiceCreatePatientMergeCandidateArgs,
+		newCaseAssistantServiceCreatePatientMergeCandidateResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"DecidePatientMergeCandidate": kitex.NewMethodInfo(
+		decidePatientMergeCandidateHandler,
+		newCaseAssistantServiceDecidePatientMergeCandidateArgs,
+		newCaseAssistantServiceDecidePatientMergeCandidateResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListPatientMergeCandidates": kitex.NewMethodInfo(
+		listPatientMergeCandidatesHandler,
+		newCaseAssistantServiceListPatientMergeCandidatesArgs,
+		newCaseAssistantServiceListPatientMergeCandidatesResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 	"CreateWard": kitex.NewMethodInfo(
 		createWardHandler,
 		newCaseAssistantServiceCreateWardArgs,
@@ -80,6 +101,41 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		listWardsHandler,
 		newCaseAssistantServiceListWardsArgs,
 		newCaseAssistantServiceListWardsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateCampus": kitex.NewMethodInfo(
+		createCampusHandler,
+		newCaseAssistantServiceCreateCampusArgs,
+		newCaseAssistantServiceCreateCampusResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListCampuses": kitex.NewMethodInfo(
+		listCampusesHandler,
+		newCaseAssistantServiceListCampusesArgs,
+		newCaseAssistantServiceListCampusesResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateDepartment": kitex.NewMethodInfo(
+		createDepartmentHandler,
+		newCaseAssistantServiceCreateDepartmentArgs,
+		newCaseAssistantServiceCreateDepartmentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"SetDepartmentDisabled": kitex.NewMethodInfo(
+		setDepartmentDisabledHandler,
+		newCaseAssistantServiceSetDepartmentDisabledArgs,
+		newCaseAssistantServiceSetDepartmentDisabledResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListDepartments": kitex.NewMethodInfo(
+		listDepartmentsHandler,
+		newCaseAssistantServiceListDepartmentsArgs,
+		newCaseAssistantServiceListDepartmentsResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
@@ -150,6 +206,783 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		listEncounterEventsHandler,
 		newCaseAssistantServiceListEncounterEventsArgs,
 		newCaseAssistantServiceListEncounterEventsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreatePreAdmission": kitex.NewMethodInfo(
+		createPreAdmissionHandler,
+		newCaseAssistantServiceCreatePreAdmissionArgs,
+		newCaseAssistantServiceCreatePreAdmissionResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetPreAdmission": kitex.NewMethodInfo(
+		getPreAdmissionHandler,
+		newCaseAssistantServiceGetPreAdmissionArgs,
+		newCaseAssistantServiceGetPreAdmissionResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListPreAdmissions": kitex.NewMethodInfo(
+		listPreAdmissionsHandler,
+		newCaseAssistantServiceListPreAdmissionsArgs,
+		newCaseAssistantServiceListPreAdmissionsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ReservePreAdmissionBed": kitex.NewMethodInfo(
+		reservePreAdmissionBedHandler,
+		newCaseAssistantServiceReservePreAdmissionBedArgs,
+		newCaseAssistantServiceReservePreAdmissionBedResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CancelPreAdmission": kitex.NewMethodInfo(
+		cancelPreAdmissionHandler,
+		newCaseAssistantServiceCancelPreAdmissionArgs,
+		newCaseAssistantServiceCancelPreAdmissionResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"AdmitPreAdmission": kitex.NewMethodInfo(
+		admitPreAdmissionHandler,
+		newCaseAssistantServiceAdmitPreAdmissionArgs,
+		newCaseAssistantServiceAdmitPreAdmissionResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListBedWaitlist": kitex.NewMethodInfo(
+		listBedWaitlistHandler,
+		newCaseAssistantServiceListBedWaitlistArgs,
+		newCaseAssistantServiceListBedWaitlistResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListBedCleaningTasks": kitex.NewMethodInfo(
+		listBedCleaningTasksHandler,
+		newCaseAssistantServiceListBedCleaningTasksArgs,
+		newCaseAssistantServiceListBedCleaningTasksResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CompleteBedCleaning": kitex.NewMethodInfo(
+		completeBedCleaningHandler,
+		newCaseAssistantServiceCompleteBedCleaningArgs,
+		newCaseAssistantServiceCompleteBedCleaningResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListBedOccupancyHistory": kitex.NewMethodInfo(
+		listBedOccupancyHistoryHandler,
+		newCaseAssistantServiceListBedOccupancyHistoryArgs,
+		newCaseAssistantServiceListBedOccupancyHistoryResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateNurseStation": kitex.NewMethodInfo(
+		createNurseStationHandler,
+		newCaseAssistantServiceCreateNurseStationArgs,
+		newCaseAssistantServiceCreateNurseStationResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListNurseStations": kitex.NewMethodInfo(
+		listNurseStationsHandler,
+		newCaseAssistantServiceListNurseStationsArgs,
+		newCaseAssistantServiceListNurseStationsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"AssignBedNurseStation": kitex.NewMethodInfo(
+		assignBedNurseStationHandler,
+		newCaseAssistantServiceAssignBedNurseStationArgs,
+		newCaseAssistantServiceAssignBedNurseStationResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"UpsertStaffCredential": kitex.NewMethodInfo(
+		upsertStaffCredentialHandler,
+		newCaseAssistantServiceUpsertStaffCredentialArgs,
+		newCaseAssistantServiceUpsertStaffCredentialResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetStaffAuthorization": kitex.NewMethodInfo(
+		getStaffAuthorizationHandler,
+		newCaseAssistantServiceGetStaffAuthorizationArgs,
+		newCaseAssistantServiceGetStaffAuthorizationResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateCoverageAssignment": kitex.NewMethodInfo(
+		createCoverageAssignmentHandler,
+		newCaseAssistantServiceCreateCoverageAssignmentArgs,
+		newCaseAssistantServiceCreateCoverageAssignmentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CancelCoverageAssignment": kitex.NewMethodInfo(
+		cancelCoverageAssignmentHandler,
+		newCaseAssistantServiceCancelCoverageAssignmentArgs,
+		newCaseAssistantServiceCancelCoverageAssignmentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListCoverageAssignments": kitex.NewMethodInfo(
+		listCoverageAssignmentsHandler,
+		newCaseAssistantServiceListCoverageAssignmentsArgs,
+		newCaseAssistantServiceListCoverageAssignmentsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateWardStandard": kitex.NewMethodInfo(
+		createWardStandardHandler,
+		newCaseAssistantServiceCreateWardStandardArgs,
+		newCaseAssistantServiceCreateWardStandardResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"PublishWardStandard": kitex.NewMethodInfo(
+		publishWardStandardHandler,
+		newCaseAssistantServicePublishWardStandardArgs,
+		newCaseAssistantServicePublishWardStandardResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListWardStandards": kitex.NewMethodInfo(
+		listWardStandardsHandler,
+		newCaseAssistantServiceListWardStandardsArgs,
+		newCaseAssistantServiceListWardStandardsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"PreviewWardStandardImpact": kitex.NewMethodInfo(
+		previewWardStandardImpactHandler,
+		newCaseAssistantServicePreviewWardStandardImpactArgs,
+		newCaseAssistantServicePreviewWardStandardImpactResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"MigrateInpatientWardStandard": kitex.NewMethodInfo(
+		migrateInpatientWardStandardHandler,
+		newCaseAssistantServiceMigrateInpatientWardStandardArgs,
+		newCaseAssistantServiceMigrateInpatientWardStandardResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"SetPatientNursingLevel": kitex.NewMethodInfo(
+		setPatientNursingLevelHandler,
+		newCaseAssistantServiceSetPatientNursingLevelArgs,
+		newCaseAssistantServiceSetPatientNursingLevelResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListPatientNursingLevels": kitex.NewMethodInfo(
+		listPatientNursingLevelsHandler,
+		newCaseAssistantServiceListPatientNursingLevelsArgs,
+		newCaseAssistantServiceListPatientNursingLevelsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateNursingTask": kitex.NewMethodInfo(
+		createNursingTaskHandler,
+		newCaseAssistantServiceCreateNursingTaskArgs,
+		newCaseAssistantServiceCreateNursingTaskResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"AssignNursingTask": kitex.NewMethodInfo(
+		assignNursingTaskHandler,
+		newCaseAssistantServiceAssignNursingTaskArgs,
+		newCaseAssistantServiceAssignNursingTaskResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CompleteNursingTask": kitex.NewMethodInfo(
+		completeNursingTaskHandler,
+		newCaseAssistantServiceCompleteNursingTaskArgs,
+		newCaseAssistantServiceCompleteNursingTaskResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListNursingTasks": kitex.NewMethodInfo(
+		listNursingTasksHandler,
+		newCaseAssistantServiceListNursingTasksArgs,
+		newCaseAssistantServiceListNursingTasksResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateClinicalHandover": kitex.NewMethodInfo(
+		createClinicalHandoverHandler,
+		newCaseAssistantServiceCreateClinicalHandoverArgs,
+		newCaseAssistantServiceCreateClinicalHandoverResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"AcknowledgeClinicalHandover": kitex.NewMethodInfo(
+		acknowledgeClinicalHandoverHandler,
+		newCaseAssistantServiceAcknowledgeClinicalHandoverArgs,
+		newCaseAssistantServiceAcknowledgeClinicalHandoverResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListClinicalHandovers": kitex.NewMethodInfo(
+		listClinicalHandoversHandler,
+		newCaseAssistantServiceListClinicalHandoversArgs,
+		newCaseAssistantServiceListClinicalHandoversResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateWardShift": kitex.NewMethodInfo(
+		createWardShiftHandler,
+		newCaseAssistantServiceCreateWardShiftArgs,
+		newCaseAssistantServiceCreateWardShiftResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"SetWardShiftPublished": kitex.NewMethodInfo(
+		setWardShiftPublishedHandler,
+		newCaseAssistantServiceSetWardShiftPublishedArgs,
+		newCaseAssistantServiceSetWardShiftPublishedResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListWardShifts": kitex.NewMethodInfo(
+		listWardShiftsHandler,
+		newCaseAssistantServiceListWardShiftsArgs,
+		newCaseAssistantServiceListWardShiftsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ChangeAttendingDoctor": kitex.NewMethodInfo(
+		changeAttendingDoctorHandler,
+		newCaseAssistantServiceChangeAttendingDoctorArgs,
+		newCaseAssistantServiceChangeAttendingDoctorResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"AcceptAttendingDoctorChange": kitex.NewMethodInfo(
+		acceptAttendingDoctorChangeHandler,
+		newCaseAssistantServiceAcceptAttendingDoctorChangeArgs,
+		newCaseAssistantServiceAcceptAttendingDoctorChangeResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetNurseStationBoard": kitex.NewMethodInfo(
+		getNurseStationBoardHandler,
+		newCaseAssistantServiceGetNurseStationBoardArgs,
+		newCaseAssistantServiceGetNurseStationBoardResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientRecord": kitex.NewMethodInfo(
+		createInpatientRecordHandler,
+		newCaseAssistantServiceCreateInpatientRecordArgs,
+		newCaseAssistantServiceCreateInpatientRecordResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"TransitionInpatientRecord": kitex.NewMethodInfo(
+		transitionInpatientRecordHandler,
+		newCaseAssistantServiceTransitionInpatientRecordArgs,
+		newCaseAssistantServiceTransitionInpatientRecordResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListInpatientRecords": kitex.NewMethodInfo(
+		listInpatientRecordsHandler,
+		newCaseAssistantServiceListInpatientRecordsArgs,
+		newCaseAssistantServiceListInpatientRecordsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"RecordInpatientObservation": kitex.NewMethodInfo(
+		recordInpatientObservationHandler,
+		newCaseAssistantServiceRecordInpatientObservationArgs,
+		newCaseAssistantServiceRecordInpatientObservationResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"RecordInpatientObservationBatch": kitex.NewMethodInfo(
+		recordInpatientObservationBatchHandler,
+		newCaseAssistantServiceRecordInpatientObservationBatchArgs,
+		newCaseAssistantServiceRecordInpatientObservationBatchResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListInpatientObservations": kitex.NewMethodInfo(
+		listInpatientObservationsHandler,
+		newCaseAssistantServiceListInpatientObservationsArgs,
+		newCaseAssistantServiceListInpatientObservationsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetInpatientFluidBalance": kitex.NewMethodInfo(
+		getInpatientFluidBalanceHandler,
+		newCaseAssistantServiceGetInpatientFluidBalanceArgs,
+		newCaseAssistantServiceGetInpatientFluidBalanceResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CalculateInpatientEarlyWarningScore": kitex.NewMethodInfo(
+		calculateInpatientEarlyWarningScoreHandler,
+		newCaseAssistantServiceCalculateInpatientEarlyWarningScoreArgs,
+		newCaseAssistantServiceCalculateInpatientEarlyWarningScoreResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetPatientInpatientPortal": kitex.NewMethodInfo(
+		getPatientInpatientPortalHandler,
+		newCaseAssistantServiceGetPatientInpatientPortalArgs,
+		newCaseAssistantServiceGetPatientInpatientPortalResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListPatientInpatientRecords": kitex.NewMethodInfo(
+		listPatientInpatientRecordsHandler,
+		newCaseAssistantServiceListPatientInpatientRecordsArgs,
+		newCaseAssistantServiceListPatientInpatientRecordsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"RespondPatientRecord": kitex.NewMethodInfo(
+		respondPatientRecordHandler,
+		newCaseAssistantServiceRespondPatientRecordArgs,
+		newCaseAssistantServiceRespondPatientRecordResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"SubmitPatientRequest": kitex.NewMethodInfo(
+		submitPatientRequestHandler,
+		newCaseAssistantServiceSubmitPatientRequestArgs,
+		newCaseAssistantServiceSubmitPatientRequestResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"PublishClinicalResultVersion": kitex.NewMethodInfo(
+		publishClinicalResultVersionHandler,
+		newCaseAssistantServicePublishClinicalResultVersionArgs,
+		newCaseAssistantServicePublishClinicalResultVersionResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListClinicalResults": kitex.NewMethodInfo(
+		listClinicalResultsHandler,
+		newCaseAssistantServiceListClinicalResultsArgs,
+		newCaseAssistantServiceListClinicalResultsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"DispenseInpatientMedication": kitex.NewMethodInfo(
+		dispenseInpatientMedicationHandler,
+		newCaseAssistantServiceDispenseInpatientMedicationArgs,
+		newCaseAssistantServiceDispenseInpatientMedicationResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientPriceRule": kitex.NewMethodInfo(
+		createInpatientPriceRuleHandler,
+		newCaseAssistantServiceCreateInpatientPriceRuleArgs,
+		newCaseAssistantServiceCreateInpatientPriceRuleResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ResolveInpatientPrice": kitex.NewMethodInfo(
+		resolveInpatientPriceHandler,
+		newCaseAssistantServiceResolveInpatientPriceArgs,
+		newCaseAssistantServiceResolveInpatientPriceResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientCharge": kitex.NewMethodInfo(
+		createInpatientChargeHandler,
+		newCaseAssistantServiceCreateInpatientChargeArgs,
+		newCaseAssistantServiceCreateInpatientChargeResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateAutomaticInpatientCharge": kitex.NewMethodInfo(
+		createAutomaticInpatientChargeHandler,
+		newCaseAssistantServiceCreateAutomaticInpatientChargeArgs,
+		newCaseAssistantServiceCreateAutomaticInpatientChargeResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientSettlement": kitex.NewMethodInfo(
+		createInpatientSettlementHandler,
+		newCaseAssistantServiceCreateInpatientSettlementArgs,
+		newCaseAssistantServiceCreateInpatientSettlementResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListInpatientBilling": kitex.NewMethodInfo(
+		listInpatientBillingHandler,
+		newCaseAssistantServiceListInpatientBillingArgs,
+		newCaseAssistantServiceListInpatientBillingResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientFinancialTransaction": kitex.NewMethodInfo(
+		createInpatientFinancialTransactionHandler,
+		newCaseAssistantServiceCreateInpatientFinancialTransactionArgs,
+		newCaseAssistantServiceCreateInpatientFinancialTransactionResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CompleteInpatientFinancialTransaction": kitex.NewMethodInfo(
+		completeInpatientFinancialTransactionHandler,
+		newCaseAssistantServiceCompleteInpatientFinancialTransactionArgs,
+		newCaseAssistantServiceCompleteInpatientFinancialTransactionResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"RefundInpatientBillingOrder": kitex.NewMethodInfo(
+		refundInpatientBillingOrderHandler,
+		newCaseAssistantServiceRefundInpatientBillingOrderArgs,
+		newCaseAssistantServiceRefundInpatientBillingOrderResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientVerbalOrder": kitex.NewMethodInfo(
+		createInpatientVerbalOrderHandler,
+		newCaseAssistantServiceCreateInpatientVerbalOrderArgs,
+		newCaseAssistantServiceCreateInpatientVerbalOrderResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ConfirmInpatientVerbalOrder": kitex.NewMethodInfo(
+		confirmInpatientVerbalOrderHandler,
+		newCaseAssistantServiceConfirmInpatientVerbalOrderArgs,
+		newCaseAssistantServiceConfirmInpatientVerbalOrderResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientMedicationReconciliation": kitex.NewMethodInfo(
+		createInpatientMedicationReconciliationHandler,
+		newCaseAssistantServiceCreateInpatientMedicationReconciliationArgs,
+		newCaseAssistantServiceCreateInpatientMedicationReconciliationResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ConfirmInpatientMedicationReconciliation": kitex.NewMethodInfo(
+		confirmInpatientMedicationReconciliationHandler,
+		newCaseAssistantServiceConfirmInpatientMedicationReconciliationArgs,
+		newCaseAssistantServiceConfirmInpatientMedicationReconciliationResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ReviewInpatientMedicationOrder": kitex.NewMethodInfo(
+		reviewInpatientMedicationOrderHandler,
+		newCaseAssistantServiceReviewInpatientMedicationOrderArgs,
+		newCaseAssistantServiceReviewInpatientMedicationOrderResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ReturnInpatientMedication": kitex.NewMethodInfo(
+		returnInpatientMedicationHandler,
+		newCaseAssistantServiceReturnInpatientMedicationArgs,
+		newCaseAssistantServiceReturnInpatientMedicationResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientOrderSetTemplate": kitex.NewMethodInfo(
+		createInpatientOrderSetTemplateHandler,
+		newCaseAssistantServiceCreateInpatientOrderSetTemplateArgs,
+		newCaseAssistantServiceCreateInpatientOrderSetTemplateResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ApplyInpatientOrderSet": kitex.NewMethodInfo(
+		applyInpatientOrderSetHandler,
+		newCaseAssistantServiceApplyInpatientOrderSetArgs,
+		newCaseAssistantServiceApplyInpatientOrderSetResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListConsumableUsage": kitex.NewMethodInfo(
+		listConsumableUsageHandler,
+		newCaseAssistantServiceListConsumableUsageArgs,
+		newCaseAssistantServiceListConsumableUsageResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"RecallConsumableBatch": kitex.NewMethodInfo(
+		recallConsumableBatchHandler,
+		newCaseAssistantServiceRecallConsumableBatchArgs,
+		newCaseAssistantServiceRecallConsumableBatchResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"QueryInpatientWorkload": kitex.NewMethodInfo(
+		queryInpatientWorkloadHandler,
+		newCaseAssistantServiceQueryInpatientWorkloadArgs,
+		newCaseAssistantServiceQueryInpatientWorkloadResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientWorkloadSnapshot": kitex.NewMethodInfo(
+		createInpatientWorkloadSnapshotHandler,
+		newCaseAssistantServiceCreateInpatientWorkloadSnapshotArgs,
+		newCaseAssistantServiceCreateInpatientWorkloadSnapshotResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListInpatientWorkloadSnapshots": kitex.NewMethodInfo(
+		listInpatientWorkloadSnapshotsHandler,
+		newCaseAssistantServiceListInpatientWorkloadSnapshotsArgs,
+		newCaseAssistantServiceListInpatientWorkloadSnapshotsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ExportInpatientWorkloadCsv": kitex.NewMethodInfo(
+		exportInpatientWorkloadCsvHandler,
+		newCaseAssistantServiceExportInpatientWorkloadCsvArgs,
+		newCaseAssistantServiceExportInpatientWorkloadCsvResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ReportInpatientSafetyIncident": kitex.NewMethodInfo(
+		reportInpatientSafetyIncidentHandler,
+		newCaseAssistantServiceReportInpatientSafetyIncidentArgs,
+		newCaseAssistantServiceReportInpatientSafetyIncidentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"InvestigateInpatientSafetyIncident": kitex.NewMethodInfo(
+		investigateInpatientSafetyIncidentHandler,
+		newCaseAssistantServiceInvestigateInpatientSafetyIncidentArgs,
+		newCaseAssistantServiceInvestigateInpatientSafetyIncidentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListInpatientNotifications": kitex.NewMethodInfo(
+		listInpatientNotificationsHandler,
+		newCaseAssistantServiceListInpatientNotificationsArgs,
+		newCaseAssistantServiceListInpatientNotificationsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"AcknowledgeInpatientNotification": kitex.NewMethodInfo(
+		acknowledgeInpatientNotificationHandler,
+		newCaseAssistantServiceAcknowledgeInpatientNotificationArgs,
+		newCaseAssistantServiceAcknowledgeInpatientNotificationResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientConsultation": kitex.NewMethodInfo(
+		createInpatientConsultationHandler,
+		newCaseAssistantServiceCreateInpatientConsultationArgs,
+		newCaseAssistantServiceCreateInpatientConsultationResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"TransitionInpatientConsultation": kitex.NewMethodInfo(
+		transitionInpatientConsultationHandler,
+		newCaseAssistantServiceTransitionInpatientConsultationArgs,
+		newCaseAssistantServiceTransitionInpatientConsultationResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientMDT": kitex.NewMethodInfo(
+		createInpatientMDTHandler,
+		newCaseAssistantServiceCreateInpatientMDTArgs,
+		newCaseAssistantServiceCreateInpatientMDTResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"AppendInpatientMDTOpinion": kitex.NewMethodInfo(
+		appendInpatientMDTOpinionHandler,
+		newCaseAssistantServiceAppendInpatientMDTOpinionArgs,
+		newCaseAssistantServiceAppendInpatientMDTOpinionResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CloseInpatientMDT": kitex.NewMethodInfo(
+		closeInpatientMDTHandler,
+		newCaseAssistantServiceCloseInpatientMDTArgs,
+		newCaseAssistantServiceCloseInpatientMDTResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientSurgery": kitex.NewMethodInfo(
+		createInpatientSurgeryHandler,
+		newCaseAssistantServiceCreateInpatientSurgeryArgs,
+		newCaseAssistantServiceCreateInpatientSurgeryResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"TransitionInpatientSurgery": kitex.NewMethodInfo(
+		transitionInpatientSurgeryHandler,
+		newCaseAssistantServiceTransitionInpatientSurgeryArgs,
+		newCaseAssistantServiceTransitionInpatientSurgeryResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientTransfusion": kitex.NewMethodInfo(
+		createInpatientTransfusionHandler,
+		newCaseAssistantServiceCreateInpatientTransfusionArgs,
+		newCaseAssistantServiceCreateInpatientTransfusionResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"TransitionInpatientTransfusion": kitex.NewMethodInfo(
+		transitionInpatientTransfusionHandler,
+		newCaseAssistantServiceTransitionInpatientTransfusionArgs,
+		newCaseAssistantServiceTransitionInpatientTransfusionResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"AppendInpatientTransfusionProcess": kitex.NewMethodInfo(
+		appendInpatientTransfusionProcessHandler,
+		newCaseAssistantServiceAppendInpatientTransfusionProcessArgs,
+		newCaseAssistantServiceAppendInpatientTransfusionProcessResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"EmitInpatientDemoAdapterEvent": kitex.NewMethodInfo(
+		emitInpatientDemoAdapterEventHandler,
+		newCaseAssistantServiceEmitInpatientDemoAdapterEventArgs,
+		newCaseAssistantServiceEmitInpatientDemoAdapterEventResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientScaleRule": kitex.NewMethodInfo(
+		createInpatientScaleRuleHandler,
+		newCaseAssistantServiceCreateInpatientScaleRuleArgs,
+		newCaseAssistantServiceCreateInpatientScaleRuleResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"RetireInpatientScaleRule": kitex.NewMethodInfo(
+		retireInpatientScaleRuleHandler,
+		newCaseAssistantServiceRetireInpatientScaleRuleArgs,
+		newCaseAssistantServiceRetireInpatientScaleRuleResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListInpatientScaleRules": kitex.NewMethodInfo(
+		listInpatientScaleRulesHandler,
+		newCaseAssistantServiceListInpatientScaleRulesArgs,
+		newCaseAssistantServiceListInpatientScaleRulesResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListInpatientAudit": kitex.NewMethodInfo(
+		listInpatientAuditHandler,
+		newCaseAssistantServiceListInpatientAuditArgs,
+		newCaseAssistantServiceListInpatientAuditResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListCaseRevisions": kitex.NewMethodInfo(
+		listCaseRevisionsHandler,
+		newCaseAssistantServiceListCaseRevisionsArgs,
+		newCaseAssistantServiceListCaseRevisionsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CalculateInpatientRiskScale": kitex.NewMethodInfo(
+		calculateInpatientRiskScaleHandler,
+		newCaseAssistantServiceCalculateInpatientRiskScaleArgs,
+		newCaseAssistantServiceCalculateInpatientRiskScaleResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"PlaceInpatientCareDevice": kitex.NewMethodInfo(
+		placeInpatientCareDeviceHandler,
+		newCaseAssistantServicePlaceInpatientCareDeviceArgs,
+		newCaseAssistantServicePlaceInpatientCareDeviceResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ReviewInpatientCareDevice": kitex.NewMethodInfo(
+		reviewInpatientCareDeviceHandler,
+		newCaseAssistantServiceReviewInpatientCareDeviceArgs,
+		newCaseAssistantServiceReviewInpatientCareDeviceResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"RemoveInpatientCareDevice": kitex.NewMethodInfo(
+		removeInpatientCareDeviceHandler,
+		newCaseAssistantServiceRemoveInpatientCareDeviceArgs,
+		newCaseAssistantServiceRemoveInpatientCareDeviceResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListInpatientCareDevices": kitex.NewMethodInfo(
+		listInpatientCareDevicesHandler,
+		newCaseAssistantServiceListInpatientCareDevicesArgs,
+		newCaseAssistantServiceListInpatientCareDevicesResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"TerminateInpatientStay": kitex.NewMethodInfo(
+		terminateInpatientStayHandler,
+		newCaseAssistantServiceTerminateInpatientStayArgs,
+		newCaseAssistantServiceTerminateInpatientStayResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientCorrection": kitex.NewMethodInfo(
+		createInpatientCorrectionHandler,
+		newCaseAssistantServiceCreateInpatientCorrectionArgs,
+		newCaseAssistantServiceCreateInpatientCorrectionResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientRescue": kitex.NewMethodInfo(
+		createInpatientRescueHandler,
+		newCaseAssistantServiceCreateInpatientRescueArgs,
+		newCaseAssistantServiceCreateInpatientRescueResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"AppendInpatientRescue": kitex.NewMethodInfo(
+		appendInpatientRescueHandler,
+		newCaseAssistantServiceAppendInpatientRescueArgs,
+		newCaseAssistantServiceAppendInpatientRescueResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CompleteInpatientRescue": kitex.NewMethodInfo(
+		completeInpatientRescueHandler,
+		newCaseAssistantServiceCompleteInpatientRescueArgs,
+		newCaseAssistantServiceCompleteInpatientRescueResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientCarePlan": kitex.NewMethodInfo(
+		createInpatientCarePlanHandler,
+		newCaseAssistantServiceCreateInpatientCarePlanArgs,
+		newCaseAssistantServiceCreateInpatientCarePlanResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CompleteInpatientCarePlan": kitex.NewMethodInfo(
+		completeInpatientCarePlanHandler,
+		newCaseAssistantServiceCompleteInpatientCarePlanArgs,
+		newCaseAssistantServiceCompleteInpatientCarePlanResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListInpatientCarePlans": kitex.NewMethodInfo(
+		listInpatientCarePlansHandler,
+		newCaseAssistantServiceListInpatientCarePlansArgs,
+		newCaseAssistantServiceListInpatientCarePlansResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"RecordInpatientEducation": kitex.NewMethodInfo(
+		recordInpatientEducationHandler,
+		newCaseAssistantServiceRecordInpatientEducationArgs,
+		newCaseAssistantServiceRecordInpatientEducationResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListInpatientEducation": kitex.NewMethodInfo(
+		listInpatientEducationHandler,
+		newCaseAssistantServiceListInpatientEducationArgs,
+		newCaseAssistantServiceListInpatientEducationResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
@@ -482,6 +1315,41 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"CreateDualControlApproval": kitex.NewMethodInfo(
+		createDualControlApprovalHandler,
+		newCaseAssistantServiceCreateDualControlApprovalArgs,
+		newCaseAssistantServiceCreateDualControlApprovalResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"DecideDualControlApproval": kitex.NewMethodInfo(
+		decideDualControlApprovalHandler,
+		newCaseAssistantServiceDecideDualControlApprovalArgs,
+		newCaseAssistantServiceDecideDualControlApprovalResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"VerifyDualControlApproval": kitex.NewMethodInfo(
+		verifyDualControlApprovalHandler,
+		newCaseAssistantServiceVerifyDualControlApprovalArgs,
+		newCaseAssistantServiceVerifyDualControlApprovalResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"MarkDualControlApprovalApplied": kitex.NewMethodInfo(
+		markDualControlApprovalAppliedHandler,
+		newCaseAssistantServiceMarkDualControlApprovalAppliedArgs,
+		newCaseAssistantServiceMarkDualControlApprovalAppliedResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateInpatientChargeAdjustment": kitex.NewMethodInfo(
+		createInpatientChargeAdjustmentHandler,
+		newCaseAssistantServiceCreateInpatientChargeAdjustmentArgs,
+		newCaseAssistantServiceCreateInpatientChargeAdjustmentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 }
 
 var (
@@ -692,6 +1560,60 @@ func newCaseAssistantServiceDiscardImportCandidateResult() interface{} {
 	return caseassistant.NewCaseAssistantServiceDiscardImportCandidateResult()
 }
 
+func createPatientMergeCandidateHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreatePatientMergeCandidateArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreatePatientMergeCandidateResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreatePatientMergeCandidate(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreatePatientMergeCandidateArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreatePatientMergeCandidateArgs()
+}
+
+func newCaseAssistantServiceCreatePatientMergeCandidateResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreatePatientMergeCandidateResult()
+}
+
+func decidePatientMergeCandidateHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceDecidePatientMergeCandidateArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceDecidePatientMergeCandidateResult)
+	success, err := handler.(caseassistant.CaseAssistantService).DecidePatientMergeCandidate(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceDecidePatientMergeCandidateArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceDecidePatientMergeCandidateArgs()
+}
+
+func newCaseAssistantServiceDecidePatientMergeCandidateResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceDecidePatientMergeCandidateResult()
+}
+
+func listPatientMergeCandidatesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListPatientMergeCandidatesArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListPatientMergeCandidatesResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListPatientMergeCandidates(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListPatientMergeCandidatesArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListPatientMergeCandidatesArgs()
+}
+
+func newCaseAssistantServiceListPatientMergeCandidatesResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListPatientMergeCandidatesResult()
+}
+
 func createWardHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*caseassistant.CaseAssistantServiceCreateWardArgs)
 	realResult := result.(*caseassistant.CaseAssistantServiceCreateWardResult)
@@ -726,6 +1648,96 @@ func newCaseAssistantServiceListWardsArgs() interface{} {
 
 func newCaseAssistantServiceListWardsResult() interface{} {
 	return caseassistant.NewCaseAssistantServiceListWardsResult()
+}
+
+func createCampusHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateCampusArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateCampusResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateCampus(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateCampusArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateCampusArgs()
+}
+
+func newCaseAssistantServiceCreateCampusResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateCampusResult()
+}
+
+func listCampusesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListCampusesArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListCampusesResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListCampuses(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListCampusesArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListCampusesArgs()
+}
+
+func newCaseAssistantServiceListCampusesResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListCampusesResult()
+}
+
+func createDepartmentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateDepartmentArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateDepartmentResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateDepartment(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateDepartmentArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateDepartmentArgs()
+}
+
+func newCaseAssistantServiceCreateDepartmentResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateDepartmentResult()
+}
+
+func setDepartmentDisabledHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceSetDepartmentDisabledArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceSetDepartmentDisabledResult)
+	success, err := handler.(caseassistant.CaseAssistantService).SetDepartmentDisabled(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceSetDepartmentDisabledArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceSetDepartmentDisabledArgs()
+}
+
+func newCaseAssistantServiceSetDepartmentDisabledResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceSetDepartmentDisabledResult()
+}
+
+func listDepartmentsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListDepartmentsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListDepartmentsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListDepartments(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListDepartmentsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListDepartmentsArgs()
+}
+
+func newCaseAssistantServiceListDepartmentsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListDepartmentsResult()
 }
 
 func createBedHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
@@ -906,6 +1918,2004 @@ func newCaseAssistantServiceListEncounterEventsArgs() interface{} {
 
 func newCaseAssistantServiceListEncounterEventsResult() interface{} {
 	return caseassistant.NewCaseAssistantServiceListEncounterEventsResult()
+}
+
+func createPreAdmissionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreatePreAdmissionArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreatePreAdmissionResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreatePreAdmission(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreatePreAdmissionArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreatePreAdmissionArgs()
+}
+
+func newCaseAssistantServiceCreatePreAdmissionResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreatePreAdmissionResult()
+}
+
+func getPreAdmissionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetPreAdmissionArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetPreAdmissionResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetPreAdmission(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetPreAdmissionArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetPreAdmissionArgs()
+}
+
+func newCaseAssistantServiceGetPreAdmissionResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetPreAdmissionResult()
+}
+
+func listPreAdmissionsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListPreAdmissionsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListPreAdmissionsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListPreAdmissions(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListPreAdmissionsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListPreAdmissionsArgs()
+}
+
+func newCaseAssistantServiceListPreAdmissionsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListPreAdmissionsResult()
+}
+
+func reservePreAdmissionBedHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceReservePreAdmissionBedArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceReservePreAdmissionBedResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ReservePreAdmissionBed(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceReservePreAdmissionBedArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceReservePreAdmissionBedArgs()
+}
+
+func newCaseAssistantServiceReservePreAdmissionBedResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceReservePreAdmissionBedResult()
+}
+
+func cancelPreAdmissionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCancelPreAdmissionArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCancelPreAdmissionResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CancelPreAdmission(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCancelPreAdmissionArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCancelPreAdmissionArgs()
+}
+
+func newCaseAssistantServiceCancelPreAdmissionResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCancelPreAdmissionResult()
+}
+
+func admitPreAdmissionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceAdmitPreAdmissionArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceAdmitPreAdmissionResult)
+	success, err := handler.(caseassistant.CaseAssistantService).AdmitPreAdmission(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceAdmitPreAdmissionArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceAdmitPreAdmissionArgs()
+}
+
+func newCaseAssistantServiceAdmitPreAdmissionResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceAdmitPreAdmissionResult()
+}
+
+func listBedWaitlistHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListBedWaitlistArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListBedWaitlistResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListBedWaitlist(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListBedWaitlistArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListBedWaitlistArgs()
+}
+
+func newCaseAssistantServiceListBedWaitlistResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListBedWaitlistResult()
+}
+
+func listBedCleaningTasksHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListBedCleaningTasksArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListBedCleaningTasksResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListBedCleaningTasks(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListBedCleaningTasksArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListBedCleaningTasksArgs()
+}
+
+func newCaseAssistantServiceListBedCleaningTasksResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListBedCleaningTasksResult()
+}
+
+func completeBedCleaningHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCompleteBedCleaningArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCompleteBedCleaningResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CompleteBedCleaning(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCompleteBedCleaningArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCompleteBedCleaningArgs()
+}
+
+func newCaseAssistantServiceCompleteBedCleaningResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCompleteBedCleaningResult()
+}
+
+func listBedOccupancyHistoryHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListBedOccupancyHistoryArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListBedOccupancyHistoryResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListBedOccupancyHistory(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListBedOccupancyHistoryArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListBedOccupancyHistoryArgs()
+}
+
+func newCaseAssistantServiceListBedOccupancyHistoryResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListBedOccupancyHistoryResult()
+}
+
+func createNurseStationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateNurseStationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateNurseStationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateNurseStation(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateNurseStationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateNurseStationArgs()
+}
+
+func newCaseAssistantServiceCreateNurseStationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateNurseStationResult()
+}
+
+func listNurseStationsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListNurseStationsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListNurseStationsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListNurseStations(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListNurseStationsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListNurseStationsArgs()
+}
+
+func newCaseAssistantServiceListNurseStationsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListNurseStationsResult()
+}
+
+func assignBedNurseStationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceAssignBedNurseStationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceAssignBedNurseStationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).AssignBedNurseStation(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceAssignBedNurseStationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceAssignBedNurseStationArgs()
+}
+
+func newCaseAssistantServiceAssignBedNurseStationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceAssignBedNurseStationResult()
+}
+
+func upsertStaffCredentialHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceUpsertStaffCredentialArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceUpsertStaffCredentialResult)
+	success, err := handler.(caseassistant.CaseAssistantService).UpsertStaffCredential(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceUpsertStaffCredentialArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceUpsertStaffCredentialArgs()
+}
+
+func newCaseAssistantServiceUpsertStaffCredentialResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceUpsertStaffCredentialResult()
+}
+
+func getStaffAuthorizationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetStaffAuthorizationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetStaffAuthorizationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetStaffAuthorization(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetStaffAuthorizationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetStaffAuthorizationArgs()
+}
+
+func newCaseAssistantServiceGetStaffAuthorizationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetStaffAuthorizationResult()
+}
+
+func createCoverageAssignmentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateCoverageAssignmentArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateCoverageAssignmentResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateCoverageAssignment(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateCoverageAssignmentArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateCoverageAssignmentArgs()
+}
+
+func newCaseAssistantServiceCreateCoverageAssignmentResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateCoverageAssignmentResult()
+}
+
+func cancelCoverageAssignmentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCancelCoverageAssignmentArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCancelCoverageAssignmentResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CancelCoverageAssignment(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCancelCoverageAssignmentArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCancelCoverageAssignmentArgs()
+}
+
+func newCaseAssistantServiceCancelCoverageAssignmentResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCancelCoverageAssignmentResult()
+}
+
+func listCoverageAssignmentsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListCoverageAssignmentsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListCoverageAssignmentsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListCoverageAssignments(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListCoverageAssignmentsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListCoverageAssignmentsArgs()
+}
+
+func newCaseAssistantServiceListCoverageAssignmentsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListCoverageAssignmentsResult()
+}
+
+func createWardStandardHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateWardStandardArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateWardStandardResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateWardStandard(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateWardStandardArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateWardStandardArgs()
+}
+
+func newCaseAssistantServiceCreateWardStandardResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateWardStandardResult()
+}
+
+func publishWardStandardHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServicePublishWardStandardArgs)
+	realResult := result.(*caseassistant.CaseAssistantServicePublishWardStandardResult)
+	success, err := handler.(caseassistant.CaseAssistantService).PublishWardStandard(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServicePublishWardStandardArgs() interface{} {
+	return caseassistant.NewCaseAssistantServicePublishWardStandardArgs()
+}
+
+func newCaseAssistantServicePublishWardStandardResult() interface{} {
+	return caseassistant.NewCaseAssistantServicePublishWardStandardResult()
+}
+
+func listWardStandardsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListWardStandardsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListWardStandardsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListWardStandards(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListWardStandardsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListWardStandardsArgs()
+}
+
+func newCaseAssistantServiceListWardStandardsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListWardStandardsResult()
+}
+
+func previewWardStandardImpactHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServicePreviewWardStandardImpactArgs)
+	realResult := result.(*caseassistant.CaseAssistantServicePreviewWardStandardImpactResult)
+	success, err := handler.(caseassistant.CaseAssistantService).PreviewWardStandardImpact(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServicePreviewWardStandardImpactArgs() interface{} {
+	return caseassistant.NewCaseAssistantServicePreviewWardStandardImpactArgs()
+}
+
+func newCaseAssistantServicePreviewWardStandardImpactResult() interface{} {
+	return caseassistant.NewCaseAssistantServicePreviewWardStandardImpactResult()
+}
+
+func migrateInpatientWardStandardHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceMigrateInpatientWardStandardArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceMigrateInpatientWardStandardResult)
+	success, err := handler.(caseassistant.CaseAssistantService).MigrateInpatientWardStandard(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceMigrateInpatientWardStandardArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceMigrateInpatientWardStandardArgs()
+}
+
+func newCaseAssistantServiceMigrateInpatientWardStandardResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceMigrateInpatientWardStandardResult()
+}
+
+func setPatientNursingLevelHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceSetPatientNursingLevelArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceSetPatientNursingLevelResult)
+	success, err := handler.(caseassistant.CaseAssistantService).SetPatientNursingLevel(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceSetPatientNursingLevelArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceSetPatientNursingLevelArgs()
+}
+
+func newCaseAssistantServiceSetPatientNursingLevelResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceSetPatientNursingLevelResult()
+}
+
+func listPatientNursingLevelsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListPatientNursingLevelsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListPatientNursingLevelsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListPatientNursingLevels(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListPatientNursingLevelsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListPatientNursingLevelsArgs()
+}
+
+func newCaseAssistantServiceListPatientNursingLevelsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListPatientNursingLevelsResult()
+}
+
+func createNursingTaskHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateNursingTaskArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateNursingTaskResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateNursingTask(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateNursingTaskArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateNursingTaskArgs()
+}
+
+func newCaseAssistantServiceCreateNursingTaskResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateNursingTaskResult()
+}
+
+func assignNursingTaskHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceAssignNursingTaskArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceAssignNursingTaskResult)
+	success, err := handler.(caseassistant.CaseAssistantService).AssignNursingTask(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceAssignNursingTaskArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceAssignNursingTaskArgs()
+}
+
+func newCaseAssistantServiceAssignNursingTaskResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceAssignNursingTaskResult()
+}
+
+func completeNursingTaskHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCompleteNursingTaskArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCompleteNursingTaskResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CompleteNursingTask(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCompleteNursingTaskArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCompleteNursingTaskArgs()
+}
+
+func newCaseAssistantServiceCompleteNursingTaskResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCompleteNursingTaskResult()
+}
+
+func listNursingTasksHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListNursingTasksArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListNursingTasksResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListNursingTasks(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListNursingTasksArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListNursingTasksArgs()
+}
+
+func newCaseAssistantServiceListNursingTasksResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListNursingTasksResult()
+}
+
+func createClinicalHandoverHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateClinicalHandoverArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateClinicalHandoverResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateClinicalHandover(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateClinicalHandoverArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateClinicalHandoverArgs()
+}
+
+func newCaseAssistantServiceCreateClinicalHandoverResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateClinicalHandoverResult()
+}
+
+func acknowledgeClinicalHandoverHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceAcknowledgeClinicalHandoverArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceAcknowledgeClinicalHandoverResult)
+	success, err := handler.(caseassistant.CaseAssistantService).AcknowledgeClinicalHandover(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceAcknowledgeClinicalHandoverArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceAcknowledgeClinicalHandoverArgs()
+}
+
+func newCaseAssistantServiceAcknowledgeClinicalHandoverResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceAcknowledgeClinicalHandoverResult()
+}
+
+func listClinicalHandoversHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListClinicalHandoversArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListClinicalHandoversResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListClinicalHandovers(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListClinicalHandoversArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListClinicalHandoversArgs()
+}
+
+func newCaseAssistantServiceListClinicalHandoversResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListClinicalHandoversResult()
+}
+
+func createWardShiftHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateWardShiftArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateWardShiftResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateWardShift(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateWardShiftArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateWardShiftArgs()
+}
+
+func newCaseAssistantServiceCreateWardShiftResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateWardShiftResult()
+}
+
+func setWardShiftPublishedHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceSetWardShiftPublishedArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceSetWardShiftPublishedResult)
+	success, err := handler.(caseassistant.CaseAssistantService).SetWardShiftPublished(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceSetWardShiftPublishedArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceSetWardShiftPublishedArgs()
+}
+
+func newCaseAssistantServiceSetWardShiftPublishedResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceSetWardShiftPublishedResult()
+}
+
+func listWardShiftsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListWardShiftsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListWardShiftsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListWardShifts(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListWardShiftsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListWardShiftsArgs()
+}
+
+func newCaseAssistantServiceListWardShiftsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListWardShiftsResult()
+}
+
+func changeAttendingDoctorHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceChangeAttendingDoctorArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceChangeAttendingDoctorResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ChangeAttendingDoctor(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceChangeAttendingDoctorArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceChangeAttendingDoctorArgs()
+}
+
+func newCaseAssistantServiceChangeAttendingDoctorResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceChangeAttendingDoctorResult()
+}
+
+func acceptAttendingDoctorChangeHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceAcceptAttendingDoctorChangeArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceAcceptAttendingDoctorChangeResult)
+	success, err := handler.(caseassistant.CaseAssistantService).AcceptAttendingDoctorChange(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceAcceptAttendingDoctorChangeArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceAcceptAttendingDoctorChangeArgs()
+}
+
+func newCaseAssistantServiceAcceptAttendingDoctorChangeResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceAcceptAttendingDoctorChangeResult()
+}
+
+func getNurseStationBoardHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetNurseStationBoardArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetNurseStationBoardResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetNurseStationBoard(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetNurseStationBoardArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetNurseStationBoardArgs()
+}
+
+func newCaseAssistantServiceGetNurseStationBoardResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetNurseStationBoardResult()
+}
+
+func createInpatientRecordHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientRecordArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientRecordResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientRecord(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientRecordArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientRecordArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientRecordResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientRecordResult()
+}
+
+func transitionInpatientRecordHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceTransitionInpatientRecordArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceTransitionInpatientRecordResult)
+	success, err := handler.(caseassistant.CaseAssistantService).TransitionInpatientRecord(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceTransitionInpatientRecordArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceTransitionInpatientRecordArgs()
+}
+
+func newCaseAssistantServiceTransitionInpatientRecordResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceTransitionInpatientRecordResult()
+}
+
+func listInpatientRecordsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListInpatientRecordsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListInpatientRecordsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListInpatientRecords(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListInpatientRecordsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientRecordsArgs()
+}
+
+func newCaseAssistantServiceListInpatientRecordsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientRecordsResult()
+}
+
+func recordInpatientObservationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceRecordInpatientObservationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceRecordInpatientObservationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).RecordInpatientObservation(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceRecordInpatientObservationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceRecordInpatientObservationArgs()
+}
+
+func newCaseAssistantServiceRecordInpatientObservationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceRecordInpatientObservationResult()
+}
+
+func recordInpatientObservationBatchHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceRecordInpatientObservationBatchArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceRecordInpatientObservationBatchResult)
+	success, err := handler.(caseassistant.CaseAssistantService).RecordInpatientObservationBatch(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceRecordInpatientObservationBatchArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceRecordInpatientObservationBatchArgs()
+}
+
+func newCaseAssistantServiceRecordInpatientObservationBatchResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceRecordInpatientObservationBatchResult()
+}
+
+func listInpatientObservationsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListInpatientObservationsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListInpatientObservationsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListInpatientObservations(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListInpatientObservationsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientObservationsArgs()
+}
+
+func newCaseAssistantServiceListInpatientObservationsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientObservationsResult()
+}
+
+func getInpatientFluidBalanceHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetInpatientFluidBalanceArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetInpatientFluidBalanceResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetInpatientFluidBalance(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetInpatientFluidBalanceArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetInpatientFluidBalanceArgs()
+}
+
+func newCaseAssistantServiceGetInpatientFluidBalanceResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetInpatientFluidBalanceResult()
+}
+
+func calculateInpatientEarlyWarningScoreHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCalculateInpatientEarlyWarningScoreArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCalculateInpatientEarlyWarningScoreResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CalculateInpatientEarlyWarningScore(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCalculateInpatientEarlyWarningScoreArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCalculateInpatientEarlyWarningScoreArgs()
+}
+
+func newCaseAssistantServiceCalculateInpatientEarlyWarningScoreResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCalculateInpatientEarlyWarningScoreResult()
+}
+
+func getPatientInpatientPortalHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceGetPatientInpatientPortalArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceGetPatientInpatientPortalResult)
+	success, err := handler.(caseassistant.CaseAssistantService).GetPatientInpatientPortal(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceGetPatientInpatientPortalArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetPatientInpatientPortalArgs()
+}
+
+func newCaseAssistantServiceGetPatientInpatientPortalResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceGetPatientInpatientPortalResult()
+}
+
+func listPatientInpatientRecordsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListPatientInpatientRecordsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListPatientInpatientRecordsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListPatientInpatientRecords(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListPatientInpatientRecordsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListPatientInpatientRecordsArgs()
+}
+
+func newCaseAssistantServiceListPatientInpatientRecordsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListPatientInpatientRecordsResult()
+}
+
+func respondPatientRecordHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceRespondPatientRecordArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceRespondPatientRecordResult)
+	success, err := handler.(caseassistant.CaseAssistantService).RespondPatientRecord(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceRespondPatientRecordArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceRespondPatientRecordArgs()
+}
+
+func newCaseAssistantServiceRespondPatientRecordResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceRespondPatientRecordResult()
+}
+
+func submitPatientRequestHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceSubmitPatientRequestArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceSubmitPatientRequestResult)
+	success, err := handler.(caseassistant.CaseAssistantService).SubmitPatientRequest(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceSubmitPatientRequestArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceSubmitPatientRequestArgs()
+}
+
+func newCaseAssistantServiceSubmitPatientRequestResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceSubmitPatientRequestResult()
+}
+
+func publishClinicalResultVersionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServicePublishClinicalResultVersionArgs)
+	realResult := result.(*caseassistant.CaseAssistantServicePublishClinicalResultVersionResult)
+	success, err := handler.(caseassistant.CaseAssistantService).PublishClinicalResultVersion(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServicePublishClinicalResultVersionArgs() interface{} {
+	return caseassistant.NewCaseAssistantServicePublishClinicalResultVersionArgs()
+}
+
+func newCaseAssistantServicePublishClinicalResultVersionResult() interface{} {
+	return caseassistant.NewCaseAssistantServicePublishClinicalResultVersionResult()
+}
+
+func listClinicalResultsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListClinicalResultsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListClinicalResultsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListClinicalResults(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListClinicalResultsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListClinicalResultsArgs()
+}
+
+func newCaseAssistantServiceListClinicalResultsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListClinicalResultsResult()
+}
+
+func dispenseInpatientMedicationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceDispenseInpatientMedicationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceDispenseInpatientMedicationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).DispenseInpatientMedication(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceDispenseInpatientMedicationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceDispenseInpatientMedicationArgs()
+}
+
+func newCaseAssistantServiceDispenseInpatientMedicationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceDispenseInpatientMedicationResult()
+}
+
+func createInpatientPriceRuleHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientPriceRuleArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientPriceRuleResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientPriceRule(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientPriceRuleArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientPriceRuleArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientPriceRuleResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientPriceRuleResult()
+}
+
+func resolveInpatientPriceHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceResolveInpatientPriceArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceResolveInpatientPriceResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ResolveInpatientPrice(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceResolveInpatientPriceArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceResolveInpatientPriceArgs()
+}
+
+func newCaseAssistantServiceResolveInpatientPriceResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceResolveInpatientPriceResult()
+}
+
+func createInpatientChargeHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientChargeArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientChargeResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientCharge(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientChargeArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientChargeArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientChargeResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientChargeResult()
+}
+
+func createAutomaticInpatientChargeHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateAutomaticInpatientChargeArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateAutomaticInpatientChargeResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateAutomaticInpatientCharge(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateAutomaticInpatientChargeArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateAutomaticInpatientChargeArgs()
+}
+
+func newCaseAssistantServiceCreateAutomaticInpatientChargeResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateAutomaticInpatientChargeResult()
+}
+
+func createInpatientSettlementHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientSettlementArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientSettlementResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientSettlement(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientSettlementArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientSettlementArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientSettlementResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientSettlementResult()
+}
+
+func listInpatientBillingHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListInpatientBillingArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListInpatientBillingResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListInpatientBilling(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListInpatientBillingArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientBillingArgs()
+}
+
+func newCaseAssistantServiceListInpatientBillingResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientBillingResult()
+}
+
+func createInpatientFinancialTransactionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientFinancialTransactionArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientFinancialTransactionResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientFinancialTransaction(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientFinancialTransactionArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientFinancialTransactionArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientFinancialTransactionResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientFinancialTransactionResult()
+}
+
+func completeInpatientFinancialTransactionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCompleteInpatientFinancialTransactionArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCompleteInpatientFinancialTransactionResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CompleteInpatientFinancialTransaction(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCompleteInpatientFinancialTransactionArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCompleteInpatientFinancialTransactionArgs()
+}
+
+func newCaseAssistantServiceCompleteInpatientFinancialTransactionResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCompleteInpatientFinancialTransactionResult()
+}
+
+func refundInpatientBillingOrderHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceRefundInpatientBillingOrderArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceRefundInpatientBillingOrderResult)
+	success, err := handler.(caseassistant.CaseAssistantService).RefundInpatientBillingOrder(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceRefundInpatientBillingOrderArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceRefundInpatientBillingOrderArgs()
+}
+
+func newCaseAssistantServiceRefundInpatientBillingOrderResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceRefundInpatientBillingOrderResult()
+}
+
+func createInpatientVerbalOrderHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientVerbalOrderArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientVerbalOrderResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientVerbalOrder(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientVerbalOrderArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientVerbalOrderArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientVerbalOrderResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientVerbalOrderResult()
+}
+
+func confirmInpatientVerbalOrderHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceConfirmInpatientVerbalOrderArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceConfirmInpatientVerbalOrderResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ConfirmInpatientVerbalOrder(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceConfirmInpatientVerbalOrderArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceConfirmInpatientVerbalOrderArgs()
+}
+
+func newCaseAssistantServiceConfirmInpatientVerbalOrderResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceConfirmInpatientVerbalOrderResult()
+}
+
+func createInpatientMedicationReconciliationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientMedicationReconciliationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientMedicationReconciliationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientMedicationReconciliation(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientMedicationReconciliationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientMedicationReconciliationArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientMedicationReconciliationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientMedicationReconciliationResult()
+}
+
+func confirmInpatientMedicationReconciliationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceConfirmInpatientMedicationReconciliationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceConfirmInpatientMedicationReconciliationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ConfirmInpatientMedicationReconciliation(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceConfirmInpatientMedicationReconciliationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceConfirmInpatientMedicationReconciliationArgs()
+}
+
+func newCaseAssistantServiceConfirmInpatientMedicationReconciliationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceConfirmInpatientMedicationReconciliationResult()
+}
+
+func reviewInpatientMedicationOrderHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceReviewInpatientMedicationOrderArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceReviewInpatientMedicationOrderResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ReviewInpatientMedicationOrder(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceReviewInpatientMedicationOrderArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceReviewInpatientMedicationOrderArgs()
+}
+
+func newCaseAssistantServiceReviewInpatientMedicationOrderResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceReviewInpatientMedicationOrderResult()
+}
+
+func returnInpatientMedicationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceReturnInpatientMedicationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceReturnInpatientMedicationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ReturnInpatientMedication(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceReturnInpatientMedicationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceReturnInpatientMedicationArgs()
+}
+
+func newCaseAssistantServiceReturnInpatientMedicationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceReturnInpatientMedicationResult()
+}
+
+func createInpatientOrderSetTemplateHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientOrderSetTemplateArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientOrderSetTemplateResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientOrderSetTemplate(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientOrderSetTemplateArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientOrderSetTemplateArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientOrderSetTemplateResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientOrderSetTemplateResult()
+}
+
+func applyInpatientOrderSetHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceApplyInpatientOrderSetArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceApplyInpatientOrderSetResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ApplyInpatientOrderSet(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceApplyInpatientOrderSetArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceApplyInpatientOrderSetArgs()
+}
+
+func newCaseAssistantServiceApplyInpatientOrderSetResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceApplyInpatientOrderSetResult()
+}
+
+func listConsumableUsageHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListConsumableUsageArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListConsumableUsageResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListConsumableUsage(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListConsumableUsageArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListConsumableUsageArgs()
+}
+
+func newCaseAssistantServiceListConsumableUsageResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListConsumableUsageResult()
+}
+
+func recallConsumableBatchHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceRecallConsumableBatchArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceRecallConsumableBatchResult)
+	success, err := handler.(caseassistant.CaseAssistantService).RecallConsumableBatch(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceRecallConsumableBatchArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceRecallConsumableBatchArgs()
+}
+
+func newCaseAssistantServiceRecallConsumableBatchResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceRecallConsumableBatchResult()
+}
+
+func queryInpatientWorkloadHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceQueryInpatientWorkloadArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceQueryInpatientWorkloadResult)
+	success, err := handler.(caseassistant.CaseAssistantService).QueryInpatientWorkload(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceQueryInpatientWorkloadArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceQueryInpatientWorkloadArgs()
+}
+
+func newCaseAssistantServiceQueryInpatientWorkloadResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceQueryInpatientWorkloadResult()
+}
+
+func createInpatientWorkloadSnapshotHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientWorkloadSnapshotArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientWorkloadSnapshotResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientWorkloadSnapshot(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientWorkloadSnapshotArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientWorkloadSnapshotArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientWorkloadSnapshotResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientWorkloadSnapshotResult()
+}
+
+func listInpatientWorkloadSnapshotsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListInpatientWorkloadSnapshotsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListInpatientWorkloadSnapshotsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListInpatientWorkloadSnapshots(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListInpatientWorkloadSnapshotsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientWorkloadSnapshotsArgs()
+}
+
+func newCaseAssistantServiceListInpatientWorkloadSnapshotsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientWorkloadSnapshotsResult()
+}
+
+func exportInpatientWorkloadCsvHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceExportInpatientWorkloadCsvArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceExportInpatientWorkloadCsvResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ExportInpatientWorkloadCsv(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceExportInpatientWorkloadCsvArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceExportInpatientWorkloadCsvArgs()
+}
+
+func newCaseAssistantServiceExportInpatientWorkloadCsvResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceExportInpatientWorkloadCsvResult()
+}
+
+func reportInpatientSafetyIncidentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceReportInpatientSafetyIncidentArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceReportInpatientSafetyIncidentResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ReportInpatientSafetyIncident(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceReportInpatientSafetyIncidentArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceReportInpatientSafetyIncidentArgs()
+}
+
+func newCaseAssistantServiceReportInpatientSafetyIncidentResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceReportInpatientSafetyIncidentResult()
+}
+
+func investigateInpatientSafetyIncidentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceInvestigateInpatientSafetyIncidentArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceInvestigateInpatientSafetyIncidentResult)
+	success, err := handler.(caseassistant.CaseAssistantService).InvestigateInpatientSafetyIncident(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceInvestigateInpatientSafetyIncidentArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceInvestigateInpatientSafetyIncidentArgs()
+}
+
+func newCaseAssistantServiceInvestigateInpatientSafetyIncidentResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceInvestigateInpatientSafetyIncidentResult()
+}
+
+func listInpatientNotificationsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListInpatientNotificationsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListInpatientNotificationsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListInpatientNotifications(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListInpatientNotificationsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientNotificationsArgs()
+}
+
+func newCaseAssistantServiceListInpatientNotificationsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientNotificationsResult()
+}
+
+func acknowledgeInpatientNotificationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceAcknowledgeInpatientNotificationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceAcknowledgeInpatientNotificationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).AcknowledgeInpatientNotification(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceAcknowledgeInpatientNotificationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceAcknowledgeInpatientNotificationArgs()
+}
+
+func newCaseAssistantServiceAcknowledgeInpatientNotificationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceAcknowledgeInpatientNotificationResult()
+}
+
+func createInpatientConsultationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientConsultationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientConsultationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientConsultation(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientConsultationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientConsultationArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientConsultationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientConsultationResult()
+}
+
+func transitionInpatientConsultationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceTransitionInpatientConsultationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceTransitionInpatientConsultationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).TransitionInpatientConsultation(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceTransitionInpatientConsultationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceTransitionInpatientConsultationArgs()
+}
+
+func newCaseAssistantServiceTransitionInpatientConsultationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceTransitionInpatientConsultationResult()
+}
+
+func createInpatientMDTHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientMDTArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientMDTResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientMDT(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientMDTArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientMDTArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientMDTResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientMDTResult()
+}
+
+func appendInpatientMDTOpinionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceAppendInpatientMDTOpinionArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceAppendInpatientMDTOpinionResult)
+	success, err := handler.(caseassistant.CaseAssistantService).AppendInpatientMDTOpinion(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceAppendInpatientMDTOpinionArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceAppendInpatientMDTOpinionArgs()
+}
+
+func newCaseAssistantServiceAppendInpatientMDTOpinionResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceAppendInpatientMDTOpinionResult()
+}
+
+func closeInpatientMDTHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCloseInpatientMDTArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCloseInpatientMDTResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CloseInpatientMDT(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCloseInpatientMDTArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCloseInpatientMDTArgs()
+}
+
+func newCaseAssistantServiceCloseInpatientMDTResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCloseInpatientMDTResult()
+}
+
+func createInpatientSurgeryHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientSurgeryArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientSurgeryResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientSurgery(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientSurgeryArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientSurgeryArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientSurgeryResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientSurgeryResult()
+}
+
+func transitionInpatientSurgeryHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceTransitionInpatientSurgeryArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceTransitionInpatientSurgeryResult)
+	success, err := handler.(caseassistant.CaseAssistantService).TransitionInpatientSurgery(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceTransitionInpatientSurgeryArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceTransitionInpatientSurgeryArgs()
+}
+
+func newCaseAssistantServiceTransitionInpatientSurgeryResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceTransitionInpatientSurgeryResult()
+}
+
+func createInpatientTransfusionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientTransfusionArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientTransfusionResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientTransfusion(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientTransfusionArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientTransfusionArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientTransfusionResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientTransfusionResult()
+}
+
+func transitionInpatientTransfusionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceTransitionInpatientTransfusionArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceTransitionInpatientTransfusionResult)
+	success, err := handler.(caseassistant.CaseAssistantService).TransitionInpatientTransfusion(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceTransitionInpatientTransfusionArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceTransitionInpatientTransfusionArgs()
+}
+
+func newCaseAssistantServiceTransitionInpatientTransfusionResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceTransitionInpatientTransfusionResult()
+}
+
+func appendInpatientTransfusionProcessHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceAppendInpatientTransfusionProcessArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceAppendInpatientTransfusionProcessResult)
+	success, err := handler.(caseassistant.CaseAssistantService).AppendInpatientTransfusionProcess(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceAppendInpatientTransfusionProcessArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceAppendInpatientTransfusionProcessArgs()
+}
+
+func newCaseAssistantServiceAppendInpatientTransfusionProcessResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceAppendInpatientTransfusionProcessResult()
+}
+
+func emitInpatientDemoAdapterEventHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceEmitInpatientDemoAdapterEventArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceEmitInpatientDemoAdapterEventResult)
+	success, err := handler.(caseassistant.CaseAssistantService).EmitInpatientDemoAdapterEvent(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceEmitInpatientDemoAdapterEventArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceEmitInpatientDemoAdapterEventArgs()
+}
+
+func newCaseAssistantServiceEmitInpatientDemoAdapterEventResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceEmitInpatientDemoAdapterEventResult()
+}
+
+func createInpatientScaleRuleHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientScaleRuleArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientScaleRuleResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientScaleRule(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientScaleRuleArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientScaleRuleArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientScaleRuleResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientScaleRuleResult()
+}
+
+func retireInpatientScaleRuleHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceRetireInpatientScaleRuleArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceRetireInpatientScaleRuleResult)
+	success, err := handler.(caseassistant.CaseAssistantService).RetireInpatientScaleRule(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceRetireInpatientScaleRuleArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceRetireInpatientScaleRuleArgs()
+}
+
+func newCaseAssistantServiceRetireInpatientScaleRuleResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceRetireInpatientScaleRuleResult()
+}
+
+func listInpatientScaleRulesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListInpatientScaleRulesArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListInpatientScaleRulesResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListInpatientScaleRules(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListInpatientScaleRulesArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientScaleRulesArgs()
+}
+
+func newCaseAssistantServiceListInpatientScaleRulesResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientScaleRulesResult()
+}
+
+func listInpatientAuditHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListInpatientAuditArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListInpatientAuditResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListInpatientAudit(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListInpatientAuditArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientAuditArgs()
+}
+
+func newCaseAssistantServiceListInpatientAuditResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientAuditResult()
+}
+
+func listCaseRevisionsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListCaseRevisionsArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListCaseRevisionsResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListCaseRevisions(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListCaseRevisionsArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListCaseRevisionsArgs()
+}
+
+func newCaseAssistantServiceListCaseRevisionsResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListCaseRevisionsResult()
+}
+
+func calculateInpatientRiskScaleHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCalculateInpatientRiskScaleArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCalculateInpatientRiskScaleResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CalculateInpatientRiskScale(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCalculateInpatientRiskScaleArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCalculateInpatientRiskScaleArgs()
+}
+
+func newCaseAssistantServiceCalculateInpatientRiskScaleResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCalculateInpatientRiskScaleResult()
+}
+
+func placeInpatientCareDeviceHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServicePlaceInpatientCareDeviceArgs)
+	realResult := result.(*caseassistant.CaseAssistantServicePlaceInpatientCareDeviceResult)
+	success, err := handler.(caseassistant.CaseAssistantService).PlaceInpatientCareDevice(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServicePlaceInpatientCareDeviceArgs() interface{} {
+	return caseassistant.NewCaseAssistantServicePlaceInpatientCareDeviceArgs()
+}
+
+func newCaseAssistantServicePlaceInpatientCareDeviceResult() interface{} {
+	return caseassistant.NewCaseAssistantServicePlaceInpatientCareDeviceResult()
+}
+
+func reviewInpatientCareDeviceHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceReviewInpatientCareDeviceArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceReviewInpatientCareDeviceResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ReviewInpatientCareDevice(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceReviewInpatientCareDeviceArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceReviewInpatientCareDeviceArgs()
+}
+
+func newCaseAssistantServiceReviewInpatientCareDeviceResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceReviewInpatientCareDeviceResult()
+}
+
+func removeInpatientCareDeviceHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceRemoveInpatientCareDeviceArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceRemoveInpatientCareDeviceResult)
+	success, err := handler.(caseassistant.CaseAssistantService).RemoveInpatientCareDevice(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceRemoveInpatientCareDeviceArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceRemoveInpatientCareDeviceArgs()
+}
+
+func newCaseAssistantServiceRemoveInpatientCareDeviceResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceRemoveInpatientCareDeviceResult()
+}
+
+func listInpatientCareDevicesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListInpatientCareDevicesArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListInpatientCareDevicesResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListInpatientCareDevices(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListInpatientCareDevicesArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientCareDevicesArgs()
+}
+
+func newCaseAssistantServiceListInpatientCareDevicesResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientCareDevicesResult()
+}
+
+func terminateInpatientStayHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceTerminateInpatientStayArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceTerminateInpatientStayResult)
+	success, err := handler.(caseassistant.CaseAssistantService).TerminateInpatientStay(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceTerminateInpatientStayArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceTerminateInpatientStayArgs()
+}
+
+func newCaseAssistantServiceTerminateInpatientStayResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceTerminateInpatientStayResult()
+}
+
+func createInpatientCorrectionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientCorrectionArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientCorrectionResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientCorrection(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientCorrectionArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientCorrectionArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientCorrectionResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientCorrectionResult()
+}
+
+func createInpatientRescueHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientRescueArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientRescueResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientRescue(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientRescueArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientRescueArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientRescueResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientRescueResult()
+}
+
+func appendInpatientRescueHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceAppendInpatientRescueArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceAppendInpatientRescueResult)
+	success, err := handler.(caseassistant.CaseAssistantService).AppendInpatientRescue(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceAppendInpatientRescueArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceAppendInpatientRescueArgs()
+}
+
+func newCaseAssistantServiceAppendInpatientRescueResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceAppendInpatientRescueResult()
+}
+
+func completeInpatientRescueHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCompleteInpatientRescueArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCompleteInpatientRescueResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CompleteInpatientRescue(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCompleteInpatientRescueArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCompleteInpatientRescueArgs()
+}
+
+func newCaseAssistantServiceCompleteInpatientRescueResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCompleteInpatientRescueResult()
+}
+
+func createInpatientCarePlanHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientCarePlanArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientCarePlanResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientCarePlan(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientCarePlanArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientCarePlanArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientCarePlanResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientCarePlanResult()
+}
+
+func completeInpatientCarePlanHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCompleteInpatientCarePlanArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCompleteInpatientCarePlanResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CompleteInpatientCarePlan(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCompleteInpatientCarePlanArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCompleteInpatientCarePlanArgs()
+}
+
+func newCaseAssistantServiceCompleteInpatientCarePlanResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCompleteInpatientCarePlanResult()
+}
+
+func listInpatientCarePlansHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListInpatientCarePlansArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListInpatientCarePlansResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListInpatientCarePlans(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListInpatientCarePlansArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientCarePlansArgs()
+}
+
+func newCaseAssistantServiceListInpatientCarePlansResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientCarePlansResult()
+}
+
+func recordInpatientEducationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceRecordInpatientEducationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceRecordInpatientEducationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).RecordInpatientEducation(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceRecordInpatientEducationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceRecordInpatientEducationArgs()
+}
+
+func newCaseAssistantServiceRecordInpatientEducationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceRecordInpatientEducationResult()
+}
+
+func listInpatientEducationHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceListInpatientEducationArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceListInpatientEducationResult)
+	success, err := handler.(caseassistant.CaseAssistantService).ListInpatientEducation(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceListInpatientEducationArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientEducationArgs()
+}
+
+func newCaseAssistantServiceListInpatientEducationResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceListInpatientEducationResult()
 }
 
 func createCareSourceHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
@@ -1754,6 +4764,96 @@ func newCaseAssistantServiceRebuildArchiveSearchIndexResult() interface{} {
 	return caseassistant.NewCaseAssistantServiceRebuildArchiveSearchIndexResult()
 }
 
+func createDualControlApprovalHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateDualControlApprovalArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateDualControlApprovalResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateDualControlApproval(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateDualControlApprovalArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateDualControlApprovalArgs()
+}
+
+func newCaseAssistantServiceCreateDualControlApprovalResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateDualControlApprovalResult()
+}
+
+func decideDualControlApprovalHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceDecideDualControlApprovalArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceDecideDualControlApprovalResult)
+	success, err := handler.(caseassistant.CaseAssistantService).DecideDualControlApproval(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceDecideDualControlApprovalArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceDecideDualControlApprovalArgs()
+}
+
+func newCaseAssistantServiceDecideDualControlApprovalResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceDecideDualControlApprovalResult()
+}
+
+func verifyDualControlApprovalHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceVerifyDualControlApprovalArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceVerifyDualControlApprovalResult)
+	success, err := handler.(caseassistant.CaseAssistantService).VerifyDualControlApproval(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceVerifyDualControlApprovalArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceVerifyDualControlApprovalArgs()
+}
+
+func newCaseAssistantServiceVerifyDualControlApprovalResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceVerifyDualControlApprovalResult()
+}
+
+func markDualControlApprovalAppliedHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceMarkDualControlApprovalAppliedArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceMarkDualControlApprovalAppliedResult)
+	success, err := handler.(caseassistant.CaseAssistantService).MarkDualControlApprovalApplied(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceMarkDualControlApprovalAppliedArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceMarkDualControlApprovalAppliedArgs()
+}
+
+func newCaseAssistantServiceMarkDualControlApprovalAppliedResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceMarkDualControlApprovalAppliedResult()
+}
+
+func createInpatientChargeAdjustmentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*caseassistant.CaseAssistantServiceCreateInpatientChargeAdjustmentArgs)
+	realResult := result.(*caseassistant.CaseAssistantServiceCreateInpatientChargeAdjustmentResult)
+	success, err := handler.(caseassistant.CaseAssistantService).CreateInpatientChargeAdjustment(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newCaseAssistantServiceCreateInpatientChargeAdjustmentArgs() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientChargeAdjustmentArgs()
+}
+
+func newCaseAssistantServiceCreateInpatientChargeAdjustmentResult() interface{} {
+	return caseassistant.NewCaseAssistantServiceCreateInpatientChargeAdjustmentResult()
+}
+
 type kClient struct {
 	c client.Client
 }
@@ -1844,6 +4944,36 @@ func (p *kClient) DiscardImportCandidate(ctx context.Context, req *caseassistant
 	return _result.GetSuccess(), nil
 }
 
+func (p *kClient) CreatePatientMergeCandidate(ctx context.Context, req *caseassistant.CreatePatientMergeCandidateReq) (r *caseassistant.CreatePatientMergeCandidateResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreatePatientMergeCandidateArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreatePatientMergeCandidateResult
+	if err = p.c.Call(ctx, "CreatePatientMergeCandidate", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) DecidePatientMergeCandidate(ctx context.Context, req *caseassistant.DecidePatientMergeCandidateReq) (r *caseassistant.DecidePatientMergeCandidateResp, err error) {
+	var _args caseassistant.CaseAssistantServiceDecidePatientMergeCandidateArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceDecidePatientMergeCandidateResult
+	if err = p.c.Call(ctx, "DecidePatientMergeCandidate", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListPatientMergeCandidates(ctx context.Context, req *caseassistant.ListPatientMergeCandidatesReq) (r *caseassistant.ListPatientMergeCandidatesResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListPatientMergeCandidatesArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListPatientMergeCandidatesResult
+	if err = p.c.Call(ctx, "ListPatientMergeCandidates", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
 func (p *kClient) CreateWard(ctx context.Context, req *caseassistant.CreateWardReq) (r *caseassistant.CreateWardResp, err error) {
 	var _args caseassistant.CaseAssistantServiceCreateWardArgs
 	_args.Req = req
@@ -1859,6 +4989,56 @@ func (p *kClient) ListWards(ctx context.Context, req *caseassistant.ListWardsReq
 	_args.Req = req
 	var _result caseassistant.CaseAssistantServiceListWardsResult
 	if err = p.c.Call(ctx, "ListWards", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateCampus(ctx context.Context, req *caseassistant.CreateCampusReq) (r *caseassistant.CreateCampusResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateCampusArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateCampusResult
+	if err = p.c.Call(ctx, "CreateCampus", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListCampuses(ctx context.Context, req *caseassistant.ListCampusesReq) (r *caseassistant.ListCampusesResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListCampusesArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListCampusesResult
+	if err = p.c.Call(ctx, "ListCampuses", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateDepartment(ctx context.Context, req *caseassistant.CreateDepartmentReq) (r *caseassistant.CreateDepartmentResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateDepartmentArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateDepartmentResult
+	if err = p.c.Call(ctx, "CreateDepartment", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) SetDepartmentDisabled(ctx context.Context, req *caseassistant.SetDepartmentDisabledReq) (r *caseassistant.SetDepartmentDisabledResp, err error) {
+	var _args caseassistant.CaseAssistantServiceSetDepartmentDisabledArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceSetDepartmentDisabledResult
+	if err = p.c.Call(ctx, "SetDepartmentDisabled", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListDepartments(ctx context.Context, req *caseassistant.ListDepartmentsReq) (r *caseassistant.ListDepartmentsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListDepartmentsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListDepartmentsResult
+	if err = p.c.Call(ctx, "ListDepartments", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil
@@ -1959,6 +5139,1116 @@ func (p *kClient) ListEncounterEvents(ctx context.Context, req *caseassistant.Li
 	_args.Req = req
 	var _result caseassistant.CaseAssistantServiceListEncounterEventsResult
 	if err = p.c.Call(ctx, "ListEncounterEvents", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreatePreAdmission(ctx context.Context, req *caseassistant.CreatePreAdmissionReq) (r *caseassistant.CreatePreAdmissionResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreatePreAdmissionArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreatePreAdmissionResult
+	if err = p.c.Call(ctx, "CreatePreAdmission", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetPreAdmission(ctx context.Context, req *caseassistant.GetPreAdmissionReq) (r *caseassistant.GetPreAdmissionResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetPreAdmissionArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetPreAdmissionResult
+	if err = p.c.Call(ctx, "GetPreAdmission", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListPreAdmissions(ctx context.Context, req *caseassistant.ListPreAdmissionsReq) (r *caseassistant.ListPreAdmissionsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListPreAdmissionsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListPreAdmissionsResult
+	if err = p.c.Call(ctx, "ListPreAdmissions", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ReservePreAdmissionBed(ctx context.Context, req *caseassistant.ReservePreAdmissionBedReq) (r *caseassistant.ReservePreAdmissionBedResp, err error) {
+	var _args caseassistant.CaseAssistantServiceReservePreAdmissionBedArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceReservePreAdmissionBedResult
+	if err = p.c.Call(ctx, "ReservePreAdmissionBed", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CancelPreAdmission(ctx context.Context, req *caseassistant.CancelPreAdmissionReq) (r *caseassistant.CancelPreAdmissionResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCancelPreAdmissionArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCancelPreAdmissionResult
+	if err = p.c.Call(ctx, "CancelPreAdmission", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) AdmitPreAdmission(ctx context.Context, req *caseassistant.AdmitPreAdmissionReq) (r *caseassistant.AdmitPreAdmissionResp, err error) {
+	var _args caseassistant.CaseAssistantServiceAdmitPreAdmissionArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceAdmitPreAdmissionResult
+	if err = p.c.Call(ctx, "AdmitPreAdmission", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListBedWaitlist(ctx context.Context, req *caseassistant.ListBedWaitlistReq) (r *caseassistant.ListBedWaitlistResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListBedWaitlistArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListBedWaitlistResult
+	if err = p.c.Call(ctx, "ListBedWaitlist", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListBedCleaningTasks(ctx context.Context, req *caseassistant.ListBedCleaningTasksReq) (r *caseassistant.ListBedCleaningTasksResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListBedCleaningTasksArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListBedCleaningTasksResult
+	if err = p.c.Call(ctx, "ListBedCleaningTasks", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CompleteBedCleaning(ctx context.Context, req *caseassistant.CompleteBedCleaningReq) (r *caseassistant.CompleteBedCleaningResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCompleteBedCleaningArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCompleteBedCleaningResult
+	if err = p.c.Call(ctx, "CompleteBedCleaning", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListBedOccupancyHistory(ctx context.Context, req *caseassistant.ListBedOccupancyHistoryReq) (r *caseassistant.ListBedOccupancyHistoryResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListBedOccupancyHistoryArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListBedOccupancyHistoryResult
+	if err = p.c.Call(ctx, "ListBedOccupancyHistory", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateNurseStation(ctx context.Context, req *caseassistant.CreateNurseStationReq) (r *caseassistant.CreateNurseStationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateNurseStationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateNurseStationResult
+	if err = p.c.Call(ctx, "CreateNurseStation", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListNurseStations(ctx context.Context, req *caseassistant.ListNurseStationsReq) (r *caseassistant.ListNurseStationsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListNurseStationsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListNurseStationsResult
+	if err = p.c.Call(ctx, "ListNurseStations", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) AssignBedNurseStation(ctx context.Context, req *caseassistant.AssignBedNurseStationReq) (r *caseassistant.AssignBedNurseStationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceAssignBedNurseStationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceAssignBedNurseStationResult
+	if err = p.c.Call(ctx, "AssignBedNurseStation", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) UpsertStaffCredential(ctx context.Context, req *caseassistant.UpsertStaffCredentialReq) (r *caseassistant.UpsertStaffCredentialResp, err error) {
+	var _args caseassistant.CaseAssistantServiceUpsertStaffCredentialArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceUpsertStaffCredentialResult
+	if err = p.c.Call(ctx, "UpsertStaffCredential", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetStaffAuthorization(ctx context.Context, req *caseassistant.GetStaffAuthorizationReq) (r *caseassistant.GetStaffAuthorizationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetStaffAuthorizationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetStaffAuthorizationResult
+	if err = p.c.Call(ctx, "GetStaffAuthorization", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateCoverageAssignment(ctx context.Context, req *caseassistant.CreateCoverageAssignmentReq) (r *caseassistant.CreateCoverageAssignmentResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateCoverageAssignmentArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateCoverageAssignmentResult
+	if err = p.c.Call(ctx, "CreateCoverageAssignment", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CancelCoverageAssignment(ctx context.Context, req *caseassistant.CancelCoverageAssignmentReq) (r *caseassistant.CancelCoverageAssignmentResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCancelCoverageAssignmentArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCancelCoverageAssignmentResult
+	if err = p.c.Call(ctx, "CancelCoverageAssignment", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListCoverageAssignments(ctx context.Context, req *caseassistant.ListCoverageAssignmentsReq) (r *caseassistant.ListCoverageAssignmentsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListCoverageAssignmentsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListCoverageAssignmentsResult
+	if err = p.c.Call(ctx, "ListCoverageAssignments", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateWardStandard(ctx context.Context, req *caseassistant.CreateWardStandardReq) (r *caseassistant.CreateWardStandardResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateWardStandardArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateWardStandardResult
+	if err = p.c.Call(ctx, "CreateWardStandard", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) PublishWardStandard(ctx context.Context, req *caseassistant.PublishWardStandardReq) (r *caseassistant.PublishWardStandardResp, err error) {
+	var _args caseassistant.CaseAssistantServicePublishWardStandardArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServicePublishWardStandardResult
+	if err = p.c.Call(ctx, "PublishWardStandard", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListWardStandards(ctx context.Context, req *caseassistant.ListWardStandardsReq) (r *caseassistant.ListWardStandardsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListWardStandardsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListWardStandardsResult
+	if err = p.c.Call(ctx, "ListWardStandards", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) PreviewWardStandardImpact(ctx context.Context, req *caseassistant.PreviewWardStandardImpactReq) (r *caseassistant.PreviewWardStandardImpactResp, err error) {
+	var _args caseassistant.CaseAssistantServicePreviewWardStandardImpactArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServicePreviewWardStandardImpactResult
+	if err = p.c.Call(ctx, "PreviewWardStandardImpact", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) MigrateInpatientWardStandard(ctx context.Context, req *caseassistant.MigrateInpatientWardStandardReq) (r *caseassistant.MigrateInpatientWardStandardResp, err error) {
+	var _args caseassistant.CaseAssistantServiceMigrateInpatientWardStandardArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceMigrateInpatientWardStandardResult
+	if err = p.c.Call(ctx, "MigrateInpatientWardStandard", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) SetPatientNursingLevel(ctx context.Context, req *caseassistant.SetPatientNursingLevelReq) (r *caseassistant.SetPatientNursingLevelResp, err error) {
+	var _args caseassistant.CaseAssistantServiceSetPatientNursingLevelArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceSetPatientNursingLevelResult
+	if err = p.c.Call(ctx, "SetPatientNursingLevel", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListPatientNursingLevels(ctx context.Context, req *caseassistant.ListPatientNursingLevelsReq) (r *caseassistant.ListPatientNursingLevelsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListPatientNursingLevelsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListPatientNursingLevelsResult
+	if err = p.c.Call(ctx, "ListPatientNursingLevels", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateNursingTask(ctx context.Context, req *caseassistant.CreateNursingTaskReq) (r *caseassistant.CreateNursingTaskResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateNursingTaskArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateNursingTaskResult
+	if err = p.c.Call(ctx, "CreateNursingTask", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) AssignNursingTask(ctx context.Context, req *caseassistant.AssignNursingTaskReq) (r *caseassistant.AssignNursingTaskResp, err error) {
+	var _args caseassistant.CaseAssistantServiceAssignNursingTaskArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceAssignNursingTaskResult
+	if err = p.c.Call(ctx, "AssignNursingTask", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CompleteNursingTask(ctx context.Context, req *caseassistant.CompleteNursingTaskReq) (r *caseassistant.CompleteNursingTaskResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCompleteNursingTaskArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCompleteNursingTaskResult
+	if err = p.c.Call(ctx, "CompleteNursingTask", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListNursingTasks(ctx context.Context, req *caseassistant.ListNursingTasksReq) (r *caseassistant.ListNursingTasksResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListNursingTasksArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListNursingTasksResult
+	if err = p.c.Call(ctx, "ListNursingTasks", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateClinicalHandover(ctx context.Context, req *caseassistant.CreateClinicalHandoverReq) (r *caseassistant.CreateClinicalHandoverResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateClinicalHandoverArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateClinicalHandoverResult
+	if err = p.c.Call(ctx, "CreateClinicalHandover", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) AcknowledgeClinicalHandover(ctx context.Context, req *caseassistant.AcknowledgeClinicalHandoverReq) (r *caseassistant.AcknowledgeClinicalHandoverResp, err error) {
+	var _args caseassistant.CaseAssistantServiceAcknowledgeClinicalHandoverArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceAcknowledgeClinicalHandoverResult
+	if err = p.c.Call(ctx, "AcknowledgeClinicalHandover", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListClinicalHandovers(ctx context.Context, req *caseassistant.ListClinicalHandoversReq) (r *caseassistant.ListClinicalHandoversResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListClinicalHandoversArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListClinicalHandoversResult
+	if err = p.c.Call(ctx, "ListClinicalHandovers", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateWardShift(ctx context.Context, req *caseassistant.CreateWardShiftReq) (r *caseassistant.CreateWardShiftResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateWardShiftArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateWardShiftResult
+	if err = p.c.Call(ctx, "CreateWardShift", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) SetWardShiftPublished(ctx context.Context, req *caseassistant.SetWardShiftPublishedReq) (r *caseassistant.SetWardShiftPublishedResp, err error) {
+	var _args caseassistant.CaseAssistantServiceSetWardShiftPublishedArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceSetWardShiftPublishedResult
+	if err = p.c.Call(ctx, "SetWardShiftPublished", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListWardShifts(ctx context.Context, req *caseassistant.ListWardShiftsReq) (r *caseassistant.ListWardShiftsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListWardShiftsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListWardShiftsResult
+	if err = p.c.Call(ctx, "ListWardShifts", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ChangeAttendingDoctor(ctx context.Context, req *caseassistant.ChangeAttendingDoctorReq) (r *caseassistant.ChangeAttendingDoctorResp, err error) {
+	var _args caseassistant.CaseAssistantServiceChangeAttendingDoctorArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceChangeAttendingDoctorResult
+	if err = p.c.Call(ctx, "ChangeAttendingDoctor", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) AcceptAttendingDoctorChange(ctx context.Context, req *caseassistant.AcceptAttendingDoctorChangeReq) (r *caseassistant.AcceptAttendingDoctorChangeResp, err error) {
+	var _args caseassistant.CaseAssistantServiceAcceptAttendingDoctorChangeArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceAcceptAttendingDoctorChangeResult
+	if err = p.c.Call(ctx, "AcceptAttendingDoctorChange", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetNurseStationBoard(ctx context.Context, req *caseassistant.GetNurseStationBoardReq) (r *caseassistant.GetNurseStationBoardResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetNurseStationBoardArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetNurseStationBoardResult
+	if err = p.c.Call(ctx, "GetNurseStationBoard", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientRecord(ctx context.Context, req *caseassistant.CreateInpatientRecordReq) (r *caseassistant.CreateInpatientRecordResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientRecordArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientRecordResult
+	if err = p.c.Call(ctx, "CreateInpatientRecord", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) TransitionInpatientRecord(ctx context.Context, req *caseassistant.TransitionInpatientRecordReq) (r *caseassistant.TransitionInpatientRecordResp, err error) {
+	var _args caseassistant.CaseAssistantServiceTransitionInpatientRecordArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceTransitionInpatientRecordResult
+	if err = p.c.Call(ctx, "TransitionInpatientRecord", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListInpatientRecords(ctx context.Context, req *caseassistant.ListInpatientRecordsReq) (r *caseassistant.ListInpatientRecordsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListInpatientRecordsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListInpatientRecordsResult
+	if err = p.c.Call(ctx, "ListInpatientRecords", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RecordInpatientObservation(ctx context.Context, req *caseassistant.RecordInpatientObservationReq) (r *caseassistant.RecordInpatientObservationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceRecordInpatientObservationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceRecordInpatientObservationResult
+	if err = p.c.Call(ctx, "RecordInpatientObservation", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RecordInpatientObservationBatch(ctx context.Context, req *caseassistant.RecordInpatientObservationBatchReq) (r *caseassistant.RecordInpatientObservationBatchResp, err error) {
+	var _args caseassistant.CaseAssistantServiceRecordInpatientObservationBatchArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceRecordInpatientObservationBatchResult
+	if err = p.c.Call(ctx, "RecordInpatientObservationBatch", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListInpatientObservations(ctx context.Context, req *caseassistant.ListInpatientObservationsReq) (r *caseassistant.ListInpatientObservationsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListInpatientObservationsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListInpatientObservationsResult
+	if err = p.c.Call(ctx, "ListInpatientObservations", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetInpatientFluidBalance(ctx context.Context, req *caseassistant.GetInpatientFluidBalanceReq) (r *caseassistant.GetInpatientFluidBalanceResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetInpatientFluidBalanceArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetInpatientFluidBalanceResult
+	if err = p.c.Call(ctx, "GetInpatientFluidBalance", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CalculateInpatientEarlyWarningScore(ctx context.Context, req *caseassistant.CalculateInpatientEarlyWarningScoreReq) (r *caseassistant.CalculateInpatientEarlyWarningScoreResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCalculateInpatientEarlyWarningScoreArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCalculateInpatientEarlyWarningScoreResult
+	if err = p.c.Call(ctx, "CalculateInpatientEarlyWarningScore", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetPatientInpatientPortal(ctx context.Context, req *caseassistant.GetPatientInpatientPortalReq) (r *caseassistant.GetPatientInpatientPortalResp, err error) {
+	var _args caseassistant.CaseAssistantServiceGetPatientInpatientPortalArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceGetPatientInpatientPortalResult
+	if err = p.c.Call(ctx, "GetPatientInpatientPortal", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListPatientInpatientRecords(ctx context.Context, req *caseassistant.ListPatientInpatientRecordsReq) (r *caseassistant.ListPatientInpatientRecordsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListPatientInpatientRecordsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListPatientInpatientRecordsResult
+	if err = p.c.Call(ctx, "ListPatientInpatientRecords", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RespondPatientRecord(ctx context.Context, req *caseassistant.RespondPatientRecordReq) (r *caseassistant.RespondPatientRecordResp, err error) {
+	var _args caseassistant.CaseAssistantServiceRespondPatientRecordArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceRespondPatientRecordResult
+	if err = p.c.Call(ctx, "RespondPatientRecord", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) SubmitPatientRequest(ctx context.Context, req *caseassistant.SubmitPatientRequestReq) (r *caseassistant.SubmitPatientRequestResp, err error) {
+	var _args caseassistant.CaseAssistantServiceSubmitPatientRequestArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceSubmitPatientRequestResult
+	if err = p.c.Call(ctx, "SubmitPatientRequest", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) PublishClinicalResultVersion(ctx context.Context, req *caseassistant.PublishClinicalResultReq) (r *caseassistant.PublishClinicalResultResp, err error) {
+	var _args caseassistant.CaseAssistantServicePublishClinicalResultVersionArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServicePublishClinicalResultVersionResult
+	if err = p.c.Call(ctx, "PublishClinicalResultVersion", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListClinicalResults(ctx context.Context, req *caseassistant.ListClinicalResultsReq) (r *caseassistant.ListClinicalResultsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListClinicalResultsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListClinicalResultsResult
+	if err = p.c.Call(ctx, "ListClinicalResults", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) DispenseInpatientMedication(ctx context.Context, req *caseassistant.DispenseInpatientMedicationReq) (r *caseassistant.DispenseInpatientMedicationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceDispenseInpatientMedicationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceDispenseInpatientMedicationResult
+	if err = p.c.Call(ctx, "DispenseInpatientMedication", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientPriceRule(ctx context.Context, req *caseassistant.CreateInpatientPriceRuleReq) (r *caseassistant.CreateInpatientPriceRuleResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientPriceRuleArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientPriceRuleResult
+	if err = p.c.Call(ctx, "CreateInpatientPriceRule", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ResolveInpatientPrice(ctx context.Context, req *caseassistant.ResolveInpatientPriceReq) (r *caseassistant.ResolveInpatientPriceResp, err error) {
+	var _args caseassistant.CaseAssistantServiceResolveInpatientPriceArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceResolveInpatientPriceResult
+	if err = p.c.Call(ctx, "ResolveInpatientPrice", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientCharge(ctx context.Context, req *caseassistant.CreateInpatientChargeReq) (r *caseassistant.CreateInpatientChargeResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientChargeArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientChargeResult
+	if err = p.c.Call(ctx, "CreateInpatientCharge", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateAutomaticInpatientCharge(ctx context.Context, req *caseassistant.CreateAutomaticInpatientChargeReq) (r *caseassistant.CreateAutomaticInpatientChargeResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateAutomaticInpatientChargeArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateAutomaticInpatientChargeResult
+	if err = p.c.Call(ctx, "CreateAutomaticInpatientCharge", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientSettlement(ctx context.Context, req *caseassistant.CreateInpatientSettlementReq) (r *caseassistant.CreateInpatientSettlementResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientSettlementArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientSettlementResult
+	if err = p.c.Call(ctx, "CreateInpatientSettlement", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListInpatientBilling(ctx context.Context, req *caseassistant.ListInpatientBillingReq) (r *caseassistant.ListInpatientBillingResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListInpatientBillingArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListInpatientBillingResult
+	if err = p.c.Call(ctx, "ListInpatientBilling", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientFinancialTransaction(ctx context.Context, req *caseassistant.CreateInpatientFinancialTransactionReq) (r *caseassistant.CreateInpatientFinancialTransactionResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientFinancialTransactionArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientFinancialTransactionResult
+	if err = p.c.Call(ctx, "CreateInpatientFinancialTransaction", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CompleteInpatientFinancialTransaction(ctx context.Context, req *caseassistant.CompleteInpatientFinancialTransactionReq) (r *caseassistant.CompleteInpatientFinancialTransactionResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCompleteInpatientFinancialTransactionArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCompleteInpatientFinancialTransactionResult
+	if err = p.c.Call(ctx, "CompleteInpatientFinancialTransaction", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RefundInpatientBillingOrder(ctx context.Context, req *caseassistant.RefundInpatientBillingOrderReq) (r *caseassistant.RefundInpatientBillingOrderResp, err error) {
+	var _args caseassistant.CaseAssistantServiceRefundInpatientBillingOrderArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceRefundInpatientBillingOrderResult
+	if err = p.c.Call(ctx, "RefundInpatientBillingOrder", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientVerbalOrder(ctx context.Context, req *caseassistant.CreateInpatientVerbalOrderReq) (r *caseassistant.CreateInpatientVerbalOrderResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientVerbalOrderArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientVerbalOrderResult
+	if err = p.c.Call(ctx, "CreateInpatientVerbalOrder", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ConfirmInpatientVerbalOrder(ctx context.Context, req *caseassistant.ConfirmInpatientVerbalOrderReq) (r *caseassistant.ConfirmInpatientVerbalOrderResp, err error) {
+	var _args caseassistant.CaseAssistantServiceConfirmInpatientVerbalOrderArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceConfirmInpatientVerbalOrderResult
+	if err = p.c.Call(ctx, "ConfirmInpatientVerbalOrder", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientMedicationReconciliation(ctx context.Context, req *caseassistant.CreateInpatientMedicationReconciliationReq) (r *caseassistant.CreateInpatientMedicationReconciliationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientMedicationReconciliationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientMedicationReconciliationResult
+	if err = p.c.Call(ctx, "CreateInpatientMedicationReconciliation", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ConfirmInpatientMedicationReconciliation(ctx context.Context, req *caseassistant.ConfirmInpatientMedicationReconciliationReq) (r *caseassistant.ConfirmInpatientMedicationReconciliationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceConfirmInpatientMedicationReconciliationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceConfirmInpatientMedicationReconciliationResult
+	if err = p.c.Call(ctx, "ConfirmInpatientMedicationReconciliation", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ReviewInpatientMedicationOrder(ctx context.Context, req *caseassistant.ReviewInpatientMedicationOrderReq) (r *caseassistant.ReviewInpatientMedicationOrderResp, err error) {
+	var _args caseassistant.CaseAssistantServiceReviewInpatientMedicationOrderArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceReviewInpatientMedicationOrderResult
+	if err = p.c.Call(ctx, "ReviewInpatientMedicationOrder", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ReturnInpatientMedication(ctx context.Context, req *caseassistant.ReturnInpatientMedicationReq) (r *caseassistant.ReturnInpatientMedicationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceReturnInpatientMedicationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceReturnInpatientMedicationResult
+	if err = p.c.Call(ctx, "ReturnInpatientMedication", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientOrderSetTemplate(ctx context.Context, req *caseassistant.CreateInpatientOrderSetTemplateReq) (r *caseassistant.CreateInpatientOrderSetTemplateResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientOrderSetTemplateArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientOrderSetTemplateResult
+	if err = p.c.Call(ctx, "CreateInpatientOrderSetTemplate", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ApplyInpatientOrderSet(ctx context.Context, req *caseassistant.ApplyInpatientOrderSetReq) (r *caseassistant.ApplyInpatientOrderSetResp, err error) {
+	var _args caseassistant.CaseAssistantServiceApplyInpatientOrderSetArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceApplyInpatientOrderSetResult
+	if err = p.c.Call(ctx, "ApplyInpatientOrderSet", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListConsumableUsage(ctx context.Context, req *caseassistant.ListConsumableUsageReq) (r *caseassistant.ListConsumableUsageResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListConsumableUsageArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListConsumableUsageResult
+	if err = p.c.Call(ctx, "ListConsumableUsage", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RecallConsumableBatch(ctx context.Context, req *caseassistant.RecallConsumableBatchReq) (r *caseassistant.RecallConsumableBatchResp, err error) {
+	var _args caseassistant.CaseAssistantServiceRecallConsumableBatchArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceRecallConsumableBatchResult
+	if err = p.c.Call(ctx, "RecallConsumableBatch", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) QueryInpatientWorkload(ctx context.Context, req *caseassistant.QueryInpatientWorkloadReq) (r *caseassistant.QueryInpatientWorkloadResp, err error) {
+	var _args caseassistant.CaseAssistantServiceQueryInpatientWorkloadArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceQueryInpatientWorkloadResult
+	if err = p.c.Call(ctx, "QueryInpatientWorkload", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientWorkloadSnapshot(ctx context.Context, req *caseassistant.CreateInpatientWorkloadSnapshotReq) (r *caseassistant.CreateInpatientWorkloadSnapshotResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientWorkloadSnapshotArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientWorkloadSnapshotResult
+	if err = p.c.Call(ctx, "CreateInpatientWorkloadSnapshot", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListInpatientWorkloadSnapshots(ctx context.Context, req *caseassistant.ListInpatientWorkloadSnapshotsReq) (r *caseassistant.ListInpatientWorkloadSnapshotsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListInpatientWorkloadSnapshotsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListInpatientWorkloadSnapshotsResult
+	if err = p.c.Call(ctx, "ListInpatientWorkloadSnapshots", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ExportInpatientWorkloadCsv(ctx context.Context, req *caseassistant.ExportInpatientWorkloadCsvReq) (r *caseassistant.ExportInpatientWorkloadCsvResp, err error) {
+	var _args caseassistant.CaseAssistantServiceExportInpatientWorkloadCsvArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceExportInpatientWorkloadCsvResult
+	if err = p.c.Call(ctx, "ExportInpatientWorkloadCsv", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ReportInpatientSafetyIncident(ctx context.Context, req *caseassistant.ReportInpatientSafetyIncidentReq) (r *caseassistant.ReportInpatientSafetyIncidentResp, err error) {
+	var _args caseassistant.CaseAssistantServiceReportInpatientSafetyIncidentArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceReportInpatientSafetyIncidentResult
+	if err = p.c.Call(ctx, "ReportInpatientSafetyIncident", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) InvestigateInpatientSafetyIncident(ctx context.Context, req *caseassistant.InvestigateInpatientSafetyIncidentReq) (r *caseassistant.InvestigateInpatientSafetyIncidentResp, err error) {
+	var _args caseassistant.CaseAssistantServiceInvestigateInpatientSafetyIncidentArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceInvestigateInpatientSafetyIncidentResult
+	if err = p.c.Call(ctx, "InvestigateInpatientSafetyIncident", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListInpatientNotifications(ctx context.Context, req *caseassistant.ListInpatientNotificationsReq) (r *caseassistant.ListInpatientNotificationsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListInpatientNotificationsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListInpatientNotificationsResult
+	if err = p.c.Call(ctx, "ListInpatientNotifications", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) AcknowledgeInpatientNotification(ctx context.Context, req *caseassistant.AcknowledgeInpatientNotificationReq) (r *caseassistant.AcknowledgeInpatientNotificationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceAcknowledgeInpatientNotificationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceAcknowledgeInpatientNotificationResult
+	if err = p.c.Call(ctx, "AcknowledgeInpatientNotification", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientConsultation(ctx context.Context, req *caseassistant.CreateInpatientConsultationReq) (r *caseassistant.CreateInpatientConsultationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientConsultationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientConsultationResult
+	if err = p.c.Call(ctx, "CreateInpatientConsultation", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) TransitionInpatientConsultation(ctx context.Context, req *caseassistant.TransitionInpatientConsultationReq) (r *caseassistant.TransitionInpatientConsultationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceTransitionInpatientConsultationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceTransitionInpatientConsultationResult
+	if err = p.c.Call(ctx, "TransitionInpatientConsultation", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientMDT(ctx context.Context, req *caseassistant.CreateInpatientMDTReq) (r *caseassistant.CreateInpatientMDTResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientMDTArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientMDTResult
+	if err = p.c.Call(ctx, "CreateInpatientMDT", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) AppendInpatientMDTOpinion(ctx context.Context, req *caseassistant.AppendInpatientMDTOpinionReq) (r *caseassistant.AppendInpatientMDTOpinionResp, err error) {
+	var _args caseassistant.CaseAssistantServiceAppendInpatientMDTOpinionArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceAppendInpatientMDTOpinionResult
+	if err = p.c.Call(ctx, "AppendInpatientMDTOpinion", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CloseInpatientMDT(ctx context.Context, req *caseassistant.CloseInpatientMDTReq) (r *caseassistant.CloseInpatientMDTResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCloseInpatientMDTArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCloseInpatientMDTResult
+	if err = p.c.Call(ctx, "CloseInpatientMDT", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientSurgery(ctx context.Context, req *caseassistant.CreateInpatientSurgeryReq) (r *caseassistant.CreateInpatientSurgeryResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientSurgeryArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientSurgeryResult
+	if err = p.c.Call(ctx, "CreateInpatientSurgery", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) TransitionInpatientSurgery(ctx context.Context, req *caseassistant.TransitionInpatientSurgeryReq) (r *caseassistant.TransitionInpatientSurgeryResp, err error) {
+	var _args caseassistant.CaseAssistantServiceTransitionInpatientSurgeryArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceTransitionInpatientSurgeryResult
+	if err = p.c.Call(ctx, "TransitionInpatientSurgery", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientTransfusion(ctx context.Context, req *caseassistant.CreateInpatientTransfusionReq) (r *caseassistant.CreateInpatientTransfusionResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientTransfusionArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientTransfusionResult
+	if err = p.c.Call(ctx, "CreateInpatientTransfusion", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) TransitionInpatientTransfusion(ctx context.Context, req *caseassistant.TransitionInpatientTransfusionReq) (r *caseassistant.TransitionInpatientTransfusionResp, err error) {
+	var _args caseassistant.CaseAssistantServiceTransitionInpatientTransfusionArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceTransitionInpatientTransfusionResult
+	if err = p.c.Call(ctx, "TransitionInpatientTransfusion", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) AppendInpatientTransfusionProcess(ctx context.Context, req *caseassistant.AppendInpatientTransfusionProcessReq) (r *caseassistant.AppendInpatientTransfusionProcessResp, err error) {
+	var _args caseassistant.CaseAssistantServiceAppendInpatientTransfusionProcessArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceAppendInpatientTransfusionProcessResult
+	if err = p.c.Call(ctx, "AppendInpatientTransfusionProcess", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) EmitInpatientDemoAdapterEvent(ctx context.Context, req *caseassistant.EmitInpatientDemoAdapterEventReq) (r *caseassistant.EmitInpatientDemoAdapterEventResp, err error) {
+	var _args caseassistant.CaseAssistantServiceEmitInpatientDemoAdapterEventArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceEmitInpatientDemoAdapterEventResult
+	if err = p.c.Call(ctx, "EmitInpatientDemoAdapterEvent", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientScaleRule(ctx context.Context, req *caseassistant.CreateInpatientScaleRuleReq) (r *caseassistant.CreateInpatientScaleRuleResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientScaleRuleArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientScaleRuleResult
+	if err = p.c.Call(ctx, "CreateInpatientScaleRule", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RetireInpatientScaleRule(ctx context.Context, req *caseassistant.RetireInpatientScaleRuleReq) (r *caseassistant.RetireInpatientScaleRuleResp, err error) {
+	var _args caseassistant.CaseAssistantServiceRetireInpatientScaleRuleArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceRetireInpatientScaleRuleResult
+	if err = p.c.Call(ctx, "RetireInpatientScaleRule", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListInpatientScaleRules(ctx context.Context, req *caseassistant.ListInpatientScaleRulesReq) (r *caseassistant.ListInpatientScaleRulesResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListInpatientScaleRulesArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListInpatientScaleRulesResult
+	if err = p.c.Call(ctx, "ListInpatientScaleRules", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListInpatientAudit(ctx context.Context, req *caseassistant.ListInpatientAuditReq) (r *caseassistant.ListInpatientAuditResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListInpatientAuditArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListInpatientAuditResult
+	if err = p.c.Call(ctx, "ListInpatientAudit", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListCaseRevisions(ctx context.Context, req *caseassistant.ListCaseRevisionsReq) (r *caseassistant.ListCaseRevisionsResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListCaseRevisionsArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListCaseRevisionsResult
+	if err = p.c.Call(ctx, "ListCaseRevisions", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CalculateInpatientRiskScale(ctx context.Context, req *caseassistant.CalculateInpatientRiskScaleReq) (r *caseassistant.CalculateInpatientRiskScaleResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCalculateInpatientRiskScaleArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCalculateInpatientRiskScaleResult
+	if err = p.c.Call(ctx, "CalculateInpatientRiskScale", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) PlaceInpatientCareDevice(ctx context.Context, req *caseassistant.PlaceInpatientCareDeviceReq) (r *caseassistant.PlaceInpatientCareDeviceResp, err error) {
+	var _args caseassistant.CaseAssistantServicePlaceInpatientCareDeviceArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServicePlaceInpatientCareDeviceResult
+	if err = p.c.Call(ctx, "PlaceInpatientCareDevice", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ReviewInpatientCareDevice(ctx context.Context, req *caseassistant.ReviewInpatientCareDeviceReq) (r *caseassistant.ReviewInpatientCareDeviceResp, err error) {
+	var _args caseassistant.CaseAssistantServiceReviewInpatientCareDeviceArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceReviewInpatientCareDeviceResult
+	if err = p.c.Call(ctx, "ReviewInpatientCareDevice", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RemoveInpatientCareDevice(ctx context.Context, req *caseassistant.RemoveInpatientCareDeviceReq) (r *caseassistant.RemoveInpatientCareDeviceResp, err error) {
+	var _args caseassistant.CaseAssistantServiceRemoveInpatientCareDeviceArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceRemoveInpatientCareDeviceResult
+	if err = p.c.Call(ctx, "RemoveInpatientCareDevice", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListInpatientCareDevices(ctx context.Context, req *caseassistant.ListInpatientCareDevicesReq) (r *caseassistant.ListInpatientCareDevicesResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListInpatientCareDevicesArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListInpatientCareDevicesResult
+	if err = p.c.Call(ctx, "ListInpatientCareDevices", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) TerminateInpatientStay(ctx context.Context, req *caseassistant.TerminateInpatientStayReq) (r *caseassistant.TerminateInpatientStayResp, err error) {
+	var _args caseassistant.CaseAssistantServiceTerminateInpatientStayArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceTerminateInpatientStayResult
+	if err = p.c.Call(ctx, "TerminateInpatientStay", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientCorrection(ctx context.Context, req *caseassistant.CreateInpatientCorrectionReq) (r *caseassistant.CreateInpatientCorrectionResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientCorrectionArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientCorrectionResult
+	if err = p.c.Call(ctx, "CreateInpatientCorrection", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientRescue(ctx context.Context, req *caseassistant.CreateInpatientRescueReq) (r *caseassistant.CreateInpatientRescueResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientRescueArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientRescueResult
+	if err = p.c.Call(ctx, "CreateInpatientRescue", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) AppendInpatientRescue(ctx context.Context, req *caseassistant.AppendInpatientRescueReq) (r *caseassistant.AppendInpatientRescueResp, err error) {
+	var _args caseassistant.CaseAssistantServiceAppendInpatientRescueArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceAppendInpatientRescueResult
+	if err = p.c.Call(ctx, "AppendInpatientRescue", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CompleteInpatientRescue(ctx context.Context, req *caseassistant.CompleteInpatientRescueReq) (r *caseassistant.CompleteInpatientRescueResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCompleteInpatientRescueArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCompleteInpatientRescueResult
+	if err = p.c.Call(ctx, "CompleteInpatientRescue", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientCarePlan(ctx context.Context, req *caseassistant.CreateInpatientCarePlanReq) (r *caseassistant.CreateInpatientCarePlanResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientCarePlanArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientCarePlanResult
+	if err = p.c.Call(ctx, "CreateInpatientCarePlan", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CompleteInpatientCarePlan(ctx context.Context, req *caseassistant.CompleteInpatientCarePlanReq) (r *caseassistant.CompleteInpatientCarePlanResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCompleteInpatientCarePlanArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCompleteInpatientCarePlanResult
+	if err = p.c.Call(ctx, "CompleteInpatientCarePlan", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListInpatientCarePlans(ctx context.Context, req *caseassistant.ListInpatientCarePlansReq) (r *caseassistant.ListInpatientCarePlansResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListInpatientCarePlansArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListInpatientCarePlansResult
+	if err = p.c.Call(ctx, "ListInpatientCarePlans", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RecordInpatientEducation(ctx context.Context, req *caseassistant.RecordInpatientEducationReq) (r *caseassistant.RecordInpatientEducationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceRecordInpatientEducationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceRecordInpatientEducationResult
+	if err = p.c.Call(ctx, "RecordInpatientEducation", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListInpatientEducation(ctx context.Context, req *caseassistant.ListInpatientEducationReq) (r *caseassistant.ListInpatientEducationResp, err error) {
+	var _args caseassistant.CaseAssistantServiceListInpatientEducationArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceListInpatientEducationResult
+	if err = p.c.Call(ctx, "ListInpatientEducation", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil
@@ -2429,6 +6719,56 @@ func (p *kClient) RebuildArchiveSearchIndex(ctx context.Context, req *caseassist
 	_args.Req = req
 	var _result caseassistant.CaseAssistantServiceRebuildArchiveSearchIndexResult
 	if err = p.c.Call(ctx, "RebuildArchiveSearchIndex", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateDualControlApproval(ctx context.Context, req *caseassistant.CreateDualControlApprovalReq) (r *caseassistant.CreateDualControlApprovalResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateDualControlApprovalArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateDualControlApprovalResult
+	if err = p.c.Call(ctx, "CreateDualControlApproval", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) DecideDualControlApproval(ctx context.Context, req *caseassistant.DecideDualControlApprovalReq) (r *caseassistant.DecideDualControlApprovalResp, err error) {
+	var _args caseassistant.CaseAssistantServiceDecideDualControlApprovalArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceDecideDualControlApprovalResult
+	if err = p.c.Call(ctx, "DecideDualControlApproval", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) VerifyDualControlApproval(ctx context.Context, req *caseassistant.VerifyDualControlApprovalReq) (r *caseassistant.VerifyDualControlApprovalResp, err error) {
+	var _args caseassistant.CaseAssistantServiceVerifyDualControlApprovalArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceVerifyDualControlApprovalResult
+	if err = p.c.Call(ctx, "VerifyDualControlApproval", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) MarkDualControlApprovalApplied(ctx context.Context, req *caseassistant.MarkDualControlApprovalAppliedReq) (r *caseassistant.MarkDualControlApprovalAppliedResp, err error) {
+	var _args caseassistant.CaseAssistantServiceMarkDualControlApprovalAppliedArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceMarkDualControlApprovalAppliedResult
+	if err = p.c.Call(ctx, "MarkDualControlApprovalApplied", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateInpatientChargeAdjustment(ctx context.Context, req *caseassistant.CreateInpatientChargeAdjustmentReq) (r *caseassistant.CreateInpatientChargeAdjustmentResp, err error) {
+	var _args caseassistant.CaseAssistantServiceCreateInpatientChargeAdjustmentArgs
+	_args.Req = req
+	var _result caseassistant.CaseAssistantServiceCreateInpatientChargeAdjustmentResult
+	if err = p.c.Call(ctx, "CreateInpatientChargeAdjustment", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

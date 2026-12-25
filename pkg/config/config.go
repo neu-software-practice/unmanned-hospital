@@ -53,7 +53,10 @@ type CaseAssistantConfig struct {
 	RPCAddr, OpsAddr  string
 	MySQLDSN          string
 	RecordAddr        string
+	PharmacyAddr      string
+	BillingAddr       string
 	RecordImportToken string
+	KafkaBrokers      []string
 	LLMEnabled        bool
 	LLMBaseURL        string
 	LLMAPIKey         string
@@ -188,7 +191,10 @@ func LoadCaseAssistant() CaseAssistantConfig {
 		OpsAddr:           env("OPS_ADDR", ":6065"),
 		MySQLDSN:          MySQLDSN("caseassistant"),
 		RecordAddr:        env("RECORD_ADDR", "127.0.0.1:8884"),
+		PharmacyAddr:      env("PHARMACY_ADDR", "127.0.0.1:8882"),
+		BillingAddr:       env("BILLING_ADDR", "127.0.0.1:8883"),
 		RecordImportToken: os.Getenv("RECORD_IMPORT_TOKEN"),
+		KafkaBrokers:      kafkaBrokers(),
 		LLMEnabled:        envBool("CASEASSISTANT_LLM_ENABLED"),
 		LLMBaseURL:        os.Getenv("CASEASSISTANT_LLM_BASE_URL"),
 		LLMAPIKey:         os.Getenv("CASEASSISTANT_LLM_API_KEY"),

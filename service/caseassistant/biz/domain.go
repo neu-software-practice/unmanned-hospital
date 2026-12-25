@@ -362,11 +362,11 @@ func validText(value string, max int) bool {
 }
 
 func validateBedStatusChange(current, next string) error {
-	if !slices.Contains(bedStatuses, next) || next == "OCCUPIED" {
+	if !slices.Contains([]string{"AVAILABLE", "DISABLED", "MAINTENANCE"}, next) {
 		return errno.ErrInvalidParam.WithMsg("bed status cannot be set manually")
 	}
-	if current == "OCCUPIED" {
-		return errno.ErrInvalidParam.WithMsg("occupied bed must be released by transfer or discharge")
+	if !slices.Contains([]string{"AVAILABLE", "DISABLED", "MAINTENANCE"}, current) {
+		return errno.ErrInvalidParam.WithMsg("bed must be released by its workflow before manual maintenance")
 	}
 	return nil
 }

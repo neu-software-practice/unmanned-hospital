@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/neu-software-practice/unmanned-hospital/internal/bootstrap"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing/billingservice"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant/caseassistantservice"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy/pharmacyservice"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record/recordservice"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/dbx"
@@ -24,6 +26,8 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/dal"
 	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/engine"
 	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/handler"
+	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/inpatientbilling"
+	publishoutbox "github.com/neu-software-practice/unmanned-hospital/service/caseassistant/outbox"
 )
 
 func main() {
@@ -74,7 +78,18 @@ func main() {
 	recordClient := recordservice.MustNewClient(
 		"record", bootstrap.RPCClientOptions(cfg.RecordAddr)...,
 	)
+	pharmacyClient := pharmacyservice.MustNewClient(
+		"pharmacy", bootstrap.RPCClientOptions(cfg.PharmacyAddr)...,
+	)
+	billingClient := billingservice.MustNewClient(
+		"billing", bootstrap.RPCClientOptions(cfg.BillingAddr)...,
+	)
 	store := dal.New(db)
+	outboxPublisher, err := publishoutbox.NewKafkaPublisher(cfg.KafkaBrokers)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer outboxPublisher.Close()
 	generator := engine.NewModelClient(engine.ModelConfig{
 		Enabled:  cfg.LLMEnabled,
 		BaseURL:  cfg.LLMBaseURL,
@@ -91,19 +106,51 @@ func main() {
 		Provider: "openai-compatible-qc",
 		Timeout:  time.Duration(cfg.QCTimeoutMS) * time.Millisecond,
 	})
+	inpatientBilling := inpatientbilling.New(
+		db.DB, handler.NewBillingLedgerClient(billingClient),
+	)
 	service := biz.NewService(biz.Dependencies{
-		Cases:        store,
-		Facilities:   store,
-		Encounters:   store,
-		Care:         store,
-		Documents:    store,
-		Generator:    generator,
-		Quality:      store,
-		QualityAI:    qualityGenerator,
-		Standards:    store,
-		Archives:     store,
-		Access:       store,
-		ImportSource: handler.NewRecordImportClient(recordClient, cfg.RecordImportToken),
+		Cases:              store,
+		Facilities:         store,
+		Encounters:         store,
+		Inpatient:          store,
+		Organization:       store,
+		Clinical:           store,
+		ObservationBatches: store,
+		ScaleRules:         store,
+		MDTs:               store,
+		TransfusionProcess: store,
+		DemoAdapter:        store,
+		Results:            store,
+		InpatientBilling:   inpatientBilling,
+		PatientMerges:      store,
+		ComplianceQueries:  store,
+		RecordBatches:      store,
+		OrderTaskPlanner:   store,
+		Consumables:        store,
+		Outbox:             store,
+		Publisher:          outboxPublisher,
+		Workload:           store,
+		Safety:             store,
+		Notifications:      store,
+		Consultations:      store,
+		CareDevices:        store,
+		TerminalStays:      store,
+		Corrections:        store,
+		Rescues:            store,
+		CarePlans:          store,
+		Care:               store,
+		Documents:          store,
+		Generator:          generator,
+		Quality:            store,
+		QualityAI:          qualityGenerator,
+		Standards:          store,
+		Archives:           store,
+		Access:             store,
+		ImportSource:       handler.NewRecordImportClient(recordClient, cfg.RecordImportToken),
+		DrugCatalog:        handler.NewDrugCatalogClient(pharmacyClient),
+		DualControl:        store,
+		AutomaticBilling:   store,
 	})
 	h := handler.New(service)
 	go func() {
@@ -151,6 +198,86 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-time.After(1 * time.Second):
+			}
+		}
+	}()
+	go func() {
+		for {
+			processed, err := service.RunInpatientLifecycleOnce(ctx)
+			if err != nil {
+				log.Printf("caseassistant inpatient lifecycle worker: %v", err)
+			}
+			if processed {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(15 * time.Second):
+			}
+		}
+	}()
+	go func() {
+		for {
+			processed, err := service.RunInpatientAutomaticBillingOnce(ctx)
+			if err != nil {
+				log.Printf("caseassistant inpatient automatic billing worker: %v", err)
+			}
+			if processed {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(30 * time.Second):
+			}
+		}
+	}()
+	go func() {
+		for {
+			processed, err := service.RunInpatientOrderTaskPlanningOnce(ctx)
+			if err != nil {
+				log.Printf("caseassistant inpatient order task planner: %v", err)
+			}
+			if processed {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(15 * time.Second):
+			}
+		}
+	}()
+	go func() {
+		for {
+			processed, err := service.RunOutboxOnce(ctx)
+			if err != nil {
+				log.Printf("caseassistant outbox worker: %v", err)
+			}
+			if processed {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	}()
+	go func() {
+		for {
+			processed, err := service.RunConsultationEscalationOnce(ctx)
+			if err != nil {
+				log.Printf("caseassistant consultation escalation worker: %v", err)
+			}
+			if processed {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(15 * time.Second):
 			}
 		}
 	}()

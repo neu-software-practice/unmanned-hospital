@@ -174,7 +174,13 @@ func (s *Store) GetCase(ctx context.Context, caseNo string) (*ca.InpatientCaseDT
 }
 
 func (s *Store) GetCaseByPatient(ctx context.Context, patientID string) (*ca.InpatientCaseDTO, error) {
-	row, err := getCaseBy(ctx, s.db, "patient_id=?", patientID, false)
+	canonical := patientID
+	if err := s.db.GetContext(ctx, &canonical, `SELECT COALESCE((
+ SELECT target_patient_id FROM patient_merge_aliases WHERE source_patient_id=?
+),?)`, patientID, patientID); err != nil {
+		return nil, err
+	}
+	row, err := getCaseBy(ctx, s.db, "patient_id=?", canonical, false)
 	if err != nil {
 		return nil, notFound(err)
 	}

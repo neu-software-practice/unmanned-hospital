@@ -110,10 +110,25 @@ func (g *Gateway) verifyMedia(c *app.RequestContext, ids []string) errno.Errno {
 // A server-generated trace ID cannot deduplicate a client HTTP retry.
 func fillRequestID(c *app.RequestContext, current *string) errno.Errno {
 	if *current != "" {
+		if !requestID.MatchString(*current) {
+			return errno.ErrInvalidParam
+		}
 		return errno.OK
 	}
 	id := string(c.GetHeader("X-Request-ID"))
 	if !requestID.MatchString(id) {
+		return errno.ErrInvalidParam
+	}
+	*current = id
+	return errno.OK
+}
+
+// requireRequestIDHeader enforces the contract used by case-assistant and
+// inpatient write APIs. A request body may repeat the same ID, but cannot
+// replace the required X-Request-ID header.
+func requireRequestIDHeader(c *app.RequestContext, current *string) errno.Errno {
+	id := string(c.GetHeader("X-Request-ID"))
+	if !requestID.MatchString(id) || (*current != "" && *current != id) {
 		return errno.ErrInvalidParam
 	}
 	*current = id

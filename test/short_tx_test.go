@@ -36,13 +36,13 @@ func TestNoNetworkCallsInsideDBTransactions(t *testing.T) {
 		"Queue":    true,
 	}
 	forbiddenMethods := map[string]bool{
-		"PublishConsultEvent": true,
-		"SyncAfterCommit":     true,
-		"ProduceSync":         true,
-		"DispenseDrugs":       true,
-		"CancelDispense":      true,
-		"ConfirmPickup":       true,
-		"QueryDrugSpecs":      true,
+		"PublishConsultEvent":  true,
+		"SyncAfterCommit":      true,
+		"ProduceSync":          true,
+		"DispenseDrugs":        true,
+		"CancelDispense":       true,
+		"ConfirmPickup":        true,
+		"QueryDrugSpecs":       true,
 		"CreateAndSettleOrder": true,
 	}
 

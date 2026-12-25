@@ -19,8 +19,16 @@ type Client interface {
 	GetImportCandidate(ctx context.Context, req *caseassistant.GetImportCandidateReq, callOptions ...callopt.Option) (r *caseassistant.GetImportCandidateResp, err error)
 	AcceptImportCandidate(ctx context.Context, req *caseassistant.AcceptImportCandidateReq, callOptions ...callopt.Option) (r *caseassistant.AcceptImportCandidateResp, err error)
 	DiscardImportCandidate(ctx context.Context, req *caseassistant.DiscardImportCandidateReq, callOptions ...callopt.Option) (r *caseassistant.DiscardImportCandidateResp, err error)
+	CreatePatientMergeCandidate(ctx context.Context, req *caseassistant.CreatePatientMergeCandidateReq, callOptions ...callopt.Option) (r *caseassistant.CreatePatientMergeCandidateResp, err error)
+	DecidePatientMergeCandidate(ctx context.Context, req *caseassistant.DecidePatientMergeCandidateReq, callOptions ...callopt.Option) (r *caseassistant.DecidePatientMergeCandidateResp, err error)
+	ListPatientMergeCandidates(ctx context.Context, req *caseassistant.ListPatientMergeCandidatesReq, callOptions ...callopt.Option) (r *caseassistant.ListPatientMergeCandidatesResp, err error)
 	CreateWard(ctx context.Context, req *caseassistant.CreateWardReq, callOptions ...callopt.Option) (r *caseassistant.CreateWardResp, err error)
 	ListWards(ctx context.Context, req *caseassistant.ListWardsReq, callOptions ...callopt.Option) (r *caseassistant.ListWardsResp, err error)
+	CreateCampus(ctx context.Context, req *caseassistant.CreateCampusReq, callOptions ...callopt.Option) (r *caseassistant.CreateCampusResp, err error)
+	ListCampuses(ctx context.Context, req *caseassistant.ListCampusesReq, callOptions ...callopt.Option) (r *caseassistant.ListCampusesResp, err error)
+	CreateDepartment(ctx context.Context, req *caseassistant.CreateDepartmentReq, callOptions ...callopt.Option) (r *caseassistant.CreateDepartmentResp, err error)
+	SetDepartmentDisabled(ctx context.Context, req *caseassistant.SetDepartmentDisabledReq, callOptions ...callopt.Option) (r *caseassistant.SetDepartmentDisabledResp, err error)
+	ListDepartments(ctx context.Context, req *caseassistant.ListDepartmentsReq, callOptions ...callopt.Option) (r *caseassistant.ListDepartmentsResp, err error)
 	CreateBed(ctx context.Context, req *caseassistant.CreateBedReq, callOptions ...callopt.Option) (r *caseassistant.CreateBedResp, err error)
 	ListBeds(ctx context.Context, req *caseassistant.ListBedsReq, callOptions ...callopt.Option) (r *caseassistant.ListBedsResp, err error)
 	UpdateBedStatus(ctx context.Context, req *caseassistant.UpdateBedStatusReq, callOptions ...callopt.Option) (r *caseassistant.UpdateBedStatusResp, err error)
@@ -31,6 +39,117 @@ type Client interface {
 	TransferBed(ctx context.Context, req *caseassistant.TransferBedReq, callOptions ...callopt.Option) (r *caseassistant.TransferBedResp, err error)
 	DischargeEncounter(ctx context.Context, req *caseassistant.DischargeEncounterReq, callOptions ...callopt.Option) (r *caseassistant.DischargeEncounterResp, err error)
 	ListEncounterEvents(ctx context.Context, req *caseassistant.ListEncounterEventsReq, callOptions ...callopt.Option) (r *caseassistant.ListEncounterEventsResp, err error)
+	CreatePreAdmission(ctx context.Context, req *caseassistant.CreatePreAdmissionReq, callOptions ...callopt.Option) (r *caseassistant.CreatePreAdmissionResp, err error)
+	GetPreAdmission(ctx context.Context, req *caseassistant.GetPreAdmissionReq, callOptions ...callopt.Option) (r *caseassistant.GetPreAdmissionResp, err error)
+	ListPreAdmissions(ctx context.Context, req *caseassistant.ListPreAdmissionsReq, callOptions ...callopt.Option) (r *caseassistant.ListPreAdmissionsResp, err error)
+	ReservePreAdmissionBed(ctx context.Context, req *caseassistant.ReservePreAdmissionBedReq, callOptions ...callopt.Option) (r *caseassistant.ReservePreAdmissionBedResp, err error)
+	CancelPreAdmission(ctx context.Context, req *caseassistant.CancelPreAdmissionReq, callOptions ...callopt.Option) (r *caseassistant.CancelPreAdmissionResp, err error)
+	AdmitPreAdmission(ctx context.Context, req *caseassistant.AdmitPreAdmissionReq, callOptions ...callopt.Option) (r *caseassistant.AdmitPreAdmissionResp, err error)
+	ListBedWaitlist(ctx context.Context, req *caseassistant.ListBedWaitlistReq, callOptions ...callopt.Option) (r *caseassistant.ListBedWaitlistResp, err error)
+	ListBedCleaningTasks(ctx context.Context, req *caseassistant.ListBedCleaningTasksReq, callOptions ...callopt.Option) (r *caseassistant.ListBedCleaningTasksResp, err error)
+	CompleteBedCleaning(ctx context.Context, req *caseassistant.CompleteBedCleaningReq, callOptions ...callopt.Option) (r *caseassistant.CompleteBedCleaningResp, err error)
+	ListBedOccupancyHistory(ctx context.Context, req *caseassistant.ListBedOccupancyHistoryReq, callOptions ...callopt.Option) (r *caseassistant.ListBedOccupancyHistoryResp, err error)
+	CreateNurseStation(ctx context.Context, req *caseassistant.CreateNurseStationReq, callOptions ...callopt.Option) (r *caseassistant.CreateNurseStationResp, err error)
+	ListNurseStations(ctx context.Context, req *caseassistant.ListNurseStationsReq, callOptions ...callopt.Option) (r *caseassistant.ListNurseStationsResp, err error)
+	AssignBedNurseStation(ctx context.Context, req *caseassistant.AssignBedNurseStationReq, callOptions ...callopt.Option) (r *caseassistant.AssignBedNurseStationResp, err error)
+	UpsertStaffCredential(ctx context.Context, req *caseassistant.UpsertStaffCredentialReq, callOptions ...callopt.Option) (r *caseassistant.UpsertStaffCredentialResp, err error)
+	GetStaffAuthorization(ctx context.Context, req *caseassistant.GetStaffAuthorizationReq, callOptions ...callopt.Option) (r *caseassistant.GetStaffAuthorizationResp, err error)
+	CreateCoverageAssignment(ctx context.Context, req *caseassistant.CreateCoverageAssignmentReq, callOptions ...callopt.Option) (r *caseassistant.CreateCoverageAssignmentResp, err error)
+	CancelCoverageAssignment(ctx context.Context, req *caseassistant.CancelCoverageAssignmentReq, callOptions ...callopt.Option) (r *caseassistant.CancelCoverageAssignmentResp, err error)
+	ListCoverageAssignments(ctx context.Context, req *caseassistant.ListCoverageAssignmentsReq, callOptions ...callopt.Option) (r *caseassistant.ListCoverageAssignmentsResp, err error)
+	CreateWardStandard(ctx context.Context, req *caseassistant.CreateWardStandardReq, callOptions ...callopt.Option) (r *caseassistant.CreateWardStandardResp, err error)
+	PublishWardStandard(ctx context.Context, req *caseassistant.PublishWardStandardReq, callOptions ...callopt.Option) (r *caseassistant.PublishWardStandardResp, err error)
+	ListWardStandards(ctx context.Context, req *caseassistant.ListWardStandardsReq, callOptions ...callopt.Option) (r *caseassistant.ListWardStandardsResp, err error)
+	PreviewWardStandardImpact(ctx context.Context, req *caseassistant.PreviewWardStandardImpactReq, callOptions ...callopt.Option) (r *caseassistant.PreviewWardStandardImpactResp, err error)
+	MigrateInpatientWardStandard(ctx context.Context, req *caseassistant.MigrateInpatientWardStandardReq, callOptions ...callopt.Option) (r *caseassistant.MigrateInpatientWardStandardResp, err error)
+	SetPatientNursingLevel(ctx context.Context, req *caseassistant.SetPatientNursingLevelReq, callOptions ...callopt.Option) (r *caseassistant.SetPatientNursingLevelResp, err error)
+	ListPatientNursingLevels(ctx context.Context, req *caseassistant.ListPatientNursingLevelsReq, callOptions ...callopt.Option) (r *caseassistant.ListPatientNursingLevelsResp, err error)
+	CreateNursingTask(ctx context.Context, req *caseassistant.CreateNursingTaskReq, callOptions ...callopt.Option) (r *caseassistant.CreateNursingTaskResp, err error)
+	AssignNursingTask(ctx context.Context, req *caseassistant.AssignNursingTaskReq, callOptions ...callopt.Option) (r *caseassistant.AssignNursingTaskResp, err error)
+	CompleteNursingTask(ctx context.Context, req *caseassistant.CompleteNursingTaskReq, callOptions ...callopt.Option) (r *caseassistant.CompleteNursingTaskResp, err error)
+	ListNursingTasks(ctx context.Context, req *caseassistant.ListNursingTasksReq, callOptions ...callopt.Option) (r *caseassistant.ListNursingTasksResp, err error)
+	CreateClinicalHandover(ctx context.Context, req *caseassistant.CreateClinicalHandoverReq, callOptions ...callopt.Option) (r *caseassistant.CreateClinicalHandoverResp, err error)
+	AcknowledgeClinicalHandover(ctx context.Context, req *caseassistant.AcknowledgeClinicalHandoverReq, callOptions ...callopt.Option) (r *caseassistant.AcknowledgeClinicalHandoverResp, err error)
+	ListClinicalHandovers(ctx context.Context, req *caseassistant.ListClinicalHandoversReq, callOptions ...callopt.Option) (r *caseassistant.ListClinicalHandoversResp, err error)
+	CreateWardShift(ctx context.Context, req *caseassistant.CreateWardShiftReq, callOptions ...callopt.Option) (r *caseassistant.CreateWardShiftResp, err error)
+	SetWardShiftPublished(ctx context.Context, req *caseassistant.SetWardShiftPublishedReq, callOptions ...callopt.Option) (r *caseassistant.SetWardShiftPublishedResp, err error)
+	ListWardShifts(ctx context.Context, req *caseassistant.ListWardShiftsReq, callOptions ...callopt.Option) (r *caseassistant.ListWardShiftsResp, err error)
+	ChangeAttendingDoctor(ctx context.Context, req *caseassistant.ChangeAttendingDoctorReq, callOptions ...callopt.Option) (r *caseassistant.ChangeAttendingDoctorResp, err error)
+	AcceptAttendingDoctorChange(ctx context.Context, req *caseassistant.AcceptAttendingDoctorChangeReq, callOptions ...callopt.Option) (r *caseassistant.AcceptAttendingDoctorChangeResp, err error)
+	GetNurseStationBoard(ctx context.Context, req *caseassistant.GetNurseStationBoardReq, callOptions ...callopt.Option) (r *caseassistant.GetNurseStationBoardResp, err error)
+	CreateInpatientRecord(ctx context.Context, req *caseassistant.CreateInpatientRecordReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientRecordResp, err error)
+	TransitionInpatientRecord(ctx context.Context, req *caseassistant.TransitionInpatientRecordReq, callOptions ...callopt.Option) (r *caseassistant.TransitionInpatientRecordResp, err error)
+	ListInpatientRecords(ctx context.Context, req *caseassistant.ListInpatientRecordsReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientRecordsResp, err error)
+	RecordInpatientObservation(ctx context.Context, req *caseassistant.RecordInpatientObservationReq, callOptions ...callopt.Option) (r *caseassistant.RecordInpatientObservationResp, err error)
+	RecordInpatientObservationBatch(ctx context.Context, req *caseassistant.RecordInpatientObservationBatchReq, callOptions ...callopt.Option) (r *caseassistant.RecordInpatientObservationBatchResp, err error)
+	ListInpatientObservations(ctx context.Context, req *caseassistant.ListInpatientObservationsReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientObservationsResp, err error)
+	GetInpatientFluidBalance(ctx context.Context, req *caseassistant.GetInpatientFluidBalanceReq, callOptions ...callopt.Option) (r *caseassistant.GetInpatientFluidBalanceResp, err error)
+	CalculateInpatientEarlyWarningScore(ctx context.Context, req *caseassistant.CalculateInpatientEarlyWarningScoreReq, callOptions ...callopt.Option) (r *caseassistant.CalculateInpatientEarlyWarningScoreResp, err error)
+	GetPatientInpatientPortal(ctx context.Context, req *caseassistant.GetPatientInpatientPortalReq, callOptions ...callopt.Option) (r *caseassistant.GetPatientInpatientPortalResp, err error)
+	ListPatientInpatientRecords(ctx context.Context, req *caseassistant.ListPatientInpatientRecordsReq, callOptions ...callopt.Option) (r *caseassistant.ListPatientInpatientRecordsResp, err error)
+	RespondPatientRecord(ctx context.Context, req *caseassistant.RespondPatientRecordReq, callOptions ...callopt.Option) (r *caseassistant.RespondPatientRecordResp, err error)
+	SubmitPatientRequest(ctx context.Context, req *caseassistant.SubmitPatientRequestReq, callOptions ...callopt.Option) (r *caseassistant.SubmitPatientRequestResp, err error)
+	PublishClinicalResultVersion(ctx context.Context, req *caseassistant.PublishClinicalResultReq, callOptions ...callopt.Option) (r *caseassistant.PublishClinicalResultResp, err error)
+	ListClinicalResults(ctx context.Context, req *caseassistant.ListClinicalResultsReq, callOptions ...callopt.Option) (r *caseassistant.ListClinicalResultsResp, err error)
+	DispenseInpatientMedication(ctx context.Context, req *caseassistant.DispenseInpatientMedicationReq, callOptions ...callopt.Option) (r *caseassistant.DispenseInpatientMedicationResp, err error)
+	CreateInpatientPriceRule(ctx context.Context, req *caseassistant.CreateInpatientPriceRuleReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientPriceRuleResp, err error)
+	ResolveInpatientPrice(ctx context.Context, req *caseassistant.ResolveInpatientPriceReq, callOptions ...callopt.Option) (r *caseassistant.ResolveInpatientPriceResp, err error)
+	CreateInpatientCharge(ctx context.Context, req *caseassistant.CreateInpatientChargeReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientChargeResp, err error)
+	CreateAutomaticInpatientCharge(ctx context.Context, req *caseassistant.CreateAutomaticInpatientChargeReq, callOptions ...callopt.Option) (r *caseassistant.CreateAutomaticInpatientChargeResp, err error)
+	CreateInpatientSettlement(ctx context.Context, req *caseassistant.CreateInpatientSettlementReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientSettlementResp, err error)
+	ListInpatientBilling(ctx context.Context, req *caseassistant.ListInpatientBillingReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientBillingResp, err error)
+	CreateInpatientFinancialTransaction(ctx context.Context, req *caseassistant.CreateInpatientFinancialTransactionReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientFinancialTransactionResp, err error)
+	CompleteInpatientFinancialTransaction(ctx context.Context, req *caseassistant.CompleteInpatientFinancialTransactionReq, callOptions ...callopt.Option) (r *caseassistant.CompleteInpatientFinancialTransactionResp, err error)
+	RefundInpatientBillingOrder(ctx context.Context, req *caseassistant.RefundInpatientBillingOrderReq, callOptions ...callopt.Option) (r *caseassistant.RefundInpatientBillingOrderResp, err error)
+	CreateInpatientVerbalOrder(ctx context.Context, req *caseassistant.CreateInpatientVerbalOrderReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientVerbalOrderResp, err error)
+	ConfirmInpatientVerbalOrder(ctx context.Context, req *caseassistant.ConfirmInpatientVerbalOrderReq, callOptions ...callopt.Option) (r *caseassistant.ConfirmInpatientVerbalOrderResp, err error)
+	CreateInpatientMedicationReconciliation(ctx context.Context, req *caseassistant.CreateInpatientMedicationReconciliationReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientMedicationReconciliationResp, err error)
+	ConfirmInpatientMedicationReconciliation(ctx context.Context, req *caseassistant.ConfirmInpatientMedicationReconciliationReq, callOptions ...callopt.Option) (r *caseassistant.ConfirmInpatientMedicationReconciliationResp, err error)
+	ReviewInpatientMedicationOrder(ctx context.Context, req *caseassistant.ReviewInpatientMedicationOrderReq, callOptions ...callopt.Option) (r *caseassistant.ReviewInpatientMedicationOrderResp, err error)
+	ReturnInpatientMedication(ctx context.Context, req *caseassistant.ReturnInpatientMedicationReq, callOptions ...callopt.Option) (r *caseassistant.ReturnInpatientMedicationResp, err error)
+	CreateInpatientOrderSetTemplate(ctx context.Context, req *caseassistant.CreateInpatientOrderSetTemplateReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientOrderSetTemplateResp, err error)
+	ApplyInpatientOrderSet(ctx context.Context, req *caseassistant.ApplyInpatientOrderSetReq, callOptions ...callopt.Option) (r *caseassistant.ApplyInpatientOrderSetResp, err error)
+	ListConsumableUsage(ctx context.Context, req *caseassistant.ListConsumableUsageReq, callOptions ...callopt.Option) (r *caseassistant.ListConsumableUsageResp, err error)
+	RecallConsumableBatch(ctx context.Context, req *caseassistant.RecallConsumableBatchReq, callOptions ...callopt.Option) (r *caseassistant.RecallConsumableBatchResp, err error)
+	QueryInpatientWorkload(ctx context.Context, req *caseassistant.QueryInpatientWorkloadReq, callOptions ...callopt.Option) (r *caseassistant.QueryInpatientWorkloadResp, err error)
+	CreateInpatientWorkloadSnapshot(ctx context.Context, req *caseassistant.CreateInpatientWorkloadSnapshotReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientWorkloadSnapshotResp, err error)
+	ListInpatientWorkloadSnapshots(ctx context.Context, req *caseassistant.ListInpatientWorkloadSnapshotsReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientWorkloadSnapshotsResp, err error)
+	ExportInpatientWorkloadCsv(ctx context.Context, req *caseassistant.ExportInpatientWorkloadCsvReq, callOptions ...callopt.Option) (r *caseassistant.ExportInpatientWorkloadCsvResp, err error)
+	ReportInpatientSafetyIncident(ctx context.Context, req *caseassistant.ReportInpatientSafetyIncidentReq, callOptions ...callopt.Option) (r *caseassistant.ReportInpatientSafetyIncidentResp, err error)
+	InvestigateInpatientSafetyIncident(ctx context.Context, req *caseassistant.InvestigateInpatientSafetyIncidentReq, callOptions ...callopt.Option) (r *caseassistant.InvestigateInpatientSafetyIncidentResp, err error)
+	ListInpatientNotifications(ctx context.Context, req *caseassistant.ListInpatientNotificationsReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientNotificationsResp, err error)
+	AcknowledgeInpatientNotification(ctx context.Context, req *caseassistant.AcknowledgeInpatientNotificationReq, callOptions ...callopt.Option) (r *caseassistant.AcknowledgeInpatientNotificationResp, err error)
+	CreateInpatientConsultation(ctx context.Context, req *caseassistant.CreateInpatientConsultationReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientConsultationResp, err error)
+	TransitionInpatientConsultation(ctx context.Context, req *caseassistant.TransitionInpatientConsultationReq, callOptions ...callopt.Option) (r *caseassistant.TransitionInpatientConsultationResp, err error)
+	CreateInpatientMDT(ctx context.Context, req *caseassistant.CreateInpatientMDTReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientMDTResp, err error)
+	AppendInpatientMDTOpinion(ctx context.Context, req *caseassistant.AppendInpatientMDTOpinionReq, callOptions ...callopt.Option) (r *caseassistant.AppendInpatientMDTOpinionResp, err error)
+	CloseInpatientMDT(ctx context.Context, req *caseassistant.CloseInpatientMDTReq, callOptions ...callopt.Option) (r *caseassistant.CloseInpatientMDTResp, err error)
+	CreateInpatientSurgery(ctx context.Context, req *caseassistant.CreateInpatientSurgeryReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientSurgeryResp, err error)
+	TransitionInpatientSurgery(ctx context.Context, req *caseassistant.TransitionInpatientSurgeryReq, callOptions ...callopt.Option) (r *caseassistant.TransitionInpatientSurgeryResp, err error)
+	CreateInpatientTransfusion(ctx context.Context, req *caseassistant.CreateInpatientTransfusionReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientTransfusionResp, err error)
+	TransitionInpatientTransfusion(ctx context.Context, req *caseassistant.TransitionInpatientTransfusionReq, callOptions ...callopt.Option) (r *caseassistant.TransitionInpatientTransfusionResp, err error)
+	AppendInpatientTransfusionProcess(ctx context.Context, req *caseassistant.AppendInpatientTransfusionProcessReq, callOptions ...callopt.Option) (r *caseassistant.AppendInpatientTransfusionProcessResp, err error)
+	EmitInpatientDemoAdapterEvent(ctx context.Context, req *caseassistant.EmitInpatientDemoAdapterEventReq, callOptions ...callopt.Option) (r *caseassistant.EmitInpatientDemoAdapterEventResp, err error)
+	CreateInpatientScaleRule(ctx context.Context, req *caseassistant.CreateInpatientScaleRuleReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientScaleRuleResp, err error)
+	RetireInpatientScaleRule(ctx context.Context, req *caseassistant.RetireInpatientScaleRuleReq, callOptions ...callopt.Option) (r *caseassistant.RetireInpatientScaleRuleResp, err error)
+	ListInpatientScaleRules(ctx context.Context, req *caseassistant.ListInpatientScaleRulesReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientScaleRulesResp, err error)
+	ListInpatientAudit(ctx context.Context, req *caseassistant.ListInpatientAuditReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientAuditResp, err error)
+	ListCaseRevisions(ctx context.Context, req *caseassistant.ListCaseRevisionsReq, callOptions ...callopt.Option) (r *caseassistant.ListCaseRevisionsResp, err error)
+	CalculateInpatientRiskScale(ctx context.Context, req *caseassistant.CalculateInpatientRiskScaleReq, callOptions ...callopt.Option) (r *caseassistant.CalculateInpatientRiskScaleResp, err error)
+	PlaceInpatientCareDevice(ctx context.Context, req *caseassistant.PlaceInpatientCareDeviceReq, callOptions ...callopt.Option) (r *caseassistant.PlaceInpatientCareDeviceResp, err error)
+	ReviewInpatientCareDevice(ctx context.Context, req *caseassistant.ReviewInpatientCareDeviceReq, callOptions ...callopt.Option) (r *caseassistant.ReviewInpatientCareDeviceResp, err error)
+	RemoveInpatientCareDevice(ctx context.Context, req *caseassistant.RemoveInpatientCareDeviceReq, callOptions ...callopt.Option) (r *caseassistant.RemoveInpatientCareDeviceResp, err error)
+	ListInpatientCareDevices(ctx context.Context, req *caseassistant.ListInpatientCareDevicesReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientCareDevicesResp, err error)
+	TerminateInpatientStay(ctx context.Context, req *caseassistant.TerminateInpatientStayReq, callOptions ...callopt.Option) (r *caseassistant.TerminateInpatientStayResp, err error)
+	CreateInpatientCorrection(ctx context.Context, req *caseassistant.CreateInpatientCorrectionReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientCorrectionResp, err error)
+	CreateInpatientRescue(ctx context.Context, req *caseassistant.CreateInpatientRescueReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientRescueResp, err error)
+	AppendInpatientRescue(ctx context.Context, req *caseassistant.AppendInpatientRescueReq, callOptions ...callopt.Option) (r *caseassistant.AppendInpatientRescueResp, err error)
+	CompleteInpatientRescue(ctx context.Context, req *caseassistant.CompleteInpatientRescueReq, callOptions ...callopt.Option) (r *caseassistant.CompleteInpatientRescueResp, err error)
+	CreateInpatientCarePlan(ctx context.Context, req *caseassistant.CreateInpatientCarePlanReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientCarePlanResp, err error)
+	CompleteInpatientCarePlan(ctx context.Context, req *caseassistant.CompleteInpatientCarePlanReq, callOptions ...callopt.Option) (r *caseassistant.CompleteInpatientCarePlanResp, err error)
+	ListInpatientCarePlans(ctx context.Context, req *caseassistant.ListInpatientCarePlansReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientCarePlansResp, err error)
+	RecordInpatientEducation(ctx context.Context, req *caseassistant.RecordInpatientEducationReq, callOptions ...callopt.Option) (r *caseassistant.RecordInpatientEducationResp, err error)
+	ListInpatientEducation(ctx context.Context, req *caseassistant.ListInpatientEducationReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientEducationResp, err error)
 	CreateCareSource(ctx context.Context, req *caseassistant.CreateCareSourceReq, callOptions ...callopt.Option) (r *caseassistant.CreateCareSourceResp, err error)
 	UpdateCareSource(ctx context.Context, req *caseassistant.UpdateCareSourceReq, callOptions ...callopt.Option) (r *caseassistant.UpdateCareSourceResp, err error)
 	ListCareSources(ctx context.Context, req *caseassistant.ListCareSourcesReq, callOptions ...callopt.Option) (r *caseassistant.ListCareSourcesResp, err error)
@@ -78,6 +197,11 @@ type Client interface {
 	UpsertDoctorPatientGrant(ctx context.Context, req *caseassistant.UpsertDoctorPatientGrantReq, callOptions ...callopt.Option) (r *caseassistant.UpsertDoctorPatientGrantResp, err error)
 	ListPatientArchives(ctx context.Context, req *caseassistant.ListPatientArchivesReq, callOptions ...callopt.Option) (r *caseassistant.ListPatientArchivesResp, err error)
 	RebuildArchiveSearchIndex(ctx context.Context, req *caseassistant.RebuildArchiveSearchIndexReq, callOptions ...callopt.Option) (r *caseassistant.RebuildArchiveSearchIndexResp, err error)
+	CreateDualControlApproval(ctx context.Context, req *caseassistant.CreateDualControlApprovalReq, callOptions ...callopt.Option) (r *caseassistant.CreateDualControlApprovalResp, err error)
+	DecideDualControlApproval(ctx context.Context, req *caseassistant.DecideDualControlApprovalReq, callOptions ...callopt.Option) (r *caseassistant.DecideDualControlApprovalResp, err error)
+	VerifyDualControlApproval(ctx context.Context, req *caseassistant.VerifyDualControlApprovalReq, callOptions ...callopt.Option) (r *caseassistant.VerifyDualControlApprovalResp, err error)
+	MarkDualControlApprovalApplied(ctx context.Context, req *caseassistant.MarkDualControlApprovalAppliedReq, callOptions ...callopt.Option) (r *caseassistant.MarkDualControlApprovalAppliedResp, err error)
+	CreateInpatientChargeAdjustment(ctx context.Context, req *caseassistant.CreateInpatientChargeAdjustmentReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientChargeAdjustmentResp, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -149,6 +273,21 @@ func (p *kCaseAssistantServiceClient) DiscardImportCandidate(ctx context.Context
 	return p.kClient.DiscardImportCandidate(ctx, req)
 }
 
+func (p *kCaseAssistantServiceClient) CreatePatientMergeCandidate(ctx context.Context, req *caseassistant.CreatePatientMergeCandidateReq, callOptions ...callopt.Option) (r *caseassistant.CreatePatientMergeCandidateResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreatePatientMergeCandidate(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) DecidePatientMergeCandidate(ctx context.Context, req *caseassistant.DecidePatientMergeCandidateReq, callOptions ...callopt.Option) (r *caseassistant.DecidePatientMergeCandidateResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.DecidePatientMergeCandidate(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListPatientMergeCandidates(ctx context.Context, req *caseassistant.ListPatientMergeCandidatesReq, callOptions ...callopt.Option) (r *caseassistant.ListPatientMergeCandidatesResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListPatientMergeCandidates(ctx, req)
+}
+
 func (p *kCaseAssistantServiceClient) CreateWard(ctx context.Context, req *caseassistant.CreateWardReq, callOptions ...callopt.Option) (r *caseassistant.CreateWardResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.CreateWard(ctx, req)
@@ -157,6 +296,31 @@ func (p *kCaseAssistantServiceClient) CreateWard(ctx context.Context, req *casea
 func (p *kCaseAssistantServiceClient) ListWards(ctx context.Context, req *caseassistant.ListWardsReq, callOptions ...callopt.Option) (r *caseassistant.ListWardsResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.ListWards(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateCampus(ctx context.Context, req *caseassistant.CreateCampusReq, callOptions ...callopt.Option) (r *caseassistant.CreateCampusResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateCampus(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListCampuses(ctx context.Context, req *caseassistant.ListCampusesReq, callOptions ...callopt.Option) (r *caseassistant.ListCampusesResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListCampuses(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateDepartment(ctx context.Context, req *caseassistant.CreateDepartmentReq, callOptions ...callopt.Option) (r *caseassistant.CreateDepartmentResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateDepartment(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) SetDepartmentDisabled(ctx context.Context, req *caseassistant.SetDepartmentDisabledReq, callOptions ...callopt.Option) (r *caseassistant.SetDepartmentDisabledResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.SetDepartmentDisabled(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListDepartments(ctx context.Context, req *caseassistant.ListDepartmentsReq, callOptions ...callopt.Option) (r *caseassistant.ListDepartmentsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListDepartments(ctx, req)
 }
 
 func (p *kCaseAssistantServiceClient) CreateBed(ctx context.Context, req *caseassistant.CreateBedReq, callOptions ...callopt.Option) (r *caseassistant.CreateBedResp, err error) {
@@ -207,6 +371,561 @@ func (p *kCaseAssistantServiceClient) DischargeEncounter(ctx context.Context, re
 func (p *kCaseAssistantServiceClient) ListEncounterEvents(ctx context.Context, req *caseassistant.ListEncounterEventsReq, callOptions ...callopt.Option) (r *caseassistant.ListEncounterEventsResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.ListEncounterEvents(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreatePreAdmission(ctx context.Context, req *caseassistant.CreatePreAdmissionReq, callOptions ...callopt.Option) (r *caseassistant.CreatePreAdmissionResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreatePreAdmission(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetPreAdmission(ctx context.Context, req *caseassistant.GetPreAdmissionReq, callOptions ...callopt.Option) (r *caseassistant.GetPreAdmissionResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetPreAdmission(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListPreAdmissions(ctx context.Context, req *caseassistant.ListPreAdmissionsReq, callOptions ...callopt.Option) (r *caseassistant.ListPreAdmissionsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListPreAdmissions(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ReservePreAdmissionBed(ctx context.Context, req *caseassistant.ReservePreAdmissionBedReq, callOptions ...callopt.Option) (r *caseassistant.ReservePreAdmissionBedResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ReservePreAdmissionBed(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CancelPreAdmission(ctx context.Context, req *caseassistant.CancelPreAdmissionReq, callOptions ...callopt.Option) (r *caseassistant.CancelPreAdmissionResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CancelPreAdmission(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) AdmitPreAdmission(ctx context.Context, req *caseassistant.AdmitPreAdmissionReq, callOptions ...callopt.Option) (r *caseassistant.AdmitPreAdmissionResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.AdmitPreAdmission(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListBedWaitlist(ctx context.Context, req *caseassistant.ListBedWaitlistReq, callOptions ...callopt.Option) (r *caseassistant.ListBedWaitlistResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListBedWaitlist(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListBedCleaningTasks(ctx context.Context, req *caseassistant.ListBedCleaningTasksReq, callOptions ...callopt.Option) (r *caseassistant.ListBedCleaningTasksResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListBedCleaningTasks(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CompleteBedCleaning(ctx context.Context, req *caseassistant.CompleteBedCleaningReq, callOptions ...callopt.Option) (r *caseassistant.CompleteBedCleaningResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CompleteBedCleaning(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListBedOccupancyHistory(ctx context.Context, req *caseassistant.ListBedOccupancyHistoryReq, callOptions ...callopt.Option) (r *caseassistant.ListBedOccupancyHistoryResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListBedOccupancyHistory(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateNurseStation(ctx context.Context, req *caseassistant.CreateNurseStationReq, callOptions ...callopt.Option) (r *caseassistant.CreateNurseStationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateNurseStation(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListNurseStations(ctx context.Context, req *caseassistant.ListNurseStationsReq, callOptions ...callopt.Option) (r *caseassistant.ListNurseStationsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListNurseStations(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) AssignBedNurseStation(ctx context.Context, req *caseassistant.AssignBedNurseStationReq, callOptions ...callopt.Option) (r *caseassistant.AssignBedNurseStationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.AssignBedNurseStation(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) UpsertStaffCredential(ctx context.Context, req *caseassistant.UpsertStaffCredentialReq, callOptions ...callopt.Option) (r *caseassistant.UpsertStaffCredentialResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.UpsertStaffCredential(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetStaffAuthorization(ctx context.Context, req *caseassistant.GetStaffAuthorizationReq, callOptions ...callopt.Option) (r *caseassistant.GetStaffAuthorizationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetStaffAuthorization(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateCoverageAssignment(ctx context.Context, req *caseassistant.CreateCoverageAssignmentReq, callOptions ...callopt.Option) (r *caseassistant.CreateCoverageAssignmentResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateCoverageAssignment(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CancelCoverageAssignment(ctx context.Context, req *caseassistant.CancelCoverageAssignmentReq, callOptions ...callopt.Option) (r *caseassistant.CancelCoverageAssignmentResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CancelCoverageAssignment(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListCoverageAssignments(ctx context.Context, req *caseassistant.ListCoverageAssignmentsReq, callOptions ...callopt.Option) (r *caseassistant.ListCoverageAssignmentsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListCoverageAssignments(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateWardStandard(ctx context.Context, req *caseassistant.CreateWardStandardReq, callOptions ...callopt.Option) (r *caseassistant.CreateWardStandardResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateWardStandard(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) PublishWardStandard(ctx context.Context, req *caseassistant.PublishWardStandardReq, callOptions ...callopt.Option) (r *caseassistant.PublishWardStandardResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.PublishWardStandard(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListWardStandards(ctx context.Context, req *caseassistant.ListWardStandardsReq, callOptions ...callopt.Option) (r *caseassistant.ListWardStandardsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListWardStandards(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) PreviewWardStandardImpact(ctx context.Context, req *caseassistant.PreviewWardStandardImpactReq, callOptions ...callopt.Option) (r *caseassistant.PreviewWardStandardImpactResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.PreviewWardStandardImpact(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) MigrateInpatientWardStandard(ctx context.Context, req *caseassistant.MigrateInpatientWardStandardReq, callOptions ...callopt.Option) (r *caseassistant.MigrateInpatientWardStandardResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.MigrateInpatientWardStandard(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) SetPatientNursingLevel(ctx context.Context, req *caseassistant.SetPatientNursingLevelReq, callOptions ...callopt.Option) (r *caseassistant.SetPatientNursingLevelResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.SetPatientNursingLevel(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListPatientNursingLevels(ctx context.Context, req *caseassistant.ListPatientNursingLevelsReq, callOptions ...callopt.Option) (r *caseassistant.ListPatientNursingLevelsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListPatientNursingLevels(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateNursingTask(ctx context.Context, req *caseassistant.CreateNursingTaskReq, callOptions ...callopt.Option) (r *caseassistant.CreateNursingTaskResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateNursingTask(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) AssignNursingTask(ctx context.Context, req *caseassistant.AssignNursingTaskReq, callOptions ...callopt.Option) (r *caseassistant.AssignNursingTaskResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.AssignNursingTask(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CompleteNursingTask(ctx context.Context, req *caseassistant.CompleteNursingTaskReq, callOptions ...callopt.Option) (r *caseassistant.CompleteNursingTaskResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CompleteNursingTask(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListNursingTasks(ctx context.Context, req *caseassistant.ListNursingTasksReq, callOptions ...callopt.Option) (r *caseassistant.ListNursingTasksResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListNursingTasks(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateClinicalHandover(ctx context.Context, req *caseassistant.CreateClinicalHandoverReq, callOptions ...callopt.Option) (r *caseassistant.CreateClinicalHandoverResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateClinicalHandover(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) AcknowledgeClinicalHandover(ctx context.Context, req *caseassistant.AcknowledgeClinicalHandoverReq, callOptions ...callopt.Option) (r *caseassistant.AcknowledgeClinicalHandoverResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.AcknowledgeClinicalHandover(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListClinicalHandovers(ctx context.Context, req *caseassistant.ListClinicalHandoversReq, callOptions ...callopt.Option) (r *caseassistant.ListClinicalHandoversResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListClinicalHandovers(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateWardShift(ctx context.Context, req *caseassistant.CreateWardShiftReq, callOptions ...callopt.Option) (r *caseassistant.CreateWardShiftResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateWardShift(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) SetWardShiftPublished(ctx context.Context, req *caseassistant.SetWardShiftPublishedReq, callOptions ...callopt.Option) (r *caseassistant.SetWardShiftPublishedResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.SetWardShiftPublished(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListWardShifts(ctx context.Context, req *caseassistant.ListWardShiftsReq, callOptions ...callopt.Option) (r *caseassistant.ListWardShiftsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListWardShifts(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ChangeAttendingDoctor(ctx context.Context, req *caseassistant.ChangeAttendingDoctorReq, callOptions ...callopt.Option) (r *caseassistant.ChangeAttendingDoctorResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ChangeAttendingDoctor(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) AcceptAttendingDoctorChange(ctx context.Context, req *caseassistant.AcceptAttendingDoctorChangeReq, callOptions ...callopt.Option) (r *caseassistant.AcceptAttendingDoctorChangeResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.AcceptAttendingDoctorChange(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetNurseStationBoard(ctx context.Context, req *caseassistant.GetNurseStationBoardReq, callOptions ...callopt.Option) (r *caseassistant.GetNurseStationBoardResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetNurseStationBoard(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientRecord(ctx context.Context, req *caseassistant.CreateInpatientRecordReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientRecordResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientRecord(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) TransitionInpatientRecord(ctx context.Context, req *caseassistant.TransitionInpatientRecordReq, callOptions ...callopt.Option) (r *caseassistant.TransitionInpatientRecordResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.TransitionInpatientRecord(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListInpatientRecords(ctx context.Context, req *caseassistant.ListInpatientRecordsReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientRecordsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListInpatientRecords(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) RecordInpatientObservation(ctx context.Context, req *caseassistant.RecordInpatientObservationReq, callOptions ...callopt.Option) (r *caseassistant.RecordInpatientObservationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RecordInpatientObservation(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) RecordInpatientObservationBatch(ctx context.Context, req *caseassistant.RecordInpatientObservationBatchReq, callOptions ...callopt.Option) (r *caseassistant.RecordInpatientObservationBatchResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RecordInpatientObservationBatch(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListInpatientObservations(ctx context.Context, req *caseassistant.ListInpatientObservationsReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientObservationsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListInpatientObservations(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetInpatientFluidBalance(ctx context.Context, req *caseassistant.GetInpatientFluidBalanceReq, callOptions ...callopt.Option) (r *caseassistant.GetInpatientFluidBalanceResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetInpatientFluidBalance(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CalculateInpatientEarlyWarningScore(ctx context.Context, req *caseassistant.CalculateInpatientEarlyWarningScoreReq, callOptions ...callopt.Option) (r *caseassistant.CalculateInpatientEarlyWarningScoreResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CalculateInpatientEarlyWarningScore(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) GetPatientInpatientPortal(ctx context.Context, req *caseassistant.GetPatientInpatientPortalReq, callOptions ...callopt.Option) (r *caseassistant.GetPatientInpatientPortalResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetPatientInpatientPortal(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListPatientInpatientRecords(ctx context.Context, req *caseassistant.ListPatientInpatientRecordsReq, callOptions ...callopt.Option) (r *caseassistant.ListPatientInpatientRecordsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListPatientInpatientRecords(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) RespondPatientRecord(ctx context.Context, req *caseassistant.RespondPatientRecordReq, callOptions ...callopt.Option) (r *caseassistant.RespondPatientRecordResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RespondPatientRecord(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) SubmitPatientRequest(ctx context.Context, req *caseassistant.SubmitPatientRequestReq, callOptions ...callopt.Option) (r *caseassistant.SubmitPatientRequestResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.SubmitPatientRequest(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) PublishClinicalResultVersion(ctx context.Context, req *caseassistant.PublishClinicalResultReq, callOptions ...callopt.Option) (r *caseassistant.PublishClinicalResultResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.PublishClinicalResultVersion(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListClinicalResults(ctx context.Context, req *caseassistant.ListClinicalResultsReq, callOptions ...callopt.Option) (r *caseassistant.ListClinicalResultsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListClinicalResults(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) DispenseInpatientMedication(ctx context.Context, req *caseassistant.DispenseInpatientMedicationReq, callOptions ...callopt.Option) (r *caseassistant.DispenseInpatientMedicationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.DispenseInpatientMedication(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientPriceRule(ctx context.Context, req *caseassistant.CreateInpatientPriceRuleReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientPriceRuleResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientPriceRule(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ResolveInpatientPrice(ctx context.Context, req *caseassistant.ResolveInpatientPriceReq, callOptions ...callopt.Option) (r *caseassistant.ResolveInpatientPriceResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ResolveInpatientPrice(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientCharge(ctx context.Context, req *caseassistant.CreateInpatientChargeReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientChargeResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientCharge(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateAutomaticInpatientCharge(ctx context.Context, req *caseassistant.CreateAutomaticInpatientChargeReq, callOptions ...callopt.Option) (r *caseassistant.CreateAutomaticInpatientChargeResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateAutomaticInpatientCharge(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientSettlement(ctx context.Context, req *caseassistant.CreateInpatientSettlementReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientSettlementResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientSettlement(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListInpatientBilling(ctx context.Context, req *caseassistant.ListInpatientBillingReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientBillingResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListInpatientBilling(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientFinancialTransaction(ctx context.Context, req *caseassistant.CreateInpatientFinancialTransactionReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientFinancialTransactionResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientFinancialTransaction(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CompleteInpatientFinancialTransaction(ctx context.Context, req *caseassistant.CompleteInpatientFinancialTransactionReq, callOptions ...callopt.Option) (r *caseassistant.CompleteInpatientFinancialTransactionResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CompleteInpatientFinancialTransaction(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) RefundInpatientBillingOrder(ctx context.Context, req *caseassistant.RefundInpatientBillingOrderReq, callOptions ...callopt.Option) (r *caseassistant.RefundInpatientBillingOrderResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RefundInpatientBillingOrder(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientVerbalOrder(ctx context.Context, req *caseassistant.CreateInpatientVerbalOrderReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientVerbalOrderResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientVerbalOrder(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ConfirmInpatientVerbalOrder(ctx context.Context, req *caseassistant.ConfirmInpatientVerbalOrderReq, callOptions ...callopt.Option) (r *caseassistant.ConfirmInpatientVerbalOrderResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ConfirmInpatientVerbalOrder(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientMedicationReconciliation(ctx context.Context, req *caseassistant.CreateInpatientMedicationReconciliationReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientMedicationReconciliationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientMedicationReconciliation(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ConfirmInpatientMedicationReconciliation(ctx context.Context, req *caseassistant.ConfirmInpatientMedicationReconciliationReq, callOptions ...callopt.Option) (r *caseassistant.ConfirmInpatientMedicationReconciliationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ConfirmInpatientMedicationReconciliation(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ReviewInpatientMedicationOrder(ctx context.Context, req *caseassistant.ReviewInpatientMedicationOrderReq, callOptions ...callopt.Option) (r *caseassistant.ReviewInpatientMedicationOrderResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ReviewInpatientMedicationOrder(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ReturnInpatientMedication(ctx context.Context, req *caseassistant.ReturnInpatientMedicationReq, callOptions ...callopt.Option) (r *caseassistant.ReturnInpatientMedicationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ReturnInpatientMedication(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientOrderSetTemplate(ctx context.Context, req *caseassistant.CreateInpatientOrderSetTemplateReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientOrderSetTemplateResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientOrderSetTemplate(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ApplyInpatientOrderSet(ctx context.Context, req *caseassistant.ApplyInpatientOrderSetReq, callOptions ...callopt.Option) (r *caseassistant.ApplyInpatientOrderSetResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ApplyInpatientOrderSet(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListConsumableUsage(ctx context.Context, req *caseassistant.ListConsumableUsageReq, callOptions ...callopt.Option) (r *caseassistant.ListConsumableUsageResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListConsumableUsage(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) RecallConsumableBatch(ctx context.Context, req *caseassistant.RecallConsumableBatchReq, callOptions ...callopt.Option) (r *caseassistant.RecallConsumableBatchResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RecallConsumableBatch(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) QueryInpatientWorkload(ctx context.Context, req *caseassistant.QueryInpatientWorkloadReq, callOptions ...callopt.Option) (r *caseassistant.QueryInpatientWorkloadResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.QueryInpatientWorkload(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientWorkloadSnapshot(ctx context.Context, req *caseassistant.CreateInpatientWorkloadSnapshotReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientWorkloadSnapshotResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientWorkloadSnapshot(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListInpatientWorkloadSnapshots(ctx context.Context, req *caseassistant.ListInpatientWorkloadSnapshotsReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientWorkloadSnapshotsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListInpatientWorkloadSnapshots(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ExportInpatientWorkloadCsv(ctx context.Context, req *caseassistant.ExportInpatientWorkloadCsvReq, callOptions ...callopt.Option) (r *caseassistant.ExportInpatientWorkloadCsvResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ExportInpatientWorkloadCsv(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ReportInpatientSafetyIncident(ctx context.Context, req *caseassistant.ReportInpatientSafetyIncidentReq, callOptions ...callopt.Option) (r *caseassistant.ReportInpatientSafetyIncidentResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ReportInpatientSafetyIncident(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) InvestigateInpatientSafetyIncident(ctx context.Context, req *caseassistant.InvestigateInpatientSafetyIncidentReq, callOptions ...callopt.Option) (r *caseassistant.InvestigateInpatientSafetyIncidentResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.InvestigateInpatientSafetyIncident(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListInpatientNotifications(ctx context.Context, req *caseassistant.ListInpatientNotificationsReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientNotificationsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListInpatientNotifications(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) AcknowledgeInpatientNotification(ctx context.Context, req *caseassistant.AcknowledgeInpatientNotificationReq, callOptions ...callopt.Option) (r *caseassistant.AcknowledgeInpatientNotificationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.AcknowledgeInpatientNotification(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientConsultation(ctx context.Context, req *caseassistant.CreateInpatientConsultationReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientConsultationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientConsultation(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) TransitionInpatientConsultation(ctx context.Context, req *caseassistant.TransitionInpatientConsultationReq, callOptions ...callopt.Option) (r *caseassistant.TransitionInpatientConsultationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.TransitionInpatientConsultation(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientMDT(ctx context.Context, req *caseassistant.CreateInpatientMDTReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientMDTResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientMDT(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) AppendInpatientMDTOpinion(ctx context.Context, req *caseassistant.AppendInpatientMDTOpinionReq, callOptions ...callopt.Option) (r *caseassistant.AppendInpatientMDTOpinionResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.AppendInpatientMDTOpinion(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CloseInpatientMDT(ctx context.Context, req *caseassistant.CloseInpatientMDTReq, callOptions ...callopt.Option) (r *caseassistant.CloseInpatientMDTResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CloseInpatientMDT(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientSurgery(ctx context.Context, req *caseassistant.CreateInpatientSurgeryReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientSurgeryResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientSurgery(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) TransitionInpatientSurgery(ctx context.Context, req *caseassistant.TransitionInpatientSurgeryReq, callOptions ...callopt.Option) (r *caseassistant.TransitionInpatientSurgeryResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.TransitionInpatientSurgery(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientTransfusion(ctx context.Context, req *caseassistant.CreateInpatientTransfusionReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientTransfusionResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientTransfusion(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) TransitionInpatientTransfusion(ctx context.Context, req *caseassistant.TransitionInpatientTransfusionReq, callOptions ...callopt.Option) (r *caseassistant.TransitionInpatientTransfusionResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.TransitionInpatientTransfusion(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) AppendInpatientTransfusionProcess(ctx context.Context, req *caseassistant.AppendInpatientTransfusionProcessReq, callOptions ...callopt.Option) (r *caseassistant.AppendInpatientTransfusionProcessResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.AppendInpatientTransfusionProcess(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) EmitInpatientDemoAdapterEvent(ctx context.Context, req *caseassistant.EmitInpatientDemoAdapterEventReq, callOptions ...callopt.Option) (r *caseassistant.EmitInpatientDemoAdapterEventResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.EmitInpatientDemoAdapterEvent(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientScaleRule(ctx context.Context, req *caseassistant.CreateInpatientScaleRuleReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientScaleRuleResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientScaleRule(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) RetireInpatientScaleRule(ctx context.Context, req *caseassistant.RetireInpatientScaleRuleReq, callOptions ...callopt.Option) (r *caseassistant.RetireInpatientScaleRuleResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RetireInpatientScaleRule(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListInpatientScaleRules(ctx context.Context, req *caseassistant.ListInpatientScaleRulesReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientScaleRulesResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListInpatientScaleRules(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListInpatientAudit(ctx context.Context, req *caseassistant.ListInpatientAuditReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientAuditResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListInpatientAudit(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListCaseRevisions(ctx context.Context, req *caseassistant.ListCaseRevisionsReq, callOptions ...callopt.Option) (r *caseassistant.ListCaseRevisionsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListCaseRevisions(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CalculateInpatientRiskScale(ctx context.Context, req *caseassistant.CalculateInpatientRiskScaleReq, callOptions ...callopt.Option) (r *caseassistant.CalculateInpatientRiskScaleResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CalculateInpatientRiskScale(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) PlaceInpatientCareDevice(ctx context.Context, req *caseassistant.PlaceInpatientCareDeviceReq, callOptions ...callopt.Option) (r *caseassistant.PlaceInpatientCareDeviceResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.PlaceInpatientCareDevice(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ReviewInpatientCareDevice(ctx context.Context, req *caseassistant.ReviewInpatientCareDeviceReq, callOptions ...callopt.Option) (r *caseassistant.ReviewInpatientCareDeviceResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ReviewInpatientCareDevice(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) RemoveInpatientCareDevice(ctx context.Context, req *caseassistant.RemoveInpatientCareDeviceReq, callOptions ...callopt.Option) (r *caseassistant.RemoveInpatientCareDeviceResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RemoveInpatientCareDevice(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListInpatientCareDevices(ctx context.Context, req *caseassistant.ListInpatientCareDevicesReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientCareDevicesResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListInpatientCareDevices(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) TerminateInpatientStay(ctx context.Context, req *caseassistant.TerminateInpatientStayReq, callOptions ...callopt.Option) (r *caseassistant.TerminateInpatientStayResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.TerminateInpatientStay(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientCorrection(ctx context.Context, req *caseassistant.CreateInpatientCorrectionReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientCorrectionResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientCorrection(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientRescue(ctx context.Context, req *caseassistant.CreateInpatientRescueReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientRescueResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientRescue(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) AppendInpatientRescue(ctx context.Context, req *caseassistant.AppendInpatientRescueReq, callOptions ...callopt.Option) (r *caseassistant.AppendInpatientRescueResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.AppendInpatientRescue(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CompleteInpatientRescue(ctx context.Context, req *caseassistant.CompleteInpatientRescueReq, callOptions ...callopt.Option) (r *caseassistant.CompleteInpatientRescueResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CompleteInpatientRescue(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientCarePlan(ctx context.Context, req *caseassistant.CreateInpatientCarePlanReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientCarePlanResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientCarePlan(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CompleteInpatientCarePlan(ctx context.Context, req *caseassistant.CompleteInpatientCarePlanReq, callOptions ...callopt.Option) (r *caseassistant.CompleteInpatientCarePlanResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CompleteInpatientCarePlan(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListInpatientCarePlans(ctx context.Context, req *caseassistant.ListInpatientCarePlansReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientCarePlansResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListInpatientCarePlans(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) RecordInpatientEducation(ctx context.Context, req *caseassistant.RecordInpatientEducationReq, callOptions ...callopt.Option) (r *caseassistant.RecordInpatientEducationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RecordInpatientEducation(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) ListInpatientEducation(ctx context.Context, req *caseassistant.ListInpatientEducationReq, callOptions ...callopt.Option) (r *caseassistant.ListInpatientEducationResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListInpatientEducation(ctx, req)
 }
 
 func (p *kCaseAssistantServiceClient) CreateCareSource(ctx context.Context, req *caseassistant.CreateCareSourceReq, callOptions ...callopt.Option) (r *caseassistant.CreateCareSourceResp, err error) {
@@ -442,4 +1161,29 @@ func (p *kCaseAssistantServiceClient) ListPatientArchives(ctx context.Context, r
 func (p *kCaseAssistantServiceClient) RebuildArchiveSearchIndex(ctx context.Context, req *caseassistant.RebuildArchiveSearchIndexReq, callOptions ...callopt.Option) (r *caseassistant.RebuildArchiveSearchIndexResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.RebuildArchiveSearchIndex(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateDualControlApproval(ctx context.Context, req *caseassistant.CreateDualControlApprovalReq, callOptions ...callopt.Option) (r *caseassistant.CreateDualControlApprovalResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateDualControlApproval(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) DecideDualControlApproval(ctx context.Context, req *caseassistant.DecideDualControlApprovalReq, callOptions ...callopt.Option) (r *caseassistant.DecideDualControlApprovalResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.DecideDualControlApproval(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) VerifyDualControlApproval(ctx context.Context, req *caseassistant.VerifyDualControlApprovalReq, callOptions ...callopt.Option) (r *caseassistant.VerifyDualControlApprovalResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.VerifyDualControlApproval(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) MarkDualControlApprovalApplied(ctx context.Context, req *caseassistant.MarkDualControlApprovalAppliedReq, callOptions ...callopt.Option) (r *caseassistant.MarkDualControlApprovalAppliedResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.MarkDualControlApprovalApplied(ctx, req)
+}
+
+func (p *kCaseAssistantServiceClient) CreateInpatientChargeAdjustment(ctx context.Context, req *caseassistant.CreateInpatientChargeAdjustmentReq, callOptions ...callopt.Option) (r *caseassistant.CreateInpatientChargeAdjustmentResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateInpatientChargeAdjustment(ctx, req)
 }

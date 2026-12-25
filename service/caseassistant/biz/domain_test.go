@@ -85,6 +85,31 @@ func TestImportKnownNoneIsAnExplicitChange(t *testing.T) {
 	}
 }
 
+func TestManualBedStatusCannotBypassReservationOrCleaningWorkflow(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		current    string
+		next       string
+		shouldPass bool
+	}{
+		{name: "maintenance to available", current: "MAINTENANCE", next: "AVAILABLE", shouldPass: true},
+		{name: "available to maintenance", current: "AVAILABLE", next: "MAINTENANCE", shouldPass: true},
+		{name: "reserved cannot be released manually", current: "RESERVED", next: "AVAILABLE"},
+		{name: "occupied cannot be released manually", current: "OCCUPIED", next: "AVAILABLE"},
+		{name: "cleaning cannot be completed manually", current: "CLEANING", next: "AVAILABLE"},
+		{name: "cannot set reserved manually", current: "AVAILABLE", next: "RESERVED"},
+		{name: "cannot set cleaning manually", current: "AVAILABLE", next: "CLEANING"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateBedStatusChange(tc.current, tc.next)
+			if (err == nil) != tc.shouldPass {
+				t.Fatalf("validateBedStatusChange(%q, %q) error=%v, shouldPass=%v",
+					tc.current, tc.next, err, tc.shouldPass)
+			}
+		})
+	}
+}
+
 func TestConfirmCareTaskIsIdempotentOnlyAfterDispatch(t *testing.T) {
 	if got, err := confirmCareTaskStatus(taskDispatched); err != nil || got != taskCompleted {
 		t.Fatalf("DISPATCHED -> %q, %v; want COMPLETED", got, err)
@@ -125,8 +150,8 @@ func TestCareTaskInputValidation(t *testing.T) {
 }
 
 func TestManualBedStatusValidation(t *testing.T) {
-	if err := validateBedStatusChange("AVAILABLE", "CLEANING"); err != nil {
-		t.Fatal(err)
+	if err := validateBedStatusChange("AVAILABLE", "CLEANING"); err == nil {
+		t.Fatal("manual status change bypassed the bed cleaning workflow")
 	}
 	if err := validateBedStatusChange("MAINTENANCE", "AVAILABLE"); err != nil {
 		t.Fatal(err)

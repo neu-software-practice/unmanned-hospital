@@ -2,6 +2,7 @@ package dal
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -29,6 +30,7 @@ type encounterRow struct {
 	DischargedAtMs             int64  `db:"discharged_at_ms"`
 	RecordedAtMs               int64  `db:"recorded_at_ms"`
 	Version                    int64  `db:"version"`
+	StandardId                 string `db:"standard_id"`
 	Demo                       bool   `db:"demo"`
 	UpdatedAtMs                int64  `db:"updated_at_ms"`
 }
@@ -52,6 +54,7 @@ func (r encounterRow) dto() *ca.EncounterDTO {
 		DischargedAtMs:             r.DischargedAtMs,
 		RecordedAtMs:               r.RecordedAtMs,
 		Version:                    r.Version,
+		StandardId:                 r.StandardId,
 		Demo:                       r.Demo,
 		UpdatedAtMs:                r.UpdatedAtMs,
 	}
@@ -59,7 +62,7 @@ func (r encounterRow) dto() *ca.EncounterDTO {
 
 const encounterSelect = `SELECT encounter_no,case_no,patient_id,department,ward_id,bed_id,
  attending_doctor_id,responsible_nursing_resource,nursing_level,condition_level,chief_complaint,
- admission_diagnosis,status,admitted_at_ms,discharged_at_ms,recorded_at_ms,version,demo,updated_at_ms
+ admission_diagnosis,status,admitted_at_ms,discharged_at_ms,recorded_at_ms,version,standard_id,demo,updated_at_ms
  FROM inpatient_encounters`
 
 func getEncounterBy(
@@ -136,15 +139,23 @@ func (s *Store) AdmitPatient(
 		} else if dbx.MustAffectOne(result) != nil {
 			return errno.ErrSessionBusy.WithMsg("bed is unavailable")
 		}
+		var standardID string
+		if err := tx.GetContext(ctx, &standardID, `SELECT COALESCE((
+ SELECT standard_id FROM ward_standards WHERE ward_id=? AND status='PUBLISHED'
+ AND effective_from_ms<=? AND (effective_until_ms=0 OR effective_until_ms>?)
+ ORDER BY standard_version DESC LIMIT 1
+),'')`, item.WardId, now, now); err != nil {
+			return err
+		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO inpatient_encounters
  (encounter_no,case_no,patient_id,department,ward_id,bed_id,attending_doctor_id,responsible_nursing_resource,
  nursing_level,condition_level,chief_complaint,admission_diagnosis,status,admitted_at_ms,discharged_at_ms,
- recorded_at_ms,version,demo,request_id,active_bed_slot,active_case_slot,created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,1,?,?)`,
+ recorded_at_ms,version,standard_id,demo,request_id,active_bed_slot,active_case_slot,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,1,?,?)`,
 			item.EncounterNo, item.CaseNo, caseItem.PatientId, bed.Department, item.WardId, item.BedId,
 			item.AttendingDoctorId, item.ResponsibleNursingResource, item.NursingLevel, item.ConditionLevel,
 			item.ChiefComplaint, item.AdmissionDiagnosis, item.Status, item.AdmittedAtMs, item.DischargedAtMs,
-			item.RecordedAtMs, 1, bed.Demo, requestID, now, now)
+			item.RecordedAtMs, 1, standardID, bed.Demo, requestID, now, now)
 		if err != nil {
 			return duplicateConflict(err, "bed or active encounter conflict")
 		}
@@ -254,6 +265,9 @@ func (s *Store) UpdateEncounter(
 		if row.Status == "DISCHARGED" || row.Status == "ARCHIVED" {
 			return errno.ErrInvalidParam.WithMsg("encounter is closed")
 		}
+		if nursingLevel != "" && nursingLevel != row.NursingLevel {
+			return errno.ErrInvalidParam.WithMsg("nursing level must use the versioned nursing-level workflow")
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_encounters SET
  responsible_nursing_resource=?,nursing_level=?,condition_level=?,chief_complaint=?,admission_diagnosis=?,
  version=?,updated_at_ms=? WHERE encounter_no=? AND version=?`,
@@ -319,10 +333,11 @@ func (s *Store) TransferBed(
 			Department    string `db:"department"`
 			Status        string `db:"status"`
 			AllowedGender string `db:"allowed_gender"`
+			IsolationKind string `db:"isolation_kind"`
 			WardEnabled   bool   `db:"ward_enabled"`
 		}
 		if err := tx.GetContext(ctx, &bed, `SELECT b.ward_id,w.department,b.status,b.allowed_gender,
- w.enabled AS ward_enabled FROM beds b JOIN wards w ON w.ward_id=b.ward_id
+ b.isolation_kind,w.enabled AS ward_enabled FROM beds b JOIN wards w ON w.ward_id=b.ward_id
  WHERE b.bed_id=? FOR UPDATE`, bedID); err != nil {
 			return notFound(err)
 		}
@@ -332,8 +347,15 @@ func (s *Store) TransferBed(
 		if !genderAllowed(bed.AllowedGender, profile) {
 			return errno.ErrInvalidParam.WithMsg("bed is not allowed for this patient")
 		}
+		if err := isolationBedCompatibleTx(ctx, tx, encounterNo, bed.IsolationKind); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE beds SET status='CLEANING',version=version+1,updated_at_ms=?
  WHERE bed_id=?`, now, row.BedId); err != nil {
+			return err
+		}
+		if err := createBedCleaningTaskTx(ctx, tx, row.BedId, row.WardId, encounterNo,
+			reason, actorID, requestID, now, newID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE bed_occupancy_history SET ended_at_ms=?
@@ -349,9 +371,19 @@ func (s *Store) TransferBed(
  VALUES(?,?,?,?,0,?,?,?)`, newID("OCC_"), encounterNo, bedID, now, reason, actorID, requestID); err != nil {
 			return err
 		}
+		var standardID string
+		if err := tx.GetContext(ctx, &standardID, `SELECT COALESCE((
+ SELECT standard_id FROM ward_standards WHERE ward_id=? AND status='PUBLISHED'
+ AND effective_from_ms<=? AND (effective_until_ms=0 OR effective_until_ms>?)
+ ORDER BY standard_version DESC LIMIT 1
+),'')`, bed.WardId, now, now); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_encounters SET
- ward_id=?,bed_id=?,department=?,version=?,updated_at_ms=? WHERE encounter_no=? AND version=?`,
-			bed.WardId, bedID, bed.Department, expectedVersion+1, now, encounterNo, expectedVersion); err != nil {
+ ward_id=?,bed_id=?,department=?,standard_id=?,version=?,updated_at_ms=?
+ WHERE encounter_no=? AND version=?`,
+			bed.WardId, bedID, bed.Department, standardID, expectedVersion+1,
+			now, encounterNo, expectedVersion); err != nil {
 			return err
 		}
 		if err := s.event(
@@ -370,6 +402,44 @@ func (s *Store) TransferBed(
 		return nil, err
 	}
 	return s.GetEncounter(ctx, encounterNo)
+}
+
+func isolationBedCompatibleTx(
+	ctx context.Context, tx *sqlx.Tx, encounterNo, bedIsolationKind string,
+) error {
+	var rows []struct {
+		DataJSON []byte `db:"data_json"`
+	}
+	if err := sqlx.SelectContext(ctx, tx, &rows, `SELECT data_json FROM inpatient_records
+ WHERE encounter_no=? AND resource_type='ISOLATION'
+ AND status NOT IN ('CLOSED','CANCELLED') FOR UPDATE`, encounterNo); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		data := map[string]any{}
+		if err := json.Unmarshal(row.DataJSON, &data); err != nil {
+			return err
+		}
+		required := strings.ToUpper(strings.TrimSpace(stringValue(data["bed_isolation_kind"])))
+		if required == "" {
+			required = strings.ToUpper(strings.TrimSpace(stringValue(data["isolation_type"])))
+		}
+		if required == "" {
+			required = "ISOLATION"
+		}
+		target := strings.ToUpper(strings.TrimSpace(bedIsolationKind))
+		if target == "" || target != required && required != "ISOLATION" {
+			return errno.ErrInvalidParam.WithMsg(
+				"target bed does not support active isolation requirement",
+			)
+		}
+	}
+	return nil
+}
+
+func stringValue(value any) string {
+	text, _ := value.(string)
+	return text
 }
 
 func (s *Store) DischargeEncounter(
@@ -407,6 +477,10 @@ func (s *Store) DischargeEncounter(
 		if _, err := tx.ExecContext(ctx,
 			"UPDATE beds SET status='CLEANING',version=version+1,updated_at_ms=? WHERE bed_id=?",
 			now, row.BedId); err != nil {
+			return err
+		}
+		if err := createBedCleaningTaskTx(ctx, tx, row.BedId, row.WardId, encounterNo,
+			reason, actorID, requestID, now, newID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE bed_occupancy_history SET ended_at_ms=?

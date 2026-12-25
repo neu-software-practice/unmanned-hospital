@@ -29,6 +29,7 @@ func (g *Gateway) Public(addr string, extra ...hertzconfig.Option) *server.Hertz
 	g.registerOnlineAssist(h, doctorRole)
 	g.registerDispenser(h)
 	g.registerPharmacyDesk(h)
+	staffRole := g.requireRoles(roleDoctor, roleStaff)
 	limitConsult := limitModelCalls(g.slow)
 	clients := g.clients
 	const sec = time.Second
@@ -123,6 +124,8 @@ func (g *Gateway) Public(addr string, extra ...hertzconfig.Option) *server.Hertz
 	g.registerPatientTriage(h, examJourneyEnabled)
 	g.registerScheduleAdmin(h)
 	g.registerCaseAssistant(h, doctorRole, patientRole)
+	g.registerInpatientOrganization(h, false, true, doctorRole, staffRole)
+	g.registerInpatientClinical(h, doctorRole, staffRole, patientRole)
 
 	// Patient billing & wallet
 	h.GET("/v1/billing/account", patientRole, route(g, read, 1, func(c *app.RequestContext, q *billing.GetAccountReq) errno.Errno {
@@ -215,6 +218,9 @@ func (g *Gateway) Public(addr string, extra ...hertzconfig.Option) *server.Hertz
 func (g *Gateway) Admin(addr string, extra ...hertzconfig.Option) *server.Hertz {
 	h := g.engine(addr, extra...)
 	jsonLimit := maxBody(jsonBodyLimit)
+	doctorRole := g.requireRoles(roleDoctor)
+	staffRole := g.requireRoles(roleDoctor, roleStaff)
+	g.registerInpatientOrganization(h, true, false, doctorRole, staffRole)
 	h.GET("/admin/drugs", g.requireAdmin, route(g, time.Second, 1, func(c *app.RequestContext, q *pharmacy.ListDrugsReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))
 		if err != nil {

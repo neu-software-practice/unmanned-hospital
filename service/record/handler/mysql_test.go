@@ -15,8 +15,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// Run with -tags integration and MYSQL_DSN pointing at a disposable,
-// migrated database populated by cmd/seed-records.
+// Run with -tags integration and MYSQL_DSN pointing at a disposable migrated database.
 func TestMySQLArchive(t *testing.T) {
 	if os.Getenv("MYSQL_DSN") == "" {
 		t.Skip("requires disposable MYSQL_DSN")
@@ -28,21 +27,69 @@ func TestMySQLArchive(t *testing.T) {
 	defer db.Close()
 	h := New(db)
 	ctx := t.Context()
-	p, err := h.AuthPatient(ctx, &record.AuthPatientReq{Username: "patient_zhang", Password: "123456"})
-	if err != nil || p.PatientId != "P10001" || !p.IsInitialized {
+
+	suffix := idgen.NewEventID()
+	patientUsername := "patient_it_" + suffix
+	doctorUsername := "doc_it_" + suffix
+	password := "Integration-Password-123!"
+	registered, err := h.RegisterPatient(ctx, &record.RegisterPatientReq{
+		Username: patientUsername, Password: password,
+	})
+	if err != nil || registered.Base.Code != 0 || registered.PatientId == "" {
+		t.Fatal(registered, err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.Exec("DELETE FROM patient_profiles WHERE patient_id=?", registered.PatientId)
+	})
+	profile, err := h.UpsertPatientProfile(ctx, &record.UpsertPatientProfileReq{
+		PatientId: registered.PatientId, Age: 36, Gender: "FEMALE",
+		Allergies: []string{}, ChronicDiseases: []string{},
+	})
+	if err != nil || profile.Base.Code != 0 || profile.Profile == nil ||
+		!profile.Profile.IsInitialized {
+		t.Fatal(profile, err)
+	}
+	createdDoctor, err := h.CreateDoctor(ctx, &record.CreateDoctorReq{
+		Username: doctorUsername, Password: password, Name: "集成测试医生",
+		Department: "全科", Title: "主治医师",
+	})
+	if err != nil || createdDoctor.Base.Code != 0 || createdDoctor.Doctor == nil {
+		t.Fatal(createdDoctor, err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.Exec("DELETE FROM doctors WHERE doctor_id=?", createdDoctor.Doctor.DoctorId)
+	})
+
+	p, err := h.AuthPatient(ctx, &record.AuthPatientReq{
+		Username: patientUsername, Password: password,
+	})
+	if err != nil || p.PatientId != registered.PatientId || !p.IsInitialized {
 		t.Fatal(p, err)
 	}
-	doctor, err := h.AuthDoctor(ctx, &record.AuthDoctorReq{Username: "doc_li", Password: "123456"})
-	if err != nil || doctor.Doctor.DoctorId != "DOC_002" {
+	doctor, err := h.AuthDoctor(ctx, &record.AuthDoctorReq{
+		Username: doctorUsername, Password: password,
+	})
+	if err != nil || doctor.Doctor.DoctorId != createdDoctor.Doctor.DoctorId {
 		t.Fatal(doctor, err)
 	}
 	sid := idgen.NewSessionID()
+	eventIDs := make([]string, 0, 7)
+	t.Cleanup(func() {
+		_, _ = db.Exec("DELETE FROM prescriptions WHERE session_id=?", sid)
+		_, _ = db.Exec("DELETE FROM consult_messages WHERE session_id=?", sid)
+		_, _ = db.Exec("DELETE FROM exam_reports WHERE patient_id=?", p.PatientId)
+		_, _ = db.Exec("DELETE FROM consult_sessions WHERE patient_id=?", p.PatientId)
+		for _, eventID := range eventIDs {
+			_, _ = db.Exec("DELETE FROM processed_events WHERE event_id=?", eventID)
+		}
+	})
 	send := func(kind, body string, offset int64) {
 		t.Helper()
 		e := event(kind, body)
 		e.PatientID = p.PatientId
 		e.SessionID = sid
 		e.EventID = idgen.NewEventID()
+		eventIDs = append(eventIDs, e.EventID)
 		e.OccurredAtMs += offset
 		for range 2 {
 			if err := h.HandleConsultEvent(ctx, e); err != nil {
