@@ -879,322 +879,33 @@ var fieldIDToName_CancelOrderReq = map[int16]string{
 	2: "patient_id",
 }
 
-type RedeemPickupReq struct {
-	PickupCode string  `thrift:"pickup_code,1" frugal:"1,default,string" json:"pickup_code"`
-	Confirm    bool    `thrift:"confirm,2" frugal:"2,default,bool" json:"confirm"`
-	OrderNo    *string `thrift:"order_no,3,optional" frugal:"3,optional,string" json:"order_no,omitempty"`
+type MarkOrderPickedUpReq struct {
+	OrderNo string `thrift:"order_no,1" frugal:"1,default,string" json:"order_no"`
 }
 
-func NewRedeemPickupReq() *RedeemPickupReq {
-	return &RedeemPickupReq{}
+func NewMarkOrderPickedUpReq() *MarkOrderPickedUpReq {
+	return &MarkOrderPickedUpReq{}
 }
 
-func (p *RedeemPickupReq) InitDefault() {
+func (p *MarkOrderPickedUpReq) InitDefault() {
 }
 
-func (p *RedeemPickupReq) GetPickupCode() (v string) {
-	return p.PickupCode
-}
-
-func (p *RedeemPickupReq) GetConfirm() (v bool) {
-	return p.Confirm
-}
-
-var RedeemPickupReq_OrderNo_DEFAULT string
-
-func (p *RedeemPickupReq) GetOrderNo() (v string) {
-	if !p.IsSetOrderNo() {
-		return RedeemPickupReq_OrderNo_DEFAULT
-	}
-	return *p.OrderNo
-}
-func (p *RedeemPickupReq) SetPickupCode(val string) {
-	p.PickupCode = val
-}
-func (p *RedeemPickupReq) SetConfirm(val bool) {
-	p.Confirm = val
-}
-func (p *RedeemPickupReq) SetOrderNo(val *string) {
-	p.OrderNo = val
-}
-
-func (p *RedeemPickupReq) IsSetOrderNo() bool {
-	return p.OrderNo != nil
-}
-
-func (p *RedeemPickupReq) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("RedeemPickupReq(%+v)", *p)
-}
-
-var fieldIDToName_RedeemPickupReq = map[int16]string{
-	1: "pickup_code",
-	2: "confirm",
-	3: "order_no",
-}
-
-type PickupItem struct {
-	DrugId   int64  `thrift:"drug_id,1" frugal:"1,default,i64" json:"drug_id"`
-	DrugName string `thrift:"drug_name,2" frugal:"2,default,string" json:"drug_name"`
-	Spec     string `thrift:"spec,3" frugal:"3,default,string" json:"spec"`
-	Boxes    int32  `thrift:"boxes,4" frugal:"4,default,i32" json:"boxes"`
-}
-
-func NewPickupItem() *PickupItem {
-	return &PickupItem{}
-}
-
-func (p *PickupItem) InitDefault() {
-}
-
-func (p *PickupItem) GetDrugId() (v int64) {
-	return p.DrugId
-}
-
-func (p *PickupItem) GetDrugName() (v string) {
-	return p.DrugName
-}
-
-func (p *PickupItem) GetSpec() (v string) {
-	return p.Spec
-}
-
-func (p *PickupItem) GetBoxes() (v int32) {
-	return p.Boxes
-}
-func (p *PickupItem) SetDrugId(val int64) {
-	p.DrugId = val
-}
-func (p *PickupItem) SetDrugName(val string) {
-	p.DrugName = val
-}
-func (p *PickupItem) SetSpec(val string) {
-	p.Spec = val
-}
-func (p *PickupItem) SetBoxes(val int32) {
-	p.Boxes = val
-}
-
-func (p *PickupItem) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("PickupItem(%+v)", *p)
-}
-
-var fieldIDToName_PickupItem = map[int16]string{
-	1: "drug_id",
-	2: "drug_name",
-	3: "spec",
-	4: "boxes",
-}
-
-type RedeemPickupResp struct {
-	Base   *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
-	Status string         `thrift:"status,2" frugal:"2,default,string" json:"status"`
-	Items  []*PickupItem  `thrift:"items,3" frugal:"3,default,list<PickupItem>" json:"items"`
-}
-
-func NewRedeemPickupResp() *RedeemPickupResp {
-	return &RedeemPickupResp{}
-}
-
-func (p *RedeemPickupResp) InitDefault() {
-}
-
-var RedeemPickupResp_Base_DEFAULT *base.BaseResp
-
-func (p *RedeemPickupResp) GetBase() (v *base.BaseResp) {
-	if !p.IsSetBase() {
-		return RedeemPickupResp_Base_DEFAULT
-	}
-	return p.Base
-}
-
-func (p *RedeemPickupResp) GetStatus() (v string) {
-	return p.Status
-}
-
-func (p *RedeemPickupResp) GetItems() (v []*PickupItem) {
-	return p.Items
-}
-func (p *RedeemPickupResp) SetBase(val *base.BaseResp) {
-	p.Base = val
-}
-func (p *RedeemPickupResp) SetStatus(val string) {
-	p.Status = val
-}
-func (p *RedeemPickupResp) SetItems(val []*PickupItem) {
-	p.Items = val
-}
-
-func (p *RedeemPickupResp) IsSetBase() bool {
-	return p.Base != nil
-}
-
-func (p *RedeemPickupResp) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("RedeemPickupResp(%+v)", *p)
-}
-
-var fieldIDToName_RedeemPickupResp = map[int16]string{
-	1: "base",
-	2: "status",
-	3: "items",
-}
-
-type ListPickupQueueReq struct {
-	Limit  int32 `thrift:"limit,1" frugal:"1,default,i32" json:"limit"`
-	Offset int32 `thrift:"offset,2" frugal:"2,default,i32" json:"offset"`
-}
-
-func NewListPickupQueueReq() *ListPickupQueueReq {
-	return &ListPickupQueueReq{}
-}
-
-func (p *ListPickupQueueReq) InitDefault() {
-}
-
-func (p *ListPickupQueueReq) GetLimit() (v int32) {
-	return p.Limit
-}
-
-func (p *ListPickupQueueReq) GetOffset() (v int32) {
-	return p.Offset
-}
-func (p *ListPickupQueueReq) SetLimit(val int32) {
-	p.Limit = val
-}
-func (p *ListPickupQueueReq) SetOffset(val int32) {
-	p.Offset = val
-}
-
-func (p *ListPickupQueueReq) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("ListPickupQueueReq(%+v)", *p)
-}
-
-var fieldIDToName_ListPickupQueueReq = map[int16]string{
-	1: "limit",
-	2: "offset",
-}
-
-type PickupQueueEntry struct {
-	OrderNo  string       `thrift:"order_no,1" frugal:"1,default,string" json:"order_no"`
-	Source   string       `thrift:"source,2" frugal:"2,default,string" json:"source"`
-	PaidAtMs int64        `thrift:"paid_at_ms,3" frugal:"3,default,i64" json:"paid_at_ms"`
-	Items    []*OrderItem `thrift:"items,4" frugal:"4,default,list<OrderItem>" json:"items"`
-}
-
-func NewPickupQueueEntry() *PickupQueueEntry {
-	return &PickupQueueEntry{}
-}
-
-func (p *PickupQueueEntry) InitDefault() {
-}
-
-func (p *PickupQueueEntry) GetOrderNo() (v string) {
+func (p *MarkOrderPickedUpReq) GetOrderNo() (v string) {
 	return p.OrderNo
 }
-
-func (p *PickupQueueEntry) GetSource() (v string) {
-	return p.Source
-}
-
-func (p *PickupQueueEntry) GetPaidAtMs() (v int64) {
-	return p.PaidAtMs
-}
-
-func (p *PickupQueueEntry) GetItems() (v []*OrderItem) {
-	return p.Items
-}
-func (p *PickupQueueEntry) SetOrderNo(val string) {
+func (p *MarkOrderPickedUpReq) SetOrderNo(val string) {
 	p.OrderNo = val
 }
-func (p *PickupQueueEntry) SetSource(val string) {
-	p.Source = val
-}
-func (p *PickupQueueEntry) SetPaidAtMs(val int64) {
-	p.PaidAtMs = val
-}
-func (p *PickupQueueEntry) SetItems(val []*OrderItem) {
-	p.Items = val
-}
 
-func (p *PickupQueueEntry) String() string {
+func (p *MarkOrderPickedUpReq) String() string {
 	if p == nil {
 		return "<nil>"
 	}
-	return fmt.Sprintf("PickupQueueEntry(%+v)", *p)
+	return fmt.Sprintf("MarkOrderPickedUpReq(%+v)", *p)
 }
 
-var fieldIDToName_PickupQueueEntry = map[int16]string{
+var fieldIDToName_MarkOrderPickedUpReq = map[int16]string{
 	1: "order_no",
-	2: "source",
-	3: "paid_at_ms",
-	4: "items",
-}
-
-type ListPickupQueueResp struct {
-	Base  *base.BaseResp      `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
-	Items []*PickupQueueEntry `thrift:"items,2" frugal:"2,default,list<PickupQueueEntry>" json:"items"`
-	Total int64               `thrift:"total,3" frugal:"3,default,i64" json:"total"`
-}
-
-func NewListPickupQueueResp() *ListPickupQueueResp {
-	return &ListPickupQueueResp{}
-}
-
-func (p *ListPickupQueueResp) InitDefault() {
-}
-
-var ListPickupQueueResp_Base_DEFAULT *base.BaseResp
-
-func (p *ListPickupQueueResp) GetBase() (v *base.BaseResp) {
-	if !p.IsSetBase() {
-		return ListPickupQueueResp_Base_DEFAULT
-	}
-	return p.Base
-}
-
-func (p *ListPickupQueueResp) GetItems() (v []*PickupQueueEntry) {
-	return p.Items
-}
-
-func (p *ListPickupQueueResp) GetTotal() (v int64) {
-	return p.Total
-}
-func (p *ListPickupQueueResp) SetBase(val *base.BaseResp) {
-	p.Base = val
-}
-func (p *ListPickupQueueResp) SetItems(val []*PickupQueueEntry) {
-	p.Items = val
-}
-func (p *ListPickupQueueResp) SetTotal(val int64) {
-	p.Total = val
-}
-
-func (p *ListPickupQueueResp) IsSetBase() bool {
-	return p.Base != nil
-}
-
-func (p *ListPickupQueueResp) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("ListPickupQueueResp(%+v)", *p)
-}
-
-var fieldIDToName_ListPickupQueueResp = map[int16]string{
-	1: "base",
-	2: "items",
-	3: "total",
 }
 
 type GetOrderReq struct {
@@ -1700,9 +1411,7 @@ type BillingService interface {
 
 	CancelOrder(ctx context.Context, req *CancelOrderReq) (r *OrderResp, err error)
 
-	RedeemPickup(ctx context.Context, req *RedeemPickupReq) (r *RedeemPickupResp, err error)
-
-	ListPickupQueue(ctx context.Context, req *ListPickupQueueReq) (r *ListPickupQueueResp, err error)
+	MarkOrderPickedUp(ctx context.Context, req *MarkOrderPickedUpReq) (r *OrderResp, err error)
 }
 
 type BillingServiceCreateAndSettleOrderArgs struct {
@@ -2541,154 +2250,78 @@ var fieldIDToName_BillingServiceCancelOrderResult = map[int16]string{
 	0: "success",
 }
 
-type BillingServiceRedeemPickupArgs struct {
-	Req *RedeemPickupReq `thrift:"req,1" frugal:"1,default,RedeemPickupReq" json:"req"`
+type BillingServiceMarkOrderPickedUpArgs struct {
+	Req *MarkOrderPickedUpReq `thrift:"req,1" frugal:"1,default,MarkOrderPickedUpReq" json:"req"`
 }
 
-func NewBillingServiceRedeemPickupArgs() *BillingServiceRedeemPickupArgs {
-	return &BillingServiceRedeemPickupArgs{}
+func NewBillingServiceMarkOrderPickedUpArgs() *BillingServiceMarkOrderPickedUpArgs {
+	return &BillingServiceMarkOrderPickedUpArgs{}
 }
 
-func (p *BillingServiceRedeemPickupArgs) InitDefault() {
+func (p *BillingServiceMarkOrderPickedUpArgs) InitDefault() {
 }
 
-var BillingServiceRedeemPickupArgs_Req_DEFAULT *RedeemPickupReq
+var BillingServiceMarkOrderPickedUpArgs_Req_DEFAULT *MarkOrderPickedUpReq
 
-func (p *BillingServiceRedeemPickupArgs) GetReq() (v *RedeemPickupReq) {
+func (p *BillingServiceMarkOrderPickedUpArgs) GetReq() (v *MarkOrderPickedUpReq) {
 	if !p.IsSetReq() {
-		return BillingServiceRedeemPickupArgs_Req_DEFAULT
+		return BillingServiceMarkOrderPickedUpArgs_Req_DEFAULT
 	}
 	return p.Req
 }
-func (p *BillingServiceRedeemPickupArgs) SetReq(val *RedeemPickupReq) {
+func (p *BillingServiceMarkOrderPickedUpArgs) SetReq(val *MarkOrderPickedUpReq) {
 	p.Req = val
 }
 
-func (p *BillingServiceRedeemPickupArgs) IsSetReq() bool {
+func (p *BillingServiceMarkOrderPickedUpArgs) IsSetReq() bool {
 	return p.Req != nil
 }
 
-func (p *BillingServiceRedeemPickupArgs) String() string {
+func (p *BillingServiceMarkOrderPickedUpArgs) String() string {
 	if p == nil {
 		return "<nil>"
 	}
-	return fmt.Sprintf("BillingServiceRedeemPickupArgs(%+v)", *p)
+	return fmt.Sprintf("BillingServiceMarkOrderPickedUpArgs(%+v)", *p)
 }
 
-var fieldIDToName_BillingServiceRedeemPickupArgs = map[int16]string{
+var fieldIDToName_BillingServiceMarkOrderPickedUpArgs = map[int16]string{
 	1: "req",
 }
 
-type BillingServiceRedeemPickupResult struct {
-	Success *RedeemPickupResp `thrift:"success,0,optional" frugal:"0,optional,RedeemPickupResp" json:"success,omitempty"`
+type BillingServiceMarkOrderPickedUpResult struct {
+	Success *OrderResp `thrift:"success,0,optional" frugal:"0,optional,OrderResp" json:"success,omitempty"`
 }
 
-func NewBillingServiceRedeemPickupResult() *BillingServiceRedeemPickupResult {
-	return &BillingServiceRedeemPickupResult{}
+func NewBillingServiceMarkOrderPickedUpResult() *BillingServiceMarkOrderPickedUpResult {
+	return &BillingServiceMarkOrderPickedUpResult{}
 }
 
-func (p *BillingServiceRedeemPickupResult) InitDefault() {
+func (p *BillingServiceMarkOrderPickedUpResult) InitDefault() {
 }
 
-var BillingServiceRedeemPickupResult_Success_DEFAULT *RedeemPickupResp
+var BillingServiceMarkOrderPickedUpResult_Success_DEFAULT *OrderResp
 
-func (p *BillingServiceRedeemPickupResult) GetSuccess() (v *RedeemPickupResp) {
+func (p *BillingServiceMarkOrderPickedUpResult) GetSuccess() (v *OrderResp) {
 	if !p.IsSetSuccess() {
-		return BillingServiceRedeemPickupResult_Success_DEFAULT
+		return BillingServiceMarkOrderPickedUpResult_Success_DEFAULT
 	}
 	return p.Success
 }
-func (p *BillingServiceRedeemPickupResult) SetSuccess(x interface{}) {
-	p.Success = x.(*RedeemPickupResp)
+func (p *BillingServiceMarkOrderPickedUpResult) SetSuccess(x interface{}) {
+	p.Success = x.(*OrderResp)
 }
 
-func (p *BillingServiceRedeemPickupResult) IsSetSuccess() bool {
+func (p *BillingServiceMarkOrderPickedUpResult) IsSetSuccess() bool {
 	return p.Success != nil
 }
 
-func (p *BillingServiceRedeemPickupResult) String() string {
+func (p *BillingServiceMarkOrderPickedUpResult) String() string {
 	if p == nil {
 		return "<nil>"
 	}
-	return fmt.Sprintf("BillingServiceRedeemPickupResult(%+v)", *p)
+	return fmt.Sprintf("BillingServiceMarkOrderPickedUpResult(%+v)", *p)
 }
 
-var fieldIDToName_BillingServiceRedeemPickupResult = map[int16]string{
-	0: "success",
-}
-
-type BillingServiceListPickupQueueArgs struct {
-	Req *ListPickupQueueReq `thrift:"req,1" frugal:"1,default,ListPickupQueueReq" json:"req"`
-}
-
-func NewBillingServiceListPickupQueueArgs() *BillingServiceListPickupQueueArgs {
-	return &BillingServiceListPickupQueueArgs{}
-}
-
-func (p *BillingServiceListPickupQueueArgs) InitDefault() {
-}
-
-var BillingServiceListPickupQueueArgs_Req_DEFAULT *ListPickupQueueReq
-
-func (p *BillingServiceListPickupQueueArgs) GetReq() (v *ListPickupQueueReq) {
-	if !p.IsSetReq() {
-		return BillingServiceListPickupQueueArgs_Req_DEFAULT
-	}
-	return p.Req
-}
-func (p *BillingServiceListPickupQueueArgs) SetReq(val *ListPickupQueueReq) {
-	p.Req = val
-}
-
-func (p *BillingServiceListPickupQueueArgs) IsSetReq() bool {
-	return p.Req != nil
-}
-
-func (p *BillingServiceListPickupQueueArgs) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("BillingServiceListPickupQueueArgs(%+v)", *p)
-}
-
-var fieldIDToName_BillingServiceListPickupQueueArgs = map[int16]string{
-	1: "req",
-}
-
-type BillingServiceListPickupQueueResult struct {
-	Success *ListPickupQueueResp `thrift:"success,0,optional" frugal:"0,optional,ListPickupQueueResp" json:"success,omitempty"`
-}
-
-func NewBillingServiceListPickupQueueResult() *BillingServiceListPickupQueueResult {
-	return &BillingServiceListPickupQueueResult{}
-}
-
-func (p *BillingServiceListPickupQueueResult) InitDefault() {
-}
-
-var BillingServiceListPickupQueueResult_Success_DEFAULT *ListPickupQueueResp
-
-func (p *BillingServiceListPickupQueueResult) GetSuccess() (v *ListPickupQueueResp) {
-	if !p.IsSetSuccess() {
-		return BillingServiceListPickupQueueResult_Success_DEFAULT
-	}
-	return p.Success
-}
-func (p *BillingServiceListPickupQueueResult) SetSuccess(x interface{}) {
-	p.Success = x.(*ListPickupQueueResp)
-}
-
-func (p *BillingServiceListPickupQueueResult) IsSetSuccess() bool {
-	return p.Success != nil
-}
-
-func (p *BillingServiceListPickupQueueResult) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("BillingServiceListPickupQueueResult(%+v)", *p)
-}
-
-var fieldIDToName_BillingServiceListPickupQueueResult = map[int16]string{
+var fieldIDToName_BillingServiceMarkOrderPickedUpResult = map[int16]string{
 	0: "success",
 }

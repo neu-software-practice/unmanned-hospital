@@ -174,3 +174,48 @@ func TestAdminDrugCreateAndUpdateDelegation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestHandlerPickupQueueAndRedeemDelegation(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h := &Handler{Writer: biz.NewDrugWriter(sqlx.NewDb(db, "mysql"), &adminStubSyncer{})}
+
+	// Validation errors delegate through Writer.
+	if resp, err := h.RedeemPickup(t.Context(), &pharmacy.RedeemPickupReq{PickupCode: "BAD"}); err != nil || resp.Base.Code != 40001 {
+		t.Fatalf("invalid RedeemPickup not rejected: resp=%+v err=%v", resp, err)
+	}
+	if resp, err := h.ListPickupQueue(t.Context(), &pharmacy.ListPickupQueueReq{Limit: -1}); err != nil || resp.Base.Code != 40001 {
+		t.Fatalf("invalid ListPickupQueue not rejected: resp=%+v err=%v", resp, err)
+	}
+
+	// RedeemPickup preview happy path.
+	mock.ExpectQuery(`SELECT order_no,pickup_code,status,source,paid_at_ms,items_json,item_details_json FROM dispense_orders WHERE pickup_code=\?`).
+		WithArgs("PICK-ABC123").
+		WillReturnRows(sqlmock.NewRows([]string{"order_no", "pickup_code", "status", "source", "paid_at_ms", "items_json", "item_details_json"}).
+			AddRow("ORD-1", "PICK-ABC123", "READY", "ONLINE", int64(1766500001000), `[{"drug_id":1,"boxes":2}]`, `[{"drug_id":1,"drug_name":"阿莫西林胶囊","spec":"0.25g*24粒/盒","boxes":2,"unit_price_cents":1280}]`))
+	redeemResp, err := h.RedeemPickup(t.Context(), &pharmacy.RedeemPickupReq{PickupCode: "PICK-ABC123", Confirm: false})
+	if err != nil || redeemResp.Base.Code != 0 || redeemResp.Status != "READY" || redeemResp.OrderNo != "ORD-1" || redeemResp.NewlyPicked_ || len(redeemResp.Items) != 1 {
+		t.Fatalf("RedeemPickup delegation failed: resp=%+v err=%v", redeemResp, err)
+	}
+
+	// ListPickupQueue happy path.
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM dispense_orders WHERE status='READY'`).
+		WillReturnRows(sqlmock.NewRows([]string{"cnt"}).AddRow(int64(1)))
+	mock.ExpectQuery(`SELECT order_no,source,paid_at_ms,items_json,item_details_json`).
+		WithArgs(int32(20), int32(0)).
+		WillReturnRows(sqlmock.NewRows([]string{"order_no", "source", "paid_at_ms", "items_json", "item_details_json"}).
+			AddRow("ORD-1", "OUTPATIENT", int64(1766500001000), `[{"drug_id":1,"boxes":2}]`, `[{"drug_id":1,"drug_name":"阿莫西林胶囊","spec":"0.25g*24粒/盒","boxes":2,"unit_price_cents":1280}]`))
+	mock.ExpectCommit()
+	queueResp, err := h.ListPickupQueue(t.Context(), &pharmacy.ListPickupQueueReq{})
+	if err != nil || queueResp.Base.Code != 0 || queueResp.Total != 1 || len(queueResp.Items) != 1 || queueResp.Items[0].OrderNo != "ORD-1" {
+		t.Fatalf("ListPickupQueue delegation failed: resp=%+v err=%v", queueResp, err)
+	}
+
+	if err = mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}

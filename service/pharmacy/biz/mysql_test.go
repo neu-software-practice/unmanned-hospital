@@ -231,3 +231,113 @@ func TestMySQLDoctorConcurrentAdjustment(t *testing.T) {
 		t.Fatalf("saved=%d conflict=%d outbox=%d synced=%d", saved.Load(), conflict.Load(), syncer.recorded.Load(), syncer.synced.Load())
 	}
 }
+
+func TestMySQLPickupQueueAndRedeemConcurrency(t *testing.T) {
+	if os.Getenv("MYSQL_DSN") == "" {
+		t.Skip("requires disposable MYSQL_DSN")
+	}
+	ctx := t.Context()
+	db, err := sqlx.ConnectContext(ctx, "mysql", config.MySQLDSN("pharmacy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(32)
+
+	prefix := idgen.NewOrderNo() + "-"
+	drugID := rand.Int64N(1<<30) + 1_000_000
+	if _, err := db.ExecContext(ctx, "INSERT INTO drugs(drug_id,name,spec,unit_price_cents,stock) VALUES(?,?,'test-spec',1200,50)", drugID, fmt.Sprint(prefix, drugID)); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec("DELETE FROM drugs WHERE drug_id=?", drugID)
+	defer db.Exec("DELETE FROM dispense_orders WHERE LEFT(order_no,?)=?", len(prefix), prefix)
+
+	w := biz.NewDrugWriter(db, &countingSyncer{})
+	sourceDesk := "OUTPATIENT"
+	paidDesk := int64(1766500001000)
+	deskOrderNo := prefix + "desk"
+	deskResp, err := w.DispenseDrugs(ctx, &p.DispenseDrugsReq{
+		OrderNo:        deskOrderNo,
+		PrescriptionId: deskOrderNo,
+		Items:          []*p.DispenseItem{{DrugId: drugID, Boxes: 1}},
+		Source:         &sourceDesk,
+		PaidAtMs:       &paidDesk,
+		ItemDetails: []*p.DispenseOrderItem{{
+			DrugId:         drugID,
+			DrugName:       "并发测试药品",
+			Spec:           "test-spec",
+			Boxes:          1,
+			UnitPriceCents: 1200,
+		}},
+	})
+	if err != nil || deskResp.Base.Code != 0 {
+		t.Fatalf("dispense desk order: resp=%+v err=%v", deskResp, err)
+	}
+
+	kioskOrderNo := prefix + "kiosk"
+	paidKiosk := int64(1766500002000)
+	kioskResp, err := w.DispenseDrugs(ctx, &p.DispenseDrugsReq{
+		OrderNo:        kioskOrderNo,
+		PrescriptionId: kioskOrderNo,
+		Items:          []*p.DispenseItem{{DrugId: drugID, Boxes: 2}},
+		PaidAtMs:       &paidKiosk,
+	})
+	if err != nil || kioskResp.Base.Code != 0 {
+		t.Fatalf("dispense kiosk order: resp=%+v err=%v", kioskResp, err)
+	}
+
+	// Verify ListPickupQueue works concurrently under RepeatableRead while RedeemPickup mutates rows.
+	var deskWon, deskBusy atomic.Int32
+	concurrent(16, func(i int) {
+		if i%4 == 0 {
+			q, err := w.ListPickupQueue(ctx, &p.ListPickupQueueReq{Limit: 20})
+			if err != nil || q.Base.Code != 0 {
+				t.Errorf("concurrent ListPickupQueue failed: resp=%+v err=%v", q, err)
+			}
+		}
+		res, err := w.RedeemPickup(ctx, &p.RedeemPickupReq{
+			PickupCode: deskResp.PickupCode,
+			Confirm:    true,
+			OrderNo:    &deskOrderNo,
+		})
+		if err != nil {
+			t.Errorf("desk RedeemPickup err: %v", err)
+			return
+		}
+		switch res.Base.Code {
+		case 0:
+			if res.Status != "PICKED_UP" || !res.NewlyPicked_ {
+				t.Errorf("unexpected winning desk resp: %+v", res)
+			}
+			deskWon.Add(1)
+		case 40901:
+			deskBusy.Add(1)
+		default:
+			t.Errorf("unexpected desk code: %+v", res)
+		}
+	})
+	if deskWon.Load() != 1 || deskBusy.Load() != 15 {
+		t.Fatalf("desk concurrency mismatch: won=%d busy=%d", deskWon.Load(), deskBusy.Load())
+	}
+
+	// Self-service kiosk confirm (order_no=nil): all 16 succeed, exactly 1 gets NewlyPicked_=true.
+	var kioskNew, kioskReplay atomic.Int32
+	concurrent(16, func(i int) {
+		res, err := w.RedeemPickup(ctx, &p.RedeemPickupReq{
+			PickupCode: kioskResp.PickupCode,
+			Confirm:    true,
+		})
+		if err != nil || res.Base.Code != 0 || res.Status != "PICKED_UP" || res.OrderNo != kioskOrderNo {
+			t.Errorf("kiosk RedeemPickup failed: resp=%+v err=%v", res, err)
+			return
+		}
+		if res.NewlyPicked_ {
+			kioskNew.Add(1)
+		} else {
+			kioskReplay.Add(1)
+		}
+	})
+	if kioskNew.Load() != 1 || kioskReplay.Load() != 15 {
+		t.Fatalf("kiosk concurrency mismatch: new=%d replay=%d", kioskNew.Load(), kioskReplay.Load())
+	}
+}

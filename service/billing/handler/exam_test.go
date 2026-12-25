@@ -139,9 +139,8 @@ func TestExamAutoPayBalanceRefundAndAuthorization(t *testing.T) {
 	if o.Status != paid || o.BalancePaidCents != 3500 || o.ChannelPaidCents != 0 || o.CurrentBalanceCents != 1500 || o.PaidAtMs == 0 {
 		t.Fatalf("auto-pay state wrong: %+v", o)
 	}
-	queue, _ := h.ListPickupQueue(t.Context(), &b.ListPickupQueueReq{})
-	if queue.Base.Code != 0 || queue.Total != 0 || len(queue.Items) != 0 {
-		t.Fatalf("paid exam entered pickup queue: %+v", queue)
+	if synced, _ := h.MarkOrderPickedUp(t.Context(), &b.MarkOrderPickedUpReq{OrderNo: o.OrderNo}); synced.Base.Code != errno.ErrInvalidParam.Code {
+		t.Fatalf("exam pickup sync was accepted: %+v", synced)
 	}
 	if pickup, _ := h.PickupOrder(t.Context(), &b.PickupOrderReq{OrderNo: o.OrderNo, PatientId: "P", PickupCode: "PICK-123456"}); pickup.Base.Code != errno.ErrInvalidParam.Code {
 		t.Fatalf("exam pickup was accepted: %+v", pickup)

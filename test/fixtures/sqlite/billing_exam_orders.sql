@@ -44,5 +44,7 @@ ALTER TABLE pay_orders_exam_orders_new RENAME TO pay_orders;
 CREATE INDEX session_orders ON pay_orders(session_id);
 CREATE INDEX patient_orders ON pay_orders(patient_id);
 CREATE UNIQUE INDEX uniq_pay_orders_exam_id ON pay_orders(exam_id);
+CREATE INDEX idx_pay_orders_patient_created ON pay_orders(patient_id, created_at_ms, order_no);
+CREATE INDEX idx_pay_orders_session_type ON pay_orders(session_id, order_type, status);
 
 COMMIT;

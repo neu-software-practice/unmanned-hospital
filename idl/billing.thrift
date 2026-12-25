@@ -99,41 +99,8 @@ struct CancelOrderReq {
     2: string patient_id
 }
 
-struct RedeemPickupReq {
-    1: string pickup_code
-    2: bool confirm                  // false 仅预览，true 确认取药
-    3: optional string order_no      // 药房人工核销须同时核对订单号与取药码，重复核销返 40901
-}
-
-struct PickupItem {
-    1: i64 drug_id
-    2: string drug_name
-    3: string spec
-    4: i32 boxes
-}
-
-struct RedeemPickupResp {
-    1: base.BaseResp base
-    2: string status                 // PAID / PICKED_UP
-    3: list<PickupItem> items         // 仅含分发所需药品信息
-}
-
-struct ListPickupQueueReq {
-    1: i32 limit                    // 0 默认 20，最多 100
-    2: i32 offset                   // 从 0 开始
-}
-
-struct PickupQueueEntry {
-    1: string order_no
-    2: string source                // ONLINE / OUTPATIENT
-    3: i64 paid_at_ms
-    4: list<OrderItem> items
-}
-
-struct ListPickupQueueResp {
-    1: base.BaseResp base
-    2: list<PickupQueueEntry> items  // 仅 PAID，按付款时间、单号升序，禁止含取药码及患者标识
-    3: i64 total
+struct MarkOrderPickedUpReq {
+    1: string order_no              // 内部异步同步：药房完成物理发药核销后将总账单置为 PICKED_UP
 }
 
 struct GetOrderReq {
@@ -207,6 +174,5 @@ service BillingService {
     AccountResp WithdrawAccount(1: WithdrawAccountReq req)
     AccountResp UpdateAccountSettings(1: UpdateAccountSettingsReq req)
     OrderResp CancelOrder(1: CancelOrderReq req)
-    RedeemPickupResp RedeemPickup(1: RedeemPickupReq req)
-    ListPickupQueueResp ListPickupQueue(1: ListPickupQueueReq req)
+    OrderResp MarkOrderPickedUp(1: MarkOrderPickedUpReq req)
 }

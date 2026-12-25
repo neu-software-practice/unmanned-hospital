@@ -27,7 +27,10 @@ func (g *Gateway) payBillingOrder(ctx context.Context, c *app.RequestContext) {
 	res, err := invoke(ctx, 8*time.Second, 0, g.clients.BillingPay.PayOrder, req)
 	g.respondOrder(c, res, err)
 	if res != nil && examOrderID.MatchString(res.ExamId) {
-		g.triggerExamSync(ctx, map[string]string{"exam_id": res.ExamId, "patient_id": req.PatientId})
+		body := map[string]string{"exam_id": res.ExamId, "patient_id": req.PatientId}
+		g.enqueueAsync("exam_sync", func(bg context.Context) {
+			g.triggerExamSync(bg, body)
+		})
 	}
 }
 
@@ -36,7 +39,10 @@ func (g *Gateway) cancelBillingOrder(ctx context.Context, c *app.RequestContext)
 	res, err := invoke(ctx, 2*time.Second, 0, g.clients.Billing.CancelOrder, req)
 	g.respondOrder(c, res, err)
 	if res != nil && examOrderID.MatchString(res.ExamId) {
-		g.triggerExamSync(ctx, map[string]string{"exam_id": res.ExamId, "patient_id": req.PatientId})
+		body := map[string]string{"exam_id": res.ExamId, "patient_id": req.PatientId}
+		g.enqueueAsync("exam_sync", func(bg context.Context) {
+			g.triggerExamSync(bg, body)
+		})
 	}
 }
 
@@ -92,7 +98,10 @@ func (g *Gateway) refundBillingOrder(ctx context.Context, c *app.RequestContext)
 	res, err := invoke(ctx, 8*time.Second, 0, g.clients.BillingPay.RefundOrder, req)
 	g.respondOrder(c, res, err)
 	if isExam {
-		g.triggerExamSync(ctx, map[string]string{"exam_id": examID, "patient_id": req.PatientId})
+		body := map[string]string{"exam_id": examID, "patient_id": req.PatientId}
+		g.enqueueAsync("exam_sync", func(bg context.Context) {
+			g.triggerExamSync(bg, body)
+		})
 	}
 }
 
