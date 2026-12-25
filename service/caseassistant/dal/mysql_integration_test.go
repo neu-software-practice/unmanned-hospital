@@ -36,6 +36,7 @@ func TestMySQLCaseAdmissionAndCareFlow(t *testing.T) {
 
 	t.Cleanup(func() {
 		cleanup := context.Background()
+		_, _ = db.ExecContext(cleanup, "DELETE FROM bed_cleaning_tasks WHERE ward_id IN (SELECT ward_id FROM wards WHERE name=?)", "测试病区-"+suffix)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM care_tasks WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM care_sources WHERE ward_id IN (SELECT ward_id FROM wards WHERE name=?)", "测试病区-"+suffix)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM encounter_events WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
@@ -315,7 +316,7 @@ func TestMySQLCaseAdmissionAndCareFlow(t *testing.T) {
 		admitted.EncounterNo,
 		transferred.Version,
 		"模拟护理员 B",
-		"LEVEL_1",
+		"LEVEL_2",
 		"WATCH",
 		"胸闷加重",
 		"冠心病待排",

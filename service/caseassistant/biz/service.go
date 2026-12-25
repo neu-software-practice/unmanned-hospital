@@ -8,6 +8,7 @@ import (
 	"time"
 
 	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
@@ -20,6 +21,15 @@ type ImportSource interface {
 	GetInpatientCaseImportSource(
 		context.Context, *record.GetInpatientCaseImportSourceReq,
 	) (*record.GetInpatientCaseImportSourceResp, error)
+}
+
+type DrugCatalog interface {
+	QueryDrugSpecs(
+		context.Context, *pharmacy.QueryDrugSpecsReq,
+	) (*pharmacy.QueryDrugSpecsResp, error)
+	DispenseDrugs(
+		context.Context, *pharmacy.DispenseDrugsReq,
+	) (*pharmacy.DispenseDrugsResp, error)
 }
 
 type CaseStore interface {
@@ -100,6 +110,45 @@ type EncounterStore interface {
 	ListEncounterEvents(
 		context.Context, string, string, int32, int32,
 	) ([]*ca.EncounterEventDTO, error)
+}
+
+type InpatientStore interface {
+	CreatePreAdmission(
+		context.Context,
+		*ca.PreAdmissionDTO,
+		string,
+		int64,
+		string,
+		string,
+		string,
+	) (*ca.PreAdmissionDTO, error)
+	GetPreAdmission(context.Context, string) (*ca.PreAdmissionDTO, error)
+	ListPreAdmissions(
+		context.Context, string, string, string, int32, int32,
+	) ([]*ca.PreAdmissionDTO, error)
+	ReservePreAdmissionBed(
+		context.Context, string, string, int64, int64, string, string, string,
+	) (*ca.PreAdmissionDTO, error)
+	CancelPreAdmission(
+		context.Context, string, int64, string, string, string,
+	) (*ca.PreAdmissionDTO, error)
+	AdmitPreAdmission(
+		context.Context, *ca.EncounterDTO, string, int64, string, string, string,
+	) (*ca.EncounterDTO, *ca.PreAdmissionDTO, error)
+	ListBedWaitlist(
+		context.Context, string, string, int32, int32,
+	) ([]*ca.BedWaitlistDTO, error)
+	ListBedCleaningTasks(
+		context.Context, string, string, int32, int32,
+	) ([]*ca.BedCleaningTaskDTO, error)
+	GetBedCleaningTask(context.Context, string) (*ca.BedCleaningTaskDTO, error)
+	CompleteBedCleaning(
+		context.Context, string, int64, string, string, string,
+	) (*ca.BedCleaningTaskDTO, *ca.BedDTO, error)
+	ListBedOccupancyHistory(
+		context.Context, string, string, int32, int32,
+	) ([]*ca.BedOccupancyDTO, error)
+	ExpireBedReservationsOnce(context.Context) (bool, error)
 }
 
 type CareStore interface {
@@ -273,53 +322,140 @@ type AccessStore interface {
 }
 
 type Dependencies struct {
-	Cases        CaseStore
-	Facilities   FacilityStore
-	Encounters   EncounterStore
-	Care         CareStore
-	Documents    DocumentStore
-	Generator    DocumentGenerator
-	Quality      QualityStore
-	QualityAI    QualityAnalyzer
-	Standards    StandardsStore
-	Archives     ArchiveStore
-	Access       AccessStore
-	ImportSource ImportSource
+	Cases              CaseStore
+	Facilities         FacilityStore
+	Encounters         EncounterStore
+	Inpatient          InpatientStore
+	Organization       OrganizationStore
+	Clinical           ClinicalWorkflowStore
+	ObservationBatches ObservationBatchStore
+	ScaleRules         ScaleRuleStore
+	MDTs               MDTStore
+	TransfusionProcess TransfusionProcessStore
+	DemoAdapter        DemoAdapterStore
+	Results            ClinicalResultStore
+	InpatientBilling   InpatientBilling
+	PatientMerges      PatientMergeStore
+	ComplianceQueries  ComplianceQueryStore
+	RecordBatches      InpatientRecordBatchStore
+	OrderTaskPlanner   OrderTaskPlannerStore
+	Consumables        ConsumableStore
+	Outbox             OutboxStore
+	Publisher          OutboxPublisher
+	Workload           WorkloadStore
+	Safety             SafetyIncidentStore
+	Notifications      NotificationStore
+	Consultations      ConsultationStore
+	CareDevices        CareDeviceStore
+	TerminalStays      TerminalStayStore
+	Corrections        CorrectionStore
+	Rescues            RescueStore
+	CarePlans          CarePlanStore
+	Care               CareStore
+	Documents          DocumentStore
+	Generator          DocumentGenerator
+	Quality            QualityStore
+	QualityAI          QualityAnalyzer
+	Standards          StandardsStore
+	Archives           ArchiveStore
+	Access             AccessStore
+	ImportSource       ImportSource
+	DrugCatalog        DrugCatalog
+	DualControl        DualControlStore
+	AutomaticBilling   AutomaticBillingStore
 }
 
 type Service struct {
-	cases        CaseStore
-	facilities   FacilityStore
-	encounters   EncounterStore
-	care         CareStore
-	documents    DocumentStore
-	generator    DocumentGenerator
-	quality      QualityStore
-	qualityAI    QualityAnalyzer
-	standards    StandardsStore
-	archives     ArchiveStore
-	access       AccessStore
-	importSource ImportSource
-	now          func() time.Time
-	id           func(string) string
+	cases              CaseStore
+	facilities         FacilityStore
+	encounters         EncounterStore
+	inpatient          InpatientStore
+	organization       OrganizationStore
+	clinical           ClinicalWorkflowStore
+	observationBatches ObservationBatchStore
+	scaleRules         ScaleRuleStore
+	mdts               MDTStore
+	transfusionProcess TransfusionProcessStore
+	demoAdapter        DemoAdapterStore
+	results            ClinicalResultStore
+	inpatientBilling   InpatientBilling
+	patientMerges      PatientMergeStore
+	complianceQueries  ComplianceQueryStore
+	recordBatches      InpatientRecordBatchStore
+	orderTaskPlanner   OrderTaskPlannerStore
+	consumables        ConsumableStore
+	outbox             OutboxStore
+	publisher          OutboxPublisher
+	workload           WorkloadStore
+	safety             SafetyIncidentStore
+	notifications      NotificationStore
+	consultations      ConsultationStore
+	careDevices        CareDeviceStore
+	terminalStays      TerminalStayStore
+	corrections        CorrectionStore
+	rescues            RescueStore
+	carePlans          CarePlanStore
+	care               CareStore
+	documents          DocumentStore
+	generator          DocumentGenerator
+	quality            QualityStore
+	qualityAI          QualityAnalyzer
+	standards          StandardsStore
+	archives           ArchiveStore
+	access             AccessStore
+	importSource       ImportSource
+	drugCatalog        DrugCatalog
+	dualControl        DualControlStore
+	automaticBilling   AutomaticBillingStore
+	now                func() time.Time
+	id                 func(string) string
 }
 
 func NewService(deps Dependencies) *Service {
 	return &Service{
-		cases:        deps.Cases,
-		facilities:   deps.Facilities,
-		encounters:   deps.Encounters,
-		care:         deps.Care,
-		documents:    deps.Documents,
-		generator:    deps.Generator,
-		quality:      deps.Quality,
-		qualityAI:    deps.QualityAI,
-		standards:    deps.Standards,
-		archives:     deps.Archives,
-		access:       deps.Access,
-		importSource: deps.ImportSource,
-		now:          time.Now,
-		id:           func(prefix string) string { return prefix + idgenNewText() },
+		cases:              deps.Cases,
+		facilities:         deps.Facilities,
+		encounters:         deps.Encounters,
+		inpatient:          deps.Inpatient,
+		organization:       deps.Organization,
+		clinical:           deps.Clinical,
+		observationBatches: deps.ObservationBatches,
+		scaleRules:         deps.ScaleRules,
+		mdts:               deps.MDTs,
+		transfusionProcess: deps.TransfusionProcess,
+		demoAdapter:        deps.DemoAdapter,
+		results:            deps.Results,
+		inpatientBilling:   deps.InpatientBilling,
+		patientMerges:      deps.PatientMerges,
+		complianceQueries:  deps.ComplianceQueries,
+		recordBatches:      deps.RecordBatches,
+		orderTaskPlanner:   deps.OrderTaskPlanner,
+		consumables:        deps.Consumables,
+		outbox:             deps.Outbox,
+		publisher:          deps.Publisher,
+		workload:           deps.Workload,
+		safety:             deps.Safety,
+		notifications:      deps.Notifications,
+		consultations:      deps.Consultations,
+		careDevices:        deps.CareDevices,
+		terminalStays:      deps.TerminalStays,
+		corrections:        deps.Corrections,
+		rescues:            deps.Rescues,
+		carePlans:          deps.CarePlans,
+		care:               deps.Care,
+		documents:          deps.Documents,
+		generator:          deps.Generator,
+		quality:            deps.Quality,
+		qualityAI:          deps.QualityAI,
+		standards:          deps.Standards,
+		archives:           deps.Archives,
+		access:             deps.Access,
+		importSource:       deps.ImportSource,
+		drugCatalog:        deps.DrugCatalog,
+		dualControl:        deps.DualControl,
+		automaticBilling:   deps.AutomaticBilling,
+		now:                time.Now,
+		id:                 func(prefix string) string { return prefix + idgenNewText() },
 	}
 }
 

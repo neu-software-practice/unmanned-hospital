@@ -7,6 +7,7 @@ import (
 	"time"
 
 	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
 type fakeEncounterStore struct {
@@ -115,13 +116,11 @@ func (s *fakeEncounterAccess) AuditAccess(
 	return nil
 }
 
-func TestAdmitPatientStartsInHospitalWithSeparateRecordedTime(t *testing.T) {
+func TestLegacyAdmissionCannotBypassPreAdmissionWorkflow(t *testing.T) {
 	store := &fakeEncounterStore{}
 	s := NewService(Dependencies{Encounters: store})
-	s.now = func() time.Time { return time.UnixMilli(1_700_000_000_000) }
-	s.id = func(prefix string) string { return prefix + "TEST" }
 
-	resp, err := s.AdmitPatient(t.Context(), &ca.AdmitPatientReq{
+	_, err := s.AdmitPatient(t.Context(), &ca.AdmitPatientReq{
 		CaseNo:                     "CASE_1",
 		WardId:                     "WARD_1",
 		BedId:                      "BED_1",
@@ -136,16 +135,8 @@ func TestAdmitPatientStartsInHospitalWithSeparateRecordedTime(t *testing.T) {
 		RequestId:                  "REQ_ADMIT",
 		DoctorId:                   "DOC_1",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if store.admitCalls != 1 ||
-		resp.Encounter.EncounterNo != "ENC_STORED" ||
-		resp.Encounter.Status != "IN_HOSPITAL" ||
-		resp.Encounter.AdmittedAtMs != 1234 ||
-		resp.Encounter.RecordedAtMs != 1_700_000_000_000 ||
-		resp.Encounter.Version != 1 {
-		t.Fatalf("unexpected admitted encounter: %+v calls=%d", resp.Encounter, store.admitCalls)
+	if errno.CodeOf(err) != errno.ErrInvalidParam.Code || store.admitCalls != 0 {
+		t.Fatalf("legacy admission error=%v calls=%d, want invalid parameter and no write", err, store.admitCalls)
 	}
 }
 

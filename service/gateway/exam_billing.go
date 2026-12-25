@@ -58,6 +58,7 @@ func (g *Gateway) refundBillingOrder(ctx context.Context, c *app.RequestContext)
 	}
 	// Authorization is never accepted from the caller, regardless of JSON spelling.
 	req.ExamRefundAuthorized = false
+	req.InpatientRefundAuthorized = false
 	req.PatientId, req.OrderNo = c.GetString("sub"), c.Param("no")
 
 	order, err := invoke(ctx, 2*time.Second, 0, g.clients.Billing.GetOrder, &billing.GetOrderReq{

@@ -21,6 +21,10 @@ type caseAssistantCalls struct {
 	packageImport   *ca.ImportStandardPackageReq
 	wardAssignment  *ca.UpsertDoctorWardAssignmentReq
 	patientArchives *ca.ListPatientArchivesReq
+	preAdmission    *ca.CreatePreAdmissionReq
+	nurseStation    *ca.CreateNurseStationReq
+	nurseBoard      *ca.GetNurseStationBoardReq
+	patientPortal   *ca.GetPatientInpatientPortalReq
 }
 
 func (c *caseAssistantCalls) UpsertDoctorWardAssignment(
@@ -96,6 +100,55 @@ func (c *caseAssistantCalls) CreateCase(
 	}, nil
 }
 
+func (c *caseAssistantCalls) CreatePreAdmission(
+	_ context.Context, req *ca.CreatePreAdmissionReq, _ ...callopt.Option,
+) (*ca.CreatePreAdmissionResp, error) {
+	c.preAdmission = req
+	return &ca.CreatePreAdmissionResp{
+		Base: errno.OkBaseResp(),
+		PreAdmission: &ca.PreAdmissionDTO{
+			PreAdmissionNo: "PRE_1", CaseNo: req.CaseNo, Source: req.Source,
+			Status: "WAITING", Version: 1,
+		},
+	}, nil
+}
+
+func (c *caseAssistantCalls) CreateNurseStation(
+	_ context.Context, req *ca.CreateNurseStationReq, _ ...callopt.Option,
+) (*ca.CreateNurseStationResp, error) {
+	c.nurseStation = req
+	return &ca.CreateNurseStationResp{
+		Base: errno.OkBaseResp(),
+		NurseStation: &ca.NurseStationDTO{
+			NurseStationId: "NS_1", WardId: req.WardId, Name: req.Name, Enabled: true,
+		},
+	}, nil
+}
+
+func (c *caseAssistantCalls) GetNurseStationBoard(
+	_ context.Context, req *ca.GetNurseStationBoardReq, _ ...callopt.Option,
+) (*ca.GetNurseStationBoardResp, error) {
+	c.nurseBoard = req
+	return &ca.GetNurseStationBoardResp{
+		Base: errno.OkBaseResp(),
+		Board: &ca.NurseStationBoardDTO{
+			NurseStationId: req.NurseStationId, WardId: "WARD_1",
+		},
+	}, nil
+}
+
+func (c *caseAssistantCalls) GetPatientInpatientPortal(
+	_ context.Context, req *ca.GetPatientInpatientPortalReq, _ ...callopt.Option,
+) (*ca.GetPatientInpatientPortalResp, error) {
+	c.patientPortal = req
+	return &ca.GetPatientInpatientPortalResp{
+		Base: errno.OkBaseResp(),
+		Portal: &ca.PatientInpatientPortalDTO{
+			PatientId: req.PatientId, GeneratedAtMs: 1,
+		},
+	}, nil
+}
+
 func (c *caseAssistantCalls) GetCase(
 	context.Context, *ca.GetCaseReq, ...callopt.Option,
 ) (*ca.GetCaseResp, error) {
@@ -114,6 +167,7 @@ func TestCaseAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
 		Record: records{}, Pharmacy: drugs{}, PharmacyAdmin: drugs{}, CaseAssistant: calls,
 	})
 	h := g.Public(":8080")
+	admin := g.Admin(":8090")
 	token, err := g.sign(roleDoctor, "DOC_1")
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +197,11 @@ func TestCaseAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
 	patientArchives := send(h, "GET", "/v1/patient/case-assistant/archives?limit=5", patientToken, "")
 	if patientArchives.Code != 200 || calls.patientArchives == nil || calls.patientArchives.Limit != 5 {
 		t.Fatalf("patient archives response=%s request=%+v", patientArchives.Body.String(), calls.patientArchives)
+	}
+	patientPortal := send(h, "GET", "/v1/patient/inpatient/portal?patient_id=P_FORGED", patientToken, "")
+	if patientPortal.Code != 200 || calls.patientPortal == nil ||
+		calls.patientPortal.PatientId != "P_PATIENT" {
+		t.Fatalf("patient portal response=%s request=%+v", patientPortal.Body.String(), calls.patientPortal)
 	}
 	doctorAdmin := send(h, "POST", "/admin/case-assistant/doctor-ward-assignments", token,
 		`{"target_doctor_id":"DOC_2","ward_id":"WARD_1","assignment_role":"COVERING","active":true,"reason":"测试"}`)
@@ -182,6 +241,44 @@ func TestCaseAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
 		calls.bedUpdate.DoctorId != "DOC_1" ||
 		calls.bedUpdate.RequestId != "req1" {
 		t.Fatalf("bed update response=%s request=%+v", bed.Body.String(), calls.bedUpdate)
+	}
+	preAdmission := send(
+		h,
+		"POST",
+		"/v1/case-assistant/pre-admissions",
+		token,
+		`{"case_no":"CASE_1","source":"OUTPATIENT","department":"内科","ward_id":"WARD_1","admission_reason":"择期治疗","priority":"NORMAL","doctor_id":"DOC_FORGED"}`,
+	)
+	if preAdmission.Code != 200 || calls.preAdmission == nil ||
+		calls.preAdmission.DoctorId != "DOC_1" || calls.preAdmission.RequestId != "req1" ||
+		calls.preAdmission.BedId != "" {
+		t.Fatalf("pre-admission response=%s request=%+v", preAdmission.Body.String(), calls.preAdmission)
+	}
+	nurseStation := send(
+		admin,
+		"POST",
+		"/v1/inpatient/admin/nurse-stations",
+		"admin-secret",
+		`{"ward_id":"WARD_1","name":"一站"}`,
+	)
+	if nurseStation.Code != 200 || calls.nurseStation == nil ||
+		calls.nurseStation.OperatorId != "TECH_ADMIN" || calls.nurseStation.RequestId != "req1" {
+		t.Fatalf("nurse station response=%s request=%+v", nurseStation.Body.String(), calls.nurseStation)
+	}
+	staffToken, err := g.sign(roleStaff, "NURSE_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	board := send(
+		h,
+		"GET",
+		"/v1/inpatient/staff/nurse-stations/NS_1/board?task_limit=25",
+		staffToken,
+		"",
+	)
+	if board.Code != 200 || calls.nurseBoard == nil ||
+		calls.nurseBoard.OperatorId != "NURSE_1" || calls.nurseBoard.TaskLimit != 25 {
+		t.Fatalf("nurse board response=%s request=%+v", board.Body.String(), calls.nurseBoard)
 	}
 	source := send(
 		h,

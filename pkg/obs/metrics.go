@@ -63,6 +63,14 @@ var (
 		Name: "hospital_caseassistant_jobs_total",
 		Help: "Case-assistant background jobs processed by kind and outcome.",
 	}, []string{"kind", "outcome"})
+	inpatientOutboxBacklog = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "hospital_inpatient_outbox_events",
+		Help: "Current inpatient outbox events by status.",
+	}, []string{"status"})
+	inpatientOutboxDeliveries = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "hospital_inpatient_outbox_delivery_total",
+		Help: "Inpatient outbox delivery attempts by outcome.",
+	}, []string{"outcome"})
 )
 
 func init() {
@@ -78,6 +86,8 @@ func init() {
 		pharmacyWarmupTotal,
 		kafkaDLQTotal,
 		caseAssistantJobsTotal,
+		inpatientOutboxBacklog,
+		inpatientOutboxDeliveries,
 	)
 	for _, kind := range []string{"document_generation", "quality_ai", "export"} {
 		for _, outcome := range []string{
@@ -86,6 +96,16 @@ func init() {
 			caseAssistantJobsTotal.WithLabelValues(kind, outcome)
 		}
 	}
+}
+
+// SetInpatientOutboxBacklog updates the current count for an outbox status.
+func SetInpatientOutboxBacklog(status string, count int) {
+	inpatientOutboxBacklog.WithLabelValues(label(status)).Set(float64(count))
+}
+
+// AddInpatientOutboxDelivery increments an outbox delivery outcome.
+func AddInpatientOutboxDelivery(outcome string) {
+	inpatientOutboxDeliveries.WithLabelValues(label(outcome)).Inc()
 }
 
 // Handler serves Prometheus metrics including Go runtime, process, DB pool, and hospital metrics.

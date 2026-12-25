@@ -3,6 +3,7 @@ package dal
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/jmoiron/sqlx"
 	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
@@ -11,26 +12,29 @@ import (
 )
 
 type wardRow struct {
-	WardId      string `db:"ward_id"`
-	Name        string `db:"name"`
-	Department  string `db:"department"`
-	Enabled     bool   `db:"enabled"`
-	Demo        bool   `db:"demo"`
-	CreatedAtMs int64  `db:"created_at_ms"`
+	WardId       string `db:"ward_id"`
+	Name         string `db:"name"`
+	Department   string `db:"department"`
+	CampusId     string `db:"campus_id"`
+	DepartmentId string `db:"department_id"`
+	Enabled      bool   `db:"enabled"`
+	Demo         bool   `db:"demo"`
+	CreatedAtMs  int64  `db:"created_at_ms"`
 }
 
 func (r wardRow) dto() *ca.WardDTO {
 	return &ca.WardDTO{
-		WardId:      r.WardId,
-		Name:        r.Name,
-		Department:  r.Department,
+		WardId:     r.WardId,
+		Name:       r.Name,
+		Department: r.Department,
+		CampusId:   r.CampusId, DepartmentId: r.DepartmentId,
 		Enabled:     r.Enabled,
 		Demo:        r.Demo,
 		CreatedAtMs: r.CreatedAtMs,
 	}
 }
 
-const wardSelect = "SELECT ward_id,name,department,enabled,demo,created_at_ms FROM wards"
+const wardSelect = "SELECT ward_id,name,department,campus_id,department_id,enabled,demo,created_at_ms FROM wards"
 
 func (s *Store) CreateWard(
 	ctx context.Context,
@@ -45,8 +49,10 @@ func (s *Store) CreateWard(
 	var row wardRow
 	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO wards
- (ward_id,name,department,enabled,demo,request_id,created_at_ms) VALUES(?,?,?,?,?,?,?)`,
-			item.WardId, item.Name, item.Department, item.Enabled, item.Demo,
+ (ward_id,name,department,campus_id,department_id,enabled,demo,request_id,created_at_ms)
+ VALUES(?,?,?,?,?,?,?,?,?)`,
+			item.WardId, item.Name, item.Department, item.CampusId, item.DepartmentId,
+			item.Enabled, item.Demo,
 			requestID, item.CreatedAtMs); err != nil {
 			return duplicateConflict(err, "ward request already applied")
 		}
@@ -102,34 +108,38 @@ func (s *Store) ListWards(
 }
 
 type bedRow struct {
-	BedId         string `db:"bed_id"`
-	WardId        string `db:"ward_id"`
-	RoomNo        string `db:"room_no"`
-	BedNo         string `db:"bed_no"`
-	Status        string `db:"status"`
-	AllowedGender string `db:"allowed_gender"`
-	IsolationKind string `db:"isolation_kind"`
-	Version       int64  `db:"version"`
-	Demo          bool   `db:"demo"`
-	UpdatedAtMs   int64  `db:"updated_at_ms"`
+	BedId          string `db:"bed_id"`
+	WardId         string `db:"ward_id"`
+	NurseStationId string `db:"nurse_station_id"`
+	RoomNo         string `db:"room_no"`
+	BedNo          string `db:"bed_no"`
+	Status         string `db:"status"`
+	AllowedGender  string `db:"allowed_gender"`
+	IsolationKind  string `db:"isolation_kind"`
+	BedClass       string `db:"bed_class"`
+	Version        int64  `db:"version"`
+	Demo           bool   `db:"demo"`
+	UpdatedAtMs    int64  `db:"updated_at_ms"`
 }
 
 func (r bedRow) dto() *ca.BedDTO {
 	return &ca.BedDTO{
-		BedId:         r.BedId,
-		WardId:        r.WardId,
-		RoomNo:        r.RoomNo,
-		BedNo:         r.BedNo,
-		Status:        r.Status,
-		AllowedGender: r.AllowedGender,
-		IsolationKind: r.IsolationKind,
-		Version:       r.Version,
-		Demo:          r.Demo,
-		UpdatedAtMs:   r.UpdatedAtMs,
+		BedId:          r.BedId,
+		WardId:         r.WardId,
+		RoomNo:         r.RoomNo,
+		BedNo:          r.BedNo,
+		Status:         r.Status,
+		AllowedGender:  r.AllowedGender,
+		IsolationKind:  r.IsolationKind,
+		BedClass:       r.BedClass,
+		Version:        r.Version,
+		Demo:           r.Demo,
+		UpdatedAtMs:    r.UpdatedAtMs,
+		NurseStationId: r.NurseStationId,
 	}
 }
 
-const bedSelect = `SELECT bed_id,ward_id,room_no,bed_no,status,allowed_gender,isolation_kind,
+const bedSelect = `SELECT bed_id,ward_id,nurse_station_id,room_no,bed_no,status,allowed_gender,isolation_kind,bed_class,
  version,demo,updated_at_ms FROM beds`
 
 func (s *Store) CreateBed(
@@ -137,7 +147,16 @@ func (s *Store) CreateBed(
 	item *ca.BedDTO,
 	actorID, requestID string,
 ) (*ca.BedDTO, error) {
+	normalizedBedClass := strings.ToUpper(strings.TrimSpace(item.BedClass))
+	if normalizedBedClass == "" {
+		normalizedBedClass = "STANDARD"
+	}
 	if existing, err := s.bedByRequest(ctx, requestID); err == nil {
+		if !sameBedRequest(existing, item, normalizedBedClass) {
+			return nil, errno.ErrSessionBusy.WithMsg(
+				"bed request payload mismatch",
+			)
+		}
 		return existing, nil
 	} else if !errors.Is(err, errno.ErrNotFound) {
 		return nil, err
@@ -154,10 +173,12 @@ func (s *Store) CreateBed(
 			return errno.ErrInvalidParam.WithMsg("ward is disabled")
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO beds
- (bed_id,ward_id,room_no,bed_no,status,allowed_gender,isolation_kind,version,demo,request_id,created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+ (bed_id,ward_id,room_no,bed_no,status,allowed_gender,isolation_kind,bed_class,
+ version,demo,request_id,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			item.BedId, item.WardId, item.RoomNo, item.BedNo, item.Status, item.AllowedGender,
-			item.IsolationKind, item.Version, item.Demo, requestID, now, item.UpdatedAtMs); err != nil {
+			item.IsolationKind, normalizedBedClass, item.Version, item.Demo, requestID, now,
+			item.UpdatedAtMs); err != nil {
 			if dbx.IsDuplicate(err) {
 				return errno.ErrInvalidParam.WithMsg("bed position already exists")
 			}
@@ -175,6 +196,16 @@ func (s *Store) CreateBed(
 		return nil, err
 	}
 	return row.dto(), nil
+}
+
+func sameBedRequest(existing, requested *ca.BedDTO, bedClass string) bool {
+	return existing.WardId == requested.WardId &&
+		existing.RoomNo == requested.RoomNo &&
+		existing.BedNo == requested.BedNo &&
+		existing.AllowedGender == requested.AllowedGender &&
+		existing.IsolationKind == requested.IsolationKind &&
+		existing.BedClass == bedClass &&
+		existing.Demo == requested.Demo
 }
 
 func (s *Store) bedByRequest(ctx context.Context, requestID string) (*ca.BedDTO, error) {

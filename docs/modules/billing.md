@@ -1,6 +1,6 @@
 # 业务模块 3：预存钱包账目、统一结算与模拟支付（`service/billing` & `cmd/pay-mock`）
 
-> **一句话职责**：作为轻量级**总账 / 收银台**服务，仅维护患者**预存钱包（含 `⚡自动扣款` 开关）、幂等资金流水与统一订单总账**；以统一订单承载**药品费（`MEDICATION`）与检查费（`EXAMINATION`）**两种已实装类型，共用支付、取消、退款接口。药房待取药队列与自助/人工核销均下沉至 `pharmacy` 原生管理，计费侧仅通过内部异步 `MarkOrderPickedUp` 收敛总账单至 `PICKED_UP`（不再承担待取药队列扫描，也不维护任何领域定价表）；检查费订单无取药码、不可取药，仅检验科受理前可退款，退款后撤销检查。同时支撑**手动退预存余额**与**患者本人订单历史分页查询**。
+> **一句话职责**：作为轻量级**总账 / 收银台**服务，仅维护患者**预存钱包（含 `⚡自动扣款` 开关）、幂等资金流水与统一订单总账**；以统一订单承载**药品费（`MEDICATION`）、检查费（`EXAMINATION`）与住院结算费（`INPATIENT`）**三种已实装类型，共用支付、取消、退款接口。药房待取药队列与自助/人工核销均下沉至 `pharmacy` 原生管理，计费侧仅通过内部异步 `MarkOrderPickedUp` 收敛总账单至 `PICKED_UP`；检查与住院的计价、费用明细、调整和结算快照均由对应业务域持有，`billing` 不维护任何领域定价表。检查费订单无取药码、不可取药，仅检验科受理前可退款，退款后撤销检查。同时支撑**手动退预存余额**与**患者本人订单历史分页查询**。
 > **必读唯一接口契约（SSOT）**：[cross-service-interface-spec.md](../cross-service-interface-spec.md)（重点阅读 `§1~§2`、`§3.3 billing.thrift`、`§4.3~§4.4`、`§5~§7`、`§8.2~§8.3`）
 
 ---
@@ -47,7 +47,7 @@
 
 ### 3.2 统一订单结算（订单状态机与核心方法）
 
-`pay_orders.order_type` 当前只实装 `MEDICATION` 与 `EXAMINATION` 两种：请求省略或空值按 `MEDICATION` 处理，挂号、问诊、住院等费用属于未来扩展方向。药品订单沿用自动扣款与药房发码，检查费订单没有取药环节。
+`pay_orders.order_type` 当前支持 `MEDICATION`、`EXAMINATION` 与 `INPATIENT`：请求省略或空值按 `MEDICATION` 处理。药品订单沿用自动扣款与药房发码；检查费订单没有取药环节；住院订单由 `caseassistant` 完成本地计价、调整和结算后，仅以 `STL_...` 外部引用号把净应付额送入总账，不携带领域明细。
 
 ```mermaid
 stateDiagram-v2
@@ -65,6 +65,8 @@ stateDiagram-v2
 ```
 
 检查费订单复用同一状态机但省略发药/取药分支：`UNPAID -> PAYING -> PAID`，`PAID -> REFUNDING -> REFUNDED`（仅检验科受理前），`UNPAID/FAILED -> CANCELLED`。检查单无 `pickup_code`，调用 `PickupOrder` 返回 `40001`。
+
+住院订单同样复用支付与退款状态机：要求 `session_id=ENC_...`、`external_ref=STL_...`、`items` 为空且 `prescription_id/exam_id` 为空；以 `external_ref` 唯一约束保证跨服务建单幂等。`RefundOrder` 仅有 `caseassistant` 完成双人审批后写入内部 `inpatient_refund_authorized=true` 才允许执行，患者请求中的同名字段会在网关白名单绑定中被丢弃。
 
 1. **`CreateAndSettleOrder`（`consult` 开方或网关检查结算调用）**：
    - 请求 `order_type` 为 `MEDICATION` 或空值时保持既有药品语义；`EXAMINATION` 订单要求 `source=OUTPATIENT`、`prescription_id` 为空、`session_id=ENC_...`、`exam_id=EXAM_...`、`exam_name` 为真实检查项目名称、`total_amount_cents` 来自门诊服务、`items` 为空且 `item_details=nil`。每个检查一单（按 `exam_id` 唯一），可与同次就诊的多笔检查费及药费并存。检查费自动扣款沿用钱包设置，扣款成功直接为 `PAID`，不生成取药码。
@@ -123,7 +125,7 @@ stateDiagram-v2
 
 - **`patient_accounts`**：`patient_id VARCHAR(64) PK`, `balance_cents BIGINT NOT NULL DEFAULT 0`, `auto_deduct TINYINT NOT NULL DEFAULT 1`, `version BIGINT NOT NULL DEFAULT 1`, `updated_at_ms BIGINT NOT NULL`
 - **`account_ledgers`**：`ledger_id VARCHAR(64) PK`, `biz_no VARCHAR(64) NOT NULL UNIQUE`, `patient_id VARCHAR(64) NOT NULL INDEX`, `change_type VARCHAR(32) NOT NULL`, `delta_cents BIGINT NOT NULL`, `balance_after_cents BIGINT NOT NULL`, `related_order_no VARCHAR(64) NOT NULL DEFAULT ''`, `channel_trade_no VARCHAR(64) NOT NULL DEFAULT ''`, `remark VARCHAR(255) NOT NULL DEFAULT ''`, `created_at_ms BIGINT NOT NULL`
-- **`pay_orders`**：`order_no VARCHAR(64) PK`, `prescription_id VARCHAR(64) NULL UNIQUE`, `session_id VARCHAR(64) NOT NULL INDEX`, `patient_id VARCHAR(64) NOT NULL INDEX`, `items_json JSON NOT NULL`, `total_amount_cents BIGINT NOT NULL`, `balance_paid_cents BIGINT NOT NULL DEFAULT 0`, `channel_paid_cents BIGINT NOT NULL DEFAULT 0`, `status VARCHAR(32) NOT NULL`, `fail_code INT NOT NULL DEFAULT 0`, `channel VARCHAR(32) NOT NULL DEFAULT ''`, `channel_trade_no VARCHAR(64) NOT NULL DEFAULT ''`, `pickup_code VARCHAR(32) NOT NULL DEFAULT ''`, `paid_at_ms BIGINT NOT NULL DEFAULT 0`, `created_at_ms BIGINT NOT NULL`, `updated_at_ms BIGINT NOT NULL`, `order_type VARCHAR(32) NOT NULL DEFAULT 'MEDICATION'`, `exam_id VARCHAR(64) NULL UNIQUE`, `exam_name VARCHAR(255) NOT NULL DEFAULT ''`。约束保证 `order_type` 仅 `MEDICATION`/`EXAMINATION`，且 `EXAMINATION` 必须有 `exam_id`、`exam_name` 且 `prescription_id` 为空。
+- **`pay_orders`**：`order_no VARCHAR(64) PK`, `prescription_id VARCHAR(64) NULL UNIQUE`, `session_id VARCHAR(64) NOT NULL INDEX`, `patient_id VARCHAR(64) NOT NULL INDEX`, `items_json JSON NOT NULL`, `total_amount_cents BIGINT NOT NULL`, `balance_paid_cents BIGINT NOT NULL DEFAULT 0`, `channel_paid_cents BIGINT NOT NULL DEFAULT 0`, `status VARCHAR(32) NOT NULL`, `fail_code INT NOT NULL DEFAULT 0`, `channel VARCHAR(32) NOT NULL DEFAULT ''`, `channel_trade_no VARCHAR(64) NOT NULL DEFAULT ''`, `pickup_code VARCHAR(32) NOT NULL DEFAULT ''`, `paid_at_ms BIGINT NOT NULL DEFAULT 0`, `created_at_ms BIGINT NOT NULL`, `updated_at_ms BIGINT NOT NULL`, `order_type VARCHAR(32) NOT NULL DEFAULT 'MEDICATION'`, `exam_id VARCHAR(64) NULL UNIQUE`, `exam_name VARCHAR(255) NOT NULL DEFAULT ''`, `inpatient_ref VARCHAR(64) NULL UNIQUE`。约束保证 `order_type` 仅 `MEDICATION`/`EXAMINATION`/`INPATIENT`；检查单必须有 `exam_id`、`exam_name`，住院单必须有 `inpatient_ref` 且 `prescription_id/exam_id` 为空。
   - **复合索引（`000003_order_indexes.up.sql`）**：`idx_pay_orders_patient_created (patient_id, created_at_ms, order_no)` 支撑 `ListOrders` 稳定倒序分页避免 filesort；`idx_pay_orders_session_type (session_id, order_type, status)` 支撑按会话与订单类型的高效幂等查询。
 - **`cmd/seed-billing`**：幂等预置 `P10001` 余额 `50000` 分（`¥500.00, auto_deduct=1`）、`P10002` 余额 `1000` 分（`¥10.00, auto_deduct=1`）。
 

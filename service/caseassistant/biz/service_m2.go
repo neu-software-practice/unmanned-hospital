@@ -11,7 +11,7 @@ import (
 
 var (
 	careSourceTypes = []string{"SIM_NURSE", "ROBOT", "DEVICE", "WARD_DOCTOR"}
-	bedStatuses     = []string{"AVAILABLE", "OCCUPIED", "CLEANING", "DISABLED", "MAINTENANCE"}
+	bedStatuses     = []string{"AVAILABLE", "RESERVED", "OCCUPIED", "CLEANING", "DISABLED", "MAINTENANCE"}
 )
 
 func (s *Service) CreateWard(
@@ -24,11 +24,26 @@ func (s *Service) CreateWard(
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid ward request")
 	}
+	if (req.CampusId == "") != (req.DepartmentId == "") {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"campus_id and department_id must be supplied together",
+		)
+	}
+	if req.DepartmentId != "" {
+		department, deptErr := s.organization.GetDepartment(ctx, req.DepartmentId)
+		if deptErr != nil || department.Status != "ACTIVE" ||
+			department.CampusId != req.CampusId {
+			return nil, errno.ErrInvalidParam.WithMsg(
+				"active department does not belong to the selected campus",
+			)
+		}
+	}
 	now := s.now().UnixMilli()
 	ward, err := s.facilities.CreateWard(ctx, &ca.WardDTO{
-		WardId:      s.id("WARD_"),
-		Name:        strings.TrimSpace(req.Name),
-		Department:  strings.TrimSpace(req.Department),
+		WardId:     s.id("WARD_"),
+		Name:       strings.TrimSpace(req.Name),
+		Department: strings.TrimSpace(req.Department),
+		CampusId:   req.CampusId, DepartmentId: req.DepartmentId,
 		Enabled:     true,
 		Demo:        req.Demo,
 		CreatedAtMs: now,
@@ -74,11 +89,15 @@ func (s *Service) CreateBed(
 		!slices.Contains([]string{"ANY", "MALE", "FEMALE"}, req.AllowedGender) ||
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) ||
-		len(req.IsolationKind) > 64 {
+		len(req.IsolationKind) > 64 || len(req.BedClass) > 64 {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid bed request")
 	}
 	if err := s.requireWardAccess(ctx, req.DoctorId, req.WardId); err != nil {
 		return nil, err
+	}
+	normalizedBedClass := strings.ToUpper(strings.TrimSpace(req.BedClass))
+	if normalizedBedClass == "" {
+		normalizedBedClass = "STANDARD"
 	}
 	bed, err := s.facilities.CreateBed(ctx, &ca.BedDTO{
 		BedId:         s.id("BED_"),
@@ -88,6 +107,7 @@ func (s *Service) CreateBed(
 		Status:        "AVAILABLE",
 		AllowedGender: req.AllowedGender,
 		IsolationKind: strings.TrimSpace(req.IsolationKind),
+		BedClass:      normalizedBedClass,
 		Version:       1,
 		Demo:          req.Demo,
 		UpdatedAtMs:   s.now().UnixMilli(),
@@ -167,60 +187,9 @@ func (s *Service) UpdateBedStatus(
 func (s *Service) AdmitPatient(
 	ctx context.Context, req *ca.AdmitPatientReq,
 ) (*ca.AdmitPatientResp, error) {
-	if req == nil ||
-		!validText(req.CaseNo, 64) ||
-		!validText(req.WardId, 64) ||
-		!validText(req.BedId, 64) ||
-		!validText(req.AttendingDoctorId, 64) ||
-		!validText(req.NursingLevel, 32) ||
-		!validText(req.ConditionLevel, 32) ||
-		!validText(req.ChiefComplaint, 2000) ||
-		!validText(req.AdmissionDiagnosis, 1000) ||
-		!validText(req.Reason, 500) ||
-		!validText(req.RequestId, 128) ||
-		!validText(req.DoctorId, 64) {
-		return nil, errno.ErrInvalidParam.WithMsg("invalid admission request")
-	}
-	if err := s.requireCaseAccess(ctx, req.DoctorId, req.CaseNo); err != nil {
-		return nil, err
-	}
-	if err := s.requireWardAccess(ctx, req.DoctorId, req.WardId); err != nil {
-		return nil, err
-	}
-	if req.AttendingDoctorId != req.DoctorId {
-		if err := s.requireWardAccess(ctx, req.AttendingDoctorId, req.WardId); err != nil {
-			return nil, err
-		}
-	}
-	now := s.now().UnixMilli()
-	admittedAt := req.EffectiveAdmittedAtMs
-	if admittedAt <= 0 {
-		admittedAt = now
-	}
-	encounter, err := s.encounters.AdmitPatient(ctx, &ca.EncounterDTO{
-		EncounterNo:                s.id("ENC_"),
-		CaseNo:                     req.CaseNo,
-		WardId:                     req.WardId,
-		BedId:                      req.BedId,
-		AttendingDoctorId:          req.AttendingDoctorId,
-		ResponsibleNursingResource: strings.TrimSpace(req.ResponsibleNursingResource),
-		NursingLevel:               strings.TrimSpace(req.NursingLevel),
-		ConditionLevel:             strings.TrimSpace(req.ConditionLevel),
-		ChiefComplaint:             strings.TrimSpace(req.ChiefComplaint),
-		AdmissionDiagnosis:         strings.TrimSpace(req.AdmissionDiagnosis),
-		Status:                     "IN_HOSPITAL",
-		AdmittedAtMs:               admittedAt,
-		RecordedAtMs:               now,
-		Version:                    1,
-		UpdatedAtMs:                now,
-	}, req.DoctorId, strings.TrimSpace(req.Reason), req.RequestId)
-	if err != nil {
-		return nil, err
-	}
-	return &ca.AdmitPatientResp{
-		Base:      errno.OkBaseResp(),
-		Encounter: encounter,
-	}, nil
+	return nil, errno.ErrInvalidParam.WithMsg(
+		"formal admission requires pre-admission registration, active reservation and admission confirmation",
+	)
 }
 
 func (s *Service) GetEncounter(
@@ -350,43 +319,9 @@ func (s *Service) TransferBed(
 func (s *Service) DischargeEncounter(
 	ctx context.Context, req *ca.DischargeEncounterReq,
 ) (*ca.DischargeEncounterResp, error) {
-	if req == nil ||
-		!validText(req.EncounterNo, 64) ||
-		!validText(req.Reason, 500) ||
-		req.ExpectedVersion <= 0 ||
-		!validText(req.RequestId, 128) ||
-		!validText(req.DoctorId, 64) {
-		return nil, errno.ErrInvalidParam.WithMsg("invalid discharge request")
-	}
-	if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
-		return nil, err
-	}
-	now := s.now().UnixMilli()
-	effective := req.EffectiveDischargedAtMs
-	if effective <= 0 {
-		effective = now
-	}
-	encounter, err := s.encounters.DischargeEncounter(
-		ctx,
-		req.EncounterNo,
-		strings.TrimSpace(req.Reason),
-		effective,
-		req.ExpectedVersion,
-		req.DoctorId,
-		req.RequestId,
+	return nil, errno.ErrInvalidParam.WithMsg(
+		"formal discharge requires a discharge application and all safety, document and settlement gates",
 	)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.startAutomaticQualityRun(
-		ctx, encounter.EncounterNo, "", req.DoctorId, "discharge:"+req.RequestId,
-	); err != nil {
-		return nil, err
-	}
-	return &ca.DischargeEncounterResp{
-		Base:      errno.OkBaseResp(),
-		Encounter: encounter,
-	}, nil
 }
 
 func (s *Service) ListEncounterEvents(

@@ -244,12 +244,13 @@ func TestPatientRefundMedicationDoesNotCallExamReservation(t *testing.T) {
 	b := &examBillingClient{getRes: order, refundRes: order}
 	g.clients.Billing, g.clients.BillingPay = b, b
 	patient, _ := g.sign(rolePatient, "P1")
-	res := send(h, "POST", "/v1/billing/orders/ORD_1/refund", patient, `{"reason":"退药","exam_refund_authorized":true,"ExamRefundAuthorized":true,"examRefundAuthorized":true}`)
+	res := send(h, "POST", "/v1/billing/orders/ORD_1/refund", patient, `{"reason":"退药","exam_refund_authorized":true,"ExamRefundAuthorized":true,"examRefundAuthorized":true,"inpatient_refund_authorized":true}`)
 	if res.Code != 200 || calls != 0 {
 		t.Fatalf("code=%d calls=%d body=%s", res.Code, calls, res.Body.String())
 	}
-	if b.refundReq.(*billing.RefundOrderReq).ExamRefundAuthorized {
-		t.Fatal("medication refund must not forward authorization")
+	refundReq := b.refundReq.(*billing.RefundOrderReq)
+	if refundReq.ExamRefundAuthorized || refundReq.InpatientRefundAuthorized {
+		t.Fatal("patient refund must not forward internal authorization")
 	}
 }
 

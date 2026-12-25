@@ -30,18 +30,20 @@ const (
 	leaseMS         = 12000
 	medication      = "MEDICATION"
 	examination     = "EXAMINATION"
+	inpatient       = "INPATIENT"
 )
 
 type order struct {
 	billing.OrderResp
-	patient string
-	fail    int32
-	updated int64
+	patient      string
+	fail         int32
+	updated      int64
+	inpatientRef string
 }
 
 const selectOrder = `SELECT order_no,COALESCE(prescription_id,''),session_id,patient_id,items_json,total_amount_cents,
  balance_paid_cents,channel_paid_cents,status,fail_code,channel,channel_trade_no,pickup_code,paid_at_ms,created_at_ms,updated_at_ms,
- order_type,COALESCE(exam_id,''),exam_name FROM pay_orders WHERE `
+ order_type,COALESCE(exam_id,''),exam_name,COALESCE(inpatient_ref,'') FROM pay_orders WHERE `
 
 const (
 	online     = "ONLINE"
@@ -61,13 +63,18 @@ func (o *order) scan(row interface{ Scan(...any) error }) error {
 	var items []byte
 	err := row.Scan(&o.OrderNo, &o.PrescriptionId, &o.SessionId, &o.patient, &items, &o.TotalAmountCents,
 		&o.BalancePaidCents, &o.ChannelPaidCents, &o.Status, &o.fail, &o.Channel, &o.ChannelTradeNo,
-		&o.PickupCode, &o.PaidAtMs, &o.CreatedAtMs, &o.updated, &o.OrderType, &o.ExamId, &o.ExamName)
+		&o.PickupCode, &o.PaidAtMs, &o.CreatedAtMs, &o.updated, &o.OrderType, &o.ExamId, &o.ExamName,
+		&o.inpatientRef)
 	if err != nil {
 		return err
 	}
 	o.Source = orderSource(o.SessionId)
 	if o.OrderType == "" {
 		o.OrderType = medication
+	}
+	if o.OrderType == inpatient {
+		o.Source = inpatient
+		o.ExternalRef = o.inpatientRef
 	}
 	// Existing rows only contain drug_id and boxes. Never infer historical
 	// prices or dosage from today's pharmacy catalog.
@@ -218,7 +225,7 @@ func normalizeOrderType(orderType string) (string, bool) {
 	if orderType == "" {
 		return medication, true
 	}
-	return orderType, orderType == medication || orderType == examination
+	return orderType, orderType == medication || orderType == examination || orderType == inpatient
 }
 
 func validPrefixedID(id, prefix string) bool {
@@ -244,18 +251,77 @@ func prepareCreate(r *billing.CreateAndSettleOrderReq) (string, []*billing.Order
 		items, err := snapshot(r)
 		return medication, items, err
 	}
-	if r.PrescriptionId != "" || !validPrefixedID(r.SessionId, "ENC_") ||
-		!validPrefixedID(r.ExamId, "EXAM_") || !validExamName(r.ExamName) ||
+	if orderType == examination {
+		if r.PrescriptionId != "" || !validPrefixedID(r.SessionId, "ENC_") ||
+			!validPrefixedID(r.ExamId, "EXAM_") || !validExamName(r.ExamName) ||
+			r.TotalAmountCents <= 0 || len(r.Items) != 0 || r.ItemDetails != nil ||
+			r.ExternalRef != "" {
+			return "", nil, errno.ErrInvalidParam
+		}
+		return examination, []*billing.OrderItem{}, nil
+	}
+	if r.PrescriptionId != "" || r.ExamId != "" || r.ExamName != "" ||
+		!validPrefixedID(r.SessionId, "ENC_") ||
+		!validPrefixedID(r.ExternalRef, "STL_") ||
 		r.TotalAmountCents <= 0 || len(r.Items) != 0 || r.ItemDetails != nil {
 		return "", nil, errno.ErrInvalidParam
 	}
-	return examination, []*billing.OrderItem{}, nil
+	return inpatient, []*billing.OrderItem{}, nil
 }
 
 func sameExamOrder(o *order, r *billing.CreateAndSettleOrderReq) bool {
 	return o.OrderType == examination && o.PrescriptionId == "" && o.SessionId == r.SessionId &&
 		o.ExamId == r.ExamId && o.ExamName == r.ExamName && o.TotalAmountCents == r.TotalAmountCents &&
 		len(o.Items) == 0 && o.Source == outpatient
+}
+
+func sameInpatientOrder(o *order, r *billing.CreateAndSettleOrderReq) bool {
+	return o.OrderType == inpatient && o.PrescriptionId == "" &&
+		o.SessionId == r.SessionId && o.inpatientRef == r.ExternalRef &&
+		o.TotalAmountCents == r.TotalAmountCents && len(o.Items) == 0 &&
+		o.Source == inpatient
+}
+
+func (h *Handler) createInpatientOrder(
+	ctx context.Context, r *billing.CreateAndSettleOrderReq,
+) (*billing.OrderResp, error) {
+	o := new(order)
+	err := h.transact(ctx, r.PatientId, func(a *wallet) error {
+		err := o.load(a.QueryRowContext(a.ctx,
+			selectOrder+"inpatient_ref=?"+h.dialect.lock, r.ExternalRef), r.PatientId) //nolint:gosec // G202: static SQL dialect constant.
+		if err == nil {
+			if !sameInpatientOrder(o, r) {
+				return errno.ErrInvalidParam.WithMsg("住院总账订单与原订单不一致")
+			}
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		o.patient, o.SessionId, o.OrderType = a.patient, r.SessionId, inpatient
+		o.PrescriptionId, o.ExamId, o.ExamName = "", "", ""
+		o.inpatientRef, o.ExternalRef = r.ExternalRef, r.ExternalRef
+		o.OrderNo, o.Status, o.TotalAmountCents = idgen.NewOrderNo(), unpaid, r.TotalAmountCents
+		o.Items, o.Source, o.CreatedAtMs = []*billing.OrderItem{}, inpatient, now()
+		o.updated = o.CreatedAtMs
+		if !r.DisableAutoDeduct && a.auto && a.balance >= o.TotalAmountCents {
+			o.Status, o.BalancePaidCents, o.PaidAtMs = paid, o.TotalAmountCents, o.updated
+			if err = a.change(-o.BalancePaidCents, "ORDER_PAY", "", o.OrderNo, "", "inpatient settlement"); err != nil {
+				return err
+			}
+		}
+		_, err = a.ExecContext(a.ctx, `INSERT INTO pay_orders(order_no,prescription_id,session_id,patient_id,items_json,
+ total_amount_cents,status,balance_paid_cents,paid_at_ms,created_at_ms,updated_at_ms,
+ order_type,exam_id,exam_name,inpatient_ref)
+ VALUES(?,NULL,?,?,?,?,?,?,?,?,?,?,NULL,'',?)`, o.OrderNo, o.SessionId, a.patient, "[]",
+			o.TotalAmountCents, o.Status, o.BalancePaidCents, o.PaidAtMs, o.updated, o.updated,
+			inpatient, o.inpatientRef)
+		return err
+	})
+	if err != nil {
+		return orderError(err)
+	}
+	return h.orderResult(ctx, o, nil)
 }
 
 func (h *Handler) createExamOrder(ctx context.Context, r *billing.CreateAndSettleOrderReq) (*billing.OrderResp, error) {
@@ -303,6 +369,9 @@ func (h *Handler) CreateAndSettleOrder(ctx context.Context, r *billing.CreateAnd
 	}
 	if orderType == examination {
 		return h.createExamOrder(ctx, r)
+	}
+	if orderType == inpatient {
+		return h.createInpatientOrder(ctx, r)
 	}
 	raw, err := json.Marshal(items)
 	if err != nil {
@@ -533,7 +602,10 @@ func applyLocalRefund(a *wallet, o *order, reason string) error {
 		return err
 	}
 	o.Status, o.PickupCode = refunded, ""
-	return o.save(a)
+	if err := o.save(a); err != nil {
+		return err
+	}
+	return nil
 }
 
 type dispenseOutcome struct {
@@ -682,6 +754,9 @@ func (h *Handler) RefundOrder(ctx context.Context, r *billing.RefundOrderReq) (*
 	o, err := h.withOrder(ctx, r.PatientId, r.OrderNo, func(a *wallet, o *order) error {
 		if o.OrderType == examination && !r.ExamRefundAuthorized {
 			return errno.ErrUnauthorized.WithMsg("检查退款未获授权")
+		}
+		if o.OrderType == inpatient && !r.InpatientRefundAuthorized {
+			return errno.ErrUnauthorized.WithMsg("住院退款未获审批授权")
 		}
 		switch o.Status {
 		case refunded:

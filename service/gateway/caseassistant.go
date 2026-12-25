@@ -48,7 +48,7 @@ func (g *Gateway) registerCaseAssistant(
 				return err
 			}
 			q.DoctorId = "TECH_ADMIN"
-			return fillRequestID(c, &q.RequestId)
+			return requireRequestIDHeader(c, &q.RequestId)
 		}, clients.CaseAssistant.UpsertDoctorWardAssignment),
 	)
 	h.POST(
@@ -59,7 +59,7 @@ func (g *Gateway) registerCaseAssistant(
 				return err
 			}
 			q.DoctorId = "TECH_ADMIN"
-			return fillRequestID(c, &q.RequestId)
+			return requireRequestIDHeader(c, &q.RequestId)
 		}, clients.CaseAssistant.UpsertDoctorPatientGrant),
 	)
 	h.POST(
@@ -67,7 +67,7 @@ func (g *Gateway) registerCaseAssistant(
 		jsonLimit, g.requireAdmin, adminActor,
 		route(g, write, 0, func(c *app.RequestContext, q *ca.RebuildArchiveSearchIndexReq) errno.Errno {
 			q.DoctorId = "TECH_ADMIN"
-			return fillRequestID(c, &q.RequestId)
+			return requireRequestIDHeader(c, &q.RequestId)
 		}, clients.CaseAssistant.RebuildArchiveSearchIndex),
 	)
 	h.POST(
@@ -80,7 +80,7 @@ func (g *Gateway) registerCaseAssistant(
 				return err
 			}
 			q.DoctorId = "TECH_ADMIN"
-			return fillRequestID(c, &q.RequestId)
+			return requireRequestIDHeader(c, &q.RequestId)
 		}, clients.CaseAssistant.ImportStandardPackage),
 	)
 
@@ -89,7 +89,7 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.DoctorId = c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.CreateCase))
 	assistant.GET("/cases/:case_no", route(g, read, 1, func(c *app.RequestContext, q *ca.GetCaseReq) errno.Errno {
 		q.CaseNo, q.DoctorId = c.Param("case_no"), c.GetString("sub")
@@ -112,7 +112,7 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.CaseNo, q.DoctorId = c.Param("case_no"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.UpdateCase))
 
 	assistant.POST("/case-imports", jsonLimit, route(g, 3*time.Second, 0, func(c *app.RequestContext, q *ca.CreateImportCandidateReq) errno.Errno {
@@ -120,7 +120,7 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.DoctorId = c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.CreateImportCandidate))
 	assistant.GET("/case-imports/:candidate_id", route(g, read, 1, func(c *app.RequestContext, q *ca.GetImportCandidateReq) errno.Errno {
 		q.CandidateId, q.DoctorId = c.Param("candidate_id"), c.GetString("sub")
@@ -131,14 +131,14 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.CandidateId, q.DoctorId = c.Param("candidate_id"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.AcceptImportCandidate))
 	assistant.POST("/case-imports/:candidate_id/discard", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.DiscardImportCandidateReq) errno.Errno {
 		if err := bindJSON(c, q, "reason"); err.Code != 0 {
 			return err
 		}
 		q.CandidateId, q.DoctorId = c.Param("candidate_id"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.DiscardImportCandidate))
 
 	assistant.POST("/wards", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.CreateWardReq) errno.Errno {
@@ -146,7 +146,7 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.DoctorId = c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.CreateWard))
 	assistant.GET("/wards", route(g, read, 1, func(c *app.RequestContext, q *ca.ListWardsReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))
@@ -166,7 +166,7 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.DoctorId = c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.CreateBed))
 	assistant.GET("/beds", route(g, read, 1, func(c *app.RequestContext, q *ca.ListBedsReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))
@@ -185,7 +185,7 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.BedId, q.DoctorId = c.Param("bed_id"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.UpdateBedStatus))
 
 	assistant.POST("/encounters", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.AdmitPatientReq) errno.Errno {
@@ -193,7 +193,7 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.DoctorId = c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.AdmitPatient))
 	assistant.GET("/encounters/:encounter_no", route(g, read, 1, func(c *app.RequestContext, q *ca.GetEncounterReq) errno.Errno {
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
@@ -217,21 +217,21 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.UpdateEncounter))
 	assistant.POST("/encounters/:encounter_no/transfer-bed", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.TransferBedReq) errno.Errno {
 		if err := bindJSON(c, q, "bed_id", "reason", "expected_version"); err.Code != 0 {
 			return err
 		}
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.TransferBed))
 	assistant.POST("/encounters/:encounter_no/discharge", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.DischargeEncounterReq) errno.Errno {
 		if err := bindJSON(c, q, "reason", "expected_version"); err.Code != 0 {
 			return err
 		}
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.DischargeEncounter))
 	assistant.GET("/encounters/:encounter_no/events", route(g, fast, 1, func(c *app.RequestContext, q *ca.ListEncounterEventsReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))
@@ -247,12 +247,105 @@ func (g *Gateway) registerCaseAssistant(
 		return errno.OK
 	}, clients.CaseAssistant.ListEncounterEvents))
 
+	assistant.POST("/pre-admissions", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.CreatePreAdmissionReq) errno.Errno {
+		if err := bindJSON(c, q, "case_no", "source", "department", "ward_id", "admission_reason", "priority"); err.Code != 0 {
+			return err
+		}
+		q.DoctorId = c.GetString("sub")
+		return requireRequestIDHeader(c, &q.RequestId)
+	}, clients.CaseAssistant.CreatePreAdmission))
+	assistant.GET("/pre-admissions/:pre_admission_no", route(g, read, 1, func(c *app.RequestContext, q *ca.GetPreAdmissionReq) errno.Errno {
+		q.PreAdmissionNo, q.DoctorId = c.Param("pre_admission_no"), c.GetString("sub")
+		return errno.OK
+	}, clients.CaseAssistant.GetPreAdmission))
+	assistant.GET("/pre-admissions", route(g, read, 1, func(c *app.RequestContext, q *ca.ListPreAdmissionsReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		q.PatientId, q.WardId, q.Status =
+			c.Query("patient_id"), c.Query("ward_id"), c.Query("status")
+		q.DoctorId, q.Limit, q.Offset = c.GetString("sub"), limit, offset
+		return errno.OK
+	}, clients.CaseAssistant.ListPreAdmissions))
+	assistant.POST("/pre-admissions/:pre_admission_no/reserve-bed", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.ReservePreAdmissionBedReq) errno.Errno {
+		if err := bindJSON(c, q, "bed_id", "expected_version", "reason"); err.Code != 0 {
+			return err
+		}
+		q.PreAdmissionNo, q.DoctorId = c.Param("pre_admission_no"), c.GetString("sub")
+		return requireRequestIDHeader(c, &q.RequestId)
+	}, clients.CaseAssistant.ReservePreAdmissionBed))
+	assistant.POST("/pre-admissions/:pre_admission_no/cancel", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.CancelPreAdmissionReq) errno.Errno {
+		if err := bindJSON(c, q, "expected_version", "reason"); err.Code != 0 {
+			return err
+		}
+		q.PreAdmissionNo, q.DoctorId = c.Param("pre_admission_no"), c.GetString("sub")
+		return requireRequestIDHeader(c, &q.RequestId)
+	}, clients.CaseAssistant.CancelPreAdmission))
+	assistant.POST("/pre-admissions/:pre_admission_no/admit", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.AdmitPreAdmissionReq) errno.Errno {
+		if err := bindJSON(c, q, "attending_doctor_id", "nursing_level", "condition_level", "chief_complaint", "admission_diagnosis", "reason", "expected_version"); err.Code != 0 {
+			return err
+		}
+		q.PreAdmissionNo, q.DoctorId = c.Param("pre_admission_no"), c.GetString("sub")
+		return requireRequestIDHeader(c, &q.RequestId)
+	}, clients.CaseAssistant.AdmitPreAdmission))
+	assistant.GET("/bed-waitlist", route(g, read, 1, func(c *app.RequestContext, q *ca.ListBedWaitlistReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		q.WardId, q.Status = c.Query("ward_id"), c.Query("status")
+		q.DoctorId, q.Limit, q.Offset = c.GetString("sub"), limit, offset
+		return errno.OK
+	}, clients.CaseAssistant.ListBedWaitlist))
+	assistant.GET("/bed-cleaning-tasks", route(g, read, 1, func(c *app.RequestContext, q *ca.ListBedCleaningTasksReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		q.WardId, q.Status = c.Query("ward_id"), c.Query("status")
+		q.DoctorId, q.Limit, q.Offset = c.GetString("sub"), limit, offset
+		return errno.OK
+	}, clients.CaseAssistant.ListBedCleaningTasks))
+	assistant.POST("/bed-cleaning-tasks/:task_id/complete", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.CompleteBedCleaningReq) errno.Errno {
+		if err := bindJSON(c, q, "expected_version", "reason"); err.Code != 0 {
+			return err
+		}
+		q.TaskId, q.DoctorId = c.Param("task_id"), c.GetString("sub")
+		return requireRequestIDHeader(c, &q.RequestId)
+	}, clients.CaseAssistant.CompleteBedCleaning))
+	assistant.GET("/bed-occupancy-history", route(g, read, 1, func(c *app.RequestContext, q *ca.ListBedOccupancyHistoryReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		q.BedId, q.EncounterNo = c.Query("bed_id"), c.Query("encounter_no")
+		q.DoctorId, q.Limit, q.Offset = c.GetString("sub"), limit, offset
+		return errno.OK
+	}, clients.CaseAssistant.ListBedOccupancyHistory))
+
 	assistant.POST("/care-sources", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.CreateCareSourceReq) errno.Errno {
 		if err := bindJSON(c, q, "name", "source_type", "ward_id", "task_categories"); err.Code != 0 {
 			return err
 		}
 		q.DoctorId = c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.CreateCareSource))
 	assistant.GET("/care-sources", route(g, read, 1, func(c *app.RequestContext, q *ca.ListCareSourcesReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))
@@ -272,21 +365,21 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.SourceId, q.DoctorId = c.Param("source_id"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.UpdateCareSource))
 	assistant.POST("/care-tasks", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.CreateCareTaskReq) errno.Errno {
 		if err := bindJSON(c, q, "encounter_no", "task_name", "task_kind", "priority", "due_at_ms", "source_id"); err.Code != 0 {
 			return err
 		}
 		q.DoctorId = c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.CreateCareTask))
 	assistant.POST("/care-tasks/:task_id/confirm", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.ConfirmCareTaskReq) errno.Errno {
 		if err := bindOptionalJSON(c, q); err.Code != 0 {
 			return err
 		}
 		q.TaskId, q.DoctorId = c.Param("task_id"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.ConfirmCareTask))
 	assistant.GET("/care-tasks", route(g, read, 1, func(c *app.RequestContext, q *ca.ListCareTasksReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))
@@ -310,7 +403,7 @@ func (g *Gateway) registerCaseAssistant(
 				return err
 			}
 			q.DoctorId = "TECH_ADMIN"
-			return fillRequestID(c, &q.RequestId)
+			return requireRequestIDHeader(c, &q.RequestId)
 		}, clients.CaseAssistant.CreateDocumentTemplate),
 	)
 	h.PATCH(
@@ -321,7 +414,7 @@ func (g *Gateway) registerCaseAssistant(
 				return err
 			}
 			q.TemplateId, q.DoctorId = c.Param("template_id"), "TECH_ADMIN"
-			return fillRequestID(c, &q.RequestId)
+			return requireRequestIDHeader(c, &q.RequestId)
 		}, clients.CaseAssistant.SetDocumentTemplatePublished),
 	)
 	h.POST(
@@ -332,7 +425,7 @@ func (g *Gateway) registerCaseAssistant(
 				return err
 			}
 			q.DoctorId = "TECH_ADMIN"
-			return fillRequestID(c, &q.RequestId)
+			return requireRequestIDHeader(c, &q.RequestId)
 		}, clients.CaseAssistant.RollbackDocumentTemplate),
 	)
 	assistant.GET("/document-templates", route(g, read, 1, func(c *app.RequestContext, q *ca.ListDocumentTemplatesReq) errno.Errno {
@@ -352,7 +445,7 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.DoctorId = c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.CreateDocumentDraft))
 	assistant.GET("/documents", route(g, read, 1, func(c *app.RequestContext, q *ca.ListDocumentsReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))
@@ -388,28 +481,28 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.DocumentId, q.DoctorId = c.Param("document_id"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.UpdateDocumentVersion))
 	assistant.POST("/documents/:document_id/submit", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.SubmitDocumentReq) errno.Errno {
 		if err := bindJSON(c, q, "expected_version", "reason"); err.Code != 0 {
 			return err
 		}
 		q.DocumentId, q.DoctorId = c.Param("document_id"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.SubmitDocument))
 	assistant.POST("/documents/:document_id/sign", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.SignDocumentReq) errno.Errno {
 		if err := bindJSON(c, q, "expected_version", "statement"); err.Code != 0 {
 			return err
 		}
 		q.DocumentId, q.DoctorId = c.Param("document_id"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.SignDocument))
 	assistant.POST("/documents/:document_id/revise", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.ReviseDocumentReq) errno.Errno {
 		if err := bindJSON(c, q, "expected_version", "reason"); err.Code != 0 {
 			return err
 		}
 		q.DocumentId, q.DoctorId = c.Param("document_id"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.ReviseDocument))
 	assistant.GET("/document-deadlines", route(g, read, 1, func(c *app.RequestContext, q *ca.ListDocumentDeadlinesReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))
@@ -429,7 +522,7 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.DoctorId = c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.CreateDocumentGenerationTask))
 	assistant.GET("/document-generation-tasks/:task_id", route(g, read, 1, func(c *app.RequestContext, q *ca.GetDocumentGenerationTaskReq) errno.Errno {
 		q.TaskId, q.DoctorId = c.Param("task_id"), c.GetString("sub")
@@ -441,7 +534,7 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.DoctorId = c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.CreateQualityRun))
 	assistant.GET("/quality-runs/:run_id", route(g, read, 1, func(c *app.RequestContext, q *ca.GetQualityRunReq) errno.Errno {
 		q.RunId, q.DoctorId = c.Param("run_id"), c.GetString("sub")
@@ -465,14 +558,14 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.DefectId, q.DoctorId = c.Param("defect_id"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.SubmitDefectRemediation))
 	assistant.POST("/quality-defects/:defect_id/adjudicate", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.AdjudicateQualityDefectReq) errno.Errno {
 		if err := bindJSON(c, q, "decision", "reason"); err.Code != 0 {
 			return err
 		}
 		q.DefectId, q.DoctorId = c.Param("defect_id"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.AdjudicateQualityDefect))
 
 	assistant.GET("/encounters/:encounter_no/homepage", route(g, read, 1, func(c *app.RequestContext, q *ca.GetHomepageReq) errno.Errno {
@@ -484,21 +577,21 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.RefreshHomepage))
 	assistant.PUT("/encounters/:encounter_no/homepage", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.UpdateHomepageReq) errno.Errno {
 		if err := bindJSON(c, q, "expected_version", "fields", "changed_fields", "reason"); err.Code != 0 {
 			return err
 		}
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.UpdateHomepage))
 	assistant.POST("/encounters/:encounter_no/homepage/confirm", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.ConfirmHomepageReq) errno.Errno {
 		if err := bindJSON(c, q, "expected_version", "primary_diagnosis", "diagnoses", "reason"); err.Code != 0 {
 			return err
 		}
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.ConfirmHomepage))
 
 	assistant.GET("/standard-packages", route(g, read, 1, func(c *app.RequestContext, q *ca.ListStandardPackagesReq) errno.Errno {
@@ -527,14 +620,14 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.SuggestIcdMappings))
 	assistant.POST("/icd-mappings/:mapping_id/confirm", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.ConfirmIcdMappingReq) errno.Errno {
 		if err := bindJSON(c, q, "code", "reason"); err.Code != 0 {
 			return err
 		}
 		q.MappingId, q.DoctorId = c.Param("mapping_id"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.ConfirmIcdMapping))
 
 	assistant.POST("/encounters/:encounter_no/archive", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *ca.CreateArchiveReq) errno.Errno {
@@ -542,7 +635,7 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.CreateArchive))
 	assistant.GET("/encounters/:encounter_no/archive", route(g, read, 1, func(c *app.RequestContext, q *ca.GetArchiveReq) errno.Errno {
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
@@ -574,7 +667,7 @@ func (g *Gateway) registerCaseAssistant(
 			return err
 		}
 		q.DoctorId = c.GetString("sub")
-		return fillRequestID(c, &q.RequestId)
+		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.CaseAssistant.CreateExportTask))
 	assistant.GET("/export-tasks/:task_id", route(g, read, 1, func(c *app.RequestContext, q *ca.GetExportTaskReq) errno.Errno {
 		q.TaskId, q.DoctorId = c.Param("task_id"), c.GetString("sub")

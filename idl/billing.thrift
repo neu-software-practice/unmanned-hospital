@@ -20,10 +20,11 @@ struct CreateAndSettleOrderReq {
     4: list<pharmacy.DispenseItem> items
     5: i64 total_amount_cents
     6: optional list<OrderItem> item_details // 与 items 顺序、药品和盒数一致的签发快照
-    7: string order_type = ""        // MEDICATION / EXAMINATION；空按 MEDICATION 处理
+    7: string order_type = ""        // MEDICATION / EXAMINATION / INPATIENT；空按 MEDICATION 处理
     8: string exam_id = ""           // EXAM_xxx
     9: string exam_name = ""         // 检查项目真实名称
     10: bool disable_auto_deduct = false // true=检查单不自动扣预存，留待患者主动支付
+    11: string external_ref = ""     // 跨服务总账幂等引用；住院为 STL_xxx
 }
 
 struct PayOrderReq {
@@ -50,9 +51,10 @@ struct OrderResp {
     14: string source                // ONLINE / OUTPATIENT
     15: i64 created_at_ms
     16: list<OrderItem> items        // 历史无快照订单只有 drug_id 和 boxes，其他字段为空串或 0
-    17: string order_type = ""        // MEDICATION / EXAMINATION；空按 MEDICATION 处理
+    17: string order_type = ""        // MEDICATION / EXAMINATION / INPATIENT；空按 MEDICATION 处理
     18: string exam_id = ""           // EXAM_xxx
     19: string exam_name = ""         // 检查项目真实名称
+    20: string external_ref = ""      // 跨服务总账幂等引用
 }
 
 struct OrderSummary {
@@ -71,9 +73,10 @@ struct OrderSummary {
     13: string source
     14: list<OrderItem> items
     15: i64 current_balance_cents
-    16: string order_type = ""        // MEDICATION / EXAMINATION；空按 MEDICATION 处理
+    16: string order_type = ""        // MEDICATION / EXAMINATION / INPATIENT；空按 MEDICATION 处理
     17: string exam_id = ""           // EXAM_xxx
     18: string exam_name = ""         // 检查项目真实名称
+    19: string external_ref = ""      // 跨服务总账幂等引用
 }
 
 struct ListOrdersReq {
@@ -113,6 +116,7 @@ struct RefundOrderReq {
     2: string patient_id
     3: string reason
     4: bool exam_refund_authorized = false // 仅网关内部填写，患者不能传入
+    5: bool inpatient_refund_authorized = false // 仅住院审批流程内部填写，患者不能传入
 }
 
 struct PickupOrderReq {

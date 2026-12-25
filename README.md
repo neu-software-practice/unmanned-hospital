@@ -75,6 +75,7 @@ python3 test/joint_workflow.py
 > **组员开发首推入口**：**[⚡ 组员上手指南（业务 CRUD 与 AI 看病调用）](./docs/crud-onboarding.md)** · **[仓库工程硬规则（AGENTS.md）](./AGENTS.md)**
 
 ### 1. 全局总纲、唯一接口契约（SSOT）与双端交互全流程
+- **[基础住院全流程系统需求（患者/管理员/医生三端 API）](./docs/inpatient-system-requirements.md)**：覆盖预入院到归档、护士站、病房医生/排班、医护与护理等级、病区标准、CPOE/给药输液、检查检验、会诊、手术麻醉、输血、院感、不良事件、耗材、分病区收费、工作量统计及验收场景。
 - **[全局架构与分工总纲](./docs/architecture.md)**：3 分钟全局速览、微服务拓扑、架构红线、Monorepo 目录树与 **组员/Coding Agent 认领索引表**。
 - **[后端开发与接口书写规范](./docs/standards/backend-development.md)**：纯后端边界、微服务职责、OpenAPI/IDL 落点、目录、数据库、测试与提交规则。
 - **[跨业务接口规范（SSOT 唯一契约）](./docs/cross-service-interface-spec.md)**：RPC 调用矩阵、5 份冻结版 Thrift IDL、Kafka `consult.events` 6 类强类型 Payload、公共 `pkg` Go 签名、双角色 JWT 鉴权与对外 HTTP 契约。
@@ -91,7 +92,7 @@ python3 test/joint_workflow.py
 - **[业务模块 3：预存钱包账目、药费与检查费统一结算、模拟支付（`billing` + `pay-mock`）](./docs/modules/billing.md)**
 - **[业务模块 4：双端独立认证、医生信息库与图文病历归档中心（`record`）](./docs/modules/record.md)**
 - **[参考客户端交互（非正式前端交付物）](./docs/modules/client.md)**
-- **[业务模块 6：病例助手（`caseassistant`，M1-M8 已实现）](./docs/modules/case-assistant.md)** · [AI Prompt 规范](./docs/modules/case-assistant-ai-prompts.md) · [备份与数据保护](./docs/modules/case-assistant-operations.md)
+- **[业务模块 6：病例助手与住院系统实现（`caseassistant`，M1-M8 已实现）](./docs/modules/case-assistant.md)** · [基础住院全流程需求](./docs/inpatient-system-requirements.md) · [AI Prompt 规范](./docs/modules/case-assistant-ai-prompts.md) · [备份与数据保护](./docs/modules/case-assistant-operations.md)
 
 ---
 

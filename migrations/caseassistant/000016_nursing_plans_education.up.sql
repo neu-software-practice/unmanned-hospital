@@ -1,0 +1,41 @@
+CREATE TABLE IF NOT EXISTS inpatient_care_plans (
+    care_plan_id VARCHAR(64) PRIMARY KEY,
+    encounter_no VARCHAR(64) NOT NULL,
+    patient_id VARCHAR(64) NOT NULL,
+    ward_id VARCHAR(64) NOT NULL,
+    nursing_diagnosis VARCHAR(1000) NOT NULL,
+    goals_json JSON NOT NULL,
+    interventions_json JSON NOT NULL,
+    status VARCHAR(24) NOT NULL,
+    effective_from_ms BIGINT NOT NULL,
+    effective_until_ms BIGINT NOT NULL DEFAULT 0,
+    row_version BIGINT NOT NULL DEFAULT 1,
+    request_id VARCHAR(128) NOT NULL,
+    created_by VARCHAR(64) NOT NULL,
+    created_at_ms BIGINT NOT NULL,
+    updated_at_ms BIGINT NOT NULL,
+    UNIQUE KEY uk_care_plan_request (request_id),
+    INDEX idx_care_plans_encounter (encounter_no, status, effective_from_ms DESC),
+    CHECK (status IN ('ACTIVE','COMPLETED','CANCELLED')),
+    CHECK (row_version >= 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS inpatient_patient_education (
+    education_id VARCHAR(64) PRIMARY KEY,
+    encounter_no VARCHAR(64) NOT NULL,
+    patient_id VARCHAR(64) NOT NULL,
+    ward_id VARCHAR(64) NOT NULL,
+    topic VARCHAR(256) NOT NULL,
+    content_json JSON NOT NULL,
+    delivered_by VARCHAR(64) NOT NULL,
+    delivered_at_ms BIGINT NOT NULL,
+    understanding_level VARCHAR(24) NOT NULL,
+    patient_response_json JSON NOT NULL,
+    next_review_at_ms BIGINT NOT NULL DEFAULT 0,
+    request_id VARCHAR(128) NOT NULL,
+    created_at_ms BIGINT NOT NULL,
+    UNIQUE KEY uk_patient_education_request (request_id),
+    INDEX idx_patient_education_encounter (encounter_no, delivered_at_ms DESC),
+    CHECK (understanding_level IN ('NOT_ASSESSED','NOT_UNDERSTOOD','PARTIAL','UNDERSTOOD')),
+    CHECK (delivered_at_ms > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

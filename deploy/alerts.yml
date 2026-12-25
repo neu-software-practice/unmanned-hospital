@@ -19,3 +19,19 @@ groups:
         annotations:
           summary: "病例助手后台任务失败"
           description: "病例助手的 {{ $labels.kind }} 任务在 15 分钟内出现 {{ $value }} 次失败；确定性规则仍可用，模型任务不会自动通过。"
+      - alert: InpatientOutboxDeadLetters
+        expr: increase(hospital_inpatient_outbox_delivery_total{outcome="dead"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "住院 Outbox 事件进入死信"
+          description: "住院事件发布在 5 分钟内有 {{ $value }} 次达到重试上限，请检查 work_dead_letters 和 ALERT [CASEASSISTANT_DLQ]。"
+      - alert: InpatientOutboxBacklog
+        expr: max(hospital_inpatient_outbox_events{status="PENDING"}) > 100
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "住院 Outbox 持续积压"
+          description: "待发布住院事件持续 15 分钟超过 100 条，请检查 kafka 发布器、租约和消费配置。"
