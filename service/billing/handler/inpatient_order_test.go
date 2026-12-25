@@ -62,6 +62,9 @@ func TestInpatientLedgerOrderIsIdempotentAndDoesNotCallPharmacy(t *testing.T) {
 	if pharmacy.calls != 0 || len(pharmacy.charges) != 0 {
 		t.Fatalf("inpatient ledger touched pharmacy: calls=%d charges=%v", pharmacy.calls, pharmacy.charges)
 	}
+	if len(pharmacy.events) != 0 {
+		t.Fatalf("inpatient refund leaked consult.events: %+v", pharmacy.events)
+	}
 }
 
 const refundedStatus = "REFUNDED"
