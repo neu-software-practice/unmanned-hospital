@@ -16,6 +16,10 @@ func accessCondition(alias string) string {
 		` AND (` + alias + `.valid_until_ms=0 OR ` + alias + `.valid_until_ms>?)`
 }
 
+func patientGrantAccessCondition(alias string) string {
+	return alias + `.active=1 AND (` + alias + `.valid_until_ms=0 OR ` + alias + `.valid_until_ms>?)`
+}
+
 func (s *Store) RequireWardAccess(ctx context.Context, doctorID, wardID string) error {
 	nowMS := s.now().UnixMilli()
 	var count int
@@ -35,7 +39,7 @@ func (s *Store) RequirePatientAccess(ctx context.Context, doctorID, patientID st
 	var count int
 	if err := s.db.GetContext(ctx, &count, `SELECT COUNT(*) FROM (
  SELECT 1 FROM doctor_patient_grants g
- WHERE g.doctor_id=? AND g.patient_id=? AND `+accessCondition("g")+`
+ WHERE g.doctor_id=? AND g.patient_id=? AND `+patientGrantAccessCondition("g")+`
  UNION ALL
  SELECT 1 FROM inpatient_cases c
  WHERE c.patient_id=? AND c.owner_doctor_id=?
@@ -45,7 +49,7 @@ func (s *Store) RequirePatientAccess(ctx context.Context, doctorID, patientID st
  JOIN doctor_ward_assignments a ON a.ward_id=e.ward_id
  WHERE c.patient_id=? AND a.doctor_id=? AND `+accessCondition("a")+`
 ) granted`,
-		doctorID, patientID, nowMS, nowMS,
+		doctorID, patientID, nowMS,
 		patientID, doctorID,
 		patientID, doctorID, nowMS, nowMS); err != nil {
 		return err

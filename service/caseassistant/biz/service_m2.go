@@ -229,6 +229,9 @@ func (s *Service) GetEncounter(
 	if req == nil || !validText(req.EncounterNo, 64) || !validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam
 	}
+	if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
+		return nil, err
+	}
 	encounter, err := s.encounters.GetEncounter(ctx, req.EncounterNo)
 	if err != nil {
 		return nil, err
