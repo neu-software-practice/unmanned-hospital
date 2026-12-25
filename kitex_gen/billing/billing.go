@@ -102,19 +102,32 @@ var fieldIDToName_OrderItem = map[int16]string{
 }
 
 type CreateAndSettleOrderReq struct {
-	PrescriptionId   string                   `thrift:"prescription_id,1" frugal:"1,default,string" json:"prescription_id"`
-	SessionId        string                   `thrift:"session_id,2" frugal:"2,default,string" json:"session_id"`
-	PatientId        string                   `thrift:"patient_id,3" frugal:"3,default,string" json:"patient_id"`
-	Items            []*pharmacy.DispenseItem `thrift:"items,4" frugal:"4,default,list<pharmacy.DispenseItem>" json:"items"`
-	TotalAmountCents int64                    `thrift:"total_amount_cents,5" frugal:"5,default,i64" json:"total_amount_cents"`
-	ItemDetails      []*OrderItem             `thrift:"item_details,6,optional" frugal:"6,optional,list<OrderItem>" json:"item_details,omitempty"`
+	PrescriptionId    string                   `thrift:"prescription_id,1" frugal:"1,default,string" json:"prescription_id"`
+	SessionId         string                   `thrift:"session_id,2" frugal:"2,default,string" json:"session_id"`
+	PatientId         string                   `thrift:"patient_id,3" frugal:"3,default,string" json:"patient_id"`
+	Items             []*pharmacy.DispenseItem `thrift:"items,4" frugal:"4,default,list<pharmacy.DispenseItem>" json:"items"`
+	TotalAmountCents  int64                    `thrift:"total_amount_cents,5" frugal:"5,default,i64" json:"total_amount_cents"`
+	ItemDetails       []*OrderItem             `thrift:"item_details,6,optional" frugal:"6,optional,list<OrderItem>" json:"item_details,omitempty"`
+	OrderType         string                   `thrift:"order_type,7" frugal:"7,default,string" json:"order_type"`
+	ExamId            string                   `thrift:"exam_id,8" frugal:"8,default,string" json:"exam_id"`
+	ExamName          string                   `thrift:"exam_name,9" frugal:"9,default,string" json:"exam_name"`
+	DisableAutoDeduct bool                     `thrift:"disable_auto_deduct,10" frugal:"10,default,bool" json:"disable_auto_deduct"`
 }
 
 func NewCreateAndSettleOrderReq() *CreateAndSettleOrderReq {
-	return &CreateAndSettleOrderReq{}
+	return &CreateAndSettleOrderReq{
+		OrderType:         "",
+		ExamId:            "",
+		ExamName:          "",
+		DisableAutoDeduct: false,
+	}
 }
 
 func (p *CreateAndSettleOrderReq) InitDefault() {
+	p.OrderType = ""
+	p.ExamId = ""
+	p.ExamName = ""
+	p.DisableAutoDeduct = false
 }
 
 func (p *CreateAndSettleOrderReq) GetPrescriptionId() (v string) {
@@ -145,6 +158,22 @@ func (p *CreateAndSettleOrderReq) GetItemDetails() (v []*OrderItem) {
 	}
 	return p.ItemDetails
 }
+
+func (p *CreateAndSettleOrderReq) GetOrderType() (v string) {
+	return p.OrderType
+}
+
+func (p *CreateAndSettleOrderReq) GetExamId() (v string) {
+	return p.ExamId
+}
+
+func (p *CreateAndSettleOrderReq) GetExamName() (v string) {
+	return p.ExamName
+}
+
+func (p *CreateAndSettleOrderReq) GetDisableAutoDeduct() (v bool) {
+	return p.DisableAutoDeduct
+}
 func (p *CreateAndSettleOrderReq) SetPrescriptionId(val string) {
 	p.PrescriptionId = val
 }
@@ -163,6 +192,18 @@ func (p *CreateAndSettleOrderReq) SetTotalAmountCents(val int64) {
 func (p *CreateAndSettleOrderReq) SetItemDetails(val []*OrderItem) {
 	p.ItemDetails = val
 }
+func (p *CreateAndSettleOrderReq) SetOrderType(val string) {
+	p.OrderType = val
+}
+func (p *CreateAndSettleOrderReq) SetExamId(val string) {
+	p.ExamId = val
+}
+func (p *CreateAndSettleOrderReq) SetExamName(val string) {
+	p.ExamName = val
+}
+func (p *CreateAndSettleOrderReq) SetDisableAutoDeduct(val bool) {
+	p.DisableAutoDeduct = val
+}
 
 func (p *CreateAndSettleOrderReq) IsSetItemDetails() bool {
 	return p.ItemDetails != nil
@@ -176,12 +217,16 @@ func (p *CreateAndSettleOrderReq) String() string {
 }
 
 var fieldIDToName_CreateAndSettleOrderReq = map[int16]string{
-	1: "prescription_id",
-	2: "session_id",
-	3: "patient_id",
-	4: "items",
-	5: "total_amount_cents",
-	6: "item_details",
+	1:  "prescription_id",
+	2:  "session_id",
+	3:  "patient_id",
+	4:  "items",
+	5:  "total_amount_cents",
+	6:  "item_details",
+	7:  "order_type",
+	8:  "exam_id",
+	9:  "exam_name",
+	10: "disable_auto_deduct",
 }
 
 type PayOrderReq struct {
@@ -257,13 +302,23 @@ type OrderResp struct {
 	Source              string         `thrift:"source,14" frugal:"14,default,string" json:"source"`
 	CreatedAtMs         int64          `thrift:"created_at_ms,15" frugal:"15,default,i64" json:"created_at_ms"`
 	Items               []*OrderItem   `thrift:"items,16" frugal:"16,default,list<OrderItem>" json:"items"`
+	OrderType           string         `thrift:"order_type,17" frugal:"17,default,string" json:"order_type"`
+	ExamId              string         `thrift:"exam_id,18" frugal:"18,default,string" json:"exam_id"`
+	ExamName            string         `thrift:"exam_name,19" frugal:"19,default,string" json:"exam_name"`
 }
 
 func NewOrderResp() *OrderResp {
-	return &OrderResp{}
+	return &OrderResp{
+		OrderType: "",
+		ExamId:    "",
+		ExamName:  "",
+	}
 }
 
 func (p *OrderResp) InitDefault() {
+	p.OrderType = ""
+	p.ExamId = ""
+	p.ExamName = ""
 }
 
 var OrderResp_Base_DEFAULT *base.BaseResp
@@ -334,6 +389,18 @@ func (p *OrderResp) GetCreatedAtMs() (v int64) {
 func (p *OrderResp) GetItems() (v []*OrderItem) {
 	return p.Items
 }
+
+func (p *OrderResp) GetOrderType() (v string) {
+	return p.OrderType
+}
+
+func (p *OrderResp) GetExamId() (v string) {
+	return p.ExamId
+}
+
+func (p *OrderResp) GetExamName() (v string) {
+	return p.ExamName
+}
 func (p *OrderResp) SetBase(val *base.BaseResp) {
 	p.Base = val
 }
@@ -382,6 +449,15 @@ func (p *OrderResp) SetCreatedAtMs(val int64) {
 func (p *OrderResp) SetItems(val []*OrderItem) {
 	p.Items = val
 }
+func (p *OrderResp) SetOrderType(val string) {
+	p.OrderType = val
+}
+func (p *OrderResp) SetExamId(val string) {
+	p.ExamId = val
+}
+func (p *OrderResp) SetExamName(val string) {
+	p.ExamName = val
+}
 
 func (p *OrderResp) IsSetBase() bool {
 	return p.Base != nil
@@ -411,6 +487,9 @@ var fieldIDToName_OrderResp = map[int16]string{
 	14: "source",
 	15: "created_at_ms",
 	16: "items",
+	17: "order_type",
+	18: "exam_id",
+	19: "exam_name",
 }
 
 type OrderSummary struct {
@@ -429,13 +508,23 @@ type OrderSummary struct {
 	Source              string       `thrift:"source,13" frugal:"13,default,string" json:"source"`
 	Items               []*OrderItem `thrift:"items,14" frugal:"14,default,list<OrderItem>" json:"items"`
 	CurrentBalanceCents int64        `thrift:"current_balance_cents,15" frugal:"15,default,i64" json:"current_balance_cents"`
+	OrderType           string       `thrift:"order_type,16" frugal:"16,default,string" json:"order_type"`
+	ExamId              string       `thrift:"exam_id,17" frugal:"17,default,string" json:"exam_id"`
+	ExamName            string       `thrift:"exam_name,18" frugal:"18,default,string" json:"exam_name"`
 }
 
 func NewOrderSummary() *OrderSummary {
-	return &OrderSummary{}
+	return &OrderSummary{
+		OrderType: "",
+		ExamId:    "",
+		ExamName:  "",
+	}
 }
 
 func (p *OrderSummary) InitDefault() {
+	p.OrderType = ""
+	p.ExamId = ""
+	p.ExamName = ""
 }
 
 func (p *OrderSummary) GetOrderNo() (v string) {
@@ -497,6 +586,18 @@ func (p *OrderSummary) GetItems() (v []*OrderItem) {
 func (p *OrderSummary) GetCurrentBalanceCents() (v int64) {
 	return p.CurrentBalanceCents
 }
+
+func (p *OrderSummary) GetOrderType() (v string) {
+	return p.OrderType
+}
+
+func (p *OrderSummary) GetExamId() (v string) {
+	return p.ExamId
+}
+
+func (p *OrderSummary) GetExamName() (v string) {
+	return p.ExamName
+}
 func (p *OrderSummary) SetOrderNo(val string) {
 	p.OrderNo = val
 }
@@ -542,6 +643,15 @@ func (p *OrderSummary) SetItems(val []*OrderItem) {
 func (p *OrderSummary) SetCurrentBalanceCents(val int64) {
 	p.CurrentBalanceCents = val
 }
+func (p *OrderSummary) SetOrderType(val string) {
+	p.OrderType = val
+}
+func (p *OrderSummary) SetExamId(val string) {
+	p.ExamId = val
+}
+func (p *OrderSummary) SetExamName(val string) {
+	p.ExamName = val
+}
 
 func (p *OrderSummary) String() string {
 	if p == nil {
@@ -566,6 +676,9 @@ var fieldIDToName_OrderSummary = map[int16]string{
 	13: "source",
 	14: "items",
 	15: "current_balance_cents",
+	16: "order_type",
+	17: "exam_id",
+	18: "exam_name",
 }
 
 type ListOrdersReq struct {
@@ -575,13 +688,17 @@ type ListOrdersReq struct {
 	Status         string `thrift:"status,4" frugal:"4,default,string" json:"status"`
 	SessionId      string `thrift:"session_id,5" frugal:"5,default,string" json:"session_id"`
 	PrescriptionId string `thrift:"prescription_id,6" frugal:"6,default,string" json:"prescription_id"`
+	Category       string `thrift:"category,7" frugal:"7,default,string" json:"category"`
 }
 
 func NewListOrdersReq() *ListOrdersReq {
-	return &ListOrdersReq{}
+	return &ListOrdersReq{
+		Category: "",
+	}
 }
 
 func (p *ListOrdersReq) InitDefault() {
+	p.Category = ""
 }
 
 func (p *ListOrdersReq) GetPatientId() (v string) {
@@ -607,6 +724,10 @@ func (p *ListOrdersReq) GetSessionId() (v string) {
 func (p *ListOrdersReq) GetPrescriptionId() (v string) {
 	return p.PrescriptionId
 }
+
+func (p *ListOrdersReq) GetCategory() (v string) {
+	return p.Category
+}
 func (p *ListOrdersReq) SetPatientId(val string) {
 	p.PatientId = val
 }
@@ -625,6 +746,9 @@ func (p *ListOrdersReq) SetSessionId(val string) {
 func (p *ListOrdersReq) SetPrescriptionId(val string) {
 	p.PrescriptionId = val
 }
+func (p *ListOrdersReq) SetCategory(val string) {
+	p.Category = val
+}
 
 func (p *ListOrdersReq) String() string {
 	if p == nil {
@@ -640,6 +764,7 @@ var fieldIDToName_ListOrdersReq = map[int16]string{
 	4: "status",
 	5: "session_id",
 	6: "prescription_id",
+	7: "category",
 }
 
 type ListOrdersResp struct {
@@ -1111,16 +1236,20 @@ var fieldIDToName_GetOrderReq = map[int16]string{
 }
 
 type RefundOrderReq struct {
-	OrderNo   string `thrift:"order_no,1" frugal:"1,default,string" json:"order_no"`
-	PatientId string `thrift:"patient_id,2" frugal:"2,default,string" json:"patient_id"`
-	Reason    string `thrift:"reason,3" frugal:"3,default,string" json:"reason"`
+	OrderNo              string `thrift:"order_no,1" frugal:"1,default,string" json:"order_no"`
+	PatientId            string `thrift:"patient_id,2" frugal:"2,default,string" json:"patient_id"`
+	Reason               string `thrift:"reason,3" frugal:"3,default,string" json:"reason"`
+	ExamRefundAuthorized bool   `thrift:"exam_refund_authorized,4" frugal:"4,default,bool" json:"exam_refund_authorized"`
 }
 
 func NewRefundOrderReq() *RefundOrderReq {
-	return &RefundOrderReq{}
+	return &RefundOrderReq{
+		ExamRefundAuthorized: false,
+	}
 }
 
 func (p *RefundOrderReq) InitDefault() {
+	p.ExamRefundAuthorized = false
 }
 
 func (p *RefundOrderReq) GetOrderNo() (v string) {
@@ -1134,6 +1263,10 @@ func (p *RefundOrderReq) GetPatientId() (v string) {
 func (p *RefundOrderReq) GetReason() (v string) {
 	return p.Reason
 }
+
+func (p *RefundOrderReq) GetExamRefundAuthorized() (v bool) {
+	return p.ExamRefundAuthorized
+}
 func (p *RefundOrderReq) SetOrderNo(val string) {
 	p.OrderNo = val
 }
@@ -1142,6 +1275,9 @@ func (p *RefundOrderReq) SetPatientId(val string) {
 }
 func (p *RefundOrderReq) SetReason(val string) {
 	p.Reason = val
+}
+func (p *RefundOrderReq) SetExamRefundAuthorized(val bool) {
+	p.ExamRefundAuthorized = val
 }
 
 func (p *RefundOrderReq) String() string {
@@ -1155,6 +1291,7 @@ var fieldIDToName_RefundOrderReq = map[int16]string{
 	1: "order_no",
 	2: "patient_id",
 	3: "reason",
+	4: "exam_refund_authorized",
 }
 
 type PickupOrderReq struct {

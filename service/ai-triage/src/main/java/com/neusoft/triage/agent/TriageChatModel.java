@@ -54,6 +54,21 @@ public class TriageChatModel {
                 "智能排班尚未配置模型", "智能排班模型暂未返回结果，请稍后重试").getText();
     }
 
+    String extractCombinedScheduleRules(List<Message> messages) {
+        return chat(messages, null, false, 6500,
+                "智能排班尚未配置模型", "联合排班模型暂未返回结果，请稍后重试").getText();
+    }
+
+    public String medicationChat(List<Message> messages) {
+        return chat(messages, null, false, 650,
+                "用药问答尚未配置模型", "用药问答服务暂时不可用，请稍后重试").getText();
+    }
+
+    AssistantMessage scheduleChat(List<Message> messages, ToolCallback callback, boolean requireTool) {
+        return chat(messages, callback, requireTool, 480,
+                "智能排班尚未配置模型", "智能排班模型暂未返回结果，请稍后重试");
+    }
+
     private AssistantMessage chat(List<Message> messages, ToolCallback callback, boolean requireTool,
                                   int maxTokens, String unconfigured, String unavailable) {
         if (model == null) {

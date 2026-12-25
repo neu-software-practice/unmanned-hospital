@@ -1,4 +1,4 @@
-COMPOSE = docker compose $(foreach file,$(wildcard deploy/.env.local deploy/.env.local.triage deploy/.env),--env-file $(file)) -f deploy/docker-compose.yml
+COMPOSE = docker compose $(foreach file,$(wildcard deploy/.env.local deploy/.env.local.triage deploy/.env),--env-file $(file)) -f deploy/docker-compose.yml -f deploy/docker-compose.exam.yml
 
 .PHONY: generate build test lint migrate seed warmup up down smoke load chaos
 generate:
@@ -61,7 +61,7 @@ up: deploy/.env.local deploy/.env.local.triage
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events.dlq --partitions 3 --replication-factor 1
 	$(MAKE) migrate
 	$(MAKE) seed
-	$(COMPOSE) up -d --build --force-recreate --wait gateway consult pharmacy billing record caseassistant pay-mock ai-triage
+	$(COMPOSE) up -d --build --force-recreate --wait gateway consult pharmacy billing record caseassistant pay-mock ai-triage exam-scheduling
 	$(MAKE) warmup
 
 down:

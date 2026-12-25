@@ -10,7 +10,7 @@
 基于 Go 生态（CloudWeGo Hertz / Kitex + Thrift + MySQL + Redis + Kafka）构建的**双擎智能医疗高并发微服务系统**：
 - **双端独立登录与全景病历预读**：患者端（`/patient`）与医生工作台（`/doctor`）独立账号鉴权；新客首次引导完善过敏/慢病（纯手动保存）；开诊自动拉取过敏史与全部过往就诊记录（自动注入 AI 上下文或供医生穿透浏览）。
 - **AI 极速自诊 + AI“主攻领域 × 实时空闲度”智能分诊真人坐诊**：患者先说明哪里不舒服（支持上传患处图与化验单图），既可走 **AI 极速无人多轮问诊**，也可由 AI 按医生主攻领域与 Redis 实时在诊负载智能分配**真人医生 1 对 N 多会话并发坐诊**（医生工作台 4 大功能按钮无缝替换 AI 决策引擎，100% 共用后端护栏）。
-- **预存钱包无感结算 + 药房纯 Redis 缓存防击穿**：药房读链路纯查 Redis（4 层 Fail-Fast 零回源 DB + 版本号 Lua + Outbox 一致性）；开方支持**预存钱包自动扣款当场吐出取药码 `PICK-xxxxxx`**（或自由选余额抵扣补差价 / 直接全额付）、模拟发药机刷码取药，以及未取药退单回库与钱包余额手动退钱。
+- **预存钱包统一结算 + 药房纯 Redis 缓存防击穿**：药房读链路纯查 Redis（4 层 Fail-Fast 零回源 DB + 版本号 Lua + Outbox 一致性）；药费与检查费以 `MEDICATION`/`EXAMINATION` 订单共用支付、取消、退款接口。药品开方支持**预存钱包自动扣款当场吐出取药码 `PICK-xxxxxx`**（或自由选余额抵扣补差价 / 直接全额付）、模拟发药机刷码取药，以及未取药退单回库；检查费无取药码、不可取药，仅检验科受理前可退款，退款后撤销检查。
 
 ---
 
@@ -23,14 +23,15 @@
 ```bash
 make lint       # golangci-lint v2 静态检查（含 depguard/gosec/noctx/forbidigo）
 make test       # 全量 Go 离线单测 (-race)、IDL 契约比对与短事务 AST 门禁（无需 Docker）
-make up         # 编译并启动本地全栈（含 Java ai-triage），自动建表、Seed 与药房 Redis 预热
+make up         # 编译并启动本地全栈（含 Java ai-triage 与检查调度），自动建表、基础 Seed、导航演示数据与药房 Redis 预热
 make smoke      # 全链路集成冒烟（鉴权/传图/医生看图/过敏拦截/自动扣预存/取药/补差价退单/Kafka归档）
 make down       # 停止本项目容器，保留 MySQL 和媒体卷
 ```
 
 - 默认本地演示账号（密码均为 `123456`，由 `make up` 自动写入）：患者 `patient_zhang`（余额 ¥500，青霉素过敏）、`patient_li`（余额 ¥10）；医生 `doc_zhang`（全科/呼吸）、`doc_li` / `doc_zhao`（皮肤科）、`doc_wang`（消化内科）。
 - 冒烟页面联调：在 `frontend/` 执行 `npm ci && GATEWAY=http://127.0.0.1:${GATEWAY_PORT:-8080} npm run dev`，浏览器分别打开 `/patient`（患者端）与 `/doctor`（医生工作台）；也可执行 `npm test` 运行前端单测。
-- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，按服务通过 `pkg/config` 的 `LoadGateway` / `LoadConsult` / `LoadPharmacy` / `LoadBilling` / `LoadRecord` / `LoadCaseAssistant` / `LoadPayMock` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
+- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，按服务通过 `pkg/config` 的 `LoadGateway` / `LoadConsult` / `LoadPharmacy` / `LoadBilling` / `LoadRecord` / `LoadCaseAssistant` / `LoadPayMock` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。导航演示数据默认 `auto`，只在导航表为空时导入，已有数据不会覆盖；`false` 完全关闭，`true` 才强制 upsert。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖其他配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
+- `make up` 默认包含检查调度与导航服务，沿用同一个 `hospital_triage` 库且不发布 8891。初始化按原 ai-triage → 导航表 → 导航演示数据 → 检查表 → 检查服务健康 → 网关的顺序执行；网关与 ai-triage 共用 `EXAM_SCHEDULING_HTTP_URL` 和 `EXAM_SCHEDULING_INTERNAL_TOKEN`。导航演示数据在空库时默认导入，但 `demo-exams.sql` 中的演示检查任务默认不导入、也不会自动开始；需要时按[检查调度与三维导航接入](docs/exam-journey-integration.md#数据准备)为专用演示患者手工导入。
 - 8080 被占用时，先执行 `export GATEWAY_PORT=18080` 再运行上述命令。修改服务后重新运行 `make up` 即可重建应用容器。
 - 门诊导诊、号源与预约接口和模型配置见[门诊模块手册](docs/modules/ai-triage.md)。
 - [端口表](docs/architecture.md#22-服务端口规划)中的 6060～6065 提供 `/livez`、`/readyz`、`/metrics`。本地可查看 [Prometheus 目标](http://127.0.0.1:9090/targets) 和 [Jaeger](http://127.0.0.1:16686)。
@@ -46,13 +47,27 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 
 | 本地入口 | 登录及验收 |
 | --- | --- |
-| 患者端 http://127.0.0.1:5177/ | `patient_zhang`，查看就医动态、挂号、预问诊、检查、缴费、取药码与随访 |
+| 患者端 http://127.0.0.1:5177/ | `patient_zhang`，查看就医动态、挂号、预问诊、检查、门诊缴费（药费与检查费）、取药码与随访 |
 | 医生端 http://127.0.0.1:5178/doctor/ | `doc_zhang`，查看线上与线下工作台、申请检查、阅报告、撤方重开及库存 |
 | 检验科 http://127.0.0.1:5176/ | 检验科凭据，受理缴费后的申请并发布报告 |
 | 药房 http://127.0.0.1:5179/ | 药房凭据，核对待取药清单与取药码 |
 | 自助取药端 http://127.0.0.1:5180/ | 取药端凭据，摄像头扫码、扫码枪或手输取药码，二次确认模拟发药 |
 
 手机二维码仅含取药码，应视为取药凭证。取药码由患者端本地生成二维码，不发送第三方。摄像头需要浏览器权限与本机或 HTTPS 环境。演示不涉及真实支付或发药硬件。详见[接口指南](docs/api/README.md)和[门诊模块](docs/modules/ai-triage.md)。
+
+### 统一流程运行验收
+
+在仅用于本地演示的环境执行 `make up` 后，可用 `test/joint_workflow.py` 通过真实 HTTP 接口验收预约、报到、叫号、过号重排、接诊、开单缴费、正式检查导航与检验科采样发布流程。脚本不会读取 `.env`，运行时需要提供 `GATEWAY_PORT` 和 `LAB_TOKEN`；本地 `LAB_TOKEN` 位于 `deploy/.env`，不要将其打印到终端或日志。可选参数 `DOCTOR_USERNAME`、`DOCTOR_PASSWORD` 必须成对提供，否则尝试文档中的本地演示医生。
+
+```bash
+export GATEWAY_PORT=8080
+export LAB_TOKEN="<从 deploy/.env 读取，勿输出>"
+python3 test/joint_workflow.py
+```
+
+脚本每次运行都会注册一名新患者，成功预约时会占用当天号源，并继续生成门诊接诊、检查单和病历记录，不会自动清理；不要在生产或共享环境运行。候选医生有未结束叫号队列或当天无可用号源时，脚本会停止，避免干扰其他患者。
+
+可按需设置两个验收开关，且允许同时启用：`EXAM_AUTO_TEST=1` 验收检查单自动建单与撤销、余额自动扣款、旧缴费入口幂等重试、自动扣款退款及账户恢复；`EXAM_REFUND_TEST=1` 验收检查费余额与渠道混合支付、受理前退款及检查与导航任务撤销、受理后伪造退款被拒绝。历史未付款检查仅补建统一计费单，不会自动扣款；历史 `SIM_` 收据只读。
 
 ## 文档体系导航（按架构结构分册 · v3.7）
 
@@ -73,7 +88,7 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 ### 3. 业务模块独立开发手册（`docs/modules/` · 组员一人一册闭门开发）
 - **[业务模块 1：AI 诊疗大脑、智能分诊与真人坐诊编排引擎（`consult`）](./docs/modules/consult.md)**
 - **[业务模块 2：无人药房写侧、防超卖扣库存、退药回库与核销（`pharmacy`）](./docs/modules/pharmacy.md)**
-- **[业务模块 3：预存钱包账目、自动扣款、补差价结算与模拟支付（`billing` + `pay-mock`）](./docs/modules/billing.md)**
+- **[业务模块 3：预存钱包账目、药费与检查费统一结算、模拟支付（`billing` + `pay-mock`）](./docs/modules/billing.md)**
 - **[业务模块 4：双端独立认证、医生信息库与图文病历归档中心（`record`）](./docs/modules/record.md)**
 - **[参考客户端交互（非正式前端交付物）](./docs/modules/client.md)**
 - **[业务模块 6：病例助手（`caseassistant`，M1-M8 已实现）](./docs/modules/case-assistant.md)** · [AI Prompt 规范](./docs/modules/case-assistant-ai-prompts.md) · [备份与数据保护](./docs/modules/case-assistant-operations.md)

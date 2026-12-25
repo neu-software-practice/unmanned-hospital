@@ -77,6 +77,96 @@ func TestListOrdersPagingOwnershipAndSnapshots(t *testing.T) {
 	}
 }
 
+func TestListOrdersCategoriesAndIntersections(t *testing.T) {
+	h, _ := setup(t, 500)
+	ctx := t.Context()
+	seed := []struct {
+		no, status, orderType, pickup string
+	}{
+		{"ORD_CAT_UNPAID", unpaid, medication, ""},
+		{"ORD_CAT_FAILED", failed, medication, ""},
+		{"ORD_CAT_PICKUP", paid, medication, "PICK-CAT"},
+		{"ORD_CAT_NO_CODE", paid, medication, ""},
+		{"ORD_CAT_EXAM", paid, "EXAMINATION", ""},
+		{"ORD_CAT_PENDING", dispensePending, medication, "PENDING-CAT"},
+		{"ORD_CAT_PICKED", picked, medication, "PICKED-CAT"},
+		{"ORD_CAT_REFUNDING", refunding, medication, ""},
+		{"ORD_CAT_REFUNDED", refunded, medication, ""},
+		{"ORD_CAT_PAYING", paying, medication, ""},
+		{"ORD_CAT_CANCELLED", cancelled, medication, ""},
+	}
+	for i, row := range seed {
+		var prescriptionID any = "RX_" + row.no
+		var examID any
+		examName := ""
+		if row.orderType == "EXAMINATION" {
+			prescriptionID = nil
+			examID = "EXAM_" + row.no
+			examName = "检查项目"
+		}
+		balancePaid := int64(0)
+		switch row.status {
+		case paid, dispensePending, picked, refunded:
+			balancePaid = 100
+		}
+		created := int64(1000 - i)
+		if _, err := h.db.ExecContext(ctx, `INSERT INTO pay_orders(
+ order_no,prescription_id,session_id,patient_id,items_json,total_amount_cents,
+ balance_paid_cents,channel_paid_cents,status,pickup_code,paid_at_ms,created_at_ms,
+ updated_at_ms,order_type,exam_id,exam_name)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, row.no, prescriptionID, "ENC_CAT", "P", "[]", int64(100),
+			balancePaid, int64(0), row.status, row.pickup, created, created, created, row.orderType, examID, examName); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	all := []string{"ORD_CAT_UNPAID", "ORD_CAT_FAILED", "ORD_CAT_PICKUP", "ORD_CAT_NO_CODE", "ORD_CAT_EXAM", "ORD_CAT_PENDING", "ORD_CAT_PICKED", "ORD_CAT_REFUNDING", "ORD_CAT_REFUNDED", "ORD_CAT_PAYING", "ORD_CAT_CANCELLED"}
+	cases := []struct {
+		name     string
+		req      b.ListOrdersReq
+		total    int64
+		orderNos []string
+	}{
+		{"all", b.ListOrdersReq{}, 11, all},
+		{"unpaid", b.ListOrdersReq{Category: "unpaid"}, 2, []string{"ORD_CAT_UNPAID", "ORD_CAT_FAILED"}},
+		{"paid", b.ListOrdersReq{Category: "paid"}, 6, []string{"ORD_CAT_PICKUP", "ORD_CAT_NO_CODE", "ORD_CAT_EXAM", "ORD_CAT_PENDING", "ORD_CAT_PICKED", "ORD_CAT_REFUNDING"}},
+		{"pickup", b.ListOrdersReq{Category: "pickup"}, 1, []string{"ORD_CAT_PICKUP"}},
+		{"refunded", b.ListOrdersReq{Category: "refunded"}, 1, []string{"ORD_CAT_REFUNDED"}},
+		{"unpaid intersection", b.ListOrdersReq{Category: "unpaid", Status: failed}, 1, []string{"ORD_CAT_FAILED"}},
+		{"paid empty intersection", b.ListOrdersReq{Category: "paid", Status: unpaid}, 0, nil},
+		{"pickup status intersection", b.ListOrdersReq{Category: "pickup", Status: paid}, 1, []string{"ORD_CAT_PICKUP"}},
+		{"pickup prescription intersection", b.ListOrdersReq{Category: "pickup", PrescriptionId: "RX_ORD_CAT_UNPAID"}, 0, nil},
+		{"status unchanged", b.ListOrdersReq{Status: paid}, 3, []string{"ORD_CAT_PICKUP", "ORD_CAT_NO_CODE", "ORD_CAT_EXAM"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.req.PatientId, tc.req.Limit = "P", 100
+			page, err := h.ListOrders(ctx, &tc.req)
+			if err != nil || page.Base.Code != 0 || page.Total != tc.total || len(page.Orders) != int(tc.total) {
+				t.Fatalf("page=%+v err=%v", page, err)
+			}
+			got := make(map[string]bool, len(page.Orders))
+			for _, order := range page.Orders {
+				got[order.OrderNo] = true
+			}
+			for _, no := range tc.orderNos {
+				if !got[no] {
+					t.Fatalf("missing %s in %v", no, got)
+				}
+			}
+			if len(got) != len(tc.orderNos) {
+				t.Fatalf("got orders %v, want %v", got, tc.orderNos)
+			}
+		})
+	}
+	for _, category := range []string{"all", "PAID", " unpaid", "unpaid,paid"} {
+		page, err := h.ListOrders(ctx, &b.ListOrdersReq{PatientId: "P", Category: category})
+		if err != nil || page.Base.Code != 40001 || page.Orders == nil || len(page.Orders) != 0 {
+			t.Fatalf("category %q: page=%+v err=%v", category, page, err)
+		}
+	}
+}
+
 func TestOutpatientReplayNeverPublishesOnlineEvents(t *testing.T) {
 	for _, operation := range []string{"refund", "pickup", "stock"} {
 		t.Run(operation, func(t *testing.T) {

@@ -1,6 +1,6 @@
-# 业务模块 3：预存钱包账目、自动扣款、补差价结算与模拟支付（`service/billing` & `cmd/pay-mock`）
+# 业务模块 3：预存钱包账目、统一结算与模拟支付（`service/billing` & `cmd/pay-mock`）
 
-> **一句话职责**：维护患者**预存钱包（含 `⚡自动扣款` 开关）与幂等资金流水**；开方时若开关开启且余额够则**自动扣预存当场联动药房出取药码**，否则交前端自由选择**“余额抵扣+补差价 / 直接全额付款 / 先充值”**；同时支撑前端**模拟发药机取药核销**、**手动退预存余额**、**患者本人订单历史分页查询**以及**未取药处方单原路拆分退药退钱**。
+> **一句话职责**：维护患者**预存钱包（含 `⚡自动扣款` 开关）与幂等资金流水**；以统一订单承载**药品费（`MEDICATION`）与检查费（`EXAMINATION`）**两种已实装类型，共用支付、取消、退款接口。药品订单沿用自动扣款出取药码与模拟发药机核销；检查费订单无取药码、不可取药，仅检验科受理前可退款，退款后撤销检查。同时支撑**手动退预存余额**与**患者本人订单历史分页查询**。
 > **必读唯一接口契约（SSOT）**：[cross-service-interface-spec.md](../cross-service-interface-spec.md)（重点阅读 `§1~§2`、`§3.3 billing.thrift`、`§4.3~§4.4`、`§5~§7`、`§8.2~§8.3`）
 
 ---
@@ -42,7 +42,9 @@
    - 开启本地事务查账户 `FOR UPDATE`：若 `amount_cents == 0` 取当前全部 `balance_cents`（若余额本就为 `0` 返 `40001`）；若 `amount_cents > balance_cents` 返 `40001`；
    - 先在事务内条件扣减 `UPDATE patient_accounts SET balance_cents = balance_cents - ? WHERE patient_id = ? AND balance_cents >= ?` 并写入 `BALANCE_WITHDRAW` 流水（**严防一边看病自动扣款一边手动退钱并发双花**），提交事务后调 `pay-mock /mockpay/refund` 退钱。
 
-### 3.2 开方自动扣预存与自由补差价结算（5 个订单方法）
+### 3.2 统一订单结算（5 个订单方法）
+
+`pay_orders.order_type` 当前只实装 `MEDICATION` 与 `EXAMINATION` 两种：请求省略或空值按 `MEDICATION` 处理，挂号、问诊、住院等费用属于未来扩展方向。药品订单沿用自动扣款与药房发码，检查费订单没有取药环节。
 
 ```mermaid
 stateDiagram-v2
@@ -59,9 +61,12 @@ stateDiagram-v2
     PAID --> REFUNDED: RefundOrder (未取药手动退单: CancelDispense回库 + 原路拆分退钱)
 ```
 
-1. **`CreateAndSettleOrder`（`consult` 开方调用）**：
-   - **会话级防双扣幂等**：先按 `session_id`（或 `prescription_id`）查是否已有未作废订单（`UNPAID/PAYING/DISPENSE_PENDING/PAID/PICKED_UP`），若有直接幂等返回该单；
-   - 查询患者钱包：若 **`auto_deduct == true` 且 `balance_cents >= total_amount_cents`**：
+检查费订单复用同一状态机但省略发药/取药分支：`UNPAID -> PAYING -> PAID`，`PAID -> REFUNDING -> REFUNDED`（仅检验科受理前），`UNPAID/FAILED -> CANCELLED`。检查单无 `pickup_code`，调用 `PickupOrder` 返回 `40001`。
+
+1. **`CreateAndSettleOrder`（`consult` 开方或网关检查结算调用）**：
+   - 请求 `order_type` 为 `MEDICATION` 或空值时保持既有药品语义；`EXAMINATION` 订单要求 `source=OUTPATIENT`、`prescription_id` 为空、`session_id=ENC_...`、`exam_id=EXAM_...`、`exam_name` 为真实检查项目名称、`total_amount_cents` 来自门诊服务、`items` 为空且 `item_details=nil`。每个检查一单（按 `exam_id` 唯一），可与同次就诊的多笔检查费及药费并存。检查费自动扣款沿用钱包设置，扣款成功直接为 `PAID`，不生成取药码。
+   - **药品订单会话级防双扣幂等**：先按 `session_id`（或 `prescription_id`）查是否已有未作废的药品订单（`UNPAID/PAYING/DISPENSE_PENDING/PAID/PICKED_UP`），若有直接幂等返回该单；
+   - 药品订单查询患者钱包：若 **`auto_deduct == true` 且 `balance_cents >= total_amount_cents`**：
      - 本地事务原子扣减预存 `balance_cents - total_amount_cents`（若并发下余额刚被提现扣走导致 `RowsAffected == 0`，自动降级走下方建 `UNPAID` 单逻辑）；
      - 调 `pharmacy.DispenseDrugs`：
        - **成功（`code == 0`）**：落库 `PAID` 订单（`balance_paid_cents = total, channel_paid_cents = 0, pickup_code`）+ `ORDER_PAY` 流水，返回 `OrderResp`（`consult` 当轮直达 `S5_PAID_DISPENSED`）；
@@ -74,18 +79,21 @@ stateDiagram-v2
      - 若 `use_balance == true`：同事务内查询并原子预扣 `deduct := min(account.balance_cents, total_amount_cents)`，记 `ORDER_PAY` 流水，剩余差额 `diff := total_amount_cents - deduct`；
      - 若 `use_balance == false`：`deduct = 0`，`diff = total_amount_cents`；
    - 若 `diff > 0`：调 `pay-mock /mockpay/charge`（`2s` 超时）实扣差额 `diff`；**若三方超时或 `FAILED`，立即在本地补偿事务将刚才预扣的 `deduct`（若有）加回 `patient_accounts`（记 `ORDER_PAY_ROLLBACK` 流水）并将订单置 `FAILED`**；
-   - 资金收齐后调 `pharmacy.DispenseDrugs`：
+   - 检查费订单资金收齐后直接置 `PAID`，不调用药房发药、不生成取药码，其余租约与失败补偿逻辑相同；
+   - 药品订单资金收齐后调 `pharmacy.DispenseDrugs`：
      - 成功：更新 `PAID` + `pickup_code`，发 `SESSION_CLOSED (S5_PAID_DISPENSED)` 事件；
      - `40902`/`40001`：若 `diff > 0` 调 `/mockpay/refund` 退三方，若 `deduct > 0` 本地加回预存钱包（记 `ORDER_REFUND` 流水），置 `REFUNDED` 并存 `fail_code`；
      - 超时：置 `DISPENSE_PENDING` 并保存 `balance_paid_cents=deduct, channel_paid_cents=diff, channel_trade_no, paid_at_ms`。
 3. **`PickupOrder(order_no, patient_id, pickup_code)`（前端模拟发药机取药）**：
+   - 检查费订单不可取药，返回 `40001`；
    - 校验归属权；已 `PICKED_UP` 幂等返 `code=0`；非 `PAID` 返 `40001`；
    - 调 `pharmacy.ConfirmPickup(order_no, pickup_code)` 成功后，更新 `pay_orders.status = 'PICKED_UP'`，发 `ORDER_STATUS_CHANGED (PICKED_UP)` 事件并返回。
 4. **`RefundOrder(order_no, patient_id, reason)`（前端未取药订单手动退药退钱）**：
+   - 检查费订单仅检验科受理前（且未叫号）可退款；网关内部核实后填写 `exam_refund_authorized=true`，该字段不对患者开放。退款跳过药房回库，原路退回钱包/渠道并置 `REFUNDED`，门诊服务随后异步撤销检查。已受理及之后的检查拒绝退款；
    - 校验归属权；已 `REFUNDED` 幂等返 `code=0`；若 `status == "PICKED_UP"` 返 `40001`（已取药禁退）；非 `PAID` 返 `40001`；
    - 第一步：调 `pharmacy.CancelDispense(order_no)` 回加药房库存并作废取药码（若药房返 `40001` 已取药则同步修正本地状态并拒绝）；
    - 第二步：**按原支付构成原路退钱**——若 `channel_paid_cents > 0` 调 `pay-mock /mockpay/refund` 退三方；若 `balance_paid_cents > 0` 本地事务加回 `patient_accounts.balance_cents` 并写 `ORDER_REFUND` 流水；更新订单 `status = 'REFUNDED'`，发 `ORDER_STATUS_CHANGED (REFUNDED)` 事件并返回最新余额。
-5. **`GetOrder`**：校验归属权，返回 `OrderResp`（附带最新 `current_balance_cents`）。
+5. **`GetOrder`**：校验归属权，返回 `OrderResp`（附带最新 `current_balance_cents`），并返回 `order_type`、`exam_id`、`exam_name`（药品订单为空串）。
 
 ### 3.3 患者订单历史分页：`ListOrders`（v3.7）
 
@@ -93,6 +101,14 @@ stateDiagram-v2
 - `limit` 省略或 `0` 默认 `20`，超过 `100` 按 `100` 处理；`limit < 0` 或 `offset < 0` 返回 `40001`。`status` 为空表示全部，否则只接受 `OrderState`（`UNPAID/PAYING/PAID/PICKED_UP/DISPENSE_PENDING/REFUNDING/REFUNDED/FAILED`），非法状态返回 `40001`。
 - 只读本服务 `pay_orders`，按 `created_at_ms DESC, order_no DESC` 稳定倒序分页；无数据时返回空数组而非 `null`。响应 `orders` 为订单摘要（含 `created_at_ms`、支付构成、状态、渠道与取药码），`current_balance_cents` 是当前钱包余额；不触发支付、退款或发药，不改变现有状态机。
 - `ListOrders` 与单号详情 `GetOrder` 使用同一归属边界：查不到本人订单时列表为空，绝不借筛选状态探测他人单号。仓储/数据库异常只返稳定 `50001`，不向客户端透传 SQL 错误。
+- 列表包含药品与检查费订单，`order_type` 为 `MEDICATION` 或 `EXAMINATION`（历史或空值按 `MEDICATION` 处理），检查费订单带 `exam_id`、`exam_name`；按门诊就诊编号 `ENC_...` 过滤时同时返回药费与多笔检查费。
+
+### 3.4 跨服务异步绑定与状态回执
+
+- 检查单由门诊服务持有临床状态 `UNPAID/PAID/ACCEPTED/PERFORMED/PUBLISHED/REVIEWED/CANCELLED`，计费侧维护 `order_type=EXAMINATION` 订单。检查单 DTO 的 `order_no`、`billing_status` 由网关后台任务异步绑定和回执，创建后可能延迟数秒；未绑定时均为 `null`，临床状态不因延迟改变。
+- 网关后台任务按租约领取检查结算任务（`SYNC`/`REFUND`/`CANCEL`），在事务外调用计费 `CreateAndSettleOrder`、`GetOrder`、`PayOrder`、`CancelOrder`、`RefundOrder`，再把结果回执写回门诊服务。失败按 3 秒起步、最长 60 秒退避重试，租约 30 秒过期可重新领取，重复回执幂等；任何网络调用都在数据库事务外执行。
+- 患者经统一计费直接支付、取消或退款后，网关立即唤醒对应检查任务，后台任务作为兜底。门诊服务收到 `PAID` 后更新临床状态为 `PAID` 并投递正式检查任务；收到 `REFUNDED`/`CANCELLED` 后撤销检查并投递 `CANCELLED` 任务。
+- 历史 `SIM_` 收据订单没有计费订单，保持只读，不再生成新的模拟收据；旧 `POST /v1/ai-triage/exam-orders/{id}/pay` 兼容入口会领取任务、必要时先创建或绑定订单再支付，无法立即完成时返回 `40901`。
 
 ---
 
@@ -100,7 +116,7 @@ stateDiagram-v2
 
 - **`patient_accounts`**：`patient_id VARCHAR(64) PK`, `balance_cents BIGINT NOT NULL DEFAULT 0`, `auto_deduct TINYINT NOT NULL DEFAULT 1`, `version BIGINT NOT NULL DEFAULT 1`, `updated_at_ms BIGINT NOT NULL`
 - **`account_ledgers`**：`ledger_id VARCHAR(64) PK`, `biz_no VARCHAR(64) NOT NULL UNIQUE`, `patient_id VARCHAR(64) NOT NULL INDEX`, `change_type VARCHAR(32) NOT NULL`, `delta_cents BIGINT NOT NULL`, `balance_after_cents BIGINT NOT NULL`, `related_order_no VARCHAR(64) NOT NULL DEFAULT ''`, `channel_trade_no VARCHAR(64) NOT NULL DEFAULT ''`, `remark VARCHAR(255) NOT NULL DEFAULT ''`, `created_at_ms BIGINT NOT NULL`
-- **`pay_orders`**：`order_no VARCHAR(64) PK`, `prescription_id VARCHAR(64) NOT NULL UNIQUE`, `session_id VARCHAR(64) NOT NULL INDEX`, `patient_id VARCHAR(64) NOT NULL INDEX`, `items_json JSON NOT NULL`, `total_amount_cents BIGINT NOT NULL`, `balance_paid_cents BIGINT NOT NULL DEFAULT 0`, `channel_paid_cents BIGINT NOT NULL DEFAULT 0`, `status VARCHAR(32) NOT NULL`, `fail_code INT NOT NULL DEFAULT 0`, `channel VARCHAR(32) NOT NULL DEFAULT ''`, `channel_trade_no VARCHAR(64) NOT NULL DEFAULT ''`, `pickup_code VARCHAR(32) NOT NULL DEFAULT ''`, `paid_at_ms BIGINT NOT NULL DEFAULT 0`, `created_at_ms BIGINT NOT NULL`, `updated_at_ms BIGINT NOT NULL`
+- **`pay_orders`**：`order_no VARCHAR(64) PK`, `prescription_id VARCHAR(64) NULL UNIQUE`, `session_id VARCHAR(64) NOT NULL INDEX`, `patient_id VARCHAR(64) NOT NULL INDEX`, `items_json JSON NOT NULL`, `total_amount_cents BIGINT NOT NULL`, `balance_paid_cents BIGINT NOT NULL DEFAULT 0`, `channel_paid_cents BIGINT NOT NULL DEFAULT 0`, `status VARCHAR(32) NOT NULL`, `fail_code INT NOT NULL DEFAULT 0`, `channel VARCHAR(32) NOT NULL DEFAULT ''`, `channel_trade_no VARCHAR(64) NOT NULL DEFAULT ''`, `pickup_code VARCHAR(32) NOT NULL DEFAULT ''`, `paid_at_ms BIGINT NOT NULL DEFAULT 0`, `created_at_ms BIGINT NOT NULL`, `updated_at_ms BIGINT NOT NULL`, `order_type VARCHAR(32) NOT NULL DEFAULT 'MEDICATION'`, `exam_id VARCHAR(64) NULL UNIQUE`, `exam_name VARCHAR(255) NOT NULL DEFAULT ''`。约束保证 `order_type` 仅 `MEDICATION`/`EXAMINATION`，且 `EXAMINATION` 必须有 `exam_id`、`exam_name` 且 `prescription_id` 为空。
 - **`cmd/seed-billing`**：幂等预置 `P10001` 余额 `50000` 分（`¥500.00, auto_deduct=1`）、`P10002` 余额 `1000` 分（`¥10.00, auto_deduct=1`）。
 
 ---
@@ -112,3 +128,4 @@ stateDiagram-v2
 3. 组合支付订单调 `RefundOrder`：药房回库成功，`2500` 分退三方、`1000` 分回到预存钱包；调 `PickupOrder` 后再调 `RefundOrder` 被 `40001` 拦截；
 4. 并发执行“买药自动扣款”与“手动 `WithdrawAccount` 全额退余额”，账户余额始终 `>= 0` 绝不透支。
 5. `ListOrders` 分页无重复/遗漏、同时间按单号倒序，状态筛选准确，只返回 JWT 患者订单，默认 20/上限 100，非法分页或状态返 `40001`。
+6. 检查费订单按 `EXAMINATION` 创建，可与同次就诊的药费并存；支付后为 `PAID` 且无取药码，`PickupOrder` 返回 `40001`；仅受理前可退款，退款后检查撤销；历史 `SIM_` 收据只读。

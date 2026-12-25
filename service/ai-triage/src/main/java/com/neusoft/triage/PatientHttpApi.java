@@ -25,6 +25,7 @@ import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 
@@ -52,7 +53,8 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
                                   Class<? extends HttpMessageConverter<?>> converterType,
                                   ServerHttpRequest request, ServerHttpResponse response) {
         String path = request.getURI().getPath();
-        if ((!path.startsWith(PREFIX) && !path.equals("/internal/online/assist") && !isServicePath(path) && !isSchedulePath(path)) || body instanceof Body) {
+        if ((!path.startsWith(PREFIX) && !path.equals("/internal/online/assist")
+                && !isServicePath(path) && !isAdminPath(path)) || body instanceof Body) {
             return body;
         }
         return new Body(0, "ok", request.getHeaders().getFirst(REQUEST_ID), body);
@@ -60,11 +62,17 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
 
     static boolean isServicePath(String path) {
         return path.equals(WECHAT_LOGIN) || path.equals("/internal/outpatient/claim")
-                || path.equals("/internal/outpatient/ack");
+                || path.equals("/internal/outpatient/ack")
+                || path.equals("/internal/outpatient/exams/claim")
+                || path.equals("/internal/outpatient/exams/ack")
+                || path.equals("/internal/outpatient/exams/refund");
     }
 
-    static boolean isSchedulePath(String path) {
-        return path.equals(SCHEDULES) || path.startsWith(SCHEDULES + "/");
+    static boolean isAdminPath(String path) {
+        return path.equals(SCHEDULES) || path.startsWith(SCHEDULES + "/")
+                || path.equals("/v1/admin/knowledge") || path.startsWith("/v1/admin/knowledge/")
+                || path.equals("/v1/admin/medicine-knowledge") || path.startsWith("/v1/admin/medicine-knowledge/")
+                || path.equals("/v1/admin/qa-quality") || path.startsWith("/v1/admin/qa-quality/");
     }
 
     @ExceptionHandler(ApiException.class)
@@ -74,7 +82,7 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, ServletRequestBindingException.class,
-            MethodArgumentTypeMismatchException.class})
+            MethodArgumentTypeMismatchException.class, MultipartException.class})
     ResponseEntity<Body> invalidInput(HttpServletRequest request) {
         return businessError(new ApiException(40001, "请求参数格式错误"), request);
     }
@@ -116,9 +124,9 @@ class GatewayIdentityFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String token = request.getHeader("X-Triage-Token");
         String path = request.getRequestURI();
-        boolean scheduleRoute = PatientHttpApi.isSchedulePath(path);
+        boolean adminRoute = PatientHttpApi.isAdminPath(path);
         String identityHeader = PatientHttpApi.PATIENT_ID;
-        if (scheduleRoute) {
+        if (adminRoute) {
             identityHeader = PatientHttpApi.SCHEDULE_ADMIN_ID;
         } else if (path.startsWith(PatientHttpApi.PREFIX + "lab/")) {
             identityHeader = PatientHttpApi.LAB_ID;
@@ -129,7 +137,7 @@ class GatewayIdentityFilter extends OncePerRequestFilter {
         String id = request.getHeader(PatientHttpApi.REQUEST_ID);
         boolean validId = id != null && REQUEST.matcher(id).matches();
         boolean identityRequired = !PatientHttpApi.isServicePath(path);
-        Pattern identityPattern = scheduleRoute ? SCHEDULE_ADMIN : IDENTITY;
+        Pattern identityPattern = adminRoute ? SCHEDULE_ADMIN : IDENTITY;
         if (token == null || !MessageDigest.isEqual(internalToken, token.getBytes(StandardCharsets.UTF_8))
                 || (identityRequired && (identity == null || !identityPattern.matcher(identity).matches()))) {
             reject(response, 401, 40101, "请通过业务网关登录", validId ? id : UUID.randomUUID().toString());

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,6 +13,77 @@ import (
 	"github.com/cloudwego/hertz/pkg/common/ut"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
 )
+
+func TestUpstreamRequestPinsOriginAndRejectsUntrustedPaths(t *testing.T) {
+	upstream := newTriageUpstream("http://fixed.example", "test-token")
+	for _, path := range []string{
+		"http://evil.example/v1/ai-triage/journey",
+		"//evil.example/v1/ai-triage/journey",
+		"/v1/ai-triage/../admin/schedules",
+		"/v1/ai-triage//evil",
+		"/v1/ai-triage/%2f%2fevil",
+		"/internal/wechat/login",
+	} {
+		if _, err := upstream.newUpstreamRequest(context.Background(), http.MethodGet, path, "", nil); err == nil {
+			t.Errorf("untrusted upstream path %q was accepted", path)
+		}
+	}
+
+	req, err := upstream.newUpstreamRequest(context.Background(), http.MethodGet, "/v1/ai-triage/journey", "source=patient", nil)
+	if err != nil || req.URL.Scheme != "http" || req.URL.Host != "fixed.example" ||
+		req.URL.Path != "/v1/ai-triage/journey" || req.URL.RawQuery != "source=patient" {
+		t.Fatalf("unexpected pinned request: %#v, %v", req, err)
+	}
+
+	foreign, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://evil.example/v1/ai-triage/journey", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, status := upstream.callWithRequestID(foreign, "req1"); status.Code == 0 {
+		t.Fatal("foreign origin reached the upstream client")
+	}
+}
+
+func TestTriagePinsOriginAndNeverFollowsRedirects(t *testing.T) {
+	var calls, redirected atomic.Int32
+	var host, path atomic.Value
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		redirected.Add(1)
+		_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{}}`)
+	}))
+	defer target.Close()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		host.Store(r.Host)
+		path.Store(r.URL.Path)
+		http.Redirect(w, r, target.URL+"/v1/ai-triage/journey", http.StatusTemporaryRedirect)
+	}))
+	defer upstream.Close()
+	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test-only", TriageHTTPURL: upstream.URL, TriageInternalToken: "internal-test-only"})
+	patient, err := g.sign(rolePatient, "P10001")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response := ut.PerformRequest(h.Engine, http.MethodGet, "/v1/ai-triage/slots", nil,
+		ut.Header{Key: "Authorization", Value: "Bearer " + patient},
+		ut.Header{Key: "Host", Value: "evil.example"},
+		ut.Header{Key: "X-Request-ID", Value: "req1"})
+	if response.Code != http.StatusServiceUnavailable || calls.Load() != 1 || redirected.Load() != 0 {
+		t.Fatal(response.Code, response.Body.String(), calls.Load(), redirected.Load())
+	}
+	if got, _ := host.Load().(string); got != strings.TrimPrefix(upstream.URL, "http://") {
+		t.Fatalf("upstream received Host %q, want configured origin", got)
+	}
+	if got, _ := path.Load().(string); got != "/v1/ai-triage/slots" {
+		t.Fatalf("upstream received path %q, want registered slots path", got)
+	}
+	for _, path := range []string{"/v1/ai-triage/../admin/schedules", "/v1/ai-triage//evil"} {
+		if response := send(h, http.MethodGet, path, patient, ""); response.Code == http.StatusOK || calls.Load() != 1 {
+			t.Fatalf("untrusted path %q reached upstream: %d %s", path, response.Code, response.Body.String())
+		}
+	}
+}
 
 func TestPatientTriageUsesGatewayIdentity(t *testing.T) {
 	var calls atomic.Int32

@@ -125,3 +125,39 @@ CREATE TABLE IF NOT EXISTS ai_triage_prescription_history (
     UNIQUE (encounter_id, version),
     FOREIGN KEY (encounter_id) REFERENCES ai_triage_encounters (encounter_id)
 ) DEFAULT CHARACTER SET utf8mb4;
+
+-- Outpatient call queue. A lock row serializes lazy queue generation and calling per doctor-day.
+CREATE TABLE IF NOT EXISTS ai_triage_call_queue_locks (
+    doctor_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    visit_date DATE NOT NULL,
+    PRIMARY KEY (doctor_id, visit_date)
+) DEFAULT CHARACTER SET utf8mb4;
+
+-- One stable queue row per checked-in appointment. IN_PROGRESS/COMPLETED are derived from visits.
+CREATE TABLE IF NOT EXISTS ai_triage_call_queue_entries (
+    appointment_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    doctor_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    visit_date DATE NOT NULL,
+    time_slot VARCHAR(2) NOT NULL,
+    queue_no VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    queue_order BIGINT NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'WAITING',
+    called_at_ms BIGINT,
+    skipped_at_ms BIGINT,
+    updated_at_ms BIGINT NOT NULL,
+    UNIQUE (doctor_id, visit_date, time_slot, queue_no),
+    UNIQUE (doctor_id, visit_date, time_slot, queue_order),
+    INDEX ai_triage_call_queue_scan (doctor_id, visit_date, time_slot, queue_order),
+    CONSTRAINT ai_triage_call_queue_appointment FOREIGN KEY (appointment_id) REFERENCES ai_triage_appointments (appointment_id),
+    CONSTRAINT ai_triage_call_queue_status CHECK (status IN ('WAITING', 'CALLED', 'SKIPPED'))
+) DEFAULT CHARACTER SET utf8mb4;
+
+-- Doctor call-next retries with the same X-Request-ID replay the first called appointment.
+CREATE TABLE IF NOT EXISTS ai_triage_call_next_requests (
+    doctor_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    request_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    appointment_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    created_at_ms BIGINT NOT NULL,
+    PRIMARY KEY (doctor_id, request_id),
+    CONSTRAINT ai_triage_call_next_appointment FOREIGN KEY (appointment_id) REFERENCES ai_triage_appointments (appointment_id)
+) DEFAULT CHARACTER SET utf8mb4;

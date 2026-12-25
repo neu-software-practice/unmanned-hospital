@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log"
 	"time"
 
@@ -32,17 +33,22 @@ func seed(ctx context.Context, db *sql.DB) error {
 	}
 	defer tx.Rollback()
 	now := time.Now().UnixMilli()
-	for _, p := range []struct{ id, name, allergies, chronic string }{
-		{"P10001", "patient_zhang", `["青霉素"]`, `["2型糖尿病"]`},
-		{"P10002", "patient_li", "[]", "[]"},
+	for _, p := range []struct {
+		id, name, allergies, chronic, gender string
+		age                                  int
+	}{
+		{"P10001", "patient_zhang", `["青霉素"]`, `["2型糖尿病"]`, "女", 23},
+		{"P10002", "patient_li", "[]", "[]", "女", 41},
 	} {
 		hash, err := bcrypt.GenerateFromPassword([]byte("123456"), bcrypt.DefaultCost)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO patient_profiles
- (patient_id,username,password_hash,is_profile_initialized,allergies,chronic_diseases,updated_at_ms)
- VALUES (?,?,?,1,?,?,?) ON DUPLICATE KEY UPDATE patient_id=patient_id`, p.id, p.name, hash, p.allergies, p.chronic, now)
+ (patient_id,username,password_hash,is_profile_initialized,age,gender,allergies,chronic_diseases,updated_at_ms)
+ VALUES (?,?,?,1,?,?,?,?,?) ON DUPLICATE KEY UPDATE
+		 age=IF(age=0,VALUES(age),age), gender=IF(gender='UNKNOWN',VALUES(gender),gender)`,
+			p.id, p.name, hash, p.age, p.gender, p.allergies, p.chronic, now)
 		if err != nil {
 			return err
 		}
@@ -64,6 +70,9 @@ func seed(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
+	if err := seedDemoDoctors(ctx, tx, now); err != nil {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO exam_reports
  (report_id,patient_id,exam_name,summary,reported_at,media_ids_json,created_at_ms)
  VALUES ('RPT_SEED_ZHANG','P10001','血常规','历史血常规检查未见明显异常','2025-01-15',JSON_ARRAY(),?)
@@ -72,4 +81,48 @@ func seed(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+func seedDemoDoctors(ctx context.Context, tx *sql.Tx, now int64) error {
+	departments := []struct {
+		name, specialties string
+		doctors           []string
+	}{
+		{"全科/呼吸内科", `["发热","咳嗽","呼吸系统疾病","慢病管理"]`, []string{"陈明远", "李思妍", "周永康", "王一宁", "赵新宇"}},
+		{"皮肤科", `["皮疹","湿疹","皮炎","皮肤过敏"]`, []string{"陈雨桐", "孙嘉宁", "林清语", "周梓涵"}},
+		{"消化内科", `["腹痛","胃炎","消化不良","胃肠疾病"]`, []string{"梁志远", "宋佳宁", "郑可欣", "许文博", "吴海宁"}},
+		{"心内科门诊", `["高血压","冠心病","心律失常","胸闷胸痛"]`, []string{"王嘉宁", "陈立峰", "赵欣然", "林嘉诚", "郑文琪", "高向阳"}},
+		{"肾内科门诊", `["肾炎","慢性肾病","血尿","蛋白尿"]`, []string{"孙睿哲", "方雨婷", "张思源", "周雨欣", "吴承泽", "刘佳宁"}},
+		{"血液科门诊", `["贫血","血小板减少","白细胞异常","血液系统疾病"]`, []string{"李彦霖", "郭安然", "周宇航", "陈思琪", "王俊杰", "孙若曦"}},
+		{"神经内科", `["头痛","眩晕","脑血管病","睡眠障碍"]`, []string{"徐景行", "马晓彤", "郑明远", "韩雨薇", "何子轩", "罗嘉怡"}},
+		{"普外科", `["腹部疾病","胆囊疾病","疝气","术后复诊"]`, []string{"杨博文", "许佳宁", "张宇辰", "梁欣怡", "丁凯文", "赵明雪"}},
+		{"骨科", `["关节疼痛","腰腿痛","骨折","运动损伤"]`, []string{"沈浩然", "刘诗涵", "郭子睿", "陈嘉禾", "蒋文昊", "方心悦"}},
+		{"妇科", `["妇科炎症","月经异常","妇科检查","围绝经期管理"]`, []string{"叶安然", "高景云", "董书瑶", "林嘉佑", "蒋清越", "周晓晴"}},
+	}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("123456"), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	doctorNumber := 1
+	for _, department := range departments {
+		for index, name := range department.doctors {
+			doctorID := fmt.Sprintf("DOC_DEMO_%03d", doctorNumber)
+			username := fmt.Sprintf("demo_doc_%03d", doctorNumber)
+			title := "主治医师"
+			if index == 0 {
+				title = "主任医师"
+			} else if index == 1 {
+				title = "副主任医师"
+			}
+			_, err := tx.ExecContext(ctx, `INSERT INTO doctors
+ (doctor_id,username,password_hash,name,department,title,specialties,updated_at_ms)
+ VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE doctor_id=doctor_id`,
+				doctorID, username, passwordHash, name, department.name, title, department.specialties, now)
+			if err != nil {
+				return err
+			}
+			doctorNumber++
+		}
+	}
+	return nil
 }

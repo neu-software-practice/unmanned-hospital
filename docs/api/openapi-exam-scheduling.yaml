@@ -1,0 +1,131 @@
+# OpenAPI 3.1 增量草案。先由三组确认后再合并进仓库唯一的 api/openapi.yaml。
+openapi: 3.1.0
+info:
+  title: Exam Scheduling API Addendum
+  version: 0.1.0
+paths:
+  /v1/ai-triage/exam-scheduling/optimize:
+    post:
+      operationId: optimizePatientExamSequence
+      summary: 为当前患者生成或更新检查顺序
+      security: [{Patient: []}]
+      parameters:
+        - in: header
+          name: X-Patient-Id
+          required: true
+          schema: {type: string}
+          description: 仅由已鉴权网关注入，客户端不得自行指定
+        - in: header
+          name: X-Request-ID
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OptimizeExamRequest'
+      responses:
+        '200':
+          description: 检查调度方案
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExamPlanEnvelope'}
+        default: {$ref: '#/components/responses/Failure'}
+  /v1/ai-triage/exam-scheduling/plans/active:
+    get:
+      operationId: getActiveExamPlan
+      summary: 查询当前患者有效检查方案
+      security: [{Patient: []}]
+      parameters:
+        - in: header
+          name: X-Patient-Id
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 当前有效方案
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExamPlanEnvelope'}
+  /v1/ai-triage/exam-scheduling/plans/{plan_id}/revisions/{revision}/arrivals:
+    post:
+      operationId: reportExamRoomArrival
+      summary: 回传患者到达检查室（不代表检查完成）
+      security: [{Patient: []}]
+      parameters:
+        - {in: path, name: plan_id, required: true, schema: {type: string}}
+        - {in: path, name: revision, required: true, schema: {type: integer}}
+        - {in: header, name: X-Patient-Id, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [task_id]
+              properties: {task_id: {type: string}}
+      responses:
+        '200': {description: 已记录到达时间}
+components:
+  securitySchemes:
+    Patient: {type: http, scheme: bearer, bearerFormat: JWT}
+  schemas:
+    OptimizeExamRequest:
+      type: object
+      required: [current_location]
+      properties:
+        current_location: {type: string, description: 导航 location_id}
+        weights:
+          type: object
+          properties:
+            wait: {type: number, minimum: 0, default: 1}
+            walk: {type: number, minimum: 0, default: 1}
+            exam: {type: number, minimum: 0, default: 0}
+        hard_precedence:
+          type: array
+          items:
+            type: object
+            required: [before_task_id, after_task_id]
+            properties:
+              before_task_id: {type: string}
+              after_task_id: {type: string}
+    ExamPlanEnvelope:
+      type: object
+      required: [code, msg, request_id, data]
+      properties:
+        code: {type: integer}
+        msg: {type: string}
+        request_id: {type: string}
+        data:
+          type: object
+          properties:
+            plan_id: {type: string}
+            revision: {type: integer}
+            patient_id: {type: string}
+            current_location: {type: string}
+            navigation_cost_version: {type: string}
+            status: {type: string}
+            generated_at_ms: {type: integer, format: int64}
+            total_wait_s: {type: number}
+            total_walk_s: {type: number}
+            total_exam_s: {type: number}
+            objective_value: {type: number}
+            exam_sequence:
+              type: array
+              items:
+                type: object
+                required: [order, task_id, exam_item_id, room_id, estimated_arrival_at_ms, estimated_wait_s]
+                properties:
+                  order: {type: integer}
+                  task_id: {type: string}
+                  exam_item_id: {type: string}
+                  room_id: {type: string, description: 与导航 location_id 相同}
+                  estimated_arrival_at_ms: {type: integer, format: int64}
+                  estimated_wait_s: {type: integer}
+                  estimated_service_s: {type: integer}
+                  distance_from_previous_m: {type: number}
+                  travel_time_from_previous_s: {type: number}
+                  arrived_at_ms: {type: [integer, 'null'], format: int64}
+  responses:
+    Failure:
+      description: 失败响应；合并时引用仓库现有 Failure

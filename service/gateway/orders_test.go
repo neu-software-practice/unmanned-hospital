@@ -36,8 +36,8 @@ func TestListOrdersPatientScopeAndPublicResponse(t *testing.T) {
 		}},
 	}}
 	g.clients.Billing = client
-	r := send(h, "GET", "/v1/billing/orders?patient_id=P2&session_id=ENC_1&limit=1&offset=11", patient, "")
-	expected := billing.ListOrdersReq{PatientId: "P1", SessionId: "ENC_1", Limit: 1, Offset: 11}
+	r := send(h, "GET", "/v1/billing/orders?patient_id=P2&session_id=ENC_1&limit=1&offset=11&category=pickup", patient, "")
+	expected := billing.ListOrdersReq{PatientId: "P1", SessionId: "ENC_1", Limit: 1, Offset: 11, Category: "pickup"}
 	if len(client.calls) != 1 || *client.calls[0] != expected {
 		t.Fatalf("unexpected request %v", client.calls)
 	}
@@ -56,6 +56,25 @@ func TestListOrdersPatientScopeAndPublicResponse(t *testing.T) {
 	}
 }
 
+func TestListOrdersForwardsCategoryWhitelist(t *testing.T) {
+	g, h, _ := setup(t)
+	patient, _ := g.sign(rolePatient, "P1")
+	client := &orderListClient{result: &billing.ListOrdersResp{Base: errno.OkBaseResp()}}
+	g.clients.Billing = client
+	for _, category := range []string{"", "unpaid", "paid", "pickup", "refunded"} {
+		path := "/v1/billing/orders"
+		if category != "" {
+			path += "?category=" + category
+		}
+		if r := send(h, "GET", path, patient, ""); r.Code != 200 {
+			t.Fatal(category, r.Body)
+		}
+		if got := client.calls[len(client.calls)-1].Category; got != category {
+			t.Fatalf("category %q forwarded as %q", category, got)
+		}
+	}
+}
+
 func TestListOrdersRejectsInvalidQueriesAndRoles(t *testing.T) {
 	g, h, _ := setup(t)
 	patient, _ := g.sign(rolePatient, "P1")
@@ -66,7 +85,7 @@ func TestListOrdersRejectsInvalidQueriesAndRoles(t *testing.T) {
 	if r := send(h, "GET", path, doctor, ""); r.Code != 401 {
 		t.Fatal(r.Body)
 	}
-	for _, query := range []string{"limit=-1", "limit=101", "offset=x", "offset=2147483648", "session_id=APPT_1", "session_id=SES_/1", "session_id=ENC_" + strings.Repeat("a", 61)} {
+	for _, query := range []string{"limit=-1", "limit=101", "offset=x", "offset=2147483648", "session_id=APPT_1", "session_id=SES_/1", "session_id=ENC_" + strings.Repeat("a", 61), "category=all", "category=PAID", "category=pickup%20"} {
 		if r := send(h, "GET", path+"?"+query, patient, ""); r.Code != 400 {
 			t.Fatal(query, r.Body)
 		}

@@ -75,11 +75,11 @@ paths:
       responses: {"200":{"$ref":"#/components/responses/ExamOrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/exam-orders/{id}/pay:
     post:
-      summary: "模拟检查缴费"
-      operationId: "simulateExamFee"
+      summary: "检查缴费（兼容旧客户端）"
+      operationId: "payExamFee"
       tags: ["ai-triage"]
       security: [{"Patient":[]}]
-      description: "本地模拟缴费，仅记录收据，不调用第三方支付或扣除钱包余额。按检查编号幂等，已撤销的申请不能支付。"
+      description: "兼容入口，网关核对本人检查单后转调统一结算的检查费订单，不再生成模拟收据。必要时先异步绑定订单再支付，自动扣款沿用钱包设置；无法立即完成时返回 40901，客户端刷新检查详情后重试。新客户端可从 GET /v1/billing/orders 查单并调用 /v1/billing/orders/{no}/pay。"
       parameters: [{"$ref":"#/components/parameters/ExamOrderId"}]
       responses: {"200":{"$ref":"#/components/responses/ExamOrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/lab/exam-orders:
@@ -88,8 +88,8 @@ paths:
       operationId: "listLabExamOrders"
       tags: ["ai-triage"]
       security: [{"Lab":[]}]
-      description: "可见所有已缴费待受理记录及本人受理的记录。HISTORY 包含 PUBLISHED 与 REVIEWED。"
-      parameters: [{"name":"status","in":"query","schema":{"type":"string","enum":["ALL","PAID","ACCEPTED","PUBLISHED","REVIEWED","HISTORY"],"default":"ALL"}},{"$ref":"#/components/parameters/ExamLimit"},{"$ref":"#/components/parameters/TriageOffset"}]
+      description: "可见所有已缴费待受理记录及本人受理的记录。PERFORMED 表示已完成采样、等待发布；HISTORY 包含 PUBLISHED 与 REVIEWED。"
+      parameters: [{"name":"status","in":"query","schema":{"type":"string","enum":["ALL","PAID","ACCEPTED","PERFORMED","PUBLISHED","REVIEWED","HISTORY"],"default":"ALL"}},{"$ref":"#/components/parameters/ExamLimit"},{"$ref":"#/components/parameters/TriageOffset"}]
       responses: {"200":{"$ref":"#/components/responses/ExamOrderPageResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/lab/exam-orders/{id}/accept:
     post:
@@ -97,6 +97,25 @@ paths:
       operationId: "acceptLabExamOrder"
       tags: ["ai-triage"]
       security: [{"Lab":[]}]
+      description: "仅可受理本人已呼叫或待受理的 PAID 申请，状态转为 ACCEPTED。检验科叫号保持 PAID，患者仍直接看到 called_at_ms。"
+      parameters: [{"$ref":"#/components/parameters/ExamOrderId"}]
+      responses: {"200":{"$ref":"#/components/responses/ExamOrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/lab/exam-orders/{id}/call:
+    post:
+      summary: "检验科呼叫待采样患者"
+      operationId: "callLabExamOrder"
+      tags: ["ai-triage"]
+      security: [{"Lab":[]}]
+      description: "无请求体。仅能呼叫 PAID 申请，保持 PAID 不变并更新 called_at_ms；患者通过本人检查详情直接看到叫号信息。重复呼叫返回同一申请的最新叫号时间。"
+      parameters: [{"$ref":"#/components/parameters/ExamOrderId"}]
+      responses: {"200":{"$ref":"#/components/responses/ExamOrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/lab/exam-orders/{id}/perform:
+    post:
+      summary: "完成检验采样"
+      operationId: "performLabExamOrder"
+      tags: ["ai-triage"]
+      security: [{"Lab":[]}]
+      description: "无请求体。仅由受理该申请的检验科操作员调用，将 ACCEPTED 申请记为 PERFORMED 并记录 performed_at_ms。事务内写入任务 COMPLETED 与队列 COMPLETED 的 outbox 事件，提交后在事务外同步检查调度服务。患者不能调用本接口。"
       parameters: [{"$ref":"#/components/parameters/ExamOrderId"}]
       responses: {"200":{"$ref":"#/components/responses/ExamOrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/lab/exam-orders/{id}/publish:
@@ -105,7 +124,7 @@ paths:
       operationId: "publishLabReport"
       tags: ["ai-triage"]
       security: [{"Lab":[]}]
-      description: "只能由受理人发布。相同内容重试返回原记录，已发布报告不可修改。"
+      description: "只能由受理人发布。相同内容重试返回原记录，已发布报告不可修改。新流程从 PERFORMED 发布；兼容历史客户端从 ACCEPTED 直接发布，并在发布时补齐 performed_at_ms、同步任务 COMPLETED。"
       parameters: [{"$ref":"#/components/parameters/ExamOrderId"}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PublishLabReport"}}}}
       responses: {"200":{"$ref":"#/components/responses/ExamOrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
@@ -269,10 +288,10 @@ paths:
       responses: {"200": {"$ref": "#/components/responses/AccountResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/billing/orders:
     get:
-      summary: "分页查询本人的线上和门诊药费订单"
+      summary: "分页查询本人的药费与检查费订单"
       operationId: "listOrders"
       tags: ["billing"]
-      description: "按创建时间倒序返回，同时创建时按订单号倒序。省略 session_id 或传空串查询本人全部订单。指定编号时仅查询本人对应的在线问诊或门诊就诊。可同时筛选状态和处方。total 为筛选后的订单总数，current_balance_cents 为当前预存余额。"
+      description: "按创建时间倒序返回，同时创建时按订单号倒序。省略 session_id 或传空串查询本人全部订单。指定编号时仅查询本人对应的在线问诊或门诊就诊；门诊就诊编号会同时返回药费与检查费订单。列表按 order_type 区分药品与检查费，可同时筛选分类、状态和处方，条件取交集。total 为筛选后的订单总数，current_balance_cents 为当前预存余额。"
       parameters:
         - name: limit
           in: query
@@ -287,28 +306,32 @@ paths:
           schema: {"type":"string","pattern":"^((SES|ENC)_[A-Za-z0-9_-]{1,60})?$","example":"ENC_1234"}
         - {"name":"status","in":"query","schema":{"$ref":"#/components/schemas/OrderState"}}
         - {"name":"prescription_id","in":"query","description":"可选，限定具体处方。撤方后重新开具的药品使用新的处方编号。","schema":{"type":"string","pattern":"^(RX_[A-Za-z0-9_-]{1,61})?$"}}
+        - name: category
+          in: query
+          description: "可选分类：unpaid=UNPAID/FAILED，paid=PAID/DISPENSE_PENDING/PICKED_UP/REFUNDING，pickup=仅有取药码的已付款药品订单，refunded=REFUNDED；缺省或空串不筛选，非法值返回 40001。"
+          schema: {"type":"string","enum":["","unpaid","paid","pickup","refunded"],"default":""}
       responses: {"200":{"$ref":"#/components/responses/ListOrdersResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/billing/orders/{no}:
     get:
       summary: "订单实时状态与取药码"
-      description: "以本接口的 status 为准。仅 PAID 时可凭本订单的 pickup_code 取药，或在取药前申请退款。"
+      description: "以本接口的 status 为准。药品订单仅 PAID 时可凭本订单的 pickup_code 取药，或在取药前申请退款；检查费订单（order_type=EXAMINATION）无取药码、不可取药，仅检验科受理前可退款，退款后撤销检查。"
       operationId: "getOrder"
       tags: ["billing"]
       parameters: [{"name": "no", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/OrderResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/billing/orders/{no}/cancel:
     post:
-      summary: "取消尚未付款的药费订单"
+      summary: "取消尚未付款的订单"
       operationId: "cancelOrder"
       tags: ["billing"]
       security: [{"Patient":[]}]
-      description: "仅可取消未扣款的 UNPAID 或 FAILED 订单。重复取消同一订单返回已取消状态。取消后不可再支付。已付款未取药时应申请退款。"
+      description: "仅可取消未扣款的 UNPAID 或 FAILED 订单。重复取消同一订单返回已取消状态。取消后不可再支付。药品订单已付款未取药时应申请退款；检查费订单取消后异步撤销检查申请，已付款未受理时改用退款。"
       parameters: [{"name":"no","in":"path","required":true,"schema":{"type":"string"}}]
       responses: {"200":{"$ref":"#/components/responses/OrderResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/billing/orders/{no}/pay:
     post:
       summary: "支付或补差价"
-      description: "UNPAID 或 FAILED 可发起支付。DISPENSE_PENDING 表示已付款，重试此接口只重试发药。支付超时先查询原订单，不要重新签发处方。"
+      description: "UNPAID 或 FAILED 可发起支付。药品订单的 DISPENSE_PENDING 表示已付款，重试此接口只重试发药；检查费订单支付后直接为 PAID，不生成取药码，自动扣款沿用钱包设置。支付超时先查询原订单，不要重新签发处方。"
       operationId: "payOrder"
       tags: ["billing"]
       parameters: [{"name": "no", "in": "path", "required": true, "schema": {"type": "string"}}]
@@ -316,9 +339,10 @@ paths:
       responses: {"200": {"$ref": "#/components/responses/OrderResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/billing/orders/{no}/refund:
     post:
-      summary: "未取药退款"
+      summary: "未取药或未受理退款"
       operationId: "refundOrder"
       tags: ["billing"]
+      description: "药品订单仅未取药时可退款，回库并原路退钱；检查费订单仅检验科受理前（未叫号）可退款，退款后撤销检查，已叫号或已受理的检查不可退款。网关内部核对检查状态，客户端无需也无法传入授权字段。"
       parameters: [{"name": "no", "in": "path", "required": true, "schema": {"type": "string"}}]
       requestBody: {"required": false, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Refund"}}}}
       responses: {"200": {"$ref": "#/components/responses/OrderResp"}, "default": {"$ref": "#/components/responses/Failure"}}
@@ -327,6 +351,7 @@ paths:
       summary: "凭码取药"
       operationId: "pickupOrder"
       tags: ["billing"]
+      description: "仅药品订单可用。检查费订单没有取药码，调用返回 40001。"
       parameters: [{"name": "no", "in": "path", "required": true, "schema": {"type": "string"}}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Pickup"}}}}
       responses: {"200": {"$ref": "#/components/responses/OrderResp"}, "default": {"$ref": "#/components/responses/Failure"}}
@@ -472,7 +497,7 @@ paths:
   /v1/ai-triage/messages:
     post:
       summary: "提交症状或回答追问"
-      description: "新会话省略 session_id，继续追问传上一次的 session_id。系统可返回科室及号源，患者须另行确认预约。"
+      description: "新会话省略 session_id，继续追问传上一次的 session_id。当前首版先进行 3 轮症状细节追问，再询问就诊日期或日期不限偏好，收到日期偏好后查询科室号源。患者须另行确认预约。"
       operationId: "sendTriageMessage"
       tags: ["ai-triage"]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
@@ -557,25 +582,81 @@ paths:
       description: "仅可在北京时间就诊当天为本人的待就诊预约报到。重复报到返回已有报到时间。"
       parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"},{"$ref":"#/components/parameters/RequestId"}]
       responses: {"200":{"$ref":"#/components/responses/TriageAppointmentResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/appointments/{id}/queue:
+    get:
+      summary: "患者查看本人门诊叫号状态"
+      operationId: "getPatientAppointmentQueue"
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      description: "仅预约本人已报到的预约可查。患者端直接读取当前号码、前方人数和预计等待，不依赖独立叫号屏。queue_no 为本时段报到顺序编号，current_no 为该医生当前 CALLED 号码；location_id/location_name 无诊室映射时为 null。"
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
+      responses: {"200":{"$ref":"#/components/responses/AppointmentQueueResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/doctor/appointments:
     get:
       summary: "查询医生本人的门诊预约、在诊患者或历史记录"
       operationId: "listDoctorAppointments"
       tags: ["ai-triage"]
       security: [{"Doctor":[]}]
-      description: "today 返回北京时间当天未取消的预约，含未报到和已完成记录，按时段和报到时间排序。active 按报到时间返回所有在诊预约，含跨日记录。history 按签署时间倒序返回已完成预约，无签署时间的历史记录按报到时间排序。无效范围或分页参数返回 40001。"
+      description: "查询医生本人的门诊预约、在诊患者或历史记录。today 返回北京时间当天未取消的预约，含未报到和已完成记录；active 返回所有在诊预约；history 返回已完成预约。兼容参数 date、time_slot、waiting_only 用于按日期、上下午和候诊范围筛选，兼容模式仍返回原候诊数组。叫号可选，开始接诊和病历流程保持不变。无效范围、日期或分页参数返回 40001。"
       parameters:
         - {"name":"scope","in":"query","schema":{"type":"string","enum":["today","active","history"],"default":"today"},"example":"active"}
         - {"name":"limit","in":"query","schema":{"type":"integer","format":"int32","minimum":1,"maximum":100,"default":50}}
         - {"$ref":"#/components/parameters/TriageOffset"}
+        - {"name":"date","in":"query","schema":{"type":"string","format":"date"},"description":"兼容查询：北京时间就诊日期，默认当天"}
+        - {"name":"time_slot","in":"query","schema":{"type":"string","enum":["AM","PM"]},"description":"兼容查询：上下午时段"}
+        - {"name":"waiting_only","in":"query","schema":{"type":"boolean","default":false},"description":"兼容查询：仅返回已报到且待就诊的预约"}
       responses: {"200":{"$ref":"#/components/responses/TriageDoctorAppointmentsResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/call-queue:
+    get:
+      summary: "查询本人今日已报到叫号队列"
+      operationId: "listDoctorCallQueue"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "仅返回当前医生北京时间当天已报到的预约。队列按时段和报到先后排列；单医生同一时刻至多一条 CALLED。患者可通过预约队列接口直接查看同一状态。"
+      responses: {"200":{"$ref":"#/components/responses/AppointmentQueueListResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/appointments/{id}/call:
+    post:
+      summary: "呼叫或重呼本人预约"
+      operationId: "callDoctorAppointment"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "无请求体。仅当前医生的今日已报到预约可叫号，重复调用允许重呼同一预约。单医生同一时刻至多一人 CALLED；如需换人，先过号或开始接诊当前患者。返回单个 Queue。"
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
+      responses: {"200":{"$ref":"#/components/responses/AppointmentQueueResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/appointments/{id}/skip:
+    post:
+      summary: "过号本人当前叫号预约"
+      operationId: "skipDoctorAppointment"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "无请求体。将 CALLED 预约记为 SKIPPED，释放该医生的当前叫号；过号后可通过 requeue 重排到本时段末尾。返回单个 Queue。"
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
+      responses: {"200":{"$ref":"#/components/responses/AppointmentQueueResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/appointments/{id}/requeue:
+    post:
+      summary: "将过号预约重排到时段末尾"
+      operationId: "requeueDoctorAppointment"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "无请求体。仅本人已过号的预约可重排，按当前时段报到先后追加到队尾并恢复 WAITING。返回单个 Queue。"
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
+      responses: {"200":{"$ref":"#/components/responses/AppointmentQueueResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/call-next:
+    post:
+      summary: "呼叫本时段下一位患者"
+      operationId: "callNextDoctorAppointment"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "无请求体，必须提供 X-Request-ID。按上下午时段内报到先后选择下一位 WAITING 患者并记为 CALLED；同一请求编号重试返回同一 Queue，不重复叫下一位。存在 CALLED 时须先过号或开始接诊。"
+      parameters: [{"$ref":"#/components/parameters/RequestId"}]
+      responses: {"200":{"$ref":"#/components/responses/AppointmentQueueResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/doctor/appointments/{id}/start:
     post:
       summary: "开始或恢复门诊接诊"
       operationId: "startOutpatientEncounter"
       tags: ["ai-triage"]
       security: [{"Doctor":[]}]
-      description: "无请求体。预约医生首次接诊要求患者已报到且为北京时间就诊当天。同一预约只创建一次就诊，重复接诊可恢复同一份草稿。预约不存在或不归本人返回 40401，状态不允许返回 40901。"
+      description: "无请求体。预约医生首次接诊要求患者已报到且为北京时间就诊当天。叫号可选；若该预约处于 CALLED，开始接诊后队列转为 IN_PROGRESS 并释放当前叫号，随后可叫下一位。同一预约只创建一次就诊，重复接诊可恢复同一份草稿。预约不存在或不归本人返回 40401，状态不允许返回 40901。"
       parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"},{"$ref":"#/components/parameters/TriageEncounterRequestId"}]
       responses: {"200":{"$ref":"#/components/responses/TriageEncounterResp"},"default":{"$ref":"#/components/responses/Failure"}}
   /v1/ai-triage/doctor/encounters/{id}:
@@ -625,7 +706,7 @@ paths:
         提交最新版本号与整份病历，主诉、诊断、处理意见须为非空白文本。无处方时省略 rx_items。
         未撤销的检查须全部由接诊医生确认已阅。按需提交 follow_up 安排随访。
         开药时须由医生核对并确认，服务端校验过敏史、在售状态、库存和价格。禁止客户端提交 prescription。
-        签署与预约完成一并生效，药费订单异步生成。重试复用请求编号、版本和内容。
+        签署与预约完成一并生效；存在叫号队列时同步记为 COMPLETED。药费订单异步生成。重试复用请求编号、版本和内容。
         内容不合要求返回 40001，版本或已签内容冲突返回 40901，库存不足返回 40902。
       parameters: [{"$ref":"#/components/parameters/TriageEncounterId"},{"$ref":"#/components/parameters/TriageEncounterRequestId"}]
       requestBody:
@@ -691,7 +772,7 @@ paths:
       summary: "医生更新门诊就诊状态"
       operationId: "updateDoctorAppointmentVisitStatus"
       tags: ["ai-triage"]
-      description: "兼容入口。IN_PROGRESS 与开始接诊使用相同规则，返回预约。COMPLETED 仅可重放已签署的结果，未签署时返回 40901。新客户端使用 start 和 sign。"
+      description: "兼容入口。IN_PROGRESS 与开始接诊使用相同规则，并在已叫号时释放队列；返回预约。COMPLETED 仅可重放已签署的结果，未签署时返回 40901。新客户端使用 start 和 sign。"
       security: [{"Doctor":[]}]
       parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"},{"$ref":"#/components/parameters/RequestId"}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageVisitUpdate"}}}}
@@ -725,6 +806,54 @@ paths:
       parameters: [{"$ref":"#/components/parameters/RequestId"}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageWechatCode"}}}}
       responses: {"200":{"$ref":"#/components/responses/TriageWechatLinkResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/exam-queue:
+    get:
+      summary: "查询当前患者的检查任务和排队地点"
+      operationId: "listTriageExamQueue"
+      tags: ["ai-triage"]
+      responses:
+        "200":
+          description: "检查任务列表"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [items]
+                        properties:
+                          items: {"type": "array", "items": {"$ref": "#/components/schemas/TriageExamTask"}}
+        default: {"$ref": "#/components/responses/Failure"}
+  /v1/ai-triage/exam-queue/{task_id}/join:
+    post:
+      summary: "让待检查任务加入检查室队列"
+      description: "复用该任务已有的有效排队项。省略地点时选第一间开放且支持此项目的检查室。"
+      operationId: "joinTriageExamQueue"
+      tags: ["ai-triage"]
+      parameters:
+        - {"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                location_id: {"type": "string", "maxLength": 64}
+      responses:
+        "200":
+          description: "包含排队地点的检查任务"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: {"$ref": "#/components/schemas/TriageExamTask"}
+        default: {"$ref": "#/components/responses/Failure"}
   /v1/ai-triage/examinations:
     get:
       summary: "查询患者检查报告"
@@ -757,7 +886,7 @@ paths:
   /v1/ai-triage/prescriptions:
     get:
       summary: "查询门诊服务已提供的处方记录"
-      description: "新签署的门诊处方见 outpatient-records 的 prescription。线上和门诊药费订单统一从 /v1/billing/orders 查询。"
+      description: "新签署的门诊处方见 outpatient-records 的 prescription。线上和门诊的药费、检查费订单统一从 /v1/billing/orders 查询。"
       operationId: "listTriagePrescriptions"
       tags: ["ai-triage"]
       parameters: [{"$ref":"#/components/parameters/TriageLimit"},{"$ref":"#/components/parameters/TriageOffset"}]
@@ -883,7 +1012,7 @@ paths:
   /v1/admin/schedules/draft:
     post:
       summary: "从自然语言规则生成排班草稿"
-      description: "从本周或未来 60 天的完整周中选一周。网关按科室核对候选医生。首次生成省略 revision。重新生成草稿传当前 revision。规则有歧义或无解时返回 schedule 为 null 和 issues，保留原草稿。"
+      description: "从本周或未来 60 天的完整周中选一周。网关按科室核对候选医生。rule_text 可指定科室默认号源数并按医生覆盖，例如默认 12、指定医生 8，覆盖适用于该医生本周每个班次。首次生成省略 revision。重新生成草稿传当前 revision。locked_assignments 中的班次必须原样保留。规则有歧义或无解时返回 schedule 为 null 和 issues，保留原草稿。"
       operationId: "generateWeeklyScheduleDraft"
       tags: ["weekly-scheduling"]
       security: [{"ScheduleAdmin": []}]
@@ -899,10 +1028,96 @@ paths:
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WeeklyScheduleEdit"}}}}
       responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/revisions:
+    get:
+      summary: "查询科室周排班的草稿修订历史"
+      operationId: "listWeeklyScheduleRevisions"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters:
+        - {"name": "week_start", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleWeekStart"}}
+        - {"name": "department", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleDepartment"}}
+      responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleRevisionListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/revisions/{revision}:
+    get:
+      summary: "读取某个历史排班版本"
+      operationId: "getWeeklyScheduleRevision"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters:
+        - {"name": "revision", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleRevision"}}
+        - {"name": "week_start", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleWeekStart"}}
+        - {"name": "department", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleDepartment"}}
+      responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleSnapshotResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/diff:
+    get:
+      summary: "比较两个排班版本"
+      operationId: "diffWeeklyScheduleRevisions"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters:
+        - {"name": "week_start", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleWeekStart"}}
+        - {"name": "department", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleDepartment"}}
+        - {"name": "from_revision", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleRevision"}}
+        - {"name": "to_revision", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleRevision"}}
+      responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleDiffResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/restore:
+    post:
+      summary: "从历史版本恢复为新排班草稿"
+      description: "source_revision 的内容复制为一个新的 revision。revision 必须是当前草稿版本。不会回退或覆盖历史版本，也不会发布。"
+      operationId: "restoreWeeklyScheduleRevision"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/WeeklyScheduleRestore"}
+      responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/combined:
+    get:
+      summary: "读取某周的跨科室联合排班计划"
+      operationId: "getCombinedWeeklySchedulePlan"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters:
+        - {"name": "week_start", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleWeekStart"}}
+      responses: {"200": {"$ref": "#/components/responses/CombinedWeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/combined/draft:
+    post:
+      summary: "联合多个科室生成周排班草稿"
+      description: "在多个科室和共享医生池范围内统一求解。rule_text 可指定各科室默认号源数，并用医生姓名为候选医生设置号源覆盖。固定班次、最低出诊人数、班次上限、连续出诊上限和最少休息天数为硬约束。工作量均衡与避免连续出诊为软目标。重生成传 plan_revision，locked_assignments 中的班次必须原样保留。草稿不会自动发布。"
+      operationId: "generateCombinedWeeklyScheduleDraft"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CombinedScheduleGenerate"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CombinedWeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/combined/publish:
+    post:
+      summary: "原子发布跨科室联合排班"
+      description: "传 plan_revision。未拆分的全院草稿按联合计划发布。已拆分的计划会读取每个科室当前最新草稿并在同一短数据库事务中统一发布。拆分计划内的单科室发布请求会返回 40901，管理员应返回全院总表确认后使用本接口。任何科室预约数、版本或容量冲突时，整个联合发布回滚。"
+      operationId: "publishCombinedWeeklySchedule"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CombinedSchedulePublish"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CombinedWeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/combined/split:
+    post:
+      summary: "将全院联合草稿拆分为各科室独立草稿"
+      description: "传 plan_revision。所有科室草稿和历史版本在同一数据库事务中写入，保持未发布。拆分后通过单科室排班接口分别编辑、重新生成或保存草稿，再返回全院总表使用联合发布接口统一发布。若某科室排班版本已变化或已发布，整体拆分回滚。"
+      operationId: "splitCombinedWeeklyScheduleDraft"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CombinedSchedulePublish"}}}}
+      responses: {"200": {"$ref": "#/components/responses/CombinedWeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/admin/schedules/publish:
     post:
-      summary: "发布科室排班为患者预约号源"
-      description: "发布当前草稿版本。已有预约的时段不得撤下或把号源降至预约人数以下。同版本重复发布返回已有结果。已发布版本只读。"
+      summary: "发布独立科室排班为患者预约号源"
+      description: "用于未加入拆分全院计划的独立科室草稿。拆分全院计划中的科室应通过 combined/publish 统一发布。已有预约的时段不得撤下或把号源降至预约人数以下。同版本重复发布返回已有结果。已发布版本只读。"
       operationId: "publishWeeklySchedule"
       tags: ["weekly-scheduling"]
       security: [{"ScheduleAdmin": []}]
@@ -1619,6 +1834,457 @@ paths:
         - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
         - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
       responses: {"200": {"$ref": "#/components/responses/CaseAssistantArchiveListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/ai-triage/navigation/clinic-locations:
+    get:
+      summary: 查询可导航场所
+      description: 返回门诊服务的导航场所及绑定节点坐标。未启用检查行程服务时，GET /v1/ai-triage/navigation/locations 继续提供相同的门诊响应。启用检查行程服务时，该兼容路径由检查行程提供其版本化地点目录。
+      operationId: navigationLocations
+      tags:
+      - navigation
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - msg
+                - request_id
+                - data
+                properties:
+                  code:
+                    type: integer
+                  msg:
+                    type: string
+                  request_id:
+                    type: string
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NavigationLocation'
+        default:
+          $ref: '#/components/responses/Failure'
+  /v1/ai-triage/navigation/cost-matrix:
+    get:
+      summary: 查询通行成本矩阵
+      description: 返回当前已发布的通行距离和时间矩阵。矩阵行列使用同一 location_ids 顺序。null 表示不可达。
+      operationId: navigationCostMatrix
+      tags:
+      - navigation
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - msg
+                - request_id
+                - data
+                properties:
+                  code:
+                    type: integer
+                  msg:
+                    type: string
+                  request_id:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/NavigationCostMatrix'
+        default:
+          $ref: '#/components/responses/Failure'
+  /v1/ai-triage/navigation/travel-cost:
+    post:
+      summary: 查询指定场所间通行成本
+      description: 返回两场所间预计算的最短距离和最短估时，允许分别采用不同路径。
+      operationId: navigationTravelCost
+      tags:
+      - navigation
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - msg
+                - request_id
+                - data
+                properties:
+                  code:
+                    type: integer
+                  msg:
+                    type: string
+                  request_id:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/NavigationTravelCost'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NavigationPair'
+  /v1/ai-triage/navigation/path:
+    post:
+      summary: 按指定目标计算导航路径
+      description: 同一次响应中的距离及时间均来自 path 对应的路线。
+      operationId: navigationPath
+      tags:
+      - navigation
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - msg
+                - request_id
+                - data
+                properties:
+                  code:
+                    type: integer
+                  msg:
+                    type: string
+                  request_id:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/NavigationPathResult'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NavigationPathRequest'
+  /v1/ai-triage/transcriptions:
+    post:
+      summary: "转写导诊录音"
+      operationId: transcribeTriageAudio
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      description: "小程序录制最多 30 秒的单声道普通话 MP3。服务器限制文件大小为 2 MiB。患者核对文字后另行发送。"
+      requestBody: {"required":true,"content":{"multipart/form-data":{"schema":{"type":"object","properties":{"file":{"type":"string","format":"binary"}},"required":["file"]}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/recommendations/{id}/feedback:
+    put:
+      summary: "患者评价本人的导诊推荐"
+      operationId: savePatientTriageFeedback
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageFeedbackInput"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"suitable":{"type":"boolean"},"reason":{"type":["string","null"],"maxLength":300}},"required":["suitable","reason"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/recommendations/feedback-candidates:
+    get:
+      summary: "查询已完成就诊且待反馈的导诊推荐"
+      operationId: listPatientTriageFeedbackCandidates
+      tags: ["ai-triage"]
+      security: [{"Patient": []}]
+      responses:
+        "200":
+          description: "成功"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/Success"}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: "#/components/schemas/TriageFeedbackCandidate"}
+                    required: [data]
+        default: {$ref: "#/components/responses/Failure"}
+  /v1/ai-triage/doctor/appointments/{id}/triage-feedback:
+    get:
+      summary: "接诊医生查看关联的导诊推荐"
+      operationId: getDoctorTriageFeedback
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "预约属于当前医生，且已开始或完成接诊。预约没有关联推荐时返回 404。"
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageDoctorFeedback"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+    put:
+      summary: "接诊医生评价关联的导诊推荐"
+      operationId: saveDoctorTriageFeedback
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "预约属于当前医生，且已开始或完成接诊。预约没有关联推荐时返回 404。"
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriageFeedbackInput"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageDoctorFeedback"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/knowledge:
+    get:
+      summary: "检索已发布的就医指引"
+      operationId: searchHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"name":"q","in":"query","schema":{"type":"string"}},{"name":"category","in":"query","schema":{"type":"string","enum":["FIRST_VISIT","SERVICE_HOURS","EXAM_PREPARATION","REPORT_PICKUP","LOCATION"]}}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/PublishedKnowledge"}}},"required":["items"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/knowledge/{id}/feedback:
+    post:
+      summary: "患者评价看到的知识版本"
+      operationId: saveHospitalKnowledgeFeedback
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeFeedbackInput"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"recorded":{"type":"boolean"}},"required":["recorded"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/knowledge:
+    get:
+      summary: "医生查看待审核的知识条目"
+      operationId: listPendingHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/ManagedKnowledge"}}},"required":["items"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/knowledge/{id}/review:
+    post:
+      summary: "医生审核知识条目"
+      operationId: reviewHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "退回时需要填写审核意见。审核本身不发布条目。"
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeReview"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/knowledge:
+    get:
+      summary: "管理员查看知识条目"
+      operationId: listManagedHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/ManagedKnowledge"}}},"required":["items"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+    post:
+      summary: "新增知识草稿"
+      operationId: createHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeDraft"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/knowledge/{id}/draft:
+    put:
+      summary: "创建新草稿版本"
+      operationId: editHospitalKnowledgeDraft
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeDraftEdit"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/knowledge/{id}/submit:
+    post:
+      summary: "提交医生审核"
+      operationId: submitHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeVersion"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/knowledge/{id}/publish:
+    post:
+      summary: "发布已通过审核的知识版本"
+      operationId: publishHospitalKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeVersion"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/knowledge/{id}/feedback:
+    get:
+      summary: "管理员查看最近的知识反馈"
+      operationId: listHospitalKnowledgeFeedback
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"version":{"type":"integer","minimum":1},"helpful":{"type":"boolean"},"reason":{"type":["string","null"],"maxLength":300},"updated_at_ms":{"type":"integer","format":"int64"}},"required":["version","helpful","reason","updated_at_ms"]}}},"required":["items"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/qa-quality/overview:
+    get:
+      summary: "查询问答质量看板"
+      description: "from 和 to 均为 YYYY-MM-DD，统计范围按 Asia/Shanghai 自然日半开区间 [from,to)。常见问题来自就医帮助检索和健康问答；未解决定义为就医帮助检索没有命中已发布知识。转人工次数按成功创建的求助单计数。反馈合适率范围为 0 到 1，没有反馈时为 null。"
+      operationId: getQaQualityOverview
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin": []}]
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        "200":
+          description: "问答质量统计"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/Success"}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [period, summary, common_questions, unresolved_questions, assistance_trend, department_recommendations]
+                        properties:
+                          period:
+                            type: object
+                            properties:
+                              from: {type: string, format: date}
+                              to: {type: string, format: date}
+                            required: [from, to]
+                          summary:
+                            type: object
+                            properties:
+                              total_questions: {type: integer, format: int64}
+                              unresolved_questions: {type: integer, format: int64}
+                              unresolved_rate: {type: number, minimum: 0, maximum: 1}
+                              assistance_requests: {type: integer, format: int64}
+                              triage_recommendations: {type: integer, format: int64}
+                            required: [total_questions, unresolved_questions, unresolved_rate, assistance_requests, triage_recommendations]
+                          common_questions: {type: array, items: {$ref: "#/components/schemas/QaQualityQuestion"}}
+                          unresolved_questions: {type: array, items: {$ref: "#/components/schemas/QaQualityQuestion"}}
+                          assistance_trend:
+                            type: array
+                            items:
+                              type: object
+                              properties: {date: {type: string, format: date}, count: {type: integer, format: int64}}
+                              required: [date, count]
+                          department_recommendations:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                department: {type: string}
+                                recommendation_count: {type: integer, format: int64}
+                                booking_count: {type: integer, format: int64}
+                                completed_visit_count: {type: integer, format: int64}
+                                patient_feedback_count: {type: integer, format: int64}
+                                patient_suitable_rate: {type: [number, "null"], minimum: 0, maximum: 1}
+                                doctor_feedback_count: {type: integer, format: int64}
+                                doctor_suitable_rate: {type: [number, "null"], minimum: 0, maximum: 1}
+                              required: [department, recommendation_count, booking_count, completed_visit_count, patient_feedback_count, patient_suitable_rate, doctor_feedback_count, doctor_suitable_rate]
+                      required: [data]
+        default: {$ref: "#/components/responses/Failure"}
+  /v1/ai-triage/medicines:
+    get:
+      summary: "搜索已发布的药品知识"
+      operationId: searchPublishedMedicineKnowledge
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"name":"q","in":"query","schema":{"type":"string","maxLength":120}}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/PublishedMedicineKnowledge"}}},"required":["items"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/medicines/{id}:
+    get:
+      summary: "查看已发布的药品知识"
+      operationId: getPublishedMedicineKnowledge
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string","pattern":"^MED_[A-Za-z0-9_-]{1,60}$"}}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/PublishedMedicineKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/medicines/recognitions:
+    post:
+      summary: "识别药盒并返回候选药品"
+      operationId: recognizeMedicineBox
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      description: "multipart/form-data，字段 file 为不超过 2 MiB 的 JPG、PNG 或 WebP 图片。响应候选只来自已发布药品目录；患者必须确认候选后才能获取药品用法资料。模型未配置时返回 50301，无法识别时返回 NO_MATCH。"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties: {file: {type: string, format: binary}}
+              required: [file]
+      responses:
+        "200":
+          description: "成功或未找到匹配项"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/Success"}
+                  - type: object
+                    properties: {data: {$ref: "#/components/schemas/MedicineRecognitionReply"}}
+                    required: [data]
+        default: {$ref: "#/components/responses/Failure"}
+  /v1/ai-triage/medicines/questions:
+    post:
+      summary: "基于已发布药品资料回答患者问题"
+      operationId: askMedicineKnowledgeQuestion
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      description: "每次带上当前确认的一至两种药品。儿童用药、用法用量和相互作用缺少已发布资料时返回 INSUFFICIENT_EVIDENCE，不推算剂量或推断药物可合用。"
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/MedicineQuestionInput"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/MedicineQuestionReply"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/assistance:
+    get:
+      summary: "查询患者人工协助请求"
+      operationId: listPatientAssistanceRequests
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/AssistanceRequestList"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+    post:
+      summary: "提交人工协助问题"
+      operationId: createPatientAssistanceRequest
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/AssistanceRequestInput"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/AssistanceRequest"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/medicine-knowledge:
+    get:
+      summary: "管理员查看药品知识条目"
+      operationId: listManagedMedicineKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/ManagedMedicineKnowledge"}}},"required":["items"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+    post:
+      summary: "新增药品知识草稿"
+      operationId: createMedicineKnowledgeDraft
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/MedicineKnowledgeDraft"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedMedicineKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/medicine-knowledge/{id}/draft:
+    put:
+      summary: "创建药品知识新草稿版本"
+      operationId: editMedicineKnowledgeDraft
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string","pattern":"^MED_[A-Za-z0-9_-]{1,60}$"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/MedicineKnowledgeDraftEdit"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedMedicineKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/medicine-knowledge/{id}/publish:
+    post:
+      summary: "发布管理员已核对的药品知识"
+      operationId: publishMedicineKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string","pattern":"^MED_[A-Za-z0-9_-]{1,60}$"}}]
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/KnowledgeVersion"}}}}
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ManagedMedicineKnowledge"}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/admin/medicine-knowledge/import:
+    post:
+      summary: "批量导入药品知识草稿"
+      operationId: importMedicineKnowledge
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      description: "multipart/form-data，file 为 UTF-8 CSV。每行保存为管理员草稿，返回成功和失败行。"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties: {file: {type: string, format: binary}}
+              required: [file]
+      responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"imported":{"type":"integer"},"failed":{"type":"integer"},"errors":{"type":"array","items":{"type":"string"}}},"required":["imported","failed","errors"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
 components:
   securitySchemes:
     Pharmacy: {"type":"http","scheme":"bearer","bearerFormat":"PHARMACY_TOKEN","description":"药房工作站专用凭据，仅用于待发药队列和订单核销。"}
@@ -1665,7 +2331,7 @@ components:
     ConsultStepResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ConsultStepResp"}}, "required": ["data"]}]}}}}
     GetSessionDetailResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/GetSessionDetailResp"}}, "required": ["data"]}]}}}}
     AccountResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AccountResp"}}, "required": ["data"]}]}}}}
-    ListOrdersResp: {"description":"本人的药费订单页","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ListOrdersResp"}},"required":["data"]}]}}}}
+    ListOrdersResp: {"description":"本人的药费与检查费订单页","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ListOrdersResp"}},"required":["data"]}]}}}}
     OrderResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/OrderResp"}}, "required": ["data"]}]}}}}
     UpdateDoctorStatusResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/UpdateDoctorStatusResp"}}, "required": ["data"]}]}}}}
     CreateDoctorResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/CreateDoctorResp"}}, "required": ["data"]}]}}}}
@@ -1682,9 +2348,12 @@ components:
     TriageReplyResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageReply"}}, "required": ["data"]}]}}}}
     TriageAppointmentResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageAppointment"}}, "required": ["data"]}]}}}}
     TriageAppointmentsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageAppointments"}}, "required": ["data"]}]}}}}
-    TriageDoctorAppointmentsResp: {"description":"医生本人的预约页","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageDoctorAppointments"}},"required":["data"]}]}}}}
+    AppointmentQueueResp: {"description": "患者或医生的门诊叫号状态", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AppointmentQueue"}}, "required": ["data"]}]}}}}
+    AppointmentQueueListResp: {"description": "医生今日已报到患者的叫号队列", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AppointmentQueueList"}}, "required": ["data"]}]}}}}
+    TriageDoctorAppointmentsResp: {"description":"医生本人的预约页；新范围查询返回 TriageDoctorAppointments，兼容 date/time_slot/waiting_only 查询保留原候诊响应","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"oneOf":[{"$ref":"#/components/schemas/TriageDoctorAppointments"},{"$ref":"#/components/schemas/TriageDoctorQueueAppointments"}]}},"required":["data"]}]}}}}
     TriageEncounterResp: {"description":"门诊就诊及当前病历","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageEncounter"}},"required":["data"]}]}}}}
     TriageChartResp: {"description":"患者健康档案摘要","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"record":{"$ref":"#/components/schemas/MedicalRecordSummary"}},"required":["record"]}},"required":["data"]}]}}}}
+    TriageDoctorQueueResp: {"description": "登录医生当日预约与候诊名单", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TriageDoctorQueueAppointments"}}, "required": ["data"]}]}}}}
     TriageContactProfileResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageContactProfileData"}},"required":["data"]}]}}}}
     TriageWechatStatusResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageWechatStatus"}},"required":["data"]}]}}}}
     TriageWechatLinkResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/TriageWechatLink"}},"required":["data"]}]}}}}
@@ -1744,6 +2413,50 @@ components:
     CaseAssistantTerminologyResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TerminologySuggestionEnvelope"}}, "required": ["data"]}]}}}}
     CaseAssistantObjectResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "object", "additionalProperties": true}}}]}}}}
     CaseAssistantArchiveListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ArchiveListEnvelope"}}, "required": ["data"]}]}}}}
+    WeeklyScheduleRevisionListResp:
+      description: "历史版本摘要列表"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref": "#/components/schemas/Success"}
+              - type: object
+                properties:
+                  data: {"$ref": "#/components/schemas/WeeklyScheduleRevisionList"}
+                required: ["data"]
+    WeeklyScheduleSnapshotResp:
+      description: "指定版本的完整排班快照"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref": "#/components/schemas/Success"}
+              - type: object
+                properties:
+                  data: {"$ref": "#/components/schemas/WeeklySchedule"}
+                required: ["data"]
+    WeeklyScheduleDiffResp:
+      description: "两个版本的班次差异"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref": "#/components/schemas/Success"}
+              - type: object
+                properties:
+                  data: {"$ref": "#/components/schemas/WeeklyScheduleDiff"}
+                required: ["data"]
+    CombinedWeeklyScheduleReplyResp:
+      description: "读取、生成或原子发布联合排班"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref": "#/components/schemas/Success"}
+              - type: object
+                properties:
+                  data: {"$ref": "#/components/schemas/CombinedScheduleReply"}
+                required: ["data"]
   schemas:
     ExamCatalog:
       type: object
@@ -1790,19 +2503,200 @@ components:
         code: {type: string}
         name: {type: string}
         note: {type: string}
-        status: {type: string, enum: [UNPAID, PAID, ACCEPTED, PUBLISHED, REVIEWED, CANCELLED]}
+        status: {type: string, enum: [UNPAID, PAID, ACCEPTED, PERFORMED, PUBLISHED, REVIEWED, CANCELLED]}
         price_cents: {type: integer, format: int64, minimum: 1}
         created_at_ms: {type: integer, format: int64}
-        receipt_no: {type: [string, "null"]}
+        receipt_no: {type: [string, "null"], description: "历史模拟缴费收据号（SIM_），仅保留只读；新检查费走统一结算，不再生成模拟收据。"}
         paid_at_ms: {type: [integer, "null"], format: int64}
         accepted_at_ms: {type: [integer, "null"], format: int64}
+        called_at_ms: {type: [integer, "null"], format: int64, description: "检验科最近一次叫号时间；未叫号时为 null，叫号不改变 PAID 状态"}
+        performed_at_ms: {type: [integer, "null"], format: int64, description: "完成采样时间；历史客户端从 ACCEPTED 直接发布时在发布事务补齐"}
         published_at_ms: {type: [integer, "null"], format: int64}
         reviewed_at_ms: {type: [integer, "null"], format: int64}
         cancelled_at_ms: {type: [integer, "null"], format: int64}
         summary: {type: [string, "null"]}
         report_text: {type: [string, "null"]}
         lab_id: {type: [string, "null"]}
-      required: [exam_id, encounter_id, appointment_id, patient_id, doctor_id, doctor_name, department, code, name, note, status, price_cents, created_at_ms]
+        order_no: {type: [string, "null"], description: "关联的计费订单号；检查单创建后异步绑定，未绑定或历史模拟收据订单为 null。"}
+        billing_status: {type: [string, "null"], enum: [UNPAID, PAYING, PAID, REFUNDING, REFUNDED, FAILED, CANCELLED, null], description: "计费订单状态回执；未绑定为 null。临床 status 独立维护，不因绑定延迟改变。"}
+      required: [exam_id, encounter_id, appointment_id, patient_id, doctor_id, doctor_name, department, code, name, note, status, price_cents, created_at_ms, called_at_ms, performed_at_ms]
+    NavigationPosition:
+      type: object
+      required:
+      - x
+      - y
+      - z
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+        z:
+          type: number
+    NavigationLocation:
+      type: object
+      required:
+      - location_id
+      - name
+      - floor
+      - position
+      - position_type
+      - zone_code
+      - location_type
+      - node_id
+      properties:
+        location_id:
+          type: string
+        name:
+          type: string
+        floor:
+          type: integer
+        position:
+          $ref: '#/components/schemas/NavigationPosition'
+        position_type:
+          type: string
+        zone_code:
+          type: string
+        location_type:
+          type: string
+        node_id:
+          type: string
+        department:
+          type:
+          - string
+          - 'null'
+    NavigationPair:
+      type: object
+      required:
+      - from_location_id
+      - to_location_id
+      properties:
+        from_location_id:
+          type: string
+        to_location_id:
+          type: string
+    NavigationPathRequest:
+      type: object
+      required:
+      - from_location_id
+      - to_location_id
+      properties:
+        from_location_id:
+          type: string
+        to_location_id:
+          type: string
+        objective:
+          type: string
+          enum:
+          - DISTANCE
+          - TIME
+          default: TIME
+    NavigationTravelCost:
+      type: object
+      required:
+      - from_location_id
+      - to_location_id
+      - distance_m
+      - estimated_time_s
+      - calculation_version
+      properties:
+        from_location_id:
+          type: string
+        to_location_id:
+          type: string
+        distance_m:
+          type: number
+          minimum: 0
+        estimated_time_s:
+          type: number
+          minimum: 0
+        calculation_version:
+          type: string
+    NavigationPathPoint:
+      type: object
+      required:
+      - node_id
+      - floor
+      - x
+      - y
+      - z
+      properties:
+        node_id:
+          type: string
+        floor:
+          type: integer
+        x:
+          type: number
+        y:
+          type: number
+        z:
+          type: number
+    NavigationPathResult:
+      type: object
+      required:
+      - from_location_id
+      - to_location_id
+      - objective
+      - distance_m
+      - estimated_time_s
+      - path
+      properties:
+        from_location_id:
+          type: string
+        to_location_id:
+          type: string
+        objective:
+          type: string
+          enum:
+          - DISTANCE
+          - TIME
+        distance_m:
+          type: number
+          minimum: 0
+        estimated_time_s:
+          type: number
+          minimum: 0
+        path:
+          type: array
+          items:
+            $ref: '#/components/schemas/NavigationPathPoint'
+    NavigationCostMatrix:
+      type: object
+      required:
+      - location_ids
+      - distance_m
+      - estimated_time_s
+      - calculation_version
+      - updated_at_ms
+      properties:
+        location_ids:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+        distance_m:
+          type: array
+          items:
+            type: array
+            items:
+              type:
+              - number
+              - 'null'
+              minimum: 0
+        estimated_time_s:
+          type: array
+          items:
+            type: array
+            items:
+              type:
+              - number
+              - 'null'
+              minimum: 0
+        calculation_version:
+          type: string
+        updated_at_ms:
+          type: integer
+          format: int64
     ScheduleAdminCredentials:
       type: object
       properties:
@@ -1831,8 +2725,9 @@ components:
         doctor_id: {"$ref": "#/components/schemas/ScheduleDoctorId"}
         date: {"type": "string", "format": "date", "description": "排班周的周一至周日"}
         time_slot: {"type": "string", "enum": ["AM", "PM"]}
-        capacity: {"type": "integer", "format": "int32", "minimum": 1, "maximum": 10000}
+        capacity: {"type": "integer", "format": "int32", "minimum": 1, "maximum": 10000, "description": "该医生该日期时段的可预约号数，按班次记录"}
       required: ["doctor_id", "date", "time_slot", "capacity"]
+      additionalProperties: false
     WeeklyScheduleRevision:
       type: object
       properties:
@@ -1848,13 +2743,83 @@ components:
         candidate_doctor_ids: {"type": "array", "minItems": 1, "maxItems": 40, "uniqueItems": true, "items": {"$ref": "#/components/schemas/ScheduleDoctorId"}}
         rule_text: {"type": "string", "minLength": 1, "maxLength": 2000}
         revision: {"oneOf": [{"$ref": "#/components/schemas/ScheduleRevision"}, {"type": "null"}], "description": "生成新草稿时省略，重新生成已有草稿时传当前版本"}
+        locked_assignments: {"type": "array", "maxItems": 560, "items": {"$ref": "#/components/schemas/ScheduleAssignment"}, "description": "管理员确认并要求求解器原样保留的班次"}
       required: ["week_start", "department", "candidate_doctor_ids", "rule_text"]
+      additionalProperties: false
+    CombinedScheduleDepartment:
+      type: object
+      properties:
+        department: {"$ref": "#/components/schemas/ScheduleDepartment"}
+        candidate_doctor_ids: {"type": "array", "minItems": 1, "maxItems": 40, "uniqueItems": true, "items": {"$ref": "#/components/schemas/ScheduleDoctorId"}, "description": "统一医生目录中的候选医生编号，可包含外科室支援医生"}
+      required: ["department", "candidate_doctor_ids"]
+      additionalProperties: false
+    CombinedScheduleLockedAssignment:
+      type: object
+      properties:
+        department: {"$ref": "#/components/schemas/ScheduleDepartment"}
+        doctor_id: {"$ref": "#/components/schemas/ScheduleDoctorId"}
+        date: {"type": "string", "format": "date"}
+        time_slot: {"type": "string", "enum": ["AM", "PM"]}
+        capacity: {"type": "integer", "minimum": 1, "maximum": 10000}
+      required: ["department", "doctor_id", "date", "time_slot", "capacity"]
+      additionalProperties: false
+    SchedulePreference:
+      type: object
+      properties:
+        type: {"type": "string", "enum": ["BALANCE_WORKLOAD", "AVOID_CONSECUTIVE_DAYS"]}
+        weight: {"type": "integer", "minimum": 1, "maximum": 10}
+      required: ["type", "weight"]
+      additionalProperties: false
+    CombinedScheduleRestConstraints:
+      type: object
+      properties:
+        max_consecutive_work_days: {"type": ["integer", "null"], "minimum": 1, "maximum": 7}
+        min_rest_days_per_week: {"type": ["integer", "null"], "minimum": 0, "maximum": 7}
+      additionalProperties: false
+    CombinedScheduleGenerate:
+      type: object
+      properties:
+        week_start: {"$ref": "#/components/schemas/ScheduleWeekStart"}
+        departments: {"type": "array", "minItems": 2, "maxItems": 20, "items": {"$ref": "#/components/schemas/CombinedScheduleDepartment"}}
+        rule_text: {"type": "string", "minLength": 1, "maxLength": 2000}
+        plan_revision: {"oneOf": [{"$ref": "#/components/schemas/ScheduleRevision"}, {"type": "null"}], "description": "重新生成现有联合计划时传当前 plan_revision"}
+        locked_assignments: {"type": "array", "maxItems": 2240, "items": {"$ref": "#/components/schemas/CombinedScheduleLockedAssignment"}}
+        rest_constraints: {"$ref": "#/components/schemas/CombinedScheduleRestConstraints"}
+        preferences: {"type": "array", "maxItems": 2, "items": {"$ref": "#/components/schemas/SchedulePreference"}}
+      required: ["week_start", "departments", "rule_text", "rest_constraints", "preferences"]
+      additionalProperties: false
+    CombinedSchedulePublish:
+      type: object
+      properties:
+        week_start: {"$ref": "#/components/schemas/ScheduleWeekStart"}
+        plan_revision: {"$ref": "#/components/schemas/ScheduleRevision"}
+      required: ["week_start", "plan_revision"]
+      additionalProperties: false
+    CombinedSchedulePlan:
+      type: object
+      properties:
+        week_start: {"$ref": "#/components/schemas/ScheduleWeekStart"}
+        plan_revision: {"$ref": "#/components/schemas/ScheduleRevision"}
+        status: {"type": "string", "enum": ["DRAFT", "PUBLISHED", "SPLIT"]}
+        rule_text: {"type": "string"}
+        rest_constraints: {"$ref": "#/components/schemas/CombinedScheduleRestConstraints"}
+        preferences: {"type": "array", "items": {"$ref": "#/components/schemas/SchedulePreference"}}
+        schedules: {"type": "array", "minItems": 2, "items": {"$ref": "#/components/schemas/WeeklySchedule"}}
+      required: ["week_start", "plan_revision", "status", "rule_text", "rest_constraints", "preferences", "schedules"]
+    CombinedScheduleReply:
+      type: object
+      properties:
+        plan: {"oneOf": [{"$ref": "#/components/schemas/CombinedSchedulePlan"}, {"type": "null"}]}
+        issues: {"type": "array", "items": {"type": "string"}}
+        agent_summary: {"oneOf": [{"type": "string"}, {"type": "null"}]}
+      required: ["plan", "issues", "agent_summary"]
     WeeklyScheduleEdit:
       allOf:
         - {"$ref": "#/components/schemas/WeeklyScheduleRevision"}
         - type: object
           properties:
             slots: {"type": "array", "minItems": 1, "maxItems": 560, "items": {"$ref": "#/components/schemas/ScheduleAssignment"}}
+            locked_assignments: {"type": "array", "maxItems": 560, "items": {"$ref": "#/components/schemas/ScheduleAssignment"}, "description": "保存后仍需锁定保留的班次，必须是 slots 的子集"}
           required: ["slots"]
     WeeklySchedule:
       allOf:
@@ -1866,7 +2831,45 @@ components:
             rule_text: {"type": "string"}
             doctors: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleDoctor"}}
             slots: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleAssignment"}}
-          required: ["status", "published_at_ms", "rule_text", "doctors", "slots"]
+            locked_assignments: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleAssignment"}}
+          required: ["status", "published_at_ms", "rule_text", "doctors", "slots", "locked_assignments"]
+    WeeklyScheduleRestore:
+      type: object
+      properties:
+        week_start: {"$ref": "#/components/schemas/ScheduleWeekStart"}
+        department: {"$ref": "#/components/schemas/ScheduleDepartment"}
+        source_revision: {"$ref": "#/components/schemas/ScheduleRevision"}
+        revision: {"$ref": "#/components/schemas/ScheduleRevision", "description": "当前草稿版本，用于并发检查"}
+      required: ["week_start", "department", "source_revision", "revision"]
+      additionalProperties: false
+    WeeklyScheduleRevisionSummary:
+      type: object
+      properties:
+        revision: {"$ref": "#/components/schemas/ScheduleRevision"}
+        status: {"type": "string", "enum": ["DRAFT", "PUBLISHED"]}
+        created_at_ms: {"type": "integer", "format": "int64"}
+        created_by: {"type": "string"}
+      required: ["revision", "status", "created_at_ms", "created_by"]
+    WeeklyScheduleRevisionList:
+      type: object
+      properties:
+        revisions: {"type": "array", "items": {"$ref": "#/components/schemas/WeeklyScheduleRevisionSummary"}}
+      required: ["revisions"]
+    WeeklyScheduleDiffChange:
+      type: object
+      properties:
+        before: {"$ref": "#/components/schemas/ScheduleAssignment"}
+        after: {"$ref": "#/components/schemas/ScheduleAssignment"}
+      required: ["before", "after"]
+    WeeklyScheduleDiff:
+      type: object
+      properties:
+        from_revision: {"$ref": "#/components/schemas/ScheduleRevision"}
+        to_revision: {"$ref": "#/components/schemas/ScheduleRevision"}
+        added: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleAssignment"}}
+        removed: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleAssignment"}}
+        changed: {"type": "array", "items": {"$ref": "#/components/schemas/WeeklyScheduleDiffChange"}}
+      required: ["from_revision", "to_revision", "added", "removed", "changed"]
     WeeklyScheduleOverview:
       type: object
       properties:
@@ -1878,7 +2881,8 @@ components:
       properties:
         schedule: {"oneOf": [{"$ref": "#/components/schemas/WeeklySchedule"}, {"type": "null"}]}
         issues: {"type": "array", "items": {"type": "string"}, "description": "需要人工调整的排班规则或班次。正常查询与成功写入时为空数组。"}
-      required: ["schedule", "issues"]
+        agent_summary: {"oneOf": [{"type": "string"}, {"type": "null"}], "description": "排班 Agent 对求解结果的说明。"}
+      required: ["schedule", "issues", "agent_summary"]
     TriageSlot:
       type: "object"
       properties:
@@ -1920,7 +2924,46 @@ components:
           oneOf: [{"$ref":"#/components/schemas/TriageEncounterId"},{"type":"null"}]
       required: ["appointment_id", "patient_id", "slot_id", "doctor_id", "doctor_name", "department", "date", "time_slot", "status", "created_at_ms", "checked_in_at_ms", "encounter_id"]
     TriageAppointmentStatus: {"type": "string", "enum": ["BOOKED", "IN_PROGRESS", "COMPLETED", "CANCELLED"]}
+    AppointmentQueue:
+      type: object
+      description: "门诊叫号队列项。字段统一使用 snake_case；时间均为 Unix 毫秒。"
+      properties:
+        appointment_id: {"type": "string", "pattern": "^APPT_[A-Za-z0-9_-]{1,64}$"}
+        queue_no: {type: string, description: "当前时段内按报到先后生成的叫号编号"}
+        current_no: {type: [string, "null"], description: "当前医生正在呼叫的号码；无人 CALLED 时为 null"}
+        ahead_count: {type: integer, format: int32, minimum: 0, description: "当前时段内排在本预约之前的人数"}
+        estimated_minutes: {type: integer, format: int32, minimum: 0, description: "服务端根据队列快照估算的等待分钟数，不是叫号承诺"}
+        queue_status: {type: string, enum: [WAITING, CALLED, SKIPPED, IN_PROGRESS, COMPLETED]}
+        called_at_ms: {type: [integer, "null"], format: int64, description: "最近一次叫号时间；未呼叫时为 null"}
+        location_id: {type: [string, "null"], description: "诊室导航目标；无匹配时为 null"}
+        location_name: {type: [string, "null"], description: "诊室名称；无匹配时为 null"}
+      required: [appointment_id, queue_no, current_no, ahead_count, estimated_minutes, queue_status, called_at_ms, location_id, location_name]
+    AppointmentQueueList:
+      type: object
+      properties:
+        items: {type: array, items: {"$ref": "#/components/schemas/AppointmentQueue"}}
+      required: [items]
     TriageVisitUpdate: {"type": "object", "properties": {"status": {"type": "string", "enum": ["IN_PROGRESS", "COMPLETED"]}}, "required": ["status"]}
+    TriageDoctorQueueAppointment:
+      allOf:
+        - $ref: '#/components/schemas/TriageAppointment'
+        - type: object
+          required: [waiting_position]
+          properties:
+            waiting_position:
+              oneOf:
+                - type: integer
+                  minimum: 1
+                - type: 'null'
+              description: 当前就诊日期和时段内已报到候诊顺序，null 表示不在候诊队列
+    TriageDoctorQueueAppointments:
+      type: object
+      required: [appointments]
+      properties:
+        appointments:
+          type: array
+          items:
+            $ref: '#/components/schemas/TriageDoctorQueueAppointment'
     TriageAppointments:
       type: "object"
       properties:
@@ -2211,7 +3254,146 @@ components:
         department: {"type": ["string", "null"]}
         slots: {"type": "array", "items": {"$ref": "#/components/schemas/TriageSlot"}}
         booking: {"oneOf": [{"$ref": "#/components/schemas/TriageAppointment"}, {"type": "null"}]}
+        recommendation_id: {"type": ["string", "null"], "description": "本轮持久化推荐编号，仅推荐科室时生成，确认挂号沿用该编号"}
       required: ["session_id", "text", "state", "department", "slots", "booking"]
+    QaQualityQuestion:
+      type: object
+      properties:
+        question: {type: string}
+        count: {type: integer, format: int64}
+        last_seen_at_ms: {type: integer, format: int64}
+        source: {type: string, description: "就医帮助、健康问答或两者"}
+      required: [question, count, last_seen_at_ms, source]
+    KnowledgeDraft: {"type":"object","properties":{"category":{"type":"string","enum":["FIRST_VISIT","SERVICE_HOURS","EXAM_PREPARATION","REPORT_PICKUP","LOCATION"]},"question":{"type":"string"},"answer":{"type":"string"},"campus":{"type":["string","null"]},"exam_name":{"type":["string","null"]},"source_title":{"type":"string"},"source_url":{"type":["string","null"]},"source_note":{"type":["string","null"]},"navigation_location_id":{"type":["string","null"]}},"required":["category","question","answer","source_title"]}
+    KnowledgeDraftEdit: {"allOf":[{"$ref":"#/components/schemas/KnowledgeDraft"},{"type":"object","properties":{"version":{"type":"integer","minimum":1}},"required":["version"]}]}
+    PublishedKnowledge: {"type":"object","properties":{"id":{"type":"string"},"version":{"type":"integer","minimum":1},"category":{"type":"string","enum":["FIRST_VISIT","SERVICE_HOURS","EXAM_PREPARATION","REPORT_PICKUP","LOCATION"]},"question":{"type":"string"},"answer":{"type":"string"},"campus":{"type":["string","null"]},"exam_name":{"type":["string","null"]},"source_title":{"type":"string"},"source_url":{"type":["string","null"]},"source_note":{"type":["string","null"]},"navigation_location_id":{"type":["string","null"]},"updated_at_ms":{"type":"integer","format":"int64"},"demo":{"type":"boolean"}},"required":["id","version","category","question","answer","campus","exam_name","source_title","source_url","source_note","navigation_location_id","updated_at_ms","demo"]}
+    ManagedKnowledge: {"type":"object","properties":{"id":{"type":"string"},"version":{"type":"integer","minimum":1},"category":{"type":"string","enum":["FIRST_VISIT","SERVICE_HOURS","EXAM_PREPARATION","REPORT_PICKUP","LOCATION"]},"question":{"type":"string"},"answer":{"type":"string"},"campus":{"type":["string","null"]},"exam_name":{"type":["string","null"]},"source_title":{"type":"string"},"source_url":{"type":["string","null"]},"source_note":{"type":["string","null"]},"navigation_location_id":{"type":["string","null"]},"updated_at_ms":{"type":"integer","format":"int64"},"demo":{"type":"boolean"},"status":{"type":"string","enum":["DRAFT","PENDING_REVIEW","APPROVED","REJECTED","PUBLISHED"]},"published_version":{"type":["integer","null"]},"reviewed_by":{"type":["string","null"]},"review_note":{"type":["string","null"]}},"required":["id","version","category","question","answer","campus","exam_name","source_title","source_url","source_note","navigation_location_id","updated_at_ms","demo","status","published_version","reviewed_by","review_note"]}
+    KnowledgeVersion: {"type":"object","properties":{"version":{"type":"integer","minimum":1}},"required":["version"]}
+    KnowledgeReview: {"type":"object","properties":{"version":{"type":"integer","minimum":1},"approved":{"type":"boolean"},"review_note":{"type":["string","null"]}},"required":["version","approved"]}
+    KnowledgeFeedbackInput: {"type":"object","properties":{"version":{"type":"integer","minimum":1},"helpful":{"type":"boolean"},"reason":{"type":["string","null"],"maxLength":300}},"required":["version","helpful"]}
+    MedicineKnowledgeDraft:
+      type: object
+      properties:
+        generic_name: {type: string, minLength: 1, maxLength: 160}
+        brand_names: {type: array, maxItems: 30, items: {type: string, maxLength: 120}}
+        aliases: {type: array, maxItems: 40, items: {type: string, maxLength: 120}}
+        ingredient: {type: [string, "null"], maxLength: 4000}
+        strength: {type: [string, "null"], maxLength: 160}
+        dosage_form: {type: [string, "null"], maxLength: 100}
+        route: {type: [string, "null"], maxLength: 100}
+        common_uses: {type: array, maxItems: 30, items: {type: string, maxLength: 200}}
+        directions: {type: string, minLength: 1, maxLength: 5000, description: "管理员核对的用法用量原文或结构化说明，不由模型推算"}
+        pediatric_guidance: {type: [string, "null"], maxLength: 5000, description: "注明适用年龄、体重条件和来源；无资料时留空"}
+        contraindications: {type: [string, "null"], maxLength: 5000}
+        precautions: {type: [string, "null"], maxLength: 5000}
+        storage: {type: [string, "null"], maxLength: 2000}
+        interaction_notes: {type: [string, "null"], maxLength: 5000}
+        source_title: {type: string, minLength: 1, maxLength: 200}
+        source_url: {type: [string, "null"], maxLength: 500}
+        source_note: {type: [string, "null"], maxLength: 2000}
+      required: [generic_name, directions, source_title]
+    MedicineKnowledgeDraftEdit:
+      allOf:
+        - {$ref: "#/components/schemas/MedicineKnowledgeDraft"}
+        - type: object
+          properties: {version: {type: integer, minimum: 1}}
+          required: [version]
+    PublishedMedicineKnowledge:
+      allOf:
+        - {$ref: "#/components/schemas/MedicineKnowledgeDraft"}
+        - type: object
+          properties:
+            id: {type: string, pattern: "^MED_[A-Za-z0-9_-]{1,60}$"}
+            version: {type: integer, minimum: 1}
+            interactions:
+              type: array
+              items:
+                type: object
+                properties:
+                  related_medicine_id: {type: string}
+                  related_generic_name: {type: string}
+                  level: {type: string}
+                  description: {type: string}
+                  source_title: {type: string}
+                required: [related_medicine_id, related_generic_name, level, description, source_title]
+            updated_at_ms: {type: integer, format: int64}
+            demo: {type: boolean}
+          required: [id, version, updated_at_ms, demo]
+    ManagedMedicineKnowledge:
+      allOf:
+        - {$ref: "#/components/schemas/PublishedMedicineKnowledge"}
+        - type: object
+          properties:
+            status: {type: string, enum: [DRAFT, PUBLISHED]}
+            published_version: {type: [integer, "null"]}
+          required: [status, published_version]
+    MedicineQuestionInput:
+      type: object
+      properties:
+        medicine_ids: {type: array, minItems: 1, maxItems: 2, uniqueItems: true, items: {type: string, pattern: "^MED_[A-Za-z0-9_-]{1,60}$"}}
+        question: {type: string, minLength: 1, maxLength: 500}
+      required: [medicine_ids, question]
+    MedicineQuestionReply:
+      type: object
+      properties:
+        answer: {type: string}
+        answer_status: {type: string, enum: [ANSWERED, INSUFFICIENT_EVIDENCE]}
+        sources:
+          type: array
+          items:
+            type: object
+            properties:
+              medicine_id: {type: string}
+              version: {type: integer, minimum: 1}
+              generic_name: {type: string}
+              title: {type: string}
+              url: {type: [string, "null"]}
+              note: {type: [string, "null"]}
+            required: [medicine_id, version, generic_name, title, url, note]
+      required: [answer, answer_status, sources]
+    MedicineRecognitionReply:
+      type: object
+      properties:
+        status: {type: string, enum: [CANDIDATES, NO_MATCH]}
+        message: {type: string}
+        candidates:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            properties:
+              id: {type: string, pattern: "^MED_[A-Za-z0-9_-]{1,60}$"}
+              generic_name: {type: string}
+              brand_names: {type: array, items: {type: string}}
+              strength: {type: [string, "null"]}
+              dosage_form: {type: [string, "null"]}
+            required: [id, generic_name, brand_names, strength, dosage_form]
+      required: [status, message, candidates]
+    AssistanceRequestInput:
+      type: object
+      properties:
+        question: {type: string, minLength: 1, maxLength: 2000}
+        conversation_summary: {type: [string, "null"], maxLength: 6000}
+      required: [question]
+    AssistanceRequest:
+      type: object
+      properties:
+        id: {type: string, pattern: "^HELP_[A-Za-z0-9]{20}$"}
+        question: {type: string}
+        conversation_summary: {type: [string, "null"]}
+        status: {type: string, enum: [SUBMITTED, IN_PROGRESS, ANSWERED]}
+        created_at_ms: {type: integer, format: int64}
+        updated_at_ms: {type: integer, format: int64}
+        demo: {type: boolean}
+      required: [id, question, conversation_summary, status, created_at_ms, updated_at_ms, demo]
+    AssistanceRequestList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/AssistanceRequest"}}
+      required: [items]
+    TriageFeedbackInput: {"type":"object","properties":{"suitable":{"type":"boolean"},"reason":{"type":["string","null"],"maxLength":300}},"required":["suitable"]}
+    TriageDoctorFeedback: {"type":"object","properties":{"recommendation_id":{"type":"string"},"department":{"type":"string"},"feedback":{"oneOf":[{"type":"object","properties":{"suitable":{"type":"boolean"},"reason":{"type":["string","null"],"maxLength":300}},"required":["suitable","reason"]},{"type":"null"}]}},"required":["recommendation_id","department","feedback"]}
+    TriageFeedbackCandidate: {"type":"object","properties":{"recommendation_id":{"type":"string"},"appointment_id":{"type":"string"},"department":{"type":"string"},"doctor_name":{"type":"string"},"date":{"type":"string","format":"date"},"time_slot":{"type":"string","enum":["AM","PM"]}},"required":["recommendation_id","appointment_id","department","doctor_name","date","time_slot"]}
     TriageContactProfile:
       type: "object"
       properties:
@@ -2248,6 +3430,25 @@ components:
         demo: {"type":"boolean","description":"是否为演示数据"}
         status: {"type":"string"}
       required: ["id","status","created_at_ms","demo"]
+    TriageExamTask:
+      type: object
+      required: [task_id, exam_item_id, status, ordered_at_ms, queue]
+      properties:
+        task_id: {"type": "string"}
+        exam_item_id: {"type": "string"}
+        status: {"type": "string", "enum": ["PENDING", "COMPLETED", "CANCELLED"]}
+        ordered_at_ms: {"type": "integer", "format": "int64"}
+        queue:
+          oneOf:
+            - {"type": "null"}
+            - type: object
+              required: [queue_entry_id, location_id, location_name, status, joined_at_ms]
+              properties:
+                queue_entry_id: {"type": "string"}
+                location_id: {"type": "string"}
+                location_name: {"type": "string"}
+                status: {"type": "string", "enum": ["WAITING", "IN_SERVICE", "COMPLETED", "CANCELLED"]}
+                joined_at_ms: {"type": "integer", "format": "int64"}
     TriageExamination:
       allOf:
         - {"$ref":"#/components/schemas/TriageCareDocument"}
@@ -2790,13 +3991,13 @@ components:
       type: "object"
       properties:
         order_no: {"type": "string"}
-        prescription_id: {"type": "string"}
+        prescription_id: {"type": "string", "description": "药品订单的处方编号；检查费订单为空串。"}
         source: {"type":"string","enum":["ONLINE","OUTPATIENT"]}
         session_id: {"type":"string","description":"ONLINE 对应在线会话编号 SES_，OUTPATIENT 对应门诊就诊编号 ENC_。"}
         created_at_ms: {"type":"integer","format":"int64"}
         items:
           type: array
-          description: "签发时的药品明细。历史订单可能仅有 drug_id 和 boxes，其余字段为空串或 0，金额以订单总额为准。"
+          description: "签发时的药品明细；检查费订单为空数组。历史订单可能仅有 drug_id 和 boxes，其余字段为空串或 0，金额以订单总额为准。"
           items: {"$ref":"#/components/schemas/PrescriptionItemDTO"}
         total_amount_cents: {"type": "integer", "format": "int64"}
         balance_paid_cents: {"type": "integer", "format": "int64"}
@@ -2805,8 +4006,14 @@ components:
         status: {"$ref": "#/components/schemas/OrderState"}
         channel: {"type": "string"}
         channel_trade_no: {"type": "string"}
-        pickup_code: {"type": "string"}
+        pickup_code: {"type": "string", "description": "药品订单的取药码；检查费订单为空串。"}
         paid_at_ms: {"type": "integer", "format": "int64"}
+        order_type:
+          type: string
+          enum: [MEDICATION, EXAMINATION]
+          description: "检查费订单为 EXAMINATION，source=OUTPATIENT、session_id 为 ENC_、prescription_id/items/pickup_code 为空；省略、空串或 MEDICATION 表示药品订单。"
+        exam_id: {"type": "string", "description": "检查费订单对应的 EXAM_ 编号；药品订单为空串。"}
+        exam_name: {"type": "string", "description": "检查项目名称；药品订单为空串。"}
       required: ["order_no", "prescription_id", "source", "session_id", "created_at_ms", "items", "total_amount_cents", "balance_paid_cents", "channel_paid_cents", "current_balance_cents", "status", "channel", "channel_trade_no", "pickup_code", "paid_at_ms"]
     UpdateDrugStockResp:
       type: "object"

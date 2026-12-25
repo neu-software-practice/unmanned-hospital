@@ -71,7 +71,7 @@ class ExaminationController {
     }
 
     @PostMapping("/exam-orders/{id}/pay")
-    Exam simulatePayment(@RequestHeader("X-Patient-ID") String patient, @PathVariable String id) {
+    Exam pay(@RequestHeader("X-Patient-ID") String patient, @PathVariable String id) {
         return exams.simulatePayment(patient, id);
     }
 
@@ -84,6 +84,16 @@ class ExaminationController {
     @PostMapping("/lab/exam-orders/{id}/accept")
     Exam accept(@RequestHeader("X-Lab-ID") String operator, @PathVariable String id) {
         return exams.accept(operator, id);
+    }
+
+    @PostMapping("/lab/exam-orders/{id}/call")
+    Exam call(@RequestHeader("X-Lab-ID") String operator, @PathVariable String id) {
+        return exams.call(operator, id);
+    }
+
+    @PostMapping("/lab/exam-orders/{id}/perform")
+    Exam perform(@RequestHeader("X-Lab-ID") String operator, @PathVariable String id) {
+        return exams.perform(operator, id);
     }
 
     @PostMapping("/lab/exam-orders/{id}/publish")

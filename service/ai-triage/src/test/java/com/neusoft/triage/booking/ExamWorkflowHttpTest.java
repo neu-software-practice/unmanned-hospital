@@ -3,6 +3,7 @@ package com.neusoft.triage.booking;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -87,9 +88,21 @@ class ExamWorkflowHttpTest {
         denied(operator, post(LAB + exam + "/accept"), 40901);
         denied(doctor, write(path + "/sign", SIGN), 40901);
 
-        var receipt = ok(patient, post(PATIENT + exam + "/pay"));
-        assertThat(receipt.required("receipt_no").asText()).startsWith("SIM_");
-        assertThat(ok(patient, post(PATIENT + exam + "/pay"))).isEqualTo(receipt);
+        denied(patient, post(PATIENT + exam + "/pay"), 40901);
+        String examId = order.required("exam_id").asText();
+        var task = serviceOk(write("/internal/outpatient/exams/claim",
+                "{\"exam_id\":\"" + examId + "\",\"patient_id\":\"" + patient + "\"}"))
+                .required("task");
+        assertThat(task.path("action").asText()).isEqualTo("SYNC");
+        assertThat(task.path("auto_pay_eligible").asBoolean()).isTrue();
+        serviceOk(write("/internal/outpatient/exams/ack", "{\"exam_id\":\"" + examId
+                + "\",\"lease_id\":\"" + task.required("lease_id").asText()
+                + "\",\"order_no\":\"ORD_" + examId
+                + "\",\"status\":\"PAID\",\"paid_at_ms\":2500}"));
+        var paid = ok(patient, get(PATIENT + exam));
+        assertThat(paid.path("status").asText()).isEqualTo("PAID");
+        assertThat(paid.path("order_no").asText()).isEqualTo("ORD_" + examId);
+        assertThat(paid.path("billing_status").asText()).isEqualTo("PAID");
         denied(doctor, post(DOCTOR + exam + "/cancel"), 40901);
         var accepted = ok(operator, post(LAB + exam + "/accept"));
         assertThat(accepted.path("lab_id").asText()).isEqualTo(operator);
@@ -157,6 +170,30 @@ class ExamWorkflowHttpTest {
         }
     }
 
+    @Test
+    void internalExamSettlementEndpointsRequireServiceTokenAndValidatedIdentity() throws Exception {
+        var order = ok(doctor, write(path + "/exams", CBC));
+        String examId = order.required("exam_id").asText();
+        String claim = "/internal/outpatient/exams/claim";
+        http.perform(post(claim).contentType("application/json").content("{\"exam_id\":\"" + examId
+                        + "\",\"patient_id\":\"" + patient + "\"}")
+                        .header("X-Patient-ID", patient).header("X-Request-ID", UUID.randomUUID().toString()))
+                .andExpect(status().isUnauthorized());
+        var wrongPatient = serviceResponse(write(claim, "{\"exam_id\":\"" + examId
+                + "\",\"patient_id\":\"P_OTHER\"}"));
+        assertThat(wrongPatient.path("code").asInt()).isEqualTo(40401);
+        var wrongDoctor = serviceResponse(write(claim, "{\"exam_id\":\"" + examId
+                + "\",\"doctor_id\":\"DOC_OTHER\"}"));
+        assertThat(wrongDoctor.path("code").asInt()).isEqualTo(40401);
+        var task = serviceOk(write(claim, "{\"exam_id\":\"" + examId
+                + "\",\"doctor_id\":\"" + doctor + "\"}")).required("task");
+        var fields = new java.util.ArrayList<String>();
+        task.fieldNames().forEachRemaining(fields::add);
+        assertThat(fields).containsExactlyInAnyOrder(
+                "exam_id", "patient_id", "encounter_id", "lease_id", "order_no",
+                "name", "price_cents", "action", "auto_pay_eligible");
+    }
+
     private MockHttpServletRequestBuilder write(String uri, String input) {
         return post(uri).contentType("application/json").content(input);
     }
@@ -177,6 +214,18 @@ class ExamWorkflowHttpTest {
         var result = response(who, request);
         assertThat(result.path("code").asInt(-1)).as(result.toString()).isZero();
         return result.required("data");
+    }
+
+    private JsonNode serviceOk(MockHttpServletRequestBuilder request) throws Exception {
+        var result = serviceResponse(request);
+        assertThat(result.path("code").asInt(-1)).as(result.toString()).isZero();
+        return result.required("data");
+    }
+
+    private JsonNode serviceResponse(MockHttpServletRequestBuilder request) throws Exception {
+        var res = http.perform(request.header("X-Triage-Token", "unit-fixture")
+                .header("X-Request-ID", UUID.randomUUID().toString())).andReturn().getResponse();
+        return json.readTree(res.getContentAsByteArray());
     }
 
     private void denied(String who, MockHttpServletRequestBuilder request, int code) throws Exception {

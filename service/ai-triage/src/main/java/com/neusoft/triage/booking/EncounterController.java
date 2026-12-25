@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -24,14 +23,6 @@ class EncounterController {
     EncounterController(BookingService booking, EncounterService encounters) {
         this.booking = booking;
         this.encounters = encounters;
-    }
-
-    @GetMapping("/appointments")
-    BookingService.DoctorQueue queue(@RequestHeader(DOCTOR) String doctor,
-                                     @RequestParam(defaultValue = "today") String scope,
-                                     @RequestParam(defaultValue = "50") int limit,
-                                     @RequestParam(defaultValue = "0") int offset) {
-        return booking.doctorQueue(doctor, scope, limit, offset);
     }
 
     @PostMapping("/appointments/{id}/start")

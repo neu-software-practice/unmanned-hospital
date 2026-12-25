@@ -14,6 +14,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
 	"github.com/neu-software-practice/unmanned-hospital/service/billing/payment"
 )
@@ -296,5 +297,82 @@ func TestMySQLListOrders(t *testing.T) {
 	filtered, err := h.ListOrders(ctx, &b.ListOrdersReq{PatientId: patientID, Limit: 10, Status: paid})
 	if err != nil || filtered.Base.Code != 0 || len(filtered.Orders) != 2 || filtered.Orders[0].CreatedAtMs != stamp+3 || filtered.Orders[1].CreatedAtMs != stamp+1 {
 		t.Fatalf("MySQL status filter mismatch: %+v err=%v", filtered, err)
+	}
+}
+
+func TestMySQLExamOrder(t *testing.T) {
+	if os.Getenv("MYSQL_DSN") == "" {
+		t.Skip("requires disposable MYSQL_DSN")
+	}
+	db, err := sql.Open("mysql", config.MySQLDSN("billing"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	ctx := t.Context()
+	patientID := idgen.NewPatientID()
+	defer func() {
+		cleanup := context.WithoutCancel(ctx)
+		_, _ = db.ExecContext(cleanup, "DELETE FROM pay_orders WHERE patient_id=?", patientID)
+		_, _ = db.ExecContext(cleanup, "DELETE FROM account_ledgers WHERE patient_id=?", patientID)
+		_, _ = db.ExecContext(cleanup, "DELETE FROM patient_accounts WHERE patient_id=?", patientID)
+	}()
+	if _, err = db.ExecContext(ctx, "INSERT INTO patient_accounts(patient_id,balance_cents,auto_deduct,updated_at_ms) VALUES(?,10000,1,?)", patientID, now()); err != nil {
+		t.Fatal(err)
+	}
+
+	stub := &noopIntegrations{}
+	h := New(db, stub, stub, stub)
+	req := &b.CreateAndSettleOrderReq{
+		PatientId: patientID, SessionId: idgen.NewEncounterNo(), OrderType: examination,
+		ExamId: "EXAM_" + idgen.NewPrescriptionID()[3:], ExamName: "胸部CT平扫", TotalAmountCents: 3500,
+	}
+	results := make([]*b.OrderResp, 8)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Go(func() {
+			<-start
+			results[i], _ = h.CreateAndSettleOrder(ctx, req)
+		})
+	}
+	close(start)
+	wg.Wait()
+	first := results[0]
+	if first == nil || first.Base.Code != 0 || first.Status != paid || first.OrderType != examination ||
+		first.PrescriptionId != "" || len(first.Items) != 0 || first.PickupCode != "" {
+		t.Fatalf("MySQL exam creation failed: %+v", first)
+	}
+	for _, result := range results {
+		if result == nil || result.Base.Code != 0 || result.OrderNo != first.OrderNo {
+			t.Fatalf("MySQL exam idempotency failed: %+v", result)
+		}
+	}
+	var storedPrescription sql.NullString
+	var storedExamID string
+	if err = db.QueryRowContext(ctx, "SELECT prescription_id,exam_id FROM pay_orders WHERE order_no=?", first.OrderNo).Scan(&storedPrescription, &storedExamID); err != nil || storedPrescription.Valid || storedExamID != req.ExamId {
+		t.Fatalf("MySQL exam columns wrong: prescription=%+v exam_id=%q err=%v", storedPrescription, storedExamID, err)
+	}
+
+	secondReq := *req
+	secondReq.ExamId = "EXAM_" + idgen.NewPrescriptionID()[3:]
+	second, _ := h.CreateAndSettleOrder(ctx, &secondReq)
+	if second.Base.Code != 0 || second.OrderNo == first.OrderNo {
+		t.Fatalf("same visit could not create a second exam: %+v", second)
+	}
+	if denied, _ := h.RefundOrder(ctx, &b.RefundOrderReq{OrderNo: first.OrderNo, PatientId: patientID}); denied.Base.Code != errno.ErrUnauthorized.Code {
+		t.Fatalf("MySQL exam refund bypassed authorization: %+v", denied)
+	}
+	for range 2 {
+		refund, _ := h.RefundOrder(ctx, &b.RefundOrderReq{
+			OrderNo: first.OrderNo, PatientId: patientID, Reason: "检查取消", ExamRefundAuthorized: true,
+		})
+		if refund.Base.Code != 0 || refund.Status != refunded {
+			t.Fatalf("MySQL exam refund failed: %+v", refund)
+		}
+	}
+	if stub.charges != 0 || stub.refunds != 0 || stub.dispense != 0 || stub.cancels != 0 || stub.pickups != 0 {
+		t.Fatalf("MySQL exam used pharmacy or channel: %+v", stub)
 	}
 }
