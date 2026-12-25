@@ -285,12 +285,20 @@ type documentRow struct {
 const documentSelect = `SELECT document_id,encounter_no,case_no,patient_id,doc_type,sequence_no,occurred_at_ms,title,template_id,
  template_version,current_version,status,created_by,created_at_ms,updated_at_ms FROM inpatient_documents`
 
-func (s *Store) documentByRequest(ctx context.Context, requestID string) (*ca.DocumentDTO, error) {
-	var row documentRow
-	if err := s.db.GetContext(ctx, &row, documentSelect+" WHERE request_id=?", requestID); err != nil {
+func (s *Store) documentByRequestScope(
+	ctx context.Context,
+	q sqlx.QueryerContext,
+	requestID, encounterNo, docType, createdBy string,
+	lock bool,
+) (*documentRow, error) {
+	row, err := getDocumentBy(ctx, q, "request_id=?", requestID, lock)
+	if err != nil {
 		return nil, notFound(err)
 	}
-	return s.documentDTO(ctx, s.db, row)
+	if row.EncounterNo != encounterNo || row.DocType != docType || row.CreatedBy != createdBy {
+		return nil, errno.ErrSessionBusy.WithMsg("request id already belongs to another document")
+	}
+	return row, nil
 }
 
 func getDocumentBy(
@@ -318,8 +326,10 @@ func (s *Store) CreateDocument(
 	encounterNo, docType, title, actorID, reason, requestID string,
 	occurredAtMS int64,
 ) (*ca.DocumentDTO, error) {
-	if existing, err := s.documentByRequest(ctx, requestID); err == nil {
-		return existing, nil
+	if existing, err := s.documentByRequestScope(
+		ctx, s.db, requestID, encounterNo, docType, actorID, false,
+	); err == nil {
+		return s.documentDTO(ctx, s.db, *existing)
 	} else if !errors.Is(err, errno.ErrNotFound) {
 		return nil, err
 	}
@@ -339,8 +349,30 @@ func (s *Store) CreateDocument(
  FROM inpatient_encounters WHERE encounter_no=? FOR UPDATE`, encounterNo); err != nil {
 			return notFound(err)
 		}
-		if encounter.Status == "ARCHIVED" || encounter.Status == "DISCHARGED" {
+		if replay, err := s.documentByRequestScope(
+			ctx, tx, requestID, encounterNo, docType, actorID, false,
+		); err == nil {
+			documentID = replay.DocumentId
+			return nil
+		} else if !errors.Is(err, errno.ErrNotFound) {
+			return err
+		}
+		if encounter.Status == "ARCHIVED" {
 			return errno.ErrInvalidParam.WithMsg("encounter does not allow new documents")
+		}
+		if encounter.Status == "DISCHARGED" {
+			if docType != "DISCHARGE_SUMMARY" {
+				return errno.ErrInvalidParam.WithMsg("encounter does not allow new documents")
+			}
+			var existingDischargeSummaries int
+			if err := tx.GetContext(ctx, &existingDischargeSummaries, `SELECT COUNT(*)
+ FROM inpatient_documents WHERE encounter_no=? AND doc_type=?`,
+				encounterNo, docType); err != nil {
+				return err
+			}
+			if existingDischargeSummaries > 0 {
+				return errno.ErrInvalidParam.WithMsg("discharge summary already exists for this encounter")
+			}
 		}
 		template, err := latestTemplate(ctx, tx, docType, encounter.Department, true)
 		if err != nil {
@@ -359,6 +391,14 @@ func (s *Store) CreateDocument(
 			nextSequence, occurredAtMS, title, template.TemplateId, template.Version,
 			actorID, requestID, now, now); err != nil {
 			if dbx.IsDuplicate(err) {
+				if replay, replayErr := s.documentByRequestScope(
+					ctx, tx, requestID, encounterNo, docType, actorID, true,
+				); replayErr == nil {
+					documentID = replay.DocumentId
+					return nil
+				} else if !errors.Is(replayErr, errno.ErrNotFound) {
+					return replayErr
+				}
 				return errno.ErrInvalidParam.WithMsg("document already exists for this encounter and type")
 			}
 			return err
