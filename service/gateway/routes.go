@@ -2,12 +2,14 @@ package gateway
 
 import (
 	"context"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
+	hertzconfig "github.com/cloudwego/hertz/pkg/common/config"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
@@ -18,11 +20,15 @@ import (
 func keepOrderOnError(r *billing.OrderResp) bool      { return r.Status != "" }
 func keepStepOnError(r *consult.ConsultStepResp) bool { return r.FsmState != "" }
 
-func (g *Gateway) Public(addr string) *server.Hertz {
-	h := g.engine(addr)
+func (g *Gateway) Public(addr string, extra ...hertzconfig.Option) *server.Hertz {
+	h := g.engine(addr, extra...)
 	jsonLimit := maxBody(jsonBodyLimit)
 	patientRole := g.requireRoles(rolePatient)
 	doctorRole := g.requireRoles(roleDoctor)
+	g.registerInventory(h, doctorRole)
+	g.registerOnlineAssist(h, doctorRole)
+	g.registerDispenser(h)
+	g.registerPharmacyDesk(h)
 	limitConsult := limitModelCalls(g.slow)
 	clients := g.clients
 	const sec = time.Second
@@ -116,6 +122,7 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 	examJourneyEnabled := g.registerExamJourney(h)
 	g.registerPatientTriage(h, examJourneyEnabled)
 	g.registerScheduleAdmin(h)
+	g.registerCaseAssistant(h, doctorRole, patientRole)
 
 	// Patient billing & wallet
 	h.GET("/v1/billing/account", patientRole, route(g, read, 1, func(c *app.RequestContext, q *billing.GetAccountReq) errno.Errno {
@@ -147,24 +154,14 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 		q.PatientId = c.GetString("sub")
 		return fillRequestID(c, &q.RequestId)
 	}, clients.BillingPay.WithdrawAccount))
+	h.GET("/v1/billing/orders", patientRole, g.listOrders)
 	h.GET("/v1/billing/orders/:no", patientRole, routeWithPolicy(g, read, 1, func(c *app.RequestContext, q *billing.GetOrderReq) errno.Errno {
 		q.PatientId, q.OrderNo = c.GetString("sub"), c.Param("no")
 		return errno.OK
 	}, clients.Billing.GetOrder, keepOrderOnError))
-	h.POST("/v1/billing/orders/:no/pay", jsonLimit, patientRole, routeWithPolicy(g, 8*sec, 0, func(c *app.RequestContext, q *billing.PayOrderReq) errno.Errno {
-		if err := bindJSON(c, q); err.Code != 0 {
-			return err
-		}
-		q.PatientId, q.OrderNo = c.GetString("sub"), c.Param("no")
-		return errno.OK
-	}, clients.BillingPay.PayOrder, keepOrderOnError))
-	h.POST("/v1/billing/orders/:no/refund", jsonLimit, patientRole, routeWithPolicy(g, 8*sec, 0, func(c *app.RequestContext, q *billing.RefundOrderReq) errno.Errno {
-		if err := bindOptionalJSON(c, q); err.Code != 0 {
-			return err
-		}
-		q.PatientId, q.OrderNo = c.GetString("sub"), c.Param("no")
-		return errno.OK
-	}, clients.BillingPay.RefundOrder, keepOrderOnError))
+	h.POST("/v1/billing/orders/:no/cancel", jsonLimit, patientRole, g.cancelBillingOrder)
+	h.POST("/v1/billing/orders/:no/pay", jsonLimit, patientRole, g.payBillingOrder)
+	h.POST("/v1/billing/orders/:no/refund", jsonLimit, patientRole, g.refundBillingOrder)
 	h.POST("/v1/billing/orders/:no/pickup", jsonLimit, patientRole, routeWithPolicy(g, 2*sec, 0, func(c *app.RequestContext, q *billing.PickupOrderReq) errno.Errno {
 		if err := bindJSON(c, q); err.Code != 0 {
 			return err
@@ -215,9 +212,35 @@ func (g *Gateway) Public(addr string) *server.Hertz {
 	return h
 }
 
-func (g *Gateway) Admin(addr string) *server.Hertz {
-	h := g.engine(addr)
+func (g *Gateway) Admin(addr string, extra ...hertzconfig.Option) *server.Hertz {
+	h := g.engine(addr, extra...)
 	jsonLimit := maxBody(jsonBodyLimit)
+	h.GET("/admin/drugs", g.requireAdmin, route(g, time.Second, 1, func(c *app.RequestContext, q *pharmacy.ListDrugsReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		q.Limit, q.Offset = limit, offset
+		return errno.OK
+	}, g.clients.PharmacyAdmin.ListDrugs))
+	h.POST("/admin/drugs", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *pharmacy.CreateDrugReq) errno.Errno {
+		return bindJSON(c, q, "name", "spec", "unit_price_cents", "stock", "status")
+	}, g.clients.PharmacyAdmin.CreateDrug))
+	h.PUT("/admin/drugs/:drug_id", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *pharmacy.UpdateDrugReq) errno.Errno {
+		if err := bindJSON(c, q); err.Code != 0 {
+			return err
+		}
+		id, err := strconv.ParseInt(c.Param("drug_id"), 10, 64)
+		if err != nil || id <= 0 {
+			return errno.ErrInvalidParam
+		}
+		q.DrugId = id
+		return errno.OK
+	}, g.clients.PharmacyAdmin.UpdateDrug))
 	h.PUT("/admin/drugs/:drug_id/stock", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *pharmacy.UpdateDrugStockReq) errno.Errno {
 		if err := bindJSON(c, q, "stock", "status"); err.Code != 0 {
 			return err
@@ -229,10 +252,51 @@ func (g *Gateway) Admin(addr string) *server.Hertz {
 		q.DrugId = id
 		return errno.OK
 	}, g.clients.PharmacyAdmin.UpdateDrugStock))
+	h.POST("/admin/doctors", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *record.CreateDoctorReq) errno.Errno {
+		return bindJSON(c, q, "username", "password", "name", "department", "title")
+	}, g.clients.Record.CreateDoctor))
+	h.PUT("/admin/doctors/:doctor_id", jsonLimit, g.requireAdmin, route(g, 2*time.Second, 0, func(c *app.RequestContext, q *record.UpdateDoctorReq) errno.Errno {
+		if err := bindJSON(c, q); err.Code != 0 {
+			return err
+		}
+		q.DoctorId = c.Param("doctor_id")
+		return errno.OK
+	}, g.clients.Record.UpdateDoctor))
 	h.POST("/admin/cache/warmup", jsonLimit, g.requireAdmin, route(g, 30*time.Second, 0, func(c *app.RequestContext, q *pharmacy.TriggerWarmupReq) errno.Errno {
 		return bindOptionalJSON(c, q)
 	}, g.clients.PharmacyAdmin.TriggerWarmup))
 	return h
+}
+
+var orderRxID = regexp.MustCompile(`^RX_[A-Za-z0-9_-]{1,61}$`)
+var orderSessionID = regexp.MustCompile(`^(SES|ENC)_[A-Za-z0-9_-]{1,60}$`)
+
+func (g *Gateway) listOrders(ctx context.Context, c *app.RequestContext) {
+	limit, limitErr := parseQueryInt(c.Query("limit"))
+	offset, offsetErr := parseQueryInt(c.Query("offset"))
+	session := c.Query("session_id")
+	category := c.Query("category")
+	validCategory := true
+	switch category {
+	case "", "unpaid", "paid", "pickup", "refunded":
+	default:
+		validCategory = false
+	}
+	if limitErr != nil || offsetErr != nil || limit > 100 || !validCategory || (c.Query("prescription_id") != "" && !orderRxID.MatchString(c.Query("prescription_id"))) || (session != "" && !orderSessionID.MatchString(session)) {
+		reply(c, errno.ErrInvalidParam, nil)
+		return
+	}
+	res, err := invoke(ctx, 500*time.Millisecond, 1, g.clients.Billing.ListOrders, &billing.ListOrdersReq{
+		PatientId: c.GetString("sub"), Limit: limit, Offset: offset, SessionId: session, Status: c.Query("status"), PrescriptionId: c.Query("prescription_id"), Category: category,
+	})
+	if status := rpcStatus(res, err); status.Code != 0 {
+		reply(c, status, nil)
+		return
+	}
+	if res.Orders == nil {
+		res.Orders = []*billing.OrderSummary{}
+	}
+	reply(c, errno.OK, map[string]any{"orders": res.Orders, "total": res.Total, "current_balance_cents": res.CurrentBalanceCents})
 }
 
 type patientAuthData struct {

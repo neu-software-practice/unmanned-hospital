@@ -41,3 +41,30 @@ exam-display:
     - source-system: demo
       exam-item-id: ITEM_US
       name: 超声检查
+    - source-system: outpatient
+      exam-item-id: CBC
+      name: 血常规
+    - source-system: outpatient
+      exam-item-id: URINE
+      name: 尿常规
+    - source-system: outpatient
+      exam-item-id: GLU
+      name: 血糖
+    - source-system: outpatient
+      exam-item-id: CRP
+      name: C反应蛋白
+    - source-system: outpatient
+      exam-item-id: LIVER
+      name: 肝功能
+    - source-system: outpatient
+      exam-item-id: RENAL
+      name: 肾功能
+    - source-system: outpatient
+      exam-item-id: blood
+      name: 采血
+    - source-system: outpatient
+      exam-item-id: CT
+      name: CT检查
+    - source-system: outpatient
+      exam-item-id: US
+      name: 超声检查

@@ -35,6 +35,12 @@ class JourneyPresentationServiceTest {
         assertEquals("新检查中心",view.get("current_location_name"));
         assertEquals("新检查中心",((Map<?,?>)view.get("queue")).get("location_name"));
         assertEquals("血液检验",((Map<?,?>)((List<?>)view.get("tasks")).get(0)).get("exam_name"));
+        assertEquals("T",view.get("task_id"));
+        assertEquals("source-a",view.get("source_system"));
+        assertTrue((Boolean)view.get("is_formal"));
+        assertEquals("T",current.get("task_id"));
+        assertEquals("source-a",current.get("source_system"));
+        assertEquals("T",((Map<?,?>)((List<?>)view.get("tasks")).get(0)).get("task_id"));
         directory("调整后的检查室名称");
         current=(Map<?,?>)service.read("PATIENT").get("current_task");
         assertEquals("调整后的检查室名称",current.get("room_name"));
@@ -48,6 +54,7 @@ class JourneyPresentationServiceTest {
         when(jdbc.queryForList(anyString(),eq("P"))).thenReturn(List.of(Map.of("task_id","unmapped","source_system","unknown","exam_item_id","unknown")));
         var view=service.read("P");
         assertNull(view.get("current_task"));
+        assertNull(view.get("task_id"));
         assertEquals(1,((List<?>)view.get("locations")).size());
         assertEquals("未配置检查项目",((Map<?,?>)((List<?>)view.get("tasks")).get(0)).get("exam_name"));
     }

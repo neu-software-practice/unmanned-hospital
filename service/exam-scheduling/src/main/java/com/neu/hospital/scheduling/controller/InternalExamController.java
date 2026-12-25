@@ -1,6 +1,7 @@
 package com.neu.hospital.scheduling.controller;
 
 import com.neu.hospital.scheduling.api.*;
+import com.neu.hospital.journey.ExamJourneyService;
 import com.neu.hospital.scheduling.repository.SchedulingRepository;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
@@ -11,8 +12,10 @@ import java.util.*;
 @RestController
 @RequestMapping("/internal/v1/ai-triage")
 public class InternalExamController {
-    private final SchedulingRepository repo; private final JdbcTemplate jdbc; private final String token;
-    public InternalExamController(SchedulingRepository repo,JdbcTemplate jdbc,@Value("${app.internal-token}") String token){this.repo=repo;this.jdbc=jdbc;this.token=token;}
+    private final SchedulingRepository repo; private final JdbcTemplate jdbc; private final ExamJourneyService journeys;
+    private final String token;
+    public InternalExamController(SchedulingRepository repo,JdbcTemplate jdbc,ExamJourneyService journeys,
+            @Value("${app.internal-token}") String token){this.repo=repo;this.jdbc=jdbc;this.journeys=journeys;this.token=token;}
 
     @PostMapping("/exam-tasks/sync")
     public ApiEnvelope<Map<String,Object>> syncTasks(@RequestHeader("X-Internal-Token") String supplied,
@@ -20,8 +23,14 @@ public class InternalExamController {
         authorize(supplied);long now=System.currentTimeMillis();
         for(var task:body.tasks()){
             if(!Set.of("PENDING","COMPLETED","CANCELLED").contains(task.status()))throw new IllegalArgumentException("不支持的检查任务状态: "+task.status());
-            repo.syncTask(body.source_system(),task,now);
         }
+        Set<String> patients=new LinkedHashSet<>();
+        for(var task:body.tasks()){
+            repo.syncTask(body.source_system(),task,now);
+            patients.add(task.patient_id());
+        }
+        // All task updates are committed by the repository before any local route optimization starts.
+        patients.forEach(journeys::advanceAfterTaskSync);
         return ApiEnvelope.ok(Map.of("synced",body.tasks().size(),"synced_at_ms",now),rid(requestId));
     }
 
@@ -31,6 +40,7 @@ public class InternalExamController {
             @Valid @RequestBody QueueUpdate body){
         authorize(supplied);
         if(!Set.of("WAITING","IN_SERVICE","COMPLETED","CANCELLED").contains(body.status()))throw new IllegalArgumentException("不支持的队列状态");
+        if(body.location_id()==null||body.location_id().isBlank())throw new IllegalArgumentException("缺少检查室");
         repo.upsertQueue(body.queue_entry_id(),taskId,body.location_id(),body.status(),body.priority(),body.joined_at_ms(),body.service_started_at_ms(),body.service_ended_at_ms());
         return ApiEnvelope.ok(Map.of("task_id",taskId,"status",body.status()),rid(requestId));
     }

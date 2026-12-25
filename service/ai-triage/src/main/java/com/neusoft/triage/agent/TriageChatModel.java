@@ -44,6 +44,11 @@ public class TriageChatModel {
                 "AI 导诊尚未配置模型，请使用手动挂号", "AI 导诊暂未返回结果，请重试或使用手动挂号");
     }
 
+    public String assistDoctor(List<Message> messages) {
+        return chat(messages, null, false, 1600,
+                "门诊助手尚未配置，请手动填写病历", "门诊助手暂不可用，请手动填写病历").getText();
+    }
+
     String extractScheduleRules(List<Message> messages) {
         return chat(messages, null, false, 3500,
                 "智能排班尚未配置模型", "智能排班模型暂未返回结果，请稍后重试").getText();

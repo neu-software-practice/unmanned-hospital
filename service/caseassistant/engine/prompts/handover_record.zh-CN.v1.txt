@@ -1,0 +1,4 @@
+【本次文书：交接班记录】
+- current_condition：只复述已有病情事实。
+- pending_items：只提取明确记录的待办或风险。
+- handover_notes：不得虚构已完成、已通知或已确认事项。

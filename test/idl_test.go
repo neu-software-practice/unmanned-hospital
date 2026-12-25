@@ -14,7 +14,7 @@ func TestFrozenIDL(t *testing.T) {
 	normalizeNewlines := func(value []byte) string {
 		return strings.ReplaceAll(strings.ReplaceAll(string(value), "\r\n", "\n"), "\r", "\n")
 	}
-	for _, name := range []string{"base", "consult", "pharmacy", "billing", "record"} {
+	for _, name := range []string{"base", "consult", "pharmacy", "billing", "record", "caseassistant"} {
 		file := "idl/" + name + ".thrift"
 		src, err := os.ReadFile("../" + file)
 		if err != nil {

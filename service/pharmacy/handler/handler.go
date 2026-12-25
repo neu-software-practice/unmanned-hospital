@@ -10,9 +10,10 @@ import (
 )
 
 type Handler struct {
-	Reader biz.DrugReader
-	Writer *biz.DrugWriter
-	Syncer *cache.Syncer
+	Reader    biz.DrugReader
+	Writer    *biz.DrugWriter
+	Syncer    *cache.Syncer
+	Inventory *biz.DrugInventoryReader
 }
 
 var _ pharmacy.PharmacyService = (*Handler)(nil)
@@ -43,4 +44,17 @@ func (h *Handler) TriggerWarmup(ctx context.Context, _ *pharmacy.TriggerWarmupRe
 		err = errno.ErrCacheUnavailable
 	}
 	return &pharmacy.TriggerWarmupResp{Base: errno.ToBaseResp(err), LoadedCount: n}, nil
+}
+
+// ListDrugs serves the admin listener and authenticated doctor inventory.
+func (h *Handler) ListDrugs(ctx context.Context, req *pharmacy.ListDrugsReq) (*pharmacy.ListDrugsResp, error) {
+	return h.Inventory.ListDrugs(ctx, req)
+}
+
+func (h *Handler) CreateDrug(ctx context.Context, req *pharmacy.CreateDrugReq) (*pharmacy.CreateDrugResp, error) {
+	return h.Writer.CreateDrug(ctx, req)
+}
+
+func (h *Handler) UpdateDrug(ctx context.Context, req *pharmacy.UpdateDrugReq) (*pharmacy.UpdateDrugResp, error) {
+	return h.Writer.UpdateDrug(ctx, req)
 }

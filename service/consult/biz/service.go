@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	"errors"
+	"net"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -72,14 +73,15 @@ type Pharmacy interface {
 }
 
 type Service struct {
-	Sessions SessionStore
-	Locks    SessionLocker
-	Queue    DoctorQueueStore
-	Events   contract.EventPublisher
-	Record   Record
-	Billing  Billing
-	Pharmacy Pharmacy
-	Engine   engine.LLMEngine
+	Sessions     SessionStore
+	Locks        SessionLocker
+	Queue        DoctorQueueStore
+	Events       contract.EventPublisher
+	Record       Record
+	Billing      Billing
+	Pharmacy     Pharmacy
+	Engine       engine.LLMEngine
+	SelfFixLimit int
 }
 
 func check(b *base.BaseResp) error {
@@ -92,12 +94,24 @@ func check(b *base.BaseResp) error {
 	return nil
 }
 
+func isNetTimeout(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
+		return true
+	}
+	return false
+}
+
 func mapLLMError(err error) error {
 	switch {
 	case errors.Is(err, openaicompat.ErrNotConfigured):
 		return errno.ErrInternal.WithMsg("LLM 未配置")
 	case errors.Is(err, openaicompat.ErrRateLimited):
 		return errno.ErrRateLimited
+	case isNetTimeout(err):
+		return errno.ErrUpstreamTimeout
 	default:
 		return err
 	}

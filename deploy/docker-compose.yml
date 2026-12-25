@@ -2,12 +2,14 @@ name: unmanned-hospital
 
 x-app: &app
   image: alpine:3.22
+  stop_grace_period: 15s
   volumes:
     - ../bin:/app:ro
 
 services:
   mysql:
     image: mysql:8.4
+    command: ["--max-connections=500", "--innodb-buffer-pool-size=256M", "--default-time-zone=+08:00"]
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-hospital-local}
     ports: ["127.0.0.1:3306:3306"]
@@ -53,9 +55,17 @@ services:
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      retries: 10
   jaeger:
     image: jaegertracing/all-in-one:1.76.0
     ports: ["127.0.0.1:16686:16686", "127.0.0.1:4317:4317"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:14269/"]
+      interval: 5s
+      retries: 10
   gateway:
     <<: *app
     healthcheck:
@@ -64,6 +74,10 @@ services:
       retries: 6
     command: ["/bin/sh", "-ec", "cp /app/gateway /tmp/gateway && chmod 755 /tmp/gateway && exec /tmp/gateway"]
     environment:
+      PHARMACY_TOKEN: "${PHARMACY_TOKEN:-}"
+      DISPENSER_TOKEN: "${DISPENSER_TOKEN:-}"
+      LAB_TOKEN: "${LAB_TOKEN:-}"
+      INVENTORY_MANAGER_IDS: "${INVENTORY_MANAGER_IDS:-}"
       HTTP_ADDR: ":8080"
       ADMIN_ADDR: ":8090"
       JWT_SECRET: "${JWT_SECRET:-${LOCAL_JWT_SECRET:-}}"
@@ -74,10 +88,12 @@ services:
       PHARMACY_ADDR: "${PHARMACY_ADDR:-pharmacy:8882}"
       BILLING_ADDR: "${BILLING_ADDR:-billing:8883}"
       RECORD_ADDR: "${RECORD_ADDR:-record:8884}"
+      CASEASSISTANT_ADDR: "${CASEASSISTANT_ADDR:-caseassistant:8885}"
       TRIAGE_HTTP_URL: "${TRIAGE_HTTP_URL:-http://ai-triage:8890}"
       TRIAGE_INTERNAL_TOKEN: "${TRIAGE_INTERNAL_TOKEN:-${LOCAL_TRIAGE_INTERNAL_TOKEN:-}}"
       SCHEDULE_ADMIN_USERNAME: "${SCHEDULE_ADMIN_USERNAME:-}"
       SCHEDULE_ADMIN_PASSWORD_HASH: "${SCHEDULE_ADMIN_PASSWORD_HASH:-}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-jaeger:4317}"
     ports: ["127.0.0.1:${GATEWAY_PORT:-8080}:8080", "127.0.0.1:8090:8090", "127.0.0.1:6060:6060"]
     volumes:
       - ../bin:/app:ro
@@ -136,6 +152,7 @@ services:
       PHARMACY_ADDR: "${PHARMACY_ADDR:-pharmacy:8882}"
       BILLING_ADDR: "${BILLING_ADDR:-billing:8883}"
       RECORD_ADDR: "${RECORD_ADDR:-record:8884}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-jaeger:4317}"
     ports: ["127.0.0.1:8881:8881", "127.0.0.1:6061:6061"]
     volumes:
       - ../bin:/app:ro
@@ -152,6 +169,7 @@ services:
       OPS_ADDR: ":6062"
       MYSQL_DSN: "${PHARMACY_MYSQL_DSN:-pharmacy:hospital-pharmacy-local@tcp(mysql:3306)/hospital_pharmacy?parseTime=true&charset=utf8mb4}"
       REDIS_ADDR: "${REDIS_ADDR:-redis:6379}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-jaeger:4317}"
     ports: ["127.0.0.1:8882:8882", "127.0.0.1:6062:6062"]
   billing:
     <<: *app
@@ -167,6 +185,7 @@ services:
       KAFKA_BROKERS: "${KAFKA_BROKERS:-kafka:29092}"
       PHARMACY_ADDR: "${PHARMACY_ADDR:-pharmacy:8882}"
       PAY_MOCK_BASE_URL: "${PAY_MOCK_BASE_URL:-http://pay-mock:9080}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-jaeger:4317}"
     ports: ["127.0.0.1:8883:8883", "127.0.0.1:6063:6063"]
   record:
     <<: *app
@@ -181,7 +200,34 @@ services:
       MYSQL_DSN: "${RECORD_MYSQL_DSN:-record:hospital-record-local@tcp(mysql:3306)/hospital_record?parseTime=true&charset=utf8mb4}"
       KAFKA_BROKERS: "${KAFKA_BROKERS:-kafka:29092}"
       KAFKA_GROUP_ID: "${KAFKA_GROUP_ID:-hospital-record}"
+      CASEASSISTANT_IMPORT_TOKEN: "${CASEASSISTANT_INTERNAL_TOKEN:-caseassistant-local-internal}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-jaeger:4317}"
     ports: ["127.0.0.1:8884:8884", "127.0.0.1:6064:6064"]
+  caseassistant:
+    <<: *app
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:6065/readyz"]
+      interval: 5s
+      retries: 6
+    command: /app/caseassistant
+    environment:
+      RPC_ADDR: ":8885"
+      OPS_ADDR: ":6065"
+      MYSQL_DSN: "${CASEASSISTANT_MYSQL_DSN:-caseassistant:hospital-caseassistant-local@tcp(mysql:3306)/hospital_caseassistant?parseTime=true&charset=utf8mb4}"
+      RECORD_ADDR: "${RECORD_ADDR:-record:8884}"
+      RECORD_IMPORT_TOKEN: "${CASEASSISTANT_INTERNAL_TOKEN:-caseassistant-local-internal}"
+      CASEASSISTANT_LLM_ENABLED: "${CASEASSISTANT_LLM_ENABLED:-false}"
+      CASEASSISTANT_LLM_BASE_URL: "${CASEASSISTANT_LLM_BASE_URL:-}"
+      CASEASSISTANT_LLM_API_KEY: "${CASEASSISTANT_LLM_API_KEY:-}"
+      CASEASSISTANT_LLM_MODEL: "${CASEASSISTANT_LLM_MODEL:-}"
+      CASEASSISTANT_LLM_TIMEOUT_MS: "${CASEASSISTANT_LLM_TIMEOUT_MS:-30000}"
+      CASEASSISTANT_QC_LLM_ENABLED: "${CASEASSISTANT_QC_LLM_ENABLED:-false}"
+      CASEASSISTANT_QC_LLM_BASE_URL: "${CASEASSISTANT_QC_LLM_BASE_URL:-}"
+      CASEASSISTANT_QC_LLM_API_KEY: "${CASEASSISTANT_QC_LLM_API_KEY:-}"
+      CASEASSISTANT_QC_LLM_MODEL: "${CASEASSISTANT_QC_LLM_MODEL:-}"
+      CASEASSISTANT_QC_LLM_TIMEOUT_MS: "${CASEASSISTANT_QC_LLM_TIMEOUT_MS:-30000}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-jaeger:4317}"
+    ports: ["127.0.0.1:8885:8885", "127.0.0.1:6065:6065"]
   pay-mock:
     <<: *app
     healthcheck:

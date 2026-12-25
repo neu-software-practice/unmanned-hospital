@@ -5,12 +5,72 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/cloudwego/hertz/pkg/common/ut"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
 )
+
+func TestExamJourneyUsesRegisteredTemplateAndValidatedParams(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/ai-triage/exam-scheduling/plans/PLAN_1/revisions/2/arrivals" ||
+			r.URL.RawQuery != "source=patient" {
+			t.Errorf("unexpected exam upstream target %s %q", r.Method, r.URL.RequestURI())
+		}
+		_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{"status":"ARRIVED"}}`)
+	}))
+	defer upstream.Close()
+	t.Setenv("EXAM_SCHEDULING_HTTP_URL", upstream.URL)
+	t.Setenv("EXAM_SCHEDULING_INTERNAL_TOKEN", "service-only")
+	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test-only"})
+	patient, err := g.sign(rolePatient, "P10001")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response := send(h, http.MethodPost, "/v1/ai-triage/exam-scheduling/plans/PLAN_1/revisions/02/arrivals?source=patient", patient, `{}`)
+	if response.Code != http.StatusOK || calls.Load() != 1 {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	for _, path := range []string{
+		"/v1/ai-triage/exam-scheduling/plans/PLAN.1/revisions/2/arrivals",
+		"/v1/ai-triage/exam-scheduling/plans/PLAN_1/revisions/0/arrivals",
+	} {
+		if response := send(h, http.MethodPost, path, patient, `{}`); response.Code != http.StatusBadRequest || calls.Load() != 1 {
+			t.Fatalf("invalid path %q returned %d: %s", path, response.Code, response.Body.String())
+		}
+	}
+}
+
+func TestExamJourneyRejectsUpstreamRedirects(t *testing.T) {
+	var redirected atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		redirected.Add(1)
+		_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{}}`)
+	}))
+	defer target.Close()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/v1/ai-triage/journey", http.StatusTemporaryRedirect)
+	}))
+	defer upstream.Close()
+	t.Setenv("EXAM_SCHEDULING_HTTP_URL", upstream.URL)
+	t.Setenv("EXAM_SCHEDULING_INTERNAL_TOKEN", "service-only")
+	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test-only"})
+	patient, err := g.sign(rolePatient, "P10001")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response := send(h, http.MethodGet, "/v1/ai-triage/journey", patient, "")
+	if response.Code != http.StatusServiceUnavailable || redirected.Load() != 0 ||
+		!strings.Contains(response.Body.String(), `"code":50301`) {
+		t.Fatal(response.Code, response.Body.String(), redirected.Load())
+	}
+}
 
 func TestExamJourneyUsesAuthenticatedIdentity(t *testing.T) {
 	var calls atomic.Int32

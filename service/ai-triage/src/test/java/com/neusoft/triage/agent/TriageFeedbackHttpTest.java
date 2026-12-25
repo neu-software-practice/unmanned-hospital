@@ -60,7 +60,8 @@ class TriageFeedbackHttpTest {
                     (slot_id, doctor_id, doctor_name, department, visit_date, time_slot, capacity, published)
                 VALUES ('SLOT_FEEDBACK', :doctor, '演示医生', '皮肤科', :date, 'AM', 1, TRUE)
                 """).param("doctor", DOCTOR).param("date", today).update();
-        var reservation = booking.bookFromTriage(PATIENT, "SLOT_FEEDBACK", "SES_FEEDBACK", recommendation);
+        var reservation = booking.bookFromTriage(PATIENT, "SLOT_FEEDBACK", "SES_FEEDBACK",
+                "手背发痒", recommendation);
         String appointmentId = reservation.appointmentId();
         String doctorPath = ROOT + "/doctor/appointments/" + appointmentId + "/triage-feedback";
         http.perform(get(doctorPath).headers(doctor(DOCTOR))).andExpect(status().isNotFound());
@@ -68,6 +69,15 @@ class TriageFeedbackHttpTest {
         booking.checkIn(PATIENT, appointmentId);
         http.perform(get(doctorPath).headers(doctor(DOCTOR))).andExpect(status().isNotFound());
         booking.updateVisit(DOCTOR, appointmentId, "IN_PROGRESS");
+        String encounterId = booking.detail(PATIENT, appointmentId).encounterId();
+        jdbc.sql("""
+                UPDATE ai_triage_encounters
+                   SET chief_complaint = '手背发痒', diagnosis = '接触性皮炎', treatment = '外用药物',
+                       signed_at_ms = :now
+                 WHERE encounter_id = :id
+                """).param("id", encounterId).param("now", System.currentTimeMillis()).update();
+        jdbc.sql("UPDATE ai_triage_appointment_visits SET status = 'COMPLETED' WHERE appointment_id = :id")
+                .param("id", appointmentId).update();
 
         http.perform(get(doctorPath).headers(patient(PATIENT))).andExpect(status().isUnauthorized());
         http.perform(get(doctorPath).headers(doctor("DOC_003"))).andExpect(status().isNotFound());
@@ -81,7 +91,6 @@ class TriageFeedbackHttpTest {
         http.perform(put(doctorPath).headers(doctor(DOCTOR)).contentType(MediaType.APPLICATION_JSON).content(unsuitable))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.recommendation_id").value(recommendation))
                 .andExpect(jsonPath("$.data.feedback.suitable").value(false));
-        booking.updateVisit(DOCTOR, appointmentId, "COMPLETED");
         http.perform(get(ROOT + "/recommendations/feedback-candidates").headers(patient(PATIENT)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].recommendation_id").value(recommendation))

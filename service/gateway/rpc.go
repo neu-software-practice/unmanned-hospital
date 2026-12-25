@@ -128,6 +128,17 @@ func parseQueryInt(v string) (int32, error) {
 	return int32(n), err
 }
 
+func parseQueryInt64(v string) (int64, error) {
+	if v == "" {
+		return 0, nil
+	}
+	value, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || value < 0 {
+		return 0, strconv.ErrSyntax
+	}
+	return value, nil
+}
+
 func rpcStatus(res response, err error) errno.Errno {
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || kerrors.IsTimeoutError(err) {

@@ -3,6 +3,7 @@ package gateway
 import (
 	"github.com/neu-software-practice/unmanned-hospital/internal/bootstrap"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing/billingservice"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant/caseassistantservice"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult/consultservice"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy/pharmacyservice"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record/recordservice"
@@ -18,6 +19,7 @@ type Clients struct {
 	Record        recordservice.Client
 	Pharmacy      pharmacyservice.Client
 	PharmacyAdmin pharmacyservice.Client
+	CaseAssistant caseassistantservice.Client
 }
 
 func NewClients(cfg config.GatewayConfig) Clients {
@@ -29,5 +31,6 @@ func NewClients(cfg config.GatewayConfig) Clients {
 		Record:        recordservice.MustNewClient("record", bootstrap.RPCClientOptions(cfg.RecordAddr)...),
 		Pharmacy:      pharmacyservice.MustNewClient("pharmacy", bootstrap.RPCClientOptions(cfg.PharmacyAddr)...),
 		PharmacyAdmin: pharmacyservice.MustNewClient("pharmacy", bootstrap.RPCClientOptions(cfg.PharmacyAddr)...),
+		CaseAssistant: caseassistantservice.MustNewClient("caseassistant", bootstrap.RPCClientOptions(cfg.CaseAssistantAddr)...),
 	}
 }

@@ -36,6 +36,7 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
     static final String WECHAT_LOGIN = "/internal/wechat/login";
     static final String PATIENT_ID = "X-Patient-ID";
     static final String DOCTOR_ID = "X-Doctor-ID";
+    static final String LAB_ID = "X-Lab-ID";
     static final String SCHEDULE_ADMIN_ID = "X-Schedule-Admin-ID";
     static final String REQUEST_ID = "X-Request-ID";
     private static final Logger log = LoggerFactory.getLogger(PatientHttpApi.class);
@@ -52,10 +53,19 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
                                   Class<? extends HttpMessageConverter<?>> converterType,
                                   ServerHttpRequest request, ServerHttpResponse response) {
         String path = request.getURI().getPath();
-        if ((!path.startsWith(PREFIX) && !path.equals(WECHAT_LOGIN) && !isAdminPath(path)) || body instanceof Body) {
+        if ((!path.startsWith(PREFIX) && !path.equals("/internal/online/assist")
+                && !isServicePath(path) && !isAdminPath(path)) || body instanceof Body) {
             return body;
         }
         return new Body(0, "ok", request.getHeaders().getFirst(REQUEST_ID), body);
+    }
+
+    static boolean isServicePath(String path) {
+        return path.equals(WECHAT_LOGIN) || path.equals("/internal/outpatient/claim")
+                || path.equals("/internal/outpatient/ack")
+                || path.equals("/internal/outpatient/exams/claim")
+                || path.equals("/internal/outpatient/exams/ack")
+                || path.equals("/internal/outpatient/exams/refund");
     }
 
     static boolean isAdminPath(String path) {
@@ -118,13 +128,15 @@ class GatewayIdentityFilter extends OncePerRequestFilter {
         String identityHeader = PatientHttpApi.PATIENT_ID;
         if (adminRoute) {
             identityHeader = PatientHttpApi.SCHEDULE_ADMIN_ID;
+        } else if (path.startsWith(PatientHttpApi.PREFIX + "lab/")) {
+            identityHeader = PatientHttpApi.LAB_ID;
         } else if (path.startsWith(PatientHttpApi.PREFIX + "doctor/")) {
             identityHeader = PatientHttpApi.DOCTOR_ID;
         }
         String identity = request.getHeader(identityHeader);
         String id = request.getHeader(PatientHttpApi.REQUEST_ID);
         boolean validId = id != null && REQUEST.matcher(id).matches();
-        boolean identityRequired = !path.equals(PatientHttpApi.WECHAT_LOGIN);
+        boolean identityRequired = !PatientHttpApi.isServicePath(path);
         Pattern identityPattern = adminRoute ? SCHEDULE_ADMIN : IDENTITY;
         if (token == null || !MessageDigest.isEqual(internalToken, token.getBytes(StandardCharsets.UTF_8))
                 || (identityRequired && (identity == null || !identityPattern.matcher(identity).matches()))) {

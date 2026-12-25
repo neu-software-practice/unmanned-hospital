@@ -103,21 +103,25 @@ class TriageHttpTest {
         http.perform(post(ROOT + "/confirm").headers(headers(PATIENT)).contentType("application/json")
                         .content(json.writeValueAsBytes(Map.of("session_id", session, "slot_id", "SLOT_OTHER"))))
                 .andExpect(status().isBadRequest());
+        when(model.chat(any(), any(), eq(true))).thenReturn(
+                tool("create_appointment", "{\"slot_id\":\"SLOT_WRONG\"}"),
+                tool("create_appointment", "{\"slot_id\":\"SLOT_ONE\"}"));
         var appointment = new Appointment("APPT_ONE", PATIENT, slot.slotId(), slot.doctorId(), slot.doctorName(),
-                slot.department(), day, "AM", "BOOKED", 1800000000000L, null);
-        when(booking.bookFromTriage(PATIENT, slot.slotId(), session, "REC_ONE")).thenReturn(appointment);
+                slot.department(), day, "AM", "BOOKED", 1800000000000L, null, null);
+        when(booking.bookFromTriage(PATIENT, slot.slotId(), session, "长痘，3个月", "REC_ONE"))
+                .thenReturn(appointment);
         when(booking.detail(PATIENT, appointment.appointmentId())).thenReturn(appointment);
         byte[] accepted = json.writeValueAsBytes(Map.of("session_id", session, "slot_id", slot.slotId()));
         http.perform(post(ROOT + "/confirm").headers(headers(PATIENT)).contentType("application/json").content(accepted))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.request_id").value("req1"))
-                .andExpect(jsonPath("$.data.booking.appointment_id").value("APPT_ONE"));
-        http.perform(post(ROOT + "/confirm").headers(headers(PATIENT)).contentType("application/json").content(accepted))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.request_id").value("req1"))
-                .andExpect(jsonPath("$.data.booking.appointment_id").value("APPT_ONE"));
-        verify(booking).bookFromTriage(PATIENT, slot.slotId(), session, "REC_ONE");
-        verify(model, times(1)).chat(any(), any(org.springframework.ai.tool.ToolCallback.class), eq(true));
+                .andExpect(status().isServiceUnavailable());
+        for (int i = 0; i < 2; i++) {
+            http.perform(post(ROOT + "/confirm").headers(headers(PATIENT)).contentType("application/json").content(accepted))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0))
+                    .andExpect(jsonPath("$.request_id").value("req1"))
+                    .andExpect(jsonPath("$.data.booking.appointment_id").value("APPT_ONE"));
+        }
+        verify(booking).bookFromTriage(PATIENT, slot.slotId(), session, "长痘，3个月", "REC_ONE");
+        verify(model, times(3)).chat(any(), nullable(org.springframework.ai.tool.ToolCallback.class), eq(true));
     }
 
     private String message(String patient, Object body) throws Exception {

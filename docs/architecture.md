@@ -42,10 +42,11 @@
 |---|---|---|---|
 | **架构组（队长）** | [`infra/gateway-and-resilience.md`](./infra/gateway-and-resilience.md)<br>[`infra/pharmacy-redis-cache.md`](./infra/pharmacy-redis-cache.md)<br>[`infra/loadtest-and-chaos.md`](./infra/loadtest-and-chaos.md) | [`cross-service-interface-spec.md`](./cross-service-interface-spec.md) 全文 | `cmd/{gateway,pharmacy}/`、`service/gateway/`、`service/pharmacy/{cache,biz/reader.go,handler}/`、`service/consult/store/`、`migrations/pharmacy/000001_*`、`pkg/`、`idl/`、`deploy/`、`test/` |
 | **业务模块 1：AI 诊疗大脑** | **[`modules/consult.md`](./modules/consult.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.4`、`§4.3~§7`） | `service/consult/{openaicompat,engine,fsm,biz,handler}/`、`cmd/consult/` |
-| **业务模块 2：无人药房写侧** | **[`modules/pharmacy.md`](./modules/pharmacy.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.2`、`§5~§7`） | `service/pharmacy/{dal,biz/dispense.go,biz/admin_writer.go}/`、`migrations/pharmacy/000002_*`、`cmd/seed-drugs/` |
+| **业务模块 2：无人药房写侧** | **[`modules/pharmacy.md`](./modules/pharmacy.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.2`、`§5~§7`） | `service/pharmacy/{dal/write.go,biz/writer.go}`、`migrations/pharmacy/000002_*`、`cmd/seed-drugs/` |
 | **业务模块 3：预存账目与缴费** | **[`modules/billing.md`](./modules/billing.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.3`、`§4.3~§7`、`§8.2~§8.3`） | `service/billing/`、`cmd/billing/`、`cmd/pay-mock/`、`cmd/seed-billing/`、`migrations/billing/` |
 | **业务模块 4：电子病历归档** | **[`modules/record.md`](./modules/record.md)** | `cross-service-interface-spec.md`（`§1~§2`、`§3.4~§3.5`、`§4~§7`） | `service/record/`、`cmd/record/`、`migrations/record/`、`cmd/seed-records/` |
-| **业务模块 5：交互前端/终端** | **[`modules/client.md`](./modules/client.md)**<br>[`frontend-user-flow.md`](./frontend-user-flow.md) | `cross-service-interface-spec.md`（`§5.2`、`§6~§8`） | 前端目录（或 `cmd/consultcli/`） |
+| **参考客户端交互（非正式前端交付物）** | **[`modules/client.md`](./modules/client.md)**<br>[`frontend-user-flow.md`](./frontend-user-flow.md) | `cross-service-interface-spec.md`（`§5.2`、`§6~§8`） | 正式前端位于独立仓库；本仓库仅保留参考/冒烟页面 |
+| **业务模块 6：病例助手（M1-M8 已实现）** | **[`modules/case-assistant.md`](./modules/case-assistant.md)** | `cross-service-interface-spec.md`、`api/openapi.yaml` | `cmd/caseassistant/`、`service/caseassistant/`、`idl/caseassistant.thrift`、`kitex_gen/caseassistant/`、`migrations/caseassistant/` |
 
 ---
 
@@ -101,7 +102,8 @@ flowchart LR
 | `pharmacy` | `:8882`（Kitex TTHeader） | `:6062` | 读侧纯 Redis 熔断防击穿；写侧 MySQL 扣库存 + Outbox Lua 同步 |
 | `billing` | `:8883`（Kitex TTHeader） | `:6063` | 轻量缴费订单状态机，联动 `pay-mock` 与 `pharmacy` |
 | `record` | `:8884`（Kitex TTHeader） | `:6064` | 电子病历预读、跨小时快照恢复、消费 `consult.events` 归档 |
-| `ai-triage` | `:8890`（容器内 HTTP） | 同端口 `/livez`、`/readyz`、`/metrics` | 门诊导诊、号源和预约，由患者网关接入 |
+| `caseassistant`（M1-M8 已实现） | `:8885`（Kitex TTHeader） | `:6065` | 独立住院病案域：病案、导入、住院周期、模拟护理、文书与签署、AI 草稿、独立质控、整改、病案首页和 ICD、不可变归档、检索、PDF/数据包、隔离统计及运维保护均已验证 |
+| `ai-triage` | `:8890`（容器内 HTTP） | 同端口 `/livez`、`/readyz`、`/metrics` | 门诊导诊、号源、预约、报到、门诊接诊与签署，由统一网关接入 |
 | `pay-mock` | `:9080`（HTTP） | — | 独立模拟三方支付渠道（支持压测故障模式动态切换） |
 
 ### 2.3 Monorepo 目录树
@@ -114,6 +116,7 @@ unmanned-hospital/
 │   ├── pharmacy/           # [架构组] 无人药房服务组装入口
 │   ├── billing/            # [模块3] 轻量实时缴费服务入口
 │   ├── record/             # [模块4] 电子病历与归档服务入口
+│   ├── caseassistant/      # [模块6] 独立住院病案服务入口
 │   ├── pay-mock/           # [模块3] 独立模拟三方支付渠道 (:9080)
 │   ├── seed-drugs/         # [模块2] 幂等初始化 hospital_pharmacy 标准药品库
 │   ├── seed-billing/       # [模块3] 幂等初始化 hospital_billing 测试患者预存钱包 (P10001 ¥500 / P10002 ¥10)
@@ -124,26 +127,42 @@ unmanned-hospital/
 ├── migrations/
 │   ├── pharmacy/           # [架构组 000001_outbox；模块2 000002_pharmacy]
 │   ├── billing/            # [模块3] hospital_billing 迁移 SQL
-│   └── record/             # [模块4] hospital_record 迁移 SQL
-├── pkg/                    # [架构组] 公共基础库 (errno / idgen / contract / drugcatalog / breaker / redislock 等)
+│   ├── record/             # [模块4] hospital_record 迁移 SQL
+│   └── caseassistant/      # [模块6] 独立住院病案库 hospital_caseassistant
+├── pkg/                    # [架构组] 公共基础库 (config / contract / dbx / drugcatalog / errno / fault / idgen / logx / obs)
 ├── service/
 │   ├── gateway/            # [架构组] 单体网关实现
 │   ├── consult/            # [架构组负责 store/；模块1负责 openaicompat,engine,fsm,biz,handler]
-│   ├── pharmacy/           # [架构组负责 cache,biz/reader.go,handler；模块2负责 dal,biz/dispense.go,admin_writer.go]
+│   ├── pharmacy/           # [架构组负责 cache,biz/reader.go,handler；模块2负责 dal/write.go,biz/writer.go]
 │   ├── billing/            # [模块3] 缴费单状态机与渠道客户端
-│   └── record/             # [模块4] 病历预读与 Kafka 事件幂等归档
+│   ├── record/             # [模块4] 病历预读与 Kafka 事件幂等归档
+│   └── caseassistant/      # [模块6] 住院病案、导入、住院周期、模拟护理；文书、质控和归档继续按里程碑实现
 ├── deploy/                 # [架构组] Docker Compose / Prometheus / Jaeger / Redis(volatile-lru) / Kafka
 ├── test/                   # [架构组] load/ (k6 压测) 与 chaos/ (C-01~C-05 混沌脚本)
 └── docs/                   # 按架构层级拆分的模块化工程文档（见第 3 节）
 ```
 
+### 2.4 病例助手 M1-M8 实现边界
+
+病例助手的数据所有权已经通过 [ADR-0001](./adr/0001-caseassistant-inpatient-record-ownership.md) 接受。当前分支已经实现 M1 患者级病案与导入，M2 住院周期和模拟护理，M3 版本化文书/签署/服务器时限，M4 证据约束的异步 AI 草稿，M5 确定性优先质控/独立 AI 质控/整改裁决，M6 病案首页/ICD/版本化标准包，M7 归档/权限检索/PDF/数据包/隔离统计，以及 M8 系统级安全、恢复和验证门禁。AI Prompt 约束见[病例助手 AI 文书 Prompt 规范](./modules/case-assistant-ai-prompts.md)，备份和保留见[运维、备份与数据保护](./modules/case-assistant-operations.md)。
+
+- `caseassistant` 独立拥有 `hospital_caseassistant` 中的患者级住院病案、住院周期、医护文书、护理任务、质控、编码、归档和统计；
+- `record` 继续拥有患者/医生账号和电子病历主数据，只作为住院病案的可选只读导入来源；
+- 导入后由住院端独立维护，不实时依赖 `record`，本期不回写，也不静默覆盖人工修改；
+- 护理执行来源是二态模拟资源，只支持 `DISPATCHED` 和 `COMPLETED`，不连接或控制真实设备；
+- AI 生成、AI 质控、医生签署和归档相互分离，模型不能代签、越过阻断缺陷或直接归档；
+- 所有访问仍通过 `gateway`；当前已实现接口已与 OpenAPI、Kitex、Compose 和测试同步。
+
 ---
 
 ## 3. 按架构拆分的文档地图
 
-- **唯一跨服务契约与双端全流程（全员准绳）**：
+- **唯一跨服务契约、上手指南与双端全流程（全员准绳）**：
+  - [后端开发与接口书写规范](./standards/backend-development.md)
+  - [组员上手指南（业务 CRUD 与 AI 看病调用）](./crud-onboarding.md)
   - [跨业务接口规范（SSOT 契约 · v3.6）](./cross-service-interface-spec.md)
   - [双端独立登录前端全功能流程与状态机映射规范](./frontend-user-flow.md)
+  - [ADR-0001：病例助手拥有独立住院病案域](./adr/0001-caseassistant-inpatient-record-ownership.md)
 - **架构底座分册（`docs/infra/` · 架构组核心域）**：
   - [单体网关、流量治理与公共底座规范](./infra/gateway-and-resilience.md)
   - [药房 Redis 缓存与高并发一致性堡垒设计](./infra/pharmacy-redis-cache.md)
@@ -153,7 +172,8 @@ unmanned-hospital/
   - [业务模块 2：无人药房写侧、防超卖扣库存与取药码（`pharmacy`）](./modules/pharmacy.md)
   - [业务模块 3：轻量实时缴费与模拟支付渠道（`billing` + `pay-mock`）](./modules/billing.md)
   - [业务模块 4：电子病历预读、跨小时快照与归档中心（`record`）](./modules/record.md)
-  - [业务模块 5：患者全链路交互演示端（`consultcli` / 前端）](./modules/client.md)
+  - [参考客户端交互（正式前端位于独立仓库）](./modules/client.md)
+  - [业务模块 6：病例助手（`caseassistant`，M1-M8 已实现）](./modules/case-assistant.md)
 
 ---
 

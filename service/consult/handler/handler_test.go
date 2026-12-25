@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,13 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/engine"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/fsm"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/handler"
+	"github.com/neu-software-practice/unmanned-hospital/service/consult/openaicompat"
 )
+
+type evalResult struct {
+	ranking engine.Ranking
+	err     error
+}
 
 type mock struct {
 	*handler.Handler
@@ -31,6 +38,8 @@ type mock struct {
 	latest, prior                              []string
 	steps                                      []engine.Decision
 	inputs                                     []engine.Input
+	evals                                      []evalResult
+	evalCalls                                  int
 	orders                                     []*billing.CreateAndSettleOrderReq
 	sold                                       int
 	busy, locked, timeout, failPublish, unpaid bool
@@ -127,6 +136,12 @@ func (m *mock) GetSessionSnapshot(_ context.Context, q *record.GetSessionSnapsho
 }
 
 func (m *mock) Evaluate(context.Context, string, []string, []engine.Candidate) (engine.Ranking, error) {
+	m.evalCalls++
+	if len(m.evals) > 0 {
+		res := m.evals[0]
+		m.evals = m.evals[1:]
+		return res.ranking, res.err
+	}
 	return engine.Ranking{Matches: []engine.Match{{ID: "A", Score: 90, Reason: "专业"}, {ID: "B", Score: 90, Reason: "专业"}, {ID: "C", Score: 39, Reason: "不匹配"}}}, nil
 }
 
@@ -303,6 +318,11 @@ func TestHumanGuardsAndSettlementReplay(t *testing.T) {
 	if m.orders[1].PrescriptionId != m.orders[2].PrescriptionId || r.Prescription.TotalAmountCents != 246 || r.Prescription.PickupCode != "PICK-123456" || m.active[id] != "" {
 		t.Fatal(r)
 	}
+	for _, req := range m.orders[1:] {
+		if len(req.ItemDetails) != 1 || *req.ItemDetails[0] != billing.OrderItem(*r.Prescription.Items[0]) {
+			t.Fatal("billing and retry must receive the same signed drug snapshot")
+		}
+	}
 	r, e = m.GetLiveSession(ctx, &c.GetLiveSessionReq{SessionId: id, PatientId: "X"})
 	expect(t, r, e, "", 40101)
 	r, e = m.GetLiveSession(ctx, &c.GetLiveSessionReq{SessionId: id, PatientId: "P"})
@@ -414,4 +434,171 @@ func TestAIPharmacyBusy(t *testing.T) {
 	if string(m.sessions[r.SessionId].Transcript) != string(before.Transcript) || len(m.events) != 1 {
 		t.Fatal("changed snapshot on 50301")
 	}
+}
+
+func TestAISelfCorrectionOnAllergyAndInvalidToolOutput(t *testing.T) {
+	m := setup()
+	m.Service.SelfFixLimit = 2
+	m.prior = []string{"青霉素过敏"}
+	// Step 1: query valid whitelist drugs -> Step 2: AI mistakenly prescribes penicillin (drug 1) ->
+	// allergy guard rejects & feeds back -> Step 3: AI switches to Loratadine (drug 2) -> succeeds!
+	badRx := step("PRESCRIBE")
+	badRx.RxItems[0].DrugID = 1
+	goodRx := step("PRESCRIBE")
+	goodRx.RxItems[0].DrugID = 2
+	m.steps = []engine.Decision{step("QUERY"), badRx, goodRx}
+	r, e := m.StartSession(t.Context(), start(""))
+	expect(t, r, e, fsm.StatePaid, 0)
+	if r.Prescription == nil || r.Prescription.Items[0].DrugId != 2 {
+		t.Fatalf("expected AI to self-correct to drug 2, got %+v", r)
+	}
+	if len(m.inputs) != 3 || !strings.Contains(m.inputs[2].Feedback, "青霉素") {
+		t.Fatalf("expected allergy feedback on retry, got %+v", m.inputs)
+	}
+}
+
+func TestTriageRecommendSelfCorrection(t *testing.T) {
+	validRanking := engine.Ranking{
+		Department: "呼吸内科",
+		Summary:    "建议呼吸内科就诊",
+		Matches: []engine.Match{
+			{ID: "A", Score: 90, Reason: "专业"},
+			{ID: "B", Score: 90, Reason: "专业"},
+			{ID: "C", Score: 39, Reason: "不匹配"},
+		},
+	}
+
+	t.Run("retries on ErrInvalidToolOutput", func(t *testing.T) {
+		m := setup()
+		m.Service.SelfFixLimit = 1
+		m.evals = []evalResult{
+			{err: fmt.Errorf("unexpected triage tool: %w", openaicompat.ErrInvalidToolOutput)},
+			{ranking: validRanking},
+		}
+		resp, err := m.TriageRecommend(t.Context(), &c.TriageRecommendReq{PatientId: "P", ChiefComplaint: "咳嗽两天"})
+		if err != nil || resp == nil || resp.Base.Code != 0 || len(resp.Doctors) != 3 || resp.Doctors[0].DoctorId != "B" {
+			t.Fatalf("expected retry success, got resp=%+v err=%v", resp, err)
+		}
+		if m.evalCalls != 2 {
+			t.Fatalf("expected 2 Evaluate calls, got %d", m.evalCalls)
+		}
+	})
+
+	t.Run("retries on incomplete matches", func(t *testing.T) {
+		m := setup()
+		m.Service.SelfFixLimit = 1
+		m.evals = []evalResult{
+			{ranking: engine.Ranking{
+				Department: "呼吸内科",
+				Matches: []engine.Match{
+					{ID: "A", Score: 90, Reason: "专业"},
+					{ID: "B", Score: 90, Reason: "专业"},
+				},
+			}},
+			{ranking: validRanking},
+		}
+		resp, err := m.TriageRecommend(t.Context(), &c.TriageRecommendReq{PatientId: "P", ChiefComplaint: "咳嗽两天"})
+		if err != nil || resp == nil || resp.Base.Code != 0 || len(resp.Doctors) != 3 || resp.Doctors[0].DoctorId != "B" {
+			t.Fatalf("expected retry success on incomplete matches, got resp=%+v err=%v", resp, err)
+		}
+		if m.evalCalls != 2 {
+			t.Fatalf("expected 2 Evaluate calls, got %d", m.evalCalls)
+		}
+	})
+
+	t.Run("does not retry when SelfFixLimit is 0", func(t *testing.T) {
+		m := setup()
+		m.Service.SelfFixLimit = 0
+		m.evals = []evalResult{
+			{err: fmt.Errorf("bad json: %w", openaicompat.ErrInvalidToolOutput)},
+			{ranking: validRanking},
+		}
+		if _, err := m.TriageRecommend(t.Context(), &c.TriageRecommendReq{PatientId: "P", ChiefComplaint: "咳嗽两天"}); !errors.Is(err, openaicompat.ErrInvalidToolOutput) {
+			t.Fatalf("expected ErrInvalidToolOutput without retry, got %v", err)
+		}
+		if m.evalCalls != 1 {
+			t.Fatalf("expected 1 Evaluate call when SelfFixLimit=0, got %d", m.evalCalls)
+		}
+	})
+}
+
+func TestDeterministicEmergencyPreGuard(t *testing.T) {
+	ctx := t.Context()
+
+	positives := []string{
+		"突发剧烈胸痛，大汗淋漓",
+		"左胸压榨性胸痛30分钟",
+		"突然呼吸困难，喘不上气",
+		"家里老人意识模糊，叫不醒",
+		"患者意识丧失两分钟",
+		"突发昏迷不醒",
+		"外伤后大出血",
+		"突然口角歪斜，说话不清",
+		"右侧肢体偏瘫",
+		"老人突发偏瘫",
+		"异物卡喉窒息",
+		"非常严重的呼吸困难",
+		"无发热但呼吸困难",
+	}
+	for _, complaint := range positives {
+		t.Run("positive/"+complaint, func(t *testing.T) {
+			m := setup()
+			r, err := m.StartSession(ctx, &c.StartSessionReq{PatientId: "P", ChiefComplaint: complaint})
+			expect(t, r, err, fsm.StateEmergency, 0)
+			if r.ActionKind != engine.KindEmergency {
+				t.Fatalf("expected ActionKind=%s, got %s", engine.KindEmergency, r.ActionKind)
+			}
+			if len(m.inputs) != 0 {
+				t.Fatalf("expected LLM Step not to be called on emergency pre-guard, got %d calls", len(m.inputs))
+			}
+			if len(m.events) == 0 || m.events[len(m.events)-1].EventType != contract.EventSessionClosed {
+				t.Fatalf("expected session closed event, got %+v", m.events)
+			}
+		})
+	}
+
+	t.Run("positive_in_chat_followup", func(t *testing.T) {
+		m := setup()
+		m.steps = []engine.Decision{step("ASK")}
+		r, err := m.StartSession(ctx, &c.StartSessionReq{PatientId: "P", ChiefComplaint: "轻微咳嗽两天"})
+		expect(t, r, err, fsm.StateConsulting, 0)
+		r, err = m.Chat(ctx, &c.ChatReq{SessionId: r.SessionId, PatientId: "P", Message: "刚突然呼吸困难，喘不过气"})
+		expect(t, r, err, fsm.StateEmergency, 0)
+		if len(m.inputs) != 1 {
+			t.Fatalf("expected no second LLM call on chat emergency pre-guard, got %d", len(m.inputs))
+		}
+	})
+
+	negated := []string{
+		"刚起半天，无胸闷呼吸困难",
+		"双侧手臂皮肤红疹瘙痒两天，无发热呼吸困难，既往无其他慢性病",
+		"无发热呼吸困难",
+		"咳嗽两天，没有呼吸困难，否认剧烈胸痛",
+		"外伤擦破皮，未见大出血，不伴意识模糊",
+		"头晕，已排除口角歪斜，非昏迷状态",
+		"胸闷，并非压榨性胸痛，无肢体偏瘫",
+	}
+	for _, text := range negated {
+		t.Run("negated/"+text, func(t *testing.T) {
+			m := setup()
+			m.steps = []engine.Decision{step("ASK")}
+			r, err := m.StartSession(ctx, &c.StartSessionReq{PatientId: "P", ChiefComplaint: text})
+			expect(t, r, err, fsm.StateConsulting, 0)
+			if len(m.inputs) != 1 {
+				t.Fatalf("expected negated input to proceed to LLM, got %d calls", len(m.inputs))
+			}
+		})
+	}
+
+	t.Run("negated_in_chat_followup", func(t *testing.T) {
+		m := setup()
+		m.steps = []engine.Decision{step("ASK"), step("ASK")}
+		r, err := m.StartSession(ctx, &c.StartSessionReq{PatientId: "P", ChiefComplaint: "皮肤起风团"})
+		expect(t, r, err, fsm.StateConsulting, 0)
+		r, err = m.Chat(ctx, &c.ChatReq{SessionId: r.SessionId, PatientId: "P", Message: "刚起半天，无胸闷呼吸困难"})
+		expect(t, r, err, fsm.StateConsulting, 0)
+		if len(m.inputs) != 2 {
+			t.Fatalf("expected negated chat message to proceed to LLM, got %d calls", len(m.inputs))
+		}
+	})
 }

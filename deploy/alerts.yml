@@ -9,3 +9,13 @@ groups:
         annotations:
           summary: "Kafka consult.events 发生死信投递 (consult.events.dlq)"
           description: "服务 {{ $labels.instance }} 在过去 5 分钟内向 consult.events.dlq 投递了 {{ $value }} 条死信消息，请检查 record 日志中的 ALERT [KAFKA_DLQ] 并排查异常事件。"
+  - name: hospital-caseassistant
+    rules:
+      - alert: CaseAssistantBackgroundJobFailures
+        expr: increase(hospital_caseassistant_jobs_total{outcome=~"error|model_failed"}[15m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "病例助手后台任务失败"
+          description: "病例助手的 {{ $labels.kind }} 任务在 15 分钟内出现 {{ $value }} 次失败；确定性规则仍可用，模型任务不会自动通过。"

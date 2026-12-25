@@ -16,18 +16,22 @@ class ExamJourneyServiceTest {
     private final ExamSchedulingService scheduling=mock(ExamSchedulingService.class);
     private final PlatformTransactionManager manager=mock(PlatformTransactionManager.class);
     private ExamJourneyService service() {
-        when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        return spy(new ExamJourneyService(jdbc,scheduling,manager,true));
+        return service(true);
     }
-    @Test void writesAreDisabledByDefaultConfiguration() {
+    private ExamJourneyService service(boolean enabled) {
+        when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        return spy(new ExamJourneyService(jdbc,scheduling,manager,enabled));
+    }
+    @Test void demoWritesAreDisabledByDefaultConfiguration() {
         var service=new ExamJourneyService(jdbc,scheduling,manager,false);
         assertThrows(org.springframework.web.server.ResponseStatusException.class,()->service.start("P","blood"));
-        verifyNoInteractions(jdbc,scheduling);
+        verify(jdbc).queryForList(contains("SELECT source_system"),eq(String.class),eq("P"));
+        verifyNoInteractions(scheduling);
     }
     @Test void completionRequiresArrivalAndDoesNotReoptimize() {
         var service=service();
         when(jdbc.queryForList(contains("FOR UPDATE"),eq("P"))).thenReturn(List.of(Map.of("task_id","TASK","plan_id","PLAN","revision",1)));
-        when(jdbc.queryForList(startsWith("SELECT t.status,i.arrived_at_ms"),eq("P"),eq("P"),eq("PLAN"),eq(1),eq("TASK"))).thenReturn(List.of(Map.of("status","PENDING")));
+        when(jdbc.queryForList(startsWith("SELECT t.status,t.source_system,i.arrived_at_ms"),eq("P"),eq("P"),eq("PLAN"),eq(1),eq("TASK"))).thenReturn(List.of(Map.of("status","PENDING","source_system","demo")));
         var item=new PlanDtos.PlanItem(1,"TASK","ITEM","blood",0,0,10,null,null,null);
         var plan=new PlanDtos.Plan("PLAN",1,"P","lobby","v1","ACTIVE",0,null,null,null,null,List.of(item));
         doReturn(new ExamJourneyService.Journey("ACTIVE","lobby",plan,item,List.of(),null)).when(service).read("P");
@@ -53,7 +57,7 @@ class ExamJourneyServiceTest {
         var service=service();
         when(jdbc.queryForList(contains("FOR UPDATE"),eq("P"))).thenReturn(List.of(Map.of("task_id","TASK","plan_id","PLAN","revision",1)));
         when(jdbc.queryForObject(contains("COUNT(*)"),eq(Integer.class),eq("P"))).thenReturn(1);
-        when(jdbc.queryForList(startsWith("SELECT t.status,i.arrived_at_ms"),eq("P"),eq("P"),eq("PLAN"),eq(1),eq("TASK"))).thenReturn(List.of(Map.of("status","PENDING","arrived_at_ms",1L)));
+        when(jdbc.queryForList(startsWith("SELECT t.status,t.source_system,i.arrived_at_ms"),eq("P"),eq("P"),eq("PLAN"),eq(1),eq("TASK"))).thenReturn(List.of(Map.of("status","PENDING","source_system","demo","arrived_at_ms",1L)));
         var item=new PlanDtos.PlanItem(1,"TASK","ITEM","blood",0,0,10,null,null,1L);
         var plan=new PlanDtos.Plan("PLAN",1,"P","lobby","v1","ACTIVE",0,null,null,null,null,List.of(item));
         var active=new ExamJourneyService.Journey("ACTIVE","blood",plan,item,List.of(),null);
@@ -68,7 +72,7 @@ class ExamJourneyServiceTest {
     @Test void completedHistoricalItemRetryDoesNotAdvanceNextTask() {
         var service=service();
         when(jdbc.queryForList(contains("FOR UPDATE"),eq("P"))).thenReturn(List.of(Map.of("task_id","TASK","plan_id","PLAN","revision",1)));
-        when(jdbc.queryForList(startsWith("SELECT t.status,i.arrived_at_ms"),eq("P"),eq("P"),eq("PLAN"),eq(1),eq("TASK"))).thenReturn(List.of(Map.of("status","COMPLETED","arrived_at_ms",1L)));
+        when(jdbc.queryForList(startsWith("SELECT t.status,t.source_system,i.arrived_at_ms"),eq("P"),eq("P"),eq("PLAN"),eq(1),eq("TASK"))).thenReturn(List.of(Map.of("status","COMPLETED","source_system","demo","arrived_at_ms",1L)));
         doReturn(new ExamJourneyService.Journey("COMPLETED","blood",null,null,List.of(),null)).when(service).read("P");
         service.complete("P",new ExamJourneyService.Step("PLAN",1,"TASK"),"request-1");
         verify(jdbc,never()).update(contains("UPDATE ai_triage_exam_tasks"),any(),any(),any(),any());
@@ -85,8 +89,41 @@ class ExamJourneyServiceTest {
     @Test void completedHistoricalItemStillRequiresArrival() {
         var service=service();
         when(jdbc.queryForList(contains("FOR UPDATE"),eq("P"))).thenReturn(List.of(Map.of("plan_id","PLAN","revision",1)));
-        when(jdbc.queryForList(startsWith("SELECT t.status,i.arrived_at_ms"),eq("P"),eq("P"),eq("PLAN"),eq(1),eq("TASK"))).thenReturn(List.of(Map.of("status","COMPLETED")));
+        when(jdbc.queryForList(startsWith("SELECT t.status,t.source_system,i.arrived_at_ms"),eq("P"),eq("P"),eq("PLAN"),eq(1),eq("TASK"))).thenReturn(List.of(Map.of("status","COMPLETED","source_system","demo")));
         assertThrows(IllegalStateException.class,()->service.complete("P",new ExamJourneyService.Step("PLAN",1,"TASK"),"request-3"));
+        verifyNoInteractions(scheduling);
+    }
+    @Test void formalTaskCannotBeCompletedByPatient() {
+        var service=service();
+        when(jdbc.queryForList(contains("FOR UPDATE"),eq("P"))).thenReturn(List.of(Map.of("task_id","TASK","plan_id","PLAN","revision",1)));
+        when(jdbc.queryForList(startsWith("SELECT t.status,t.source_system,i.arrived_at_ms"),eq("P"),eq("P"),eq("PLAN"),eq(1),eq("TASK")))
+                .thenReturn(List.of(Map.of("status","PENDING","source_system","outpatient","arrived_at_ms",1L)));
+        assertThrows(IllegalStateException.class,()->service.complete("P",new ExamJourneyService.Step("PLAN",1,"TASK"),"request-4"));
+        verify(jdbc,never()).update(contains("UPDATE ai_triage_exam_tasks"),any(),any(),any(),any());
+        verify(manager).rollback(any());
+    }
+    @Test void formalReplanDoesNotDependOnDemoSwitch() {
+        var service=service(false);
+        when(jdbc.queryForList(contains("SELECT source_system"),eq(String.class),eq("P"))).thenReturn(List.of("outpatient"));
+        var waiting=new ExamJourneyService.Journey("REPLAN_REQUIRED","blood",null,null,List.of(),null);
+        var active=new ExamJourneyService.Journey("ACTIVE","blood",null,null,List.of(),null);
+        doReturn(waiting,active).when(service).read("P");
+        assertSame(active,service.replan("P"));
+        verify(scheduling).optimize(eq("P"),argThat(request->"blood".equals(request.current_location())));
+    }
+    @Test void syncCompletionAutomaticallyBuildsTheRemainingRoute() {
+        var service=service(false);
+        var waiting=new ExamJourneyService.Journey("REPLAN_REQUIRED","blood",null,null,List.of(),null);
+        var active=new ExamJourneyService.Journey("ACTIVE","blood",null,null,List.of(),null);
+        doReturn(waiting,active).when(service).read("P");
+        assertSame(active,service.advanceAfterTaskSync("P"));
+        verify(scheduling).optimize(eq("P"),argThat(request->"blood".equals(request.current_location())));
+    }
+    @Test void syncRetryDoesNotReplanAnAlreadyCurrentRoute() {
+        var service=service(false);
+        var active=new ExamJourneyService.Journey("ACTIVE","blood",null,null,List.of(),null);
+        doReturn(active).when(service).read("P");
+        assertSame(active,service.advanceAfterTaskSync("P"));
         verifyNoInteractions(scheduling);
     }
     @Test void restartDerivesReplanRequiredFromCompletedTaskInActivePlan() {
@@ -101,6 +138,17 @@ class ExamJourneyServiceTest {
         assertEquals("REPLAN_REQUIRED",recovered.status());
         assertEquals("blood",recovered.current_location());
         assertNull(recovered.current_task());
+    }
+    @Test void newlyAddedTaskMakesAnExistingPlanInsufficient() {
+        var service=new ExamJourneyService(jdbc,scheduling,manager,true);
+        when(jdbc.queryForList(startsWith("SELECT task_id,exam_item_id,status"),eq("P")))
+                .thenReturn(List.of(Map.of("task_id","PLANNED","status","PENDING"),Map.of("task_id","NEW","status","PENDING")));
+        when(jdbc.queryForList(startsWith("SELECT plan_id,revision,status,start_location_id"),eq("P")))
+                .thenReturn(List.of(Map.of("plan_id","PLAN","revision",1,"status","ACTIVE","start_location_id","lobby")));
+        when(jdbc.queryForList(startsWith("SELECT i.location_id"),eq("P"),eq("P"),eq("PLAN"),eq(1))).thenReturn(List.of());
+        var planned=new PlanDtos.PlanItem(1,"PLANNED","CBC","blood",0,0,10,null,null,null);
+        when(scheduling.getActivePlan("P","PLAN")).thenReturn(new PlanDtos.Plan("PLAN",1,"P","lobby","v1","ACTIVE",0,null,null,null,null,List.of(planned)));
+        assertEquals("REPLAN_REQUIRED",service.read("P").status());
     }
     @Test void restartDerivesCompletedWithoutSessionOrLedger() {
         var service=new ExamJourneyService(jdbc,scheduling,manager,true);

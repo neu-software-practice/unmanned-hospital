@@ -1,0 +1,6 @@
+【本次文书：出院小结】
+- admission_condition：仅复述已记录入院情况。
+- diagnosis：仅使用已确认诊断，不由模型新增或调整主诊断。
+- treatment：仅整理已记录治疗，不虚构用药、手术或检查。
+- discharge_condition：未提供时写“资料不足”。
+- discharge_plan：只整理明确出院医嘱，最终内容须医生确认。

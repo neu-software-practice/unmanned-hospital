@@ -15,10 +15,12 @@ import (
 func TestNoNetworkCallsInsideDBTransactions(t *testing.T) {
 	fset := token.NewFileSet()
 	txHelpers := map[string]bool{
-		"transact":  true,
-		"withOrder": true,
-		"finish":    true,
-		"writeTx":   true,
+		"transact":      true,
+		"withOrder":     true,
+		"finish":        true,
+		"writeTx":       true,
+		"WithTx":        true,
+		"WithTxTimeout": true,
 	}
 	forbiddenReceivers := map[string]bool{
 		"payments": true,

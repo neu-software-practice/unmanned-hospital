@@ -17,11 +17,14 @@ type Client interface {
 	ListDoctors(ctx context.Context, req *record.ListDoctorsReq, callOptions ...callopt.Option) (r *record.ListDoctorsResp, err error)
 	UpdateDoctorStatus(ctx context.Context, req *record.UpdateDoctorStatusReq, callOptions ...callopt.Option) (r *record.UpdateDoctorStatusResp, err error)
 	GetPatientMedicalRecord(ctx context.Context, req *record.GetPatientMedicalRecordReq, callOptions ...callopt.Option) (r *record.GetPatientMedicalRecordResp, err error)
+	GetInpatientCaseImportSource(ctx context.Context, req *record.GetInpatientCaseImportSourceReq, callOptions ...callopt.Option) (r *record.GetInpatientCaseImportSourceResp, err error)
 	GetPatientProfile(ctx context.Context, req *record.GetPatientProfileReq, callOptions ...callopt.Option) (r *record.GetPatientProfileResp, err error)
 	UpsertPatientProfile(ctx context.Context, req *record.UpsertPatientProfileReq, callOptions ...callopt.Option) (r *record.UpsertPatientProfileResp, err error)
 	GetSessionDetail(ctx context.Context, req *record.GetSessionDetailReq, callOptions ...callopt.Option) (r *record.GetSessionDetailResp, err error)
 	ListPatientRecords(ctx context.Context, req *record.ListPatientRecordsReq, callOptions ...callopt.Option) (r *record.ListPatientRecordsResp, err error)
 	GetSessionSnapshot(ctx context.Context, req *record.GetSessionSnapshotReq, callOptions ...callopt.Option) (r *record.GetSessionSnapshotResp, err error)
+	CreateDoctor(ctx context.Context, req *record.CreateDoctorReq, callOptions ...callopt.Option) (r *record.CreateDoctorResp, err error)
+	UpdateDoctor(ctx context.Context, req *record.UpdateDoctorReq, callOptions ...callopt.Option) (r *record.UpdateDoctorResp, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -83,6 +86,11 @@ func (p *kRecordServiceClient) GetPatientMedicalRecord(ctx context.Context, req 
 	return p.kClient.GetPatientMedicalRecord(ctx, req)
 }
 
+func (p *kRecordServiceClient) GetInpatientCaseImportSource(ctx context.Context, req *record.GetInpatientCaseImportSourceReq, callOptions ...callopt.Option) (r *record.GetInpatientCaseImportSourceResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.GetInpatientCaseImportSource(ctx, req)
+}
+
 func (p *kRecordServiceClient) GetPatientProfile(ctx context.Context, req *record.GetPatientProfileReq, callOptions ...callopt.Option) (r *record.GetPatientProfileResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.GetPatientProfile(ctx, req)
@@ -106,4 +114,14 @@ func (p *kRecordServiceClient) ListPatientRecords(ctx context.Context, req *reco
 func (p *kRecordServiceClient) GetSessionSnapshot(ctx context.Context, req *record.GetSessionSnapshotReq, callOptions ...callopt.Option) (r *record.GetSessionSnapshotResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.GetSessionSnapshot(ctx, req)
+}
+
+func (p *kRecordServiceClient) CreateDoctor(ctx context.Context, req *record.CreateDoctorReq, callOptions ...callopt.Option) (r *record.CreateDoctorResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateDoctor(ctx, req)
+}
+
+func (p *kRecordServiceClient) UpdateDoctor(ctx context.Context, req *record.UpdateDoctorReq, callOptions ...callopt.Option) (r *record.UpdateDoctorResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.UpdateDoctor(ctx, req)
 }

@@ -4,6 +4,7 @@ import com.neu.hospital.scheduling.api.OptimizeRequest;
 import com.neu.hospital.scheduling.api.PlanDtos;
 import com.neu.hospital.scheduling.repository.SchedulingRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,11 +17,19 @@ public class ExamSchedulingService {
     private final JdbcTemplate jdbc;
     private final int exactMaxTasks;
     private final int maxStates;
+    private final boolean demoEnabled;
 
+    @Autowired
     public ExamSchedulingService(SchedulingRepository repo, JdbcTemplate jdbc,
             @Value("${app.exact-search-max-tasks:8}") int exactMaxTasks,
-            @Value("${app.exact-search-max-states:250000}") int maxStates) {
+            @Value("${app.exact-search-max-states:250000}") int maxStates,
+            @Value("${app.demo-enabled:false}") boolean demoEnabled) {
         this.repo=repo; this.jdbc=jdbc; this.exactMaxTasks=exactMaxTasks; this.maxStates=maxStates;
+        this.demoEnabled=demoEnabled;
+    }
+
+    public ExamSchedulingService(SchedulingRepository repo, JdbcTemplate jdbc, int exactMaxTasks, int maxStates) {
+        this(repo, jdbc, exactMaxTasks, maxStates, false);
     }
 
     private record Candidate(SchedulingRepository.TaskRow task, String roomId, int serviceSeconds) {}
@@ -37,7 +46,7 @@ public class ExamSchedulingService {
         String start=request.current_location().trim();
         if (jdbc.queryForObject("SELECT COUNT(*) FROM ai_triage_navigation_locations WHERE location_id=?",Integer.class,start)==0)
             throw new IllegalArgumentException("current_location 不存在于导航场所表: "+start);
-        List<SchedulingRepository.TaskRow> tasks=repo.pendingTasks(patientId);
+        List<SchedulingRepository.TaskRow> tasks=repo.pendingTasks(patientId,demoEnabled);
         if(tasks.isEmpty()) throw new IllegalStateException("当前患者没有待检查任务");
 
         List<List<Candidate>> options=new ArrayList<>();
@@ -55,7 +64,8 @@ public class ExamSchedulingService {
         String version=repo.latestCostVersion();
         Map<String,Cost> costCache=new HashMap<>();
         Map<String,List<SchedulingRepository.QueueRow>> queueCache=new HashMap<>();
-        for(String room:roomIds) queueCache.put(room,repo.queue(room));
+        boolean demoOnly=tasks.stream().allMatch(task->ExamTaskSources.isDemo(task.sourceSystem()));
+        for(String room:roomIds) queueCache.put(room,repo.queue(room,demoOnly));
         List<OptimizeRequest.Precedence> precedence=request.hard_precedence()==null?List.of():request.hard_precedence();
         validatePrecedence(precedence,tasks);
         SearchBest best=new SearchBest();
@@ -186,14 +196,16 @@ public class ExamSchedulingService {
         if(h.isEmpty())throw new NoSuchElementException("没有找到患者当前有效的检查方案");
         Map<String,Object> row=h.get(0);String id=(String)row.get("plan_id");int rev=((Number)row.get("revision")).intValue();
         List<PlanDtos.PlanItem> items=new ArrayList<>();double wait=0,exam=0;
-        for(Map<String,Object> x:repo.planItems(id,rev)){int w=((Number)x.get("estimated_wait_s")).intValue();int s=x.get("estimated_service_s")==null?0:((Number)x.get("estimated_service_s")).intValue();wait+=w;exam+=s;
+        var storedItems=repo.planItems(id,rev,demoEnabled);
+        if(storedItems.isEmpty()) throw new NoSuchElementException("没有找到患者当前可见的检查方案");
+        for(Map<String,Object> x:storedItems){int w=((Number)x.get("estimated_wait_s")).intValue();int s=x.get("estimated_service_s")==null?0:((Number)x.get("estimated_service_s")).intValue();wait+=w;exam+=s;
             items.add(new PlanDtos.PlanItem(((Number)x.get("order_index")).intValue(),(String)x.get("task_id"),(String)x.get("exam_item_id"),(String)x.get("location_id"),((Number)x.get("estimated_arrival_at_ms")).longValue(),w,s,null,null,x.get("arrived_at_ms")==null?null:((Number)x.get("arrived_at_ms")).longValue()));}
         return new PlanDtos.Plan(id,rev,patientId,(String)row.get("start_location_id"),(String)row.get("navigation_cost_version"),(String)row.get("status"),((Number)row.get("generated_at_ms")).longValue(),wait,null,exam,null,items);
     }
 
     @Transactional
     public PlanDtos.Arrival markArrived(String patientId,String planId,int revision,String taskId){
-        long now=System.currentTimeMillis();Long arrivedAt=repo.markArrived(planId,revision,patientId,taskId,now);
+        long now=System.currentTimeMillis();Long arrivedAt=repo.markArrived(planId,revision,patientId,taskId,now,demoEnabled);
         if(arrivedAt==null)throw new NoSuchElementException("方案、任务不存在，或方案已失效");
         return new PlanDtos.Arrival(taskId,arrivedAt);
     }

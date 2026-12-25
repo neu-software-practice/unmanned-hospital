@@ -113,15 +113,15 @@ func (h *Handler) GetPatientMedicalRecord(ctx context.Context, r *record.GetPati
 	m := &record.MedicalRecordSummary{PatientId: p.PatientId, Age: p.Age, Gender: p.Gender, Allergies: p.Allergies, ChronicDiseases: p.ChronicDiseases, PastDiagnoses: []string{}}
 	m.RecentExams, err = queryList(ctx, h.db, func(row *sql.Rows, e *consult.ExamItemResult_) error {
 		return row.Scan(&e.ExamName, &e.Summary, &e.ReportedAt)
-	}, `SELECT exam_name,summary,COALESCE(DATE_FORMAT(reported_at,'%Y-%m-%d'),'') FROM exam_reports
- WHERE patient_id=? ORDER BY reported_at DESC,created_at_ms DESC,report_id DESC LIMIT 10`, r.PatientId)
+	}, `SELECT exam_name,summary,`+h.dialect.reportedDate+` FROM exam_reports
+ WHERE patient_id=? ORDER BY reported_at DESC,created_at_ms DESC,report_id DESC LIMIT 10`, r.PatientId) //nolint:gosec // G202: static SQL dialect constant.
 	if err != nil {
 		return nil, err
 	}
 	m.PastVisits, err = queryList(ctx, h.db, func(row *sql.Rows, v *record.PastVisitSummary) error {
 		return row.Scan(&v.SessionId, &v.ConsultMode, &v.DoctorName, &v.ChiefComplaint, &v.FsmState, &v.Diagnosis, &v.Advice, &v.CreatedAtMs)
-	}, `SELECT session_id,consult_mode,doctor_name,chief_complaint,fsm_state,diagnosis,COALESCE(advice,''),`+timeMS+
-		" FROM consult_sessions WHERE patient_id=?"+historyOrder+"10", r.PatientId)
+	}, `SELECT session_id,consult_mode,doctor_name,chief_complaint,fsm_state,diagnosis,COALESCE(advice,''),`+h.dialect.timeMS+
+		" FROM consult_sessions WHERE patient_id=?"+historyOrder+"10", r.PatientId) //nolint:gosec // G202: static SQL dialect constant.
 	if err != nil {
 		return nil, err
 	}
@@ -153,8 +153,8 @@ func (h *Handler) ListPatientRecords(ctx context.Context, r *record.ListPatientR
 	}
 	sessions, err := queryList(ctx, h.db, func(row *sql.Rows, s *record.SessionBrief) error {
 		return row.Scan(&s.SessionId, &s.ConsultMode, &s.DoctorName, &s.ChiefComplaint, &s.FinalState, &s.DiagnosisSummary, &s.CreatedAtMs)
-	}, "SELECT session_id,consult_mode,doctor_name,chief_complaint,fsm_state,diagnosis,"+timeMS+
-		" FROM consult_sessions WHERE patient_id=?"+historyOrder+"? OFFSET ?", r.PatientId, limit, r.Offset)
+	}, "SELECT session_id,consult_mode,doctor_name,chief_complaint,fsm_state,diagnosis,"+h.dialect.timeMS+
+		" FROM consult_sessions WHERE patient_id=?"+historyOrder+"? OFFSET ?", r.PatientId, limit, r.Offset) //nolint:gosec // G202: static SQL dialect constant.
 	if err != nil {
 		return nil, err
 	}

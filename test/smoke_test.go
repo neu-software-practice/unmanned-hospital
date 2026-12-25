@@ -15,10 +15,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bytedance/gopkg/cloud/metainfo"
 	"github.com/cloudwego/kitex/client"
+	"github.com/cloudwego/kitex/pkg/transmeta"
 	"github.com/cloudwego/kitex/transport"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing/billingservice"
+	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant/caseassistantservice"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult/consultservice"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
@@ -93,6 +97,51 @@ func TestTTHeader(t *testing.T) {
 			t.Fatalf("unexpected consult response: %v", resp)
 		}
 	})
+
+	t.Run("caseassistant", func(t *testing.T) {
+		c, err := caseassistantservice.NewClient(
+			"caseassistant",
+			client.WithHostPorts("127.0.0.1:8885"),
+			client.WithTransportProtocol(transport.TTHeader),
+			client.WithMetaHandler(transmeta.ClientTTHeaderHandler),
+			client.WithRPCTimeout(2*time.Second),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := metainfo.WithPersistentValue(t.Context(), "x-doctor-id", "DOC_DEMO_01")
+		resp, err := c.ListCareSources(ctx, &ca.ListCareSourcesReq{
+			WardId:   "WARD_DEMO_01",
+			DoctorId: "DOC_DEMO_01",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.GetBase().GetCode() != 0 || len(resp.Sources) != 4 {
+			t.Fatalf("unexpected caseassistant response: %v", resp)
+		}
+		deadlines, err := c.ListDocumentDeadlines(ctx, &ca.ListDocumentDeadlinesReq{
+			EncounterNo: "ENC_DEMO_01",
+			DoctorId:    "DOC_DEMO_01",
+		})
+		if err != nil || deadlines.GetBase().GetCode() != 0 {
+			t.Fatalf("unexpected caseassistant deadlines: %v, %v", deadlines, err)
+		}
+		required := map[string]bool{
+			"ADMISSION_RECORD":    false,
+			"FIRST_PROGRESS_NOTE": false,
+		}
+		for _, deadline := range deadlines.Deadlines {
+			if _, ok := required[deadline.DocType]; ok {
+				required[deadline.DocType] = true
+			}
+		}
+		for docType, found := range required {
+			if !found {
+				t.Fatalf("missing required document deadline %s in %v", docType, deadlines)
+			}
+		}
+	})
 }
 
 func TestHTTP(t *testing.T) {
@@ -109,7 +158,7 @@ func TestHTTP(t *testing.T) {
 			t.Errorf("%s returned %s, want %d", url, resp.Status, status)
 		}
 	}
-	for _, p := range []string{"6060", "6061", "6062", "6063", "6064"} {
+	for _, p := range []string{"6060", "6061", "6062", "6063", "6064", "6065"} {
 		for _, path := range []string{"/livez", "/readyz", "/metrics"} {
 			check("http://127.0.0.1:"+p+path, 200)
 		}

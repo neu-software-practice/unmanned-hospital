@@ -18,9 +18,9 @@ class PatientCareService {
 
     record Page<T>(List<T> items, long total) {}
     record FollowUpPlan(String id, String disease, String planType, int totalTimes, int completedTimes,
-                        String status, long createdAtMs, boolean demo) {}
+                        String status, long createdAtMs, boolean demo, String encounterId) {}
     record FollowUpTask(String id, String planId, long dueAtMs, long createdAtMs, Long submittedAtMs,
-                        String status, Answers answers, String aiAnalysis, Integer abnormalFlag, boolean demo) {}
+                        String status, Answers answers, String aiAnalysis, Integer abnormalFlag, boolean demo, String encounterId) {}
     record Answers(String recovery, String temperature, String symptoms, String medicine, String wound) {}
     private record Assessment(String message, int abnormalFlag) {}
 
@@ -111,7 +111,7 @@ class PatientCareService {
                     int completed = rs.getInt("completed_times");
                     return new FollowUpPlan(rs.getString("id"), rs.getString("disease"), rs.getString("plan_type"),
                             total, completed, total > 0 && completed == total ? "COMPLETED" : "ACTIVE",
-                            rs.getLong("created_at_ms"), rs.getBoolean("demo"));
+                            rs.getLong("created_at_ms"), rs.getBoolean("demo"), sourceVisit(rs.getString("id")));
                 }).list();
         long total = jdbc.sql("SELECT COUNT(*) FROM ai_triage_followup_plans WHERE patient_id = :patient")
                 .param("patient", patient).query(Long.class).single();
@@ -158,6 +158,10 @@ class PatientCareService {
                 .put("created_at_ms", row.getLong("created_at_ms")).put("demo", row.getBoolean("demo"));
     }
 
+    private static String sourceVisit(String planId) {
+        return planId.startsWith("ENC_") ? planId : null;
+    }
+
     private FollowUpTask readTask(ResultSet row, int index) throws SQLException {
         Long submitted = row.getObject("submitted_at_ms", Long.class);
         var payload = row.getString("answers");
@@ -166,7 +170,8 @@ class PatientCareService {
         return new FollowUpTask(row.getString("id"), row.getString("plan_id"), row.getLong("due_at_ms"),
                 row.getLong("created_at_ms"), submitted, submitted == null ? "PENDING" : "SUBMITTED",
                 answers, assessment == null ? null : assessment.message(),
-                assessment == null ? null : assessment.abnormalFlag(), row.getBoolean("demo"));
+                assessment == null ? null : assessment.abnormalFlag(), row.getBoolean("demo"),
+                sourceVisit(row.getString("plan_id")));
     }
 
     private static Assessment assess(Answers answers) {

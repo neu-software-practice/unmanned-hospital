@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"strings"
 	"time"
 
+	"github.com/neu-software-practice/unmanned-hospital/internal/prescription"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
 	c "github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
@@ -17,6 +17,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/engine"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/fsm"
+	"github.com/neu-software-practice/unmanned-hospital/service/consult/openaicompat"
 )
 
 type clinicalDecision struct {
@@ -144,7 +145,76 @@ func validateDecision(d clinicalDecision) error {
 	return errno.ErrInvalidParam
 }
 
+const emergencyReplyText = "可能存在紧急情况，请立即联系当地急救服务。"
+
+var (
+	emergencyRedFlags = []string{
+		"剧烈胸痛",
+		"压榨性胸痛",
+		"呼吸困难",
+		"意识模糊",
+		"意识丧失",
+		"昏迷",
+		"大出血",
+		"口角歪斜",
+		"肢体偏瘫",
+		"突发偏瘫",
+		"窒息",
+	}
+	emergencyNegations = []string{
+		"无",
+		"没有",
+		"未见",
+		"未出现",
+		"并未",
+		"否认",
+		"不伴",
+		"不是",
+		"非",
+		"排除",
+	}
+)
+
+func isClauseSep(r rune) bool {
+	switch r {
+	case '，', ',', '。', '；', ';', '！', '!', '？', '?', '\n', '\r':
+		return true
+	default:
+		return false
+	}
+}
+
+func isNegatedPrefix(prefix string) bool {
+	if i := strings.LastIndex(prefix, "但"); i >= 0 {
+		prefix = prefix[i+len("但"):]
+	}
+	cleaned := strings.ReplaceAll(prefix, "非常", "")
+	for _, neg := range emergencyNegations {
+		if strings.Contains(cleaned, neg) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasEmergencyRedFlag(text string) bool {
+	for _, clause := range strings.FieldsFunc(text, isClauseSep) {
+		for _, kw := range emergencyRedFlags {
+			if idx := strings.Index(clause, kw); idx >= 0 && !isNegatedPrefix(clause[:idx]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *Service) infer(ctx context.Context, t *turn) error {
+	ctx = openaicompat.WithAuditSession(ctx, t.SessionID)
+	if t.input != nil && t.input.Role == "patient" && hasEmergencyRedFlag(t.input.Content) {
+		t.respond(fsm.StateEmergency, engine.KindEmergency, emergencyReplyText)
+		t.advice = t.Last.ReplyText
+		return nil
+	}
 	var turnMedia []string
 	if t.input != nil {
 		turnMedia = t.input.MediaIds
@@ -156,9 +226,14 @@ func (s *Service) infer(ctx context.Context, t *turn) error {
 		Remaining: 8 + t.Bonus - t.Questions,
 	}
 	var verified []*pharmacy.DrugSpecInfo
-	for swaps := 0; ; {
+	for swaps, fixes := 0, 0; ; {
 		step, err := s.Engine.Step(ctx, in)
 		if err != nil {
+			if errors.Is(err, openaicompat.ErrInvalidToolOutput) && fixes < s.SelfFixLimit && ctx.Err() == nil {
+				fixes++
+				in.Feedback = "上一次输出格式无效（必须调用恰好一个可用工具并返回合法 JSON 对象参数），请严格按工具定义重试。"
+				continue
+			}
 			return mapLLMError(err)
 		}
 		if step.Kind == "" {
@@ -169,30 +244,43 @@ func (s *Service) infer(ctx context.Context, t *turn) error {
 			if in.DrugQueryUsed {
 				return errno.ErrInvalidParam
 			}
-			in.DrugQueryUsed = true
 			verified, err = s.query(ctx, t, step.DrugNames)
 			if err != nil {
+				if errors.Is(err, errno.ErrInvalidParam) && fixes < s.SelfFixLimit && ctx.Err() == nil {
+					fixes++
+					in.Feedback = "查药参数无效：请仅从药房白名单中选择 1-20 种不重复的标准药品通用名重试。"
+					t.audit[len(t.audit)-1].ResultJSON = string(encode(errno.ToBaseResp(err)))
+					continue
+				}
 				return err
 			}
+			in.DrugQueryUsed = true
 			in.Drugs = toEngineDrugs(verified)
 			in.DrugsVerified = true
 			t.audit[len(t.audit)-1].ResultJSON = string(t.VerifiedDrugs)
 			continue
 		}
 		if step.Kind == engine.KindEmergency {
-			t.respond(fsm.StateEmergency, engine.KindEmergency, "可能存在紧急情况，请立即联系当地急救服务。")
+			t.respond(fsm.StateEmergency, engine.KindEmergency, emergencyReplyText)
 			t.advice = t.Last.ReplyText
 			return nil
 		}
 		err = s.applyDecision(ctx, t, decisionFromEngine(step), verified)
-		if !errors.Is(err, errno.ErrInsufficientStock) || swaps >= 2 {
-			return err
+		if errors.Is(err, errno.ErrInsufficientStock) && swaps < 2 {
+			swaps++
+			in.Feedback = "库存不足，请从已核实的其他药品中换药，或重新查询，失败处方：" + string(encode(step.RxItems))
+			t.audit[len(t.audit)-1].ResultJSON = string(encode(errno.ToBaseResp(err)))
+			in.DrugQueryUsed = false
+			t.FSMState = fsm.StatePrescribing
+			continue
 		}
-		swaps++
-		in.Feedback = "库存不足，请从已核实的其他药品中换药，或重新查询，失败处方：" + string(encode(step.RxItems))
-		t.audit[len(t.audit)-1].ResultJSON = string(encode(errno.ToBaseResp(err)))
-		in.DrugQueryUsed = false
-		t.FSMState = fsm.StatePrescribing
+		if errors.Is(err, errno.ErrInvalidParam) && fixes < s.SelfFixLimit && ctx.Err() == nil {
+			fixes++
+			in.Feedback = "处方或决策校验未通过（" + err.Error() + "），请修正后重新调用工具（若因过敏禁忌请更换安全替代药或改为 finish_advice_only）。"
+			t.audit[len(t.audit)-1].ResultJSON = string(encode(errno.ToBaseResp(err)))
+			continue
+		}
+		return err
 	}
 }
 
@@ -221,7 +309,7 @@ func (s *Service) applyDecision(ctx context.Context, t *turn, d clinicalDecision
 		if t.ConsultMode == fsm.ModeHuman {
 			var names []string
 			for _, x := range d.rxItems {
-				names = append(names, catalogByID[x.DrugID].Name)
+				names = append(names, prescription.DrugName(x.DrugID))
 			}
 			var err error
 			drugs, err = s.query(ctx, t, names)
@@ -236,14 +324,12 @@ func (s *Service) applyDecision(ctx context.Context, t *turn, d clinicalDecision
 	return nil
 }
 
-var catalogByID, allowedNames = func() (map[int64]drugcatalog.CatalogItem, map[string]bool) {
-	byID := map[int64]drugcatalog.CatalogItem{}
+var allowedNames = func() map[string]bool {
 	names := map[string]bool{}
 	for _, d := range drugcatalog.All() {
-		byID[d.DrugID] = d
 		names[d.Name] = true
 	}
-	return byID, names
+	return names
 }()
 
 func (s *Service) query(ctx context.Context, t *turn, names []string) ([]*pharmacy.DrugSpecInfo, error) {
@@ -271,7 +357,7 @@ func (s *Service) query(ctx context.Context, t *turn, names []string) ([]*pharma
 	}
 	drugs := []*pharmacy.DrugSpecInfo{}
 	for _, x := range r.Drugs {
-		if x == nil || !requested[x.Name] || catalogByID[x.DrugId].Name != x.Name || blank(x.Spec) || x.UnitPriceCents <= 0 {
+		if x == nil || !requested[x.Name] || prescription.DrugName(x.DrugId) != x.Name || blank(x.Spec) || x.UnitPriceCents <= 0 {
 			return nil, errors.New("invalid pharmacy result")
 		}
 		drugs = append(drugs, x)
@@ -299,37 +385,23 @@ func (s *Service) prescribe(ctx context.Context, t *turn, d clinicalDecision, dr
 		return errno.ErrUnauthorized
 	}
 	allergies := append(summary.Allergies, r.Profile.Allergies...)
-	specs := map[int64]*pharmacy.DrugSpecInfo{}
-	for _, x := range drugs {
-		specs[x.DrugId] = x
-	}
-	rx := &c.PrescriptionDTO{PrescriptionId: idgen.NewPrescriptionID(), Diagnosis: d.diagnosis, Basis: d.basis, Advice: d.advice}
+	items := make([]*billing.OrderItem, 0, len(d.rxItems))
 	for _, item := range d.rxItems {
-		x := specs[item.DrugID]
-		if x == nil || x.Status != 1 || x.Stock < item.Boxes {
-			return errno.ErrInsufficientStock
-		}
-		for _, a := range allergies {
-			for _, tag := range catalogByID[x.DrugId].ContraindicatedAllergens {
-				if strings.Contains(strings.ToLower(a), strings.ToLower(tag)) {
-					return errno.ErrInvalidParam.WithMsg(x.Name + " 禁忌过敏原：" + tag)
-				}
-			}
-		}
-		if x.UnitPriceCents > (math.MaxInt64-rx.TotalAmountCents)/int64(item.Boxes) {
-			return errno.ErrInvalidParam
-		}
-		rx.TotalAmountCents += int64(item.Boxes) * x.UnitPriceCents
-		rx.Items = append(rx.Items, &c.PrescriptionItemDTO{
-			DrugId:         x.DrugId,
-			DrugName:       x.Name,
-			Spec:           x.Spec,
-			Boxes:          item.Boxes,
-			UnitPriceCents: x.UnitPriceCents,
-			Dosage:         item.Dosage,
-			Frequency:      item.Frequency,
-			Duration:       item.Duration,
+		items = append(items, &billing.OrderItem{
+			DrugId: item.DrugID, Boxes: item.Boxes, Dosage: item.Dosage,
+			Frequency: item.Frequency, Duration: item.Duration,
 		})
+	}
+	snapshot, total, err := prescription.Price(items, drugs, allergies)
+	if err != nil {
+		return err
+	}
+	rx := &c.PrescriptionDTO{
+		PrescriptionId: idgen.NewPrescriptionID(), Diagnosis: d.diagnosis,
+		Basis: d.basis, Advice: d.advice, TotalAmountCents: total,
+	}
+	for _, item := range snapshot {
+		rx.Items = append(rx.Items, (*c.PrescriptionItemDTO)(item))
 	}
 	// Preserve the previous visible turn until billing confirms the outcome.
 	// A transport failure can mean billing already committed. Replay exactly
@@ -349,6 +421,7 @@ func (s *Service) settle(ctx context.Context, t *turn, rx *c.PrescriptionDTO) er
 	req := &billing.CreateAndSettleOrderReq{SessionId: t.SessionID, PatientId: t.PatientID, PrescriptionId: rx.PrescriptionId, TotalAmountCents: rx.TotalAmountCents}
 	for _, x := range rx.Items {
 		req.Items = append(req.Items, &pharmacy.DispenseItem{DrugId: x.DrugId, Boxes: x.Boxes})
+		req.ItemDetails = append(req.ItemDetails, (*billing.OrderItem)(x))
 	}
 	sub, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()

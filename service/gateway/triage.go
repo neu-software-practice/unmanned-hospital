@@ -29,8 +29,60 @@ type triageUpstream struct {
 }
 
 var appointmentID = regexp.MustCompile(`^APPT_[A-Za-z0-9_-]{1,64}$`)
+var encounterID = regexp.MustCompile(`^ENC_[A-Za-z0-9_-]{1,60}$`)
 var patientRecordID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 var examTaskID = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+var errUnsafeUpstreamURL = errors.New("unsafe upstream URL")
+
+func substitutePathParam(path, name, value string, valid func(string) bool) (string, bool) {
+	token := ":" + name
+	switch strings.Count(path, token) {
+	case 0:
+		return path, value == ""
+	case 1:
+		if !valid(value) {
+			return "", false
+		}
+		return strings.Replace(path, token, value, 1), true
+	default:
+		return "", false
+	}
+}
+
+func validUpstreamPath(path string) bool {
+	if path == "" || path[0] != '/' || strings.Contains(path, "//") {
+		return false
+	}
+	if !strings.HasPrefix(path, "/v1/ai-triage/") && !strings.HasPrefix(path, "/v1/admin/") {
+		return false
+	}
+	if strings.ContainsAny(path, "\\?#:%") {
+		return false
+	}
+	for _, segment := range strings.Split(path, "/") {
+		if segment == "." || segment == ".." {
+			return false
+		}
+	}
+	for i := 0; i < len(path); i++ {
+		if path[i] < 0x20 || path[i] == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func (t *triageUpstream) newUpstreamRequest(ctx context.Context, method, path, query string, body io.Reader) (*http.Request, error) {
+	if t == nil || t.base == nil || !validUpstreamPath(path) {
+		return nil, errUnsafeUpstreamURL
+	}
+	target := &url.URL{Scheme: t.base.Scheme, Host: t.base.Host, Path: path, RawQuery: query}
+	if (target.Scheme != "http" && target.Scheme != "https") || target.Scheme != t.base.Scheme ||
+		target.Host == "" || target.Host != t.base.Host || target.User != nil || target.Opaque != "" || target.Fragment != "" {
+		return nil, errUnsafeUpstreamURL
+	}
+	return http.NewRequestWithContext(ctx, method, target.String(), body)
+}
 
 func newTriageUpstream(address, token string) *triageUpstream {
 	if address == "" && token == "" {
@@ -80,12 +132,41 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz, examJourneyEnabled bool
 	patient.GET("/appointments/:id", read)
 	patient.POST("/appointments/:id/cancel", jsonLimit, write)
 	patient.POST("/appointments/:id/check-in", jsonLimit, write)
+	patient.GET("/appointments/:id/queue", read)
+	patient.GET("/appointments/:id/previsit", read)
+	patient.PUT("/appointments/:id/previsit", jsonLimit, write)
+	patient.POST("/appointments/:id/previsit/suggest", jsonLimit, limitTriage, g.triage.forward(20*time.Second))
+	doctor.GET("/encounters/:id/previsit", read)
 	doctor.GET("/appointments", read)
+	doctor.POST("/appointments/:id/start", jsonLimit, write)
 	doctor.GET("/appointments/:id/triage-feedback", read)
 	doctor.PUT("/appointments/:id/triage-feedback", jsonLimit, write)
 	doctor.GET("/knowledge", read)
 	doctor.POST("/knowledge/:id/review", jsonLimit, write)
+	doctor.GET("/call-queue", read)
+	doctor.POST("/appointments/:id/call", jsonLimit, write)
+	doctor.POST("/appointments/:id/skip", jsonLimit, write)
+	doctor.POST("/appointments/:id/requeue", jsonLimit, write)
+	doctor.POST("/call-next", jsonLimit, requireBookingRequestID, write)
 	doctor.PUT("/appointments/:id/visit-status", jsonLimit, write)
+	doctor.GET("/encounters/:id", read)
+	doctor.GET("/encounters/:id/chart", g.encounterChart)
+	doctor.PUT("/encounters/:id/draft", jsonLimit, write)
+	doctor.POST("/encounters/:id/sign", jsonLimit, g.signEncounter, write)
+	doctor.POST("/encounters/:id/withdraw", jsonLimit, g.withdrawPrescription, write)
+	doctor.POST("/encounters/:id/reissue", jsonLimit, g.reissuePrescription, write)
+	doctor.GET("/encounters/:id/order-status", g.doctorOrderStatus)
+	doctor.POST("/encounters/:id/assist", jsonLimit, limitTriage, g.triage.forward(30*time.Second))
+	doctor.GET("/exam-catalog", read)
+	doctor.GET("/encounters/:id/exams", read)
+	doctor.POST("/encounters/:id/exams", jsonLimit, requireBookingRequestID, write)
+	doctor.GET("/exam-orders", read)
+	doctor.POST("/exam-orders/:id/cancel", jsonLimit, g.cancelExamOrder)
+	doctor.POST("/exam-orders/:id/review", jsonLimit, write)
+	patient.GET("/exam-orders", read)
+	patient.GET("/exam-orders/:id", read)
+	patient.POST("/exam-orders/:id/pay", jsonLimit, g.payExamOrder)
+	g.registerLab(h, read, write)
 
 	patient.GET("/profile", read)
 	patient.PUT("/profile", jsonLimit, g.requireOwnedAvatar, write)
@@ -125,6 +206,31 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz, examJourneyEnabled bool
 	patient.POST("/assistance", jsonLimit, write)
 }
 
+// The treating doctor may read a patient's chart only during this encounter.
+// Resolve the patient from the trusted detail response, never from caller input.
+func (g *Gateway) encounterChart(ctx context.Context, c *app.RequestContext) {
+	encounter, status := g.doctorEncounter(ctx, c)
+	if status.Code != 0 {
+		reply(c, status, nil)
+		return
+	}
+	if encounter.Status != "IN_PROGRESS" {
+		reply(c, errno.ErrUnauthorized, nil)
+		return
+	}
+	chart, err := invoke(ctx, 500*time.Millisecond, 0, g.clients.Record.GetPatientMedicalRecord,
+		&record.GetPatientMedicalRecordReq{PatientId: encounter.PatientID})
+	if status := rpcStatus(chart, err); status.Code != 0 {
+		reply(c, status, nil)
+		return
+	}
+	if chart.Record == nil || chart.Record.PatientId != encounter.PatientID {
+		reply(c, errno.ErrInternal, nil)
+		return
+	}
+	reply(c, errno.OK, map[string]*record.MedicalRecordSummary{"record": chart.Record})
+}
+
 func (g *Gateway) authPatientWechat(ctx context.Context, c *app.RequestContext) {
 	var input struct {
 		Code string `json:"code"`
@@ -142,12 +248,7 @@ func (g *Gateway) authPatientWechat(ctx context.Context, c *app.RequestContext) 
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Triage-Token", g.triage.token)
-	req.Header.Set("X-Request-ID", c.GetString("request_id"))
-	if trace, ok := metainfo.GetPersistentValue(ctx, "traceparent"); ok {
-		req.Header.Set("traceparent", trace)
-	}
-	result, status := g.triage.call(req)
+	result, status := g.triage.call(req, c.GetString("request_id"))
 	if status.Code != 0 {
 		reply(c, status, nil)
 		return
@@ -206,7 +307,7 @@ func requireBookingRequestID(ctx context.Context, c *app.RequestContext) {
 	// A gateway-generated trace ID cannot deduplicate a caller retry.
 	if !requestID.Match(c.GetHeader("X-Request-ID")) {
 		c.Abort()
-		reply(c, errno.ErrInvalidParam.WithMsg("valid X-Request-ID required for booking"), nil)
+		reply(c, errno.ErrInvalidParam.WithMsg("valid X-Request-ID required"), nil)
 		return
 	}
 	c.Next(ctx)
@@ -214,41 +315,40 @@ func requireBookingRequestID(ctx context.Context, c *app.RequestContext) {
 
 func (t *triageUpstream) forward(timeout time.Duration) app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
-		// Use the registered route and a single opaque ID segment.
+		// Use only the registered route template and validated single-segment parameters.
 		path := c.FullPath()
 		id := c.Param("id")
-		idParam := ":id"
+		idName := "id"
+		pattern := patientRecordID
 		if strings.Contains(path, "/exam-queue/:task_id") {
 			id = c.Param("task_id")
-			idParam = ":task_id"
+			idName = "task_id"
+			pattern = examTaskID
 		}
-		if id != "" {
-			pattern := patientRecordID
-			if strings.Contains(path, "/appointments/:id") {
-				pattern = appointmentID
-			} else if strings.Contains(path, "/exam-queue/:task_id") {
-				pattern = examTaskID
-			}
-			if !pattern.MatchString(id) {
-				reply(c, errno.ErrInvalidParam, nil)
-				return
-			}
-			path = strings.Replace(path, idParam, id, 1)
+		if strings.Contains(path, "/appointments/:id") {
+			pattern = appointmentID
+		} else if strings.Contains(path, "/encounters/:id") {
+			pattern = encounterID
 		}
-		if revision := c.Param("revision"); revision != "" {
-			if _, err := strconv.Atoi(revision); err != nil {
-				reply(c, errno.ErrInvalidParam, nil)
-				return
-			}
-			path = strings.Replace(path, ":revision", revision, 1)
+		var ok bool
+		path, ok = substitutePathParam(path, idName, id, pattern.MatchString)
+		if !ok {
+			reply(c, errno.ErrInvalidParam, nil)
+			return
 		}
-		target := *t.base
-		target.Path = path
-		target.RawQuery = string(c.Request.URI().QueryString())
+		revision := c.Param("revision")
+		path, ok = substitutePathParam(path, "revision", revision, func(value string) bool {
+			_, err := strconv.Atoi(value)
+			return err == nil
+		})
+		if !ok || !validUpstreamPath(path) {
+			reply(c, errno.ErrInvalidParam, nil)
+			return
+		}
 
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, string(c.Method()), target.String(), bytes.NewReader(c.Request.Body()))
+		req, err := t.newUpstreamRequest(ctx, string(c.Method()), path, string(c.Request.URI().QueryString()), bytes.NewReader(c.Request.Body()))
 		if err != nil {
 			reply(c, errno.ErrInternal, nil)
 			return
@@ -272,6 +372,8 @@ func (t *triageUpstream) forward(timeout time.Duration) app.HandlerFunc {
 			identityHeader = "X-Patient-ID"
 		case roleDoctor:
 			identityHeader = "X-Doctor-ID"
+		case roleLab:
+			identityHeader = "X-Lab-ID"
 		case roleScheduleAdmin:
 			identityHeader = "X-Schedule-Admin-ID"
 		default:
@@ -279,20 +381,31 @@ func (t *triageUpstream) forward(timeout time.Duration) app.HandlerFunc {
 			return
 		}
 		req.Header.Set(identityHeader, c.GetString("sub"))
-		req.Header.Set("X-Request-ID", c.GetString("request_id"))
-		req.Header.Set("X-Triage-Token", t.token)
-		if trace, ok := metainfo.GetPersistentValue(ctx, "traceparent"); ok {
-			req.Header.Set("traceparent", trace)
-		}
 
 		// The gateway owns the public request ID and HTTP status mapping.
-		result, status := t.call(req)
+		result, status := t.call(req, c.GetString("request_id"))
 		reply(c, status, result)
 	}
 }
 
-func (t *triageUpstream) call(req *http.Request) (json.RawMessage, errno.Errno) {
-	res, err := t.http.Do(req)
+func (t *triageUpstream) call(req *http.Request, id string) (json.RawMessage, errno.Errno) {
+	req.Header.Set("X-Triage-Token", t.token)
+	return t.callWithRequestID(req, id)
+}
+
+func (t *triageUpstream) callWithRequestID(req *http.Request, id string) (json.RawMessage, errno.Errno) {
+	if req == nil || t == nil || t.base == nil || req.URL == nil || (req.URL.Scheme != "http" && req.URL.Scheme != "https") ||
+		req.URL.Scheme != t.base.Scheme || req.URL.Host != t.base.Host || req.URL.User != nil ||
+		req.URL.Opaque != "" || req.URL.Fragment != "" || req.URL.Path == "" || req.URL.Path[0] != '/' ||
+		strings.HasPrefix(req.URL.Path, "//") || strings.Contains(req.URL.Path, "\\") ||
+		(req.Host != "" && req.Host != t.base.Host) {
+		return nil, errno.ErrInternal
+	}
+	req.Header.Set("X-Request-ID", id)
+	if trace, ok := metainfo.GetPersistentValue(req.Context(), "traceparent"); ok {
+		req.Header.Set("traceparent", trace)
+	}
+	res, err := t.http.Do(req) //nolint:gosec // origin is pinned to the configured t.base above and redirects are disabled
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, errno.ErrUpstreamTimeout
 	}
@@ -301,7 +414,7 @@ func (t *triageUpstream) call(req *http.Request) (json.RawMessage, errno.Errno) 
 	}
 	defer res.Body.Close()
 
-	const maxResponse = 1 << 20
+	const maxResponse = 4 << 20
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
 	var result struct {
 		Code *int32          `json:"code"`
@@ -311,7 +424,8 @@ func (t *triageUpstream) call(req *http.Request) (json.RawMessage, errno.Errno) 
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, errno.ErrUpstreamTimeout
 	}
-	if err != nil || len(body) > maxResponse || json.Unmarshal(body, &result) != nil || result.Code == nil || result.Msg == "" || len(result.Data) == 0 {
+	if err != nil || len(body) > maxResponse || json.Unmarshal(body, &result) != nil || result.Code == nil || result.Msg == "" || len(result.Data) == 0 ||
+		(*result.Code == 0 && (res.StatusCode < 200 || res.StatusCode >= 300)) {
 		return nil, errno.ErrCacheUnavailable.WithMsg("AI triage service response unavailable")
 	}
 	return result.Data, errno.Errno{Code: *result.Code, Msg: result.Msg}

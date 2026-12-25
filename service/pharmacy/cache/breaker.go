@@ -3,6 +3,8 @@ package cache
 import (
 	"sync"
 	"time"
+
+	"github.com/neu-software-practice/unmanned-hospital/pkg/obs"
 )
 
 type outcome struct {
@@ -71,4 +73,5 @@ func (b *breaker) record(gen uint64, now time.Time, failed bool) {
 	if failed {
 		b.until = now.Add(10 * time.Second)
 	}
+	obs.SetPharmacyBreakerOpen(failed)
 }

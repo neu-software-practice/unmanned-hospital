@@ -78,7 +78,7 @@ func writeResult(err error) (*base.BaseResp, error) {
 	if err == nil {
 		return errno.OkBaseResp(), nil
 	}
-	if errors.Is(err, errno.ErrInvalidParam) || errors.Is(err, errno.ErrNotFound) || errors.Is(err, errno.ErrInsufficientStock) {
+	if errors.Is(err, errno.ErrInvalidParam) || errors.Is(err, errno.ErrNotFound) || errors.Is(err, errno.ErrInsufficientStock) || errors.Is(err, errno.ErrSessionBusy) {
 		return errno.ToBaseResp(err), nil
 	}
 	return nil, err
@@ -249,11 +249,11 @@ func (w *DrugWriter) ConfirmPickup(ctx context.Context, req *pharmacy.ConfirmPic
 }
 
 func (w *DrugWriter) UpdateDrugStock(ctx context.Context, req *pharmacy.UpdateDrugStockReq) (*pharmacy.UpdateDrugStockResp, error) {
-	if req == nil || req.Stock < 0 || (req.Status != 0 && req.Status != 1) {
+	if req == nil || req.Stock < 0 || (req.Status != 0 && req.Status != 1) || (req.DataVersion != nil && *req.DataVersion <= 0) {
 		return &pharmacy.UpdateDrugStockResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
 	}
 	snaps, err := w.writeTx(ctx, func(tx *sqlx.Tx) ([]int64, bool, error) {
-		if err := dal.SetStock(ctx, tx, req.DrugId, req.Stock, req.Status); err != nil {
+		if err := dal.SetStock(ctx, tx, req.DrugId, req.Stock, req.Status, req.DataVersion); err != nil {
 			return nil, false, err
 		}
 		return []int64{req.DrugId}, true, nil
@@ -265,6 +265,130 @@ func (w *DrugWriter) UpdateDrugStock(ctx context.Context, req *pharmacy.UpdateDr
 	resp := &pharmacy.UpdateDrugStockResp{Base: b}
 	if len(snaps) > 0 {
 		resp.DataVersion = snaps[0].DataVersion
+	}
+	return resp, nil
+}
+
+func validDrugText(s string, maxRunes int) (string, bool) {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" || !utf8.ValidString(trimmed) || utf8.RuneCountInString(trimmed) > maxRunes {
+		return "", false
+	}
+	return trimmed, true
+}
+
+func adminDrugFromSnapshot(s cache.DrugSnapshot, updatedAtMs int64) *pharmacy.AdminDrugInfo {
+	return &pharmacy.AdminDrugInfo{
+		DrugId:         s.DrugID,
+		Name:           s.Name,
+		Spec:           s.Spec,
+		UnitPriceCents: s.UnitPriceCents,
+		Stock:          s.Stock,
+		Status:         s.Status,
+		DataVersion:    s.DataVersion,
+		UpdatedAtMs:    updatedAtMs,
+	}
+}
+
+func (w *DrugWriter) CreateDrug(ctx context.Context, req *pharmacy.CreateDrugReq) (*pharmacy.CreateDrugResp, error) {
+	if req == nil || req.DrugId < 0 || req.UnitPriceCents <= 0 || req.Stock < 0 || (req.Status != 0 && req.Status != 1) {
+		return &pharmacy.CreateDrugResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
+	}
+	name, okName := validDrugText(req.Name, 128)
+	spec, okSpec := validDrugText(req.Spec, 128)
+	if !okName || !okSpec {
+		return &pharmacy.CreateDrugResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
+	}
+	var updatedAtMs int64
+	snaps, err := w.writeTx(ctx, func(tx *sqlx.Tx) ([]int64, bool, error) {
+		id, err := dal.CreateDrug(ctx, tx, req.DrugId, name, spec, req.UnitPriceCents, req.Stock, req.Status)
+		if err != nil {
+			return nil, false, err
+		}
+		updatedAtMs, err = dal.LoadUpdatedAtMs(ctx, tx, id)
+		if err != nil {
+			return nil, false, err
+		}
+		return []int64{id}, true, nil
+	})
+	b, err := writeResult(err)
+	if err != nil {
+		return nil, err
+	}
+	resp := &pharmacy.CreateDrugResp{Base: b}
+	if len(snaps) > 0 {
+		resp.Drug = adminDrugFromSnapshot(snaps[0], updatedAtMs)
+	}
+	return resp, nil
+}
+
+func (w *DrugWriter) UpdateDrug(ctx context.Context, req *pharmacy.UpdateDrugReq) (*pharmacy.UpdateDrugResp, error) {
+	if req == nil || req.DrugId <= 0 || (req.DataVersion != nil && *req.DataVersion <= 0) {
+		return &pharmacy.UpdateDrugResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
+	}
+	var patch dal.DrugPatch
+	changed := false
+	if req.Name != nil {
+		v, ok := validDrugText(*req.Name, 128)
+		if !ok {
+			return &pharmacy.UpdateDrugResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
+		}
+		patch.Name = &v
+		changed = true
+	}
+	if req.Spec != nil {
+		v, ok := validDrugText(*req.Spec, 128)
+		if !ok {
+			return &pharmacy.UpdateDrugResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
+		}
+		patch.Spec = &v
+		changed = true
+	}
+	if req.UnitPriceCents != nil {
+		if *req.UnitPriceCents <= 0 {
+			return &pharmacy.UpdateDrugResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
+		}
+		patch.UnitPriceCents = req.UnitPriceCents
+		changed = true
+	}
+	if req.Stock != nil {
+		if *req.Stock < 0 {
+			return &pharmacy.UpdateDrugResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
+		}
+		patch.Stock = req.Stock
+		changed = true
+	}
+	if req.Status != nil {
+		if *req.Status != 0 && *req.Status != 1 {
+			return &pharmacy.UpdateDrugResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
+		}
+		patch.Status = req.Status
+		changed = true
+	}
+	if !changed {
+		return &pharmacy.UpdateDrugResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
+	}
+	patch.ExpectedVersion = req.DataVersion
+
+	var updatedAtMs int64
+	snaps, err := w.writeTx(ctx, func(tx *sqlx.Tx) ([]int64, bool, error) {
+		if err := dal.UpdateDrug(ctx, tx, req.DrugId, patch); err != nil {
+			return nil, false, err
+		}
+		ts, err := dal.LoadUpdatedAtMs(ctx, tx, req.DrugId)
+		if err != nil {
+			return nil, false, err
+		}
+		updatedAtMs = ts
+		return []int64{req.DrugId}, true, nil
+	})
+	b, err := writeResult(err)
+	if err != nil {
+		return nil, err
+	}
+	resp := &pharmacy.UpdateDrugResp{Base: b}
+	if len(snaps) > 0 {
+		resp.Drug = adminDrugFromSnapshot(snaps[0], updatedAtMs)
 	}
 	return resp, nil
 }

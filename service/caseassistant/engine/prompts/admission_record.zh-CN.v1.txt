@@ -1,0 +1,8 @@
+【本次文书：入院记录】
+- chief_complaint：只记录有证据的主诉，不得扩写病程。
+- present_illness：根据临床备注与可用病案资料客观整理，未提供起病时间、性质和伴随症状时写“资料不足”，不得编造。
+- past_history / personal_history / family_history：仅复述对应可用证据；IMPORT_FAILED 或 NOT_PROVIDED 必须视为未知，不得写成“否认”。
+- physical_exam：只有明确生命体征或查体证据才能写入；未提供时必须精确写“资料不足”。
+- preliminary_diagnosis：只能基于有证据的 admission_diagnosis 或临床备注，保持原确定性，不得新增诊断。
+- plan：只能整理临床备注中明确提出的计划；未提供时写“资料不足”，不得自动生成检查、用药或手术医嘱。
+- 最后仍需由医生完成质控判断、编辑和签署。

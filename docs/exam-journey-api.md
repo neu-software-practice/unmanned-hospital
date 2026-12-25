@@ -30,6 +30,8 @@ X-Request-ID: exam-123
 
 所有写入请求均需 `X-Request-ID`；建议使用 1～64 位字母、数字、下划线或连字符。重试同一操作沿用原编号。完成操作还通过原方案、版本、任务归属与任务终态实现任务级幂等，不能把重试转换成下一项的完成请求。
 
+正式门诊检查任务由缴费后的 outbox 同步进入检查调度，固定使用 `source_system=outpatient`、`task_id=exam_id=EXAM_...`，来源单号和报到编号分别为 `encounter_id`、`appointment_id`。`CBC`、`URINE`、`GLU`、`CRP`、`LIVER`、`RENAL` 的 `exam_item_id` 保持目录代码，`CT` 映射为 `ct`，`US` 映射为 `ultrasound`；队列地点对应 `ct`、`ultrasound`，其余检验任务进入 `blood`。患者可使用正式任务规划路线并登记到达；完成状态只能由检验科 `perform` 或上游任务同步产生，患者端不得调用完成接口修改正式任务。`source_system=demo` 的任务仍保留演示完成流程。
+
 ## 2. 小程序统一登录
 
 原登录页 `/pages/auth/index` 登录一次，检查页面复用该患者身份，不另建检查登录页面。原页面模板和样式不改；`api/patient.ts` 在默认部署下调用 Go 网关适配器，原 auth store 继续保存共享 patient_token。
@@ -54,18 +56,18 @@ X-Request-ID: exam-123
 | GET /navigation/locations | 无 body | locations 与 navigation_cost_version |
 | POST /journey/start | `{"current_location":"lobby"}` | Journey |
 | POST /journey/arrivals | StepRequest | Journey |
-| POST /journey/completions | StepRequest | Journey |
+| POST /journey/completions | StepRequest | Journey；仅演示任务允许患者确认，正式任务返回状态冲突 |
 | POST /journey/replan | 无业务 body | Journey |
 | POST /journey/restart | 无业务 body；写请求头同上 | Journey；随后读取 /journey/view |
 | GET /navigation/path | 查询参数 from、to，可选 navigation_cost_version、travel_mode（auto/elevator/stairs，默认 auto） | Route |
 | GET /exam-rooms/{location_id}/queue | 场所 ID | Queue |
 
-`start` 使用服务端已有待检查任务，不接受客户端任意指定检查单。重复进入页面先读取 Journey，不能每次进入都重新 start。
+`start` 使用服务端已有待检查任务，包括已同步的正式门诊任务，不接受客户端任意指定检查单。重复进入页面先读取 Journey，不能每次进入都重新 start。正式任务的队列和叫号以检查业务为准；患者只提交真实到达，不能通过 Journey 完成采样。
 
 `StepRequest`：
 
 ```json
-{"plan_id":"PLAN_example","revision":2,"task_id":"TASK_example"}
+{"plan_id":"PLAN_example","revision":2,"task_id":"EXAM_example"}
 ```
 
 这些字段直接取自最新 Journey 的 plan 和 current_task。后端校验当前任务、方案版本及患者归属，不能通过改 task_id 跳项。
@@ -81,20 +83,20 @@ X-Request-ID: exam-123
     "current_location":"lobby","navigation_cost_version":"nav-v1",
     "status":"ACTIVE","generated_at_ms":1790000000000,
     "total_wait_s":300,"total_walk_s":null,"total_exam_s":600,"objective_value":null,
-    "exam_sequence":[{
-      "order":1,"task_id":"TASK_example","exam_item_id":"ITEM_CT","room_id":"ct",
+  "exam_sequence":[{
+      "order":1,"task_id":"EXAM_example","exam_item_id":"ct","room_id":"ct",
       "estimated_arrival_at_ms":1790000060000,"estimated_wait_s":300,
       "estimated_service_s":600,"distance_from_previous_m":null,
       "travel_time_from_previous_s":null,"arrived_at_ms":null
     }]
   },
   "current_task":{
-    "order":1,"task_id":"TASK_example","exam_item_id":"ITEM_CT","room_id":"ct",
+    "order":1,"task_id":"EXAM_example","exam_item_id":"ct","room_id":"ct",
     "estimated_arrival_at_ms":1790000060000,"estimated_wait_s":300,
     "estimated_service_s":600,"distance_from_previous_m":null,
     "travel_time_from_previous_s":null,"arrived_at_ms":null
   },
-  "tasks":[{"task_id":"TASK_example","exam_item_id":"ITEM_CT","status":"PENDING"}],
+  "tasks":[{"task_id":"EXAM_example","exam_item_id":"ct","status":"PENDING"}],
   "queue":null
 }
 ```
@@ -120,11 +122,11 @@ Plan.exam_sequence 按 order 排列，前端不得另用局部最短路算法重
 | --- | --- |
 | EMPTY | 保留地图；tasks 无待检项目时显示暂无检查，有待检项目时允许选择真实起点并 start |
 | ACTIVE，未到达 | 获取当前路段；路线演示可选；患者实际到达后手动提交 arrivals |
-| ACTIVE，已到达 | 地图保留，展示本人候检位置；实际检查结束后确认 completions |
+| ACTIVE，已到达 | 地图保留，展示本人候检位置；演示任务可在模拟结束后确认 completions，正式任务等待检验科采样和上游完成同步 |
 | REPLAN_REQUIRED | 完成状态已保存，保留地图与进度，允许 replan 重试；不能再次完成其他项 |
 | COMPLETED | 保留地图，显示本次全部完成及返回首页入口 |
 
-模拟播放结束只改变前端演示提示，**不得自动调用 arrivals 或 completions**。
+模拟播放结束只改变前端演示提示，**不得自动调用 arrivals 或 completions**。正式任务不显示可自行完成的按钮，也不能把模拟播放当成检验采样完成。
 
 ## 5. 完成、重调度与恢复
 
@@ -134,8 +136,8 @@ Plan.exam_sequence 按 order 排列，前端不得另用局部最短路算法重
 
 `POST /journey/restart` 仅在短事务中重置当前患者的预置任务为 PENDING、清空完成时间并移除本人的队列条目，将 ACTIVE/COMPLETED 旧计划标记 SUPERSEDED。保留旧计划及其到达历史，不删除其他患者和背景队列。返回 EMPTY 后由患者重新选择起点再 start，不自动推进检查、改变正式检查结果或调用上游业务。刷新依然只读取状态，不执行重置。
 
-1. 登记到达：arrivals 只登记当前任务到达并入队。
-2. 完成本项：completions 更新任务、队列，提交后以当前检查室为起点，读取最新队列并重新调度剩余任务。
+1. 登记到达：arrivals 只登记当前任务到达并更新检查室队列摘要，不代表完成检查。
+2. 完成本项：completions 仅允许 `source_system=demo` 的演示任务，更新任务与队列后以当前检查室为起点，读取最新队列并重新调度剩余任务。正式门诊任务由检验科 `perform` 写入任务 `COMPLETED`，再通过内部同步进入下一段计划；直接提交 completions 必须拒绝。
 3. 有剩余任务时返回最新 Journey，客户端以返回的 plan/revision/current_task 替换当前操作上下文，再读取下一段 Route。
 4. 无剩余任务时返回 COMPLETED，不再调用零任务优化。
 5. 完成已提交而重调度无法生成时，可能成功返回 REPLAN_REQUIRED；这表示检查已完成、下一段尚未生成，不应恢复成未完成。
@@ -168,7 +170,7 @@ from/to 为场所 ID，不是坐标或数据库节点 ID。检查导航传入 Pl
 
 示例只用于字段说明，不表示 lobby 与 ct 的实际位置或真实耗时。
 
-## 7. Queue：候检摘要
+## 7. Queue：检查室候检摘要与演示入口
 
 ```json
 {
@@ -184,7 +186,7 @@ from/to 为场所 ID，不是坐标或数据库节点 ID。检查导航传入 Pl
 - entries：兼容字段，当前后端仍返回全部有效记录，状态 WAITING / IN_SERVICE，**尚无分页**。ticket 是快照显示编号，不是稳定的医院叫号凭证。
 - updated_at_ms：快照读取时刻。
 
-当前患者界面只显示人数与本人位置，不渲染 entries 列表。不展示其他患者身份。大量记录时服务端分页或摘要接口仍是后续优化项，不把 UI 隐藏列表描述为后端已经分页。
+当前患者界面只显示人数与本人位置，不渲染 entries 列表。不展示其他患者身份。大量记录时服务端分页或摘要接口仍是后续优化项，不把 UI 隐藏列表描述为后端已经分页。本接口属于检查行程的演示候检摘要；正式门诊叫号使用 `GET /v1/ai-triage/appointments/{id}/queue`，检验科叫号通过 Exam DTO 的 `called_at_ms` 展示，两者都不能由患者修改。
 
 ## 8. 错误与限制
 
@@ -198,6 +200,8 @@ from/to 为场所 ID，不是坐标或数据库节点 ID。检查导航传入 Pl
 | 503、504（以网关错误码为准） | 上游不可用、超时；不要擅自推进检查状态 |
 
 演示写入关闭时微服务返回 HTTP 403，当前异常处理器的业务 code 是 40001；不要误写成已实现专用 403xx 码。当前编排仅承诺单实例演示，不承诺多副本调度发布。
+
+正式检查任务不依赖 `app.demo-enabled` 或演示种子。旧 `GET /exam-queue`、`POST /exam-queue/{task_id}/join` 以及演示地图队列只用于虚构任务；它们不能替代缴费后的正式任务同步、检验科 `perform` 或正式 Journey。诊室导航目标由叫号队列返回，存在映射时使用 `target=<location_id>` 进入 `/pages/exam-journey/index?mode=normal&target=...`，无匹配时后端返回 `null`。
 
 ## 9. 当前解耦程度及契约缺口
 
@@ -214,7 +218,7 @@ from/to 为场所 ID，不是坐标或数据库节点 ID。检查导航传入 Pl
 
 `GET /v1/ai-triage/navigation/locations` 单独返回 `{locations:[{id,name,floor,x,z}],navigation_cost_version}`，可用于场所选择。id 是 location_id，x/z 与后端路径坐标同为米制。目录本身不决定患者当前位置，选择起点仍需患者确认。当前导航成本为空时目录版本为 null；混合多个成本版本时拒绝响应并要求后台发布完整快照。
 
-原 start、arrivals、completions、replan 写入响应保持兼容 Journey；操作后读取 `/journey/view` 获取展示元数据，不从旧响应或本地字典猜测名称。原 `GET /journey` 保留给已有客户端。
+原 start、arrivals、completions、replan 写入响应保持兼容 Journey；正式任务只能执行 start、arrivals 和重新规划，completions 仅用于演示任务。操作后读取 `/journey/view` 获取展示元数据，不从旧响应或本地字典猜测名称。原 `GET /journey` 保留给已有客户端。
 
 现有数据库没有独立的检查项目显示名称字段。后端按 `source_system + exam_item_id` 从 `exam-display.items` 配置取得 `exam_name`；`room_name` 单独读取所选地点名称。未配置项目名称时返回“未配置检查项目”，不再采用地点名称回退。正式来源须配置自身项目名称；内置 demo 配置不适用于其他来源。
 

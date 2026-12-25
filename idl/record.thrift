@@ -92,6 +92,56 @@ struct GetPatientMedicalRecordResp {
     2: MedicalRecordSummary record
 }
 
+// --- 病例助手住院病案只读导入 ---
+struct ImportTextField {
+    1: string value
+    2: string state                 // AVAILABLE / KNOWN_NONE / NOT_PROVIDED
+}
+
+struct ImportNumberField {
+    1: i32 value
+    2: string state                 // AVAILABLE / KNOWN_NONE / NOT_PROVIDED
+}
+
+struct ImportStringListField {
+    1: list<string> values
+    2: string state                 // AVAILABLE / KNOWN_NONE / NOT_PROVIDED
+}
+
+struct ImportPastVisit {
+    1: string session_id
+    2: string consult_mode
+    3: string doctor_name
+    4: string chief_complaint
+    5: string diagnosis
+    6: string advice
+    7: i64 created_at_ms
+}
+
+struct GetInpatientCaseImportSourceReq {
+    1: string patient_id
+}
+
+struct GetInpatientCaseImportSourceResp {
+    1: base.BaseResp base
+    2: string source_snapshot_id
+    3: string source_version
+    4: i64 fetched_at_ms
+    5: ImportTextField display_name
+    6: ImportTextField gender
+    7: ImportNumberField age
+    8: ImportTextField identity_no
+    9: ImportTextField contact
+    10: ImportStringListField allergies
+    11: ImportStringListField chronic_diseases
+    12: ImportTextField past_history
+    13: ImportTextField personal_history
+    14: ImportTextField family_history
+    15: ImportStringListField immunizations
+    16: ImportTextField history_summary
+    17: list<ImportPastVisit> past_visits
+}
+
 struct PatientProfileDTO {
     1: string patient_id
     2: bool is_initialized          // false=从未点击过“保存档案”（触发前端首次 1 次弹窗提醒）
@@ -188,6 +238,39 @@ struct GetSessionSnapshotResp {
     4: string snapshot_json
 }
 
+struct CreateDoctorReq {
+    1: string username              // 医生登录账号，全局唯一
+    2: string password              // 明文仅用于本次请求，服务端只保存 bcrypt 哈希
+    3: string name
+    4: string department
+    5: string title
+    6: list<string> specialties     // 主攻领域标签，可传空数组
+    7: string bio
+    8: optional i32 max_concurrent  // 省略时默认 5
+    9: optional i32 online_status   // 省略时默认 1；0=暂停, 1=在线
+}
+
+struct CreateDoctorResp {
+    1: base.BaseResp base
+    2: DoctorInfoDTO doctor
+}
+
+struct UpdateDoctorReq {
+    1: string doctor_id             // 仅由网关从路径注入
+    2: optional string name
+    3: optional string department
+    4: optional string title
+    5: optional list<string> specialties
+    6: optional string bio
+    7: optional i32 max_concurrent
+    8: optional i32 online_status
+}
+
+struct UpdateDoctorResp {
+    1: base.BaseResp base
+    2: DoctorInfoDTO doctor
+}
+
 service RecordService {
     AuthPatientResp RegisterPatient(1: RegisterPatientReq req)
     AuthPatientResp AuthPatient(1: AuthPatientReq req)
@@ -195,9 +278,12 @@ service RecordService {
     ListDoctorsResp ListDoctors(1: ListDoctorsReq req)
     UpdateDoctorStatusResp UpdateDoctorStatus(1: UpdateDoctorStatusReq req)
     GetPatientMedicalRecordResp GetPatientMedicalRecord(1: GetPatientMedicalRecordReq req)
+    GetInpatientCaseImportSourceResp GetInpatientCaseImportSource(1: GetInpatientCaseImportSourceReq req)
     GetPatientProfileResp GetPatientProfile(1: GetPatientProfileReq req)
     UpsertPatientProfileResp UpsertPatientProfile(1: UpsertPatientProfileReq req)
     GetSessionDetailResp GetSessionDetail(1: GetSessionDetailReq req)
     ListPatientRecordsResp ListPatientRecords(1: ListPatientRecordsReq req)
     GetSessionSnapshotResp GetSessionSnapshot(1: GetSessionSnapshotReq req)
+    CreateDoctorResp CreateDoctor(1: CreateDoctorReq req)
+    UpdateDoctorResp UpdateDoctor(1: UpdateDoctorReq req)
 }

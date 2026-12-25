@@ -1,6 +1,6 @@
-COMPOSE = docker compose $(foreach file,$(wildcard deploy/.env.local deploy/.env.local.triage deploy/.env),--env-file $(file)) -f deploy/docker-compose.yml
+COMPOSE = docker compose $(foreach file,$(wildcard deploy/.env.local deploy/.env.local.triage deploy/.env),--env-file $(file)) -f deploy/docker-compose.yml -f deploy/docker-compose.exam.yml
 
-.PHONY: generate build test lint migrate seed warmup up down smoke
+.PHONY: generate build test lint migrate seed warmup up down smoke load chaos
 generate:
 	GOBIN=$(CURDIR)/bin go install github.com/cloudwego/kitex/tool/cmd/kitex@v0.16.4
 	@set -e; for file in idl/*.thrift; do \
@@ -8,14 +8,14 @@ generate:
 	done
 
 build:
-	CGO_ENABLED=0 go build -o bin/ ./cmd/...
+	CGO_ENABLED=0 go build -tags timetzdata -o bin/ ./cmd/...
 
 test:
 	go test -race ./...
 
 lint:
 	golangci-lint run ./...
-	golangci-lint run --build-tags=integration ./test ./service/pharmacy/biz ./service/billing/handler ./service/record/handler
+	golangci-lint run --build-tags=integration ./test ./service/pharmacy/biz ./service/billing/handler ./service/record/handler ./service/caseassistant/dal
 
 migrate:
 	@set -e; \
@@ -27,6 +27,9 @@ migrate:
 	done; \
 	for f in migrations/record/*.up.sql; do \
 		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-record-local mysql mysql -urecord hospital_record < "$$f"; \
+	done; \
+	for f in migrations/caseassistant/*.up.sql; do \
+		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-caseassistant-local mysql mysql -ucaseassistant hospital_caseassistant < "$$f"; \
 	done
 
 seed: export GOOS := linux
@@ -34,6 +37,7 @@ seed: build
 	$(COMPOSE) run --rm -T --no-deps pharmacy /app/seed-drugs
 	$(COMPOSE) run --rm -T --no-deps billing /app/seed-billing
 	$(COMPOSE) run --rm -T --no-deps record /app/seed-records
+	$(COMPOSE) run --rm -T --no-deps caseassistant /app/seed-caseassistant
 
 warmup:
 	$(COMPOSE) exec -T gateway sh -ec 'wget -qO- --post-data="" --header="Authorization: Bearer $$ADMIN_TOKEN" http://127.0.0.1:8090/admin/cache/warmup'
@@ -51,12 +55,13 @@ deploy/.env.local.triage:
 
 up: deploy/.env.local deploy/.env.local.triage
 	$(COMPOSE) up -d --wait mysql redis kafka prometheus jaeger
+	$(COMPOSE) exec -T mysql sh -ec 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot' < deploy/init.sql
 	$(COMPOSE) exec -T mysql sh -ec 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot' < deploy/init-ai-triage.sql
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events --partitions 3 --replication-factor 1
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events.dlq --partitions 3 --replication-factor 1
 	$(MAKE) migrate
 	$(MAKE) seed
-	$(COMPOSE) up -d --build --force-recreate --wait gateway consult pharmacy billing record pay-mock ai-triage
+	$(COMPOSE) up -d --build --force-recreate --wait gateway consult pharmacy billing record caseassistant pay-mock ai-triage exam-scheduling
 	$(MAKE) warmup
 
 down:
@@ -65,3 +70,9 @@ down:
 smoke:
 	@set -e; address=$$($(COMPOSE) port gateway 8080); \
 	GATEWAY_PORT=$${address##*:} go test -tags=integration -count=1 -v ./test
+
+load:
+	bash test/load/run.sh
+
+chaos:
+	bash test/chaos/run.sh

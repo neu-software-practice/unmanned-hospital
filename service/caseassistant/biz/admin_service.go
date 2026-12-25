@@ -1,0 +1,103 @@
+package biz
+
+import (
+	"context"
+	"slices"
+
+	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+)
+
+func (s *Service) UpsertDoctorWardAssignment(
+	ctx context.Context, req *ca.UpsertDoctorWardAssignmentReq,
+) (*ca.UpsertDoctorWardAssignmentResp, error) {
+	if req == nil ||
+		req.DoctorId != "TECH_ADMIN" ||
+		!validText(req.TargetDoctorId, 64) ||
+		!validText(req.WardId, 64) ||
+		!slices.Contains([]string{"ATTENDING", "COVERING", "CONSULTANT"}, req.AssignmentRole) ||
+		!validText(req.Reason, 500) ||
+		req.ValidFromMs < 0 ||
+		req.ValidUntilMs < 0 ||
+		(req.ValidUntilMs > 0 && req.ValidUntilMs <= req.ValidFromMs) ||
+		!validText(req.RequestId, 128) {
+		return nil, errno.ErrInvalidParam.WithMsg("invalid doctor ward assignment")
+	}
+	if s.access == nil {
+		return nil, errno.ErrInternal.WithMsg("access store is unavailable")
+	}
+	item, err := s.access.UpsertDoctorWardAssignment(
+		ctx, req.TargetDoctorId, req.WardId, req.AssignmentRole, req.Active,
+		req.ValidFromMs, req.ValidUntilMs, req.Reason, req.DoctorId, req.RequestId,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &ca.UpsertDoctorWardAssignmentResp{
+		Base: errno.OkBaseResp(), Assignment: item,
+	}, nil
+}
+
+func (s *Service) UpsertDoctorPatientGrant(
+	ctx context.Context, req *ca.UpsertDoctorPatientGrantReq,
+) (*ca.UpsertDoctorPatientGrantResp, error) {
+	if req == nil ||
+		req.DoctorId != "TECH_ADMIN" ||
+		!validText(req.TargetDoctorId, 64) ||
+		!validText(req.PatientId, 64) ||
+		!validText(req.Reason, 500) ||
+		req.ValidUntilMs < 0 ||
+		!validText(req.RequestId, 128) {
+		return nil, errno.ErrInvalidParam.WithMsg("invalid doctor patient grant")
+	}
+	if s.access == nil {
+		return nil, errno.ErrInternal.WithMsg("access store is unavailable")
+	}
+	if err := s.access.UpsertDoctorPatientGrant(
+		ctx, req.TargetDoctorId, req.PatientId, req.Active,
+		req.ValidUntilMs, req.Reason, req.DoctorId, req.RequestId,
+	); err != nil {
+		return nil, err
+	}
+	return &ca.UpsertDoctorPatientGrantResp{
+		Base: errno.OkBaseResp(), TargetDoctorId: req.TargetDoctorId,
+		PatientId: req.PatientId, Active: req.Active,
+	}, nil
+}
+
+func (s *Service) ListPatientArchives(
+	ctx context.Context, req *ca.ListPatientArchivesReq,
+) (*ca.ListPatientArchivesResp, error) {
+	if req == nil || !validText(req.PatientId, 64) || req.Offset < 0 {
+		return nil, errno.ErrInvalidParam
+	}
+	items, err := s.archives.ListPatientArchives(
+		ctx, req.PatientId, normalizedLimit(req.Limit), req.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.auditRead(
+		ctx, req.PatientId, "PATIENT_ARCHIVE_LIST", "patient_archive", req.PatientId,
+	); err != nil {
+		return nil, err
+	}
+	return &ca.ListPatientArchivesResp{Base: errno.OkBaseResp(), Archives: items}, nil
+}
+
+func (s *Service) RebuildArchiveSearchIndex(
+	ctx context.Context, req *ca.RebuildArchiveSearchIndexReq,
+) (*ca.RebuildArchiveSearchIndexResp, error) {
+	if req == nil ||
+		req.DoctorId != "TECH_ADMIN" ||
+		!validText(req.RequestId, 128) {
+		return nil, errno.ErrInvalidParam
+	}
+	count, err := s.archives.RebuildArchiveSearchIndex(ctx, req.DoctorId, req.RequestId)
+	if err != nil {
+		return nil, err
+	}
+	return &ca.RebuildArchiveSearchIndexResp{
+		Base: errno.OkBaseResp(), RebuiltCount: count,
+	}, nil
+}

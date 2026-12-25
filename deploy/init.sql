@@ -7,3 +7,6 @@ GRANT ALL ON hospital_billing.* TO 'billing'@'%';
 CREATE DATABASE IF NOT EXISTS hospital_record CHARACTER SET utf8mb4;
 CREATE USER IF NOT EXISTS 'record'@'%' IDENTIFIED BY 'hospital-record-local';
 GRANT ALL ON hospital_record.* TO 'record'@'%';
+CREATE DATABASE IF NOT EXISTS hospital_caseassistant CHARACTER SET utf8mb4;
+CREATE USER IF NOT EXISTS 'caseassistant'@'%' IDENTIFIED BY 'hospital-caseassistant-local';
+GRANT ALL ON hospital_caseassistant.* TO 'caseassistant'@'%';

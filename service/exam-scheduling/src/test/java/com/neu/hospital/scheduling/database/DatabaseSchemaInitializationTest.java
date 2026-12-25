@@ -60,10 +60,14 @@ class DatabaseSchemaInitializationTest {
         assertEquals(4, statements.stream().filter(sql -> sql.startsWith("CREATE TABLE IF NOT EXISTS ai_triage_navigation_")).count());
         assertTrue(statements.stream().noneMatch(sql -> sql.contains("ai_triage_exam_") || sql.startsWith("INSERT")));
     }
-    @Test void schedulingEntryCreatesOnlyAsSixTables() throws Exception {
-        var statements = executedSql(ExamSchedulingDatabaseInitialization.SCHEMA, null);
+    @Test void schedulingEntryCreatesOnlyItsTablesAndNonOverwritingFormalDefaults() throws Exception {
+        var statements = executedSql(ExamSchedulingDatabaseInitialization.SCHEMA,
+                ExamSchedulingDatabaseInitialization.FORMAL_DEFAULTS);
         assertEquals(6, statements.stream().filter(sql -> sql.startsWith("CREATE TABLE IF NOT EXISTS ai_triage_exam_")).count());
-        assertTrue(statements.stream().noneMatch(sql -> sql.startsWith("CREATE TABLE IF NOT EXISTS ai_triage_navigation_") || sql.startsWith("INSERT")));
+        assertTrue(statements.stream().noneMatch(sql -> sql.startsWith("CREATE TABLE IF NOT EXISTS ai_triage_navigation_")));
+        assertTrue(statements.stream().anyMatch(sql -> sql.startsWith("INSERT INTO ai_triage_exam_room_configs") && sql.contains("WHERE configured.location_id IS NULL")));
+        assertTrue(statements.stream().anyMatch(sql -> sql.startsWith("INSERT INTO ai_triage_exam_item_locations") && sql.contains("WHERE configured.source_system IS NULL")));
+        assertTrue(statements.stream().noneMatch(sql -> sql.contains("INSERT INTO ai_triage_exam_tasks") || sql.contains("'demo'")));
     }
     @Test void navigationSeedRemainsExplicitAndDoesNotInsertExamTasks() throws Exception {
         var statements = executedSql(NavigationDatabaseInitialization.SCHEMA, "db/handoff/navigation-demo-data.sql");

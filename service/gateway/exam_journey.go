@@ -3,10 +3,8 @@ package gateway
 import (
 	"bytes"
 	"context"
-	"net/http"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
@@ -41,27 +39,32 @@ func (g *Gateway) registerExamJourney(h *server.Hertz) bool {
 
 func (t *triageUpstream) forwardExam(timeout time.Duration) app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
+		// Only the registered route template and validated single-segment parameters
+		// can select an upstream path. The configured service origin remains fixed.
 		path := c.FullPath()
-		if id := c.Param("id"); id != "" {
-			if !patientRecordID.MatchString(id) {
-				reply(c, errno.ErrInvalidParam, nil)
-				return
-			}
-			path = strings.Replace(path, ":id", id, 1)
+		var ok bool
+		path, ok = substitutePathParam(path, "id", c.Param("id"), patientRecordID.MatchString)
+		if !ok {
+			reply(c, errno.ErrInvalidParam, nil)
+			return
 		}
-		if revision := c.Param("revision"); revision != "" {
+		revision := c.Param("revision")
+		if revision != "" {
 			n, err := strconv.Atoi(revision)
 			if err != nil || n < 1 {
 				reply(c, errno.ErrInvalidParam, nil)
 				return
 			}
-			path = strings.Replace(path, ":revision", strconv.Itoa(n), 1)
+			revision = strconv.Itoa(n)
 		}
-		target := *t.base
-		target.Path, target.RawQuery = path, string(c.Request.URI().QueryString())
+		path, ok = substitutePathParam(path, "revision", revision, func(value string) bool { return value != "" })
+		if !ok || !validUpstreamPath(path) {
+			reply(c, errno.ErrInvalidParam, nil)
+			return
+		}
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, string(c.Method()), target.String(), bytes.NewReader(c.Request.Body()))
+		req, err := t.newUpstreamRequest(ctx, string(c.Method()), path, string(c.Request.URI().QueryString()), bytes.NewReader(c.Request.Body()))
 		if err != nil {
 			reply(c, errno.ErrInternal, nil)
 			return
@@ -71,7 +74,7 @@ func (t *triageUpstream) forwardExam(timeout time.Duration) app.HandlerFunc {
 		req.Header.Set("X-Request-ID", c.GetString("request_id"))
 		req.Header.Set("X-Internal-Token", t.token)
 		// Never relay caller identity headers or expose service credentials to clients.
-		result, status := t.call(req)
+		result, status := t.callWithRequestID(req, c.GetString("request_id"))
 		reply(c, status, result)
 	}
 }

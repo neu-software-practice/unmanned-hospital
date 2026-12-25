@@ -8,9 +8,13 @@ linters:
   default: standard
   enable:
     - bodyclose
+    - depguard
     - errorlint
+    - forbidigo
+    - gosec
     - misspell
     - nilerr
+    - noctx
     - rowserrcheck
     - sqlclosecheck
     - unconvert
@@ -25,16 +29,97 @@ linters:
     rowserrcheck:
       packages:
         - github.com/jmoiron/sqlx
+    gosec:
+      excludes:
+        - G104
+        - G115
+    depguard:
+      rules:
+        service_consult:
+          list-mode: lax
+          files:
+            - "**/service/consult/**/*.go"
+          allow:
+            - github.com/neu-software-practice/unmanned-hospital/service/consult
+          deny:
+            - pkg: github.com/neu-software-practice/unmanned-hospital/service/
+              desc: 服务之间必须通过 kitex_gen 或事件契约交互
+        service_pharmacy:
+          list-mode: lax
+          files:
+            - "**/service/pharmacy/**/*.go"
+          allow:
+            - github.com/neu-software-practice/unmanned-hospital/service/pharmacy
+          deny:
+            - pkg: github.com/neu-software-practice/unmanned-hospital/service/
+              desc: 服务之间必须通过 kitex_gen 或事件契约交互
+        service_billing:
+          list-mode: lax
+          files:
+            - "**/service/billing/**/*.go"
+          allow:
+            - github.com/neu-software-practice/unmanned-hospital/service/billing
+          deny:
+            - pkg: github.com/neu-software-practice/unmanned-hospital/service/
+              desc: 服务之间必须通过 kitex_gen 或事件契约交互
+        service_record:
+          list-mode: lax
+          files:
+            - "**/service/record/**/*.go"
+          allow:
+            - github.com/neu-software-practice/unmanned-hospital/service/record
+          deny:
+            - pkg: github.com/neu-software-practice/unmanned-hospital/service/
+              desc: 服务之间必须通过 kitex_gen 或事件契约交互
+        service_gateway:
+          list-mode: lax
+          files:
+            - "**/service/gateway/**/*.go"
+          allow:
+            - github.com/neu-software-practice/unmanned-hospital/service/gateway
+          deny:
+            - pkg: github.com/neu-software-practice/unmanned-hospital/service/
+              desc: gateway 只能通过 kitex_gen 调用业务服务
+        service_caseassistant:
+          list-mode: lax
+          files:
+            - "**/service/caseassistant/**/*.go"
+          allow:
+            - github.com/neu-software-practice/unmanned-hospital/service/caseassistant
+          deny:
+            - pkg: github.com/neu-software-practice/unmanned-hospital/service/
+              desc: 病例助手服务之间和与其他服务之间必须通过 kitex_gen 或事件契约交互
+        pkg_isolation:
+          list-mode: lax
+          files:
+            - "**/pkg/**/*.go"
+          deny:
+            - pkg: github.com/neu-software-practice/unmanned-hospital/service/
+              desc: 公共包不能依赖 service
+            - pkg: github.com/neu-software-practice/unmanned-hospital/internal/
+              desc: 公共包不能依赖 internal
+    forbidigo:
+      forbid:
+        - pattern: float32
+          msg: 计费与药房价格/库存链路禁止使用浮点类型
+        - pattern: float64
+          msg: 计费与药房价格/库存链路禁止使用浮点类型
   exclusions:
     generated: lax
     paths:
       - ^kitex_gen/
     rules:
+      - path-except: '(^|/)service/(billing|pharmacy)(/|/.*\.go$)'
+        text: '计费与药房价格/库存链路禁止使用浮点类型'
+        linters:
+          - forbidigo
       # Integration tests and test helpers frequently ignore deferred Close/Rollback errors.
       - path: _test\.go$
         linters:
           - errcheck
           - bodyclose
+          - gosec
+          - noctx
       - linters:
           - errcheck
         text: "Error return value of `.*\\.(Rollback|Close|Stop|RemoveAll)` is not checked"

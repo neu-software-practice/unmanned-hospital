@@ -18,14 +18,18 @@ public class BookingService {
     private static final Pattern REQUEST_ID = Pattern.compile("[A-Za-z0-9_.:-]{1,128}");
     private static final Clock CLOCK = Clock.system(ZoneId.of("Asia/Shanghai"));
     private static final Set<String> STATUSES = Set.of("BOOKED", "IN_PROGRESS", "COMPLETED", "CANCELLED");
-    private static final String APPOINTMENTS = """
+    private static final String APPOINTMENT_FIELDS = """
             SELECT a.appointment_id, a.patient_id, a.slot_id, s.doctor_id, s.doctor_name, s.department,
                    s.visit_date, s.time_slot, COALESCE(v.status, a.status) AS status, a.created_at_ms,
-                   v.checked_in_at_ms
+                   v.checked_in_at_ms, e.encounter_id
+            """;
+    private static final String APPOINTMENT_TABLES = """
               FROM ai_triage_appointments a
               JOIN ai_triage_slots s ON s.slot_id = a.slot_id
               LEFT JOIN ai_triage_appointment_visits v ON v.appointment_id = a.appointment_id
+              LEFT JOIN ai_triage_encounters e ON e.appointment_id = a.appointment_id
             """;
+    private static final String APPOINTMENTS = APPOINTMENT_FIELDS + APPOINTMENT_TABLES;
     private static final String PATIENT_APPOINTMENTS = APPOINTMENTS + " WHERE a.patient_id = :patientId";
 
     private final JdbcClient jdbc;
@@ -39,7 +43,7 @@ public class BookingService {
 
     public record Appointment(String appointmentId, String patientId, String slotId, String doctorId,
                               String doctorName, String department, LocalDate date, String timeSlot,
-                              String status, long createdAtMs, Long checkedInAtMs) {}
+                              String status, long createdAtMs, Long checkedInAtMs, String encounterId) {}
 
     private record LockedSlot(LocalDate date, int capacity, boolean published) {}
 
@@ -97,12 +101,23 @@ public class BookingService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Appointment bookFromTriage(String patientId, String slotId, String sessionId) {
-        return bookFromTriage(patientId, slotId, sessionId, null);
+        return bookFromTriage(patientId, slotId, sessionId, null, null);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public Appointment bookFromTriage(String patientId, String slotId, String sessionId, String recommendationId) {
+    public Appointment bookFromTriage(String patientId, String slotId, String sessionId, String triageSummary) {
         Appointment appointment = reserveSlot(patientId, slotId, "triage:" + sessionId);
+        saveTriageSummary(appointment.appointmentId(), triageSummary);
+        return appointment;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Appointment bookFromTriage(String patientId, String slotId, String sessionId,
+                                      String triageSummary, String recommendationId) {
+        Appointment appointment = reserveSlot(patientId, slotId, "triage:" + sessionId);
+        if (triageSummary != null) {
+            saveTriageSummary(appointment.appointmentId(), triageSummary);
+        }
         if (recommendationId != null) {
             jdbc.sql("""
                     UPDATE ai_triage_recommendations
@@ -113,6 +128,17 @@ public class BookingService {
                     .param("patient", patientId).update();
         }
         return appointment;
+    }
+
+    private void saveTriageSummary(String appointmentId, String triageSummary) {
+        jdbc.sql("""
+                INSERT INTO ai_triage_appointment_summaries (appointment_id, triage_summary)
+                VALUES (:appointmentId, :summary)
+                ON DUPLICATE KEY UPDATE appointment_id = appointment_id
+                """)
+                .param("appointmentId", appointmentId)
+                .param("summary", triageSummary)
+                .update();
     }
 
     private Appointment reserveSlot(String patientId, String slotId, String requestKey) {
@@ -269,6 +295,55 @@ public class BookingService {
         return detail(patientId, id);
     }
 
+    public record DoctorQueue(List<Appointment> appointments, long total) {}
+
+    public DoctorQueue doctorQueue(String doctorId, String scope, int limit, int offset) {
+        return doctorQueue(doctorId, scope, null, null, false, limit, offset);
+    }
+
+    public DoctorQueue doctorQueue(String doctorId, String scope, LocalDate date, String timeSlot,
+                                   boolean waitingOnly, int limit, int offset) {
+        if (limit < 1 || limit > 100 || offset < 0) {
+            throw new ApiException(40001, "分页参数无效");
+        }
+        if (timeSlot != null && !"AM".equals(timeSlot) && !"PM".equals(timeSlot)) {
+            throw new ApiException(40001, "就诊时段必须为 AM 或 PM");
+        }
+        String normalizedScope = scope == null || scope.isBlank() ? "today" : scope;
+        String condition = switch (normalizedScope) {
+            case "today" -> "s.visit_date = :today";
+            case "active" -> "v.status = 'IN_PROGRESS'";
+            case "history" -> "v.status = 'COMPLETED'";
+            default -> throw new ApiException(40001, "门诊列表范围无效");
+        };
+        String order = switch (normalizedScope) {
+            case "history" -> "COALESCE(e.signed_at_ms, v.checked_in_at_ms) DESC, a.appointment_id";
+            case "active" -> "v.checked_in_at_ms, a.appointment_id";
+            default -> "s.time_slot, v.checked_in_at_ms IS NULL, v.checked_in_at_ms, a.created_at_ms, a.appointment_id";
+        };
+        var params = new java.util.HashMap<String, Object>();
+        params.put("doctor", doctorId);
+        if ("today".equals(normalizedScope)) {
+            params.put("today", date == null ? LocalDate.now(CLOCK) : date);
+        } else if (date != null) {
+            condition += " AND s.visit_date = :date";
+            params.put("date", date);
+        }
+        if (timeSlot != null) {
+            condition += " AND s.time_slot = :timeSlot";
+            params.put("timeSlot", timeSlot);
+        }
+        if (waitingOnly && "today".equals(normalizedScope)) {
+            condition += " AND v.checked_in_at_ms IS NOT NULL AND v.status IS NULL";
+        }
+        String from = APPOINTMENT_TABLES + " WHERE s.doctor_id = :doctor AND a.status = 'BOOKED' AND " + condition;
+        long total = jdbc.sql("SELECT COUNT(*) " + from).params(params).query(Long.class).single();
+        var rows = jdbc.sql(APPOINTMENT_FIELDS + from + " ORDER BY " + order + " LIMIT :limit OFFSET :offset")
+                .params(params).param("limit", limit).param("offset", offset)
+                .query(BookingService::mapAppointment).list();
+        return new DoctorQueue(rows, total);
+    }
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Appointment updateVisit(String doctorId, String id, String status) {
         if (!"IN_PROGRESS".equals(status) && !"COMPLETED".equals(status)) {
@@ -276,17 +351,35 @@ public class BookingService {
         }
         lockSlot(doctorAppointment(doctorId, id).slotId());
         Appointment appointment = doctorAppointment(doctorId, id);
-        if (status.equals(appointment.status())) {
-            return appointment;
+        // A legacy completion call may replay a signature, never create one.
+        if ("COMPLETED".equals(status)) {
+            if ("COMPLETED".equals(appointment.status()) && appointment.encounterId() != null) {
+                return appointment;
+            }
+            throw new ApiException(40901, "请先签署门诊病历");
         }
-        String required = "IN_PROGRESS".equals(status) ? "BOOKED" : "IN_PROGRESS";
-        if (!required.equals(appointment.status()) || appointment.checkedInAtMs() == null) {
+        boolean resume = "IN_PROGRESS".equals(appointment.status());
+        if (appointment.checkedInAtMs() == null || (!resume && (!"BOOKED".equals(appointment.status())
+                || !appointment.date().equals(LocalDate.now(CLOCK))))) {
             throw new ApiException(40901, "当前预约不能切换到该就诊状态");
         }
-        jdbc.sql("UPDATE ai_triage_appointment_visits SET status = :status WHERE appointment_id = :id")
-                .param("id", id)
-                .param("status", status)
-                .update();
+        if (appointment.encounterId() != null) {
+            return appointment;
+        }
+        // An in-progress visit from before the rollout can be resumed on a later day.
+        jdbc.sql("""
+                INSERT INTO ai_triage_encounters
+                    (encounter_id, appointment_id, doctor_id, doctor_name, department, started_at_ms,
+                     chief_complaint, present_illness, past_history, physical_examination, diagnosis, treatment)
+                VALUES (:encounter, :appointment, :doctor, :name, :department, :started, '', '', '', '', '', '')
+                """)
+                .param("encounter", "ENC_" + UUID.randomUUID()).param("appointment", id)
+                .param("doctor", doctorId).param("name", appointment.doctorName())
+                .param("department", appointment.department()).param("started", CLOCK.millis()).update();
+        if (!resume) {
+            jdbc.sql("UPDATE ai_triage_appointment_visits SET status = 'IN_PROGRESS' WHERE appointment_id = :id")
+                    .param("id", id).update();
+        }
         return doctorAppointment(doctorId, id);
     }
 
@@ -324,6 +417,6 @@ public class BookingService {
                 rs.getString("slot_id"), rs.getString("doctor_id"), rs.getString("doctor_name"),
                 rs.getString("department"), rs.getObject("visit_date", LocalDate.class),
                 rs.getString("time_slot"), rs.getString("status"), rs.getLong("created_at_ms"),
-                rs.getObject("checked_in_at_ms", Long.class));
+                rs.getObject("checked_in_at_ms", Long.class), rs.getString("encounter_id"));
     }
 }

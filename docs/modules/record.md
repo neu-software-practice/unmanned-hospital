@@ -12,7 +12,7 @@
 
 ---
 
-## 2. 交付产物 A：`RecordService` 11 个内聚数据 RPC（`idl/record.thrift`）
+## 2. 交付产物 A：`RecordService` 14 个内聚数据 RPC（`idl/record.thrift`）
 
 ### (1) 双端独立账号认证与医生信息库（5 个方法）
 1. **`RegisterPatient(username, password)`**：校验用户名非空未重复（重复返 `40001`），`bcrypt` 哈希密码，用 `idgen.NewPatientID()` 生成 `P...` 插入 `patient_profiles`（初始 `is_profile_initialized = 0`），返回 `is_initialized = false`（触发前端首次登录弹窗提示填写过敏/慢病！）。
@@ -20,6 +20,13 @@
 3. **`AuthDoctor(username, password)`**：查询 `doctors` 表独立校验医生账号与 `bcrypt` 密码（失败返 `40101`），返回 `DoctorInfoDTO`。
 4. **`ListDoctors(online_only)`**：查询医生列表（含科室 `department`、主攻领域数组 `specialties`、`max_concurrent`、`online_status`），供 AI 分诊匹配与患者端展示。
 5. **`UpdateDoctorStatus(doctor_id, online_status)`**：医生工作台切换 `[🟢 在线接诊(1) / ⚪ 暂停接诊(0)]`。
+
+### (1.1) 管理端医生档案与主攻标签 CRUD（v3.7）
+
+- 仅注册在运维管理口 `:8090`、校验 `ADMIN_TOKEN`：`POST /admin/doctors` → `CreateDoctor`，`PUT /admin/doctors/{doctor_id}` → `UpdateDoctor`。不要与 `:8080 /v1/admin/doctors`（排班管理员只读目录）混淆。
+- `CreateDoctor`：必填 `username/password/name/department/title`，可选 `specialties/bio/max_concurrent/online_status`；默认最大并发 `5`、在线 `1`。用户名校验去首尾空白且全局唯一，密码非空且不超过 bcrypt 72 字节上限，服务端只存 bcrypt 哈希；医生编号由 `idgen.NewDoctorID()` 生成。标签去空白、去重、最多 20 个且每个最多 64 字符。重复 `username` 映射 `40001`，响应不包含账号或密码。
+- `UpdateDoctor`：`doctor_id` 只取路径；请求体只传一个或多个可选字段 `name/department/title/specialties/bio/max_concurrent/online_status`，缺省字段保留原值，显式 `specialties: []` 清空标签。至少一个可编辑字段，不得用此接口改用户名、密码或医生编号；非法值 `40001`、医生不存在 `40401`。重复提交同一内容幂等，短事务内只做本地 UPDATE+回读。
+- 管理端新增/编辑不改变 `UpdateDoctorStatus`、`ListDoctors`、`AuthDoctor` 的既有契约和返回字段语义，`DoctorInfoDTO` 永不包含 password_hash/username。
 
 ### (2) 个人健康档案与过往就诊记录预读（6 个方法）
 6. **`GetPatientProfile(patient_id)`**：返回 `is_initialized = (is_profile_initialized == 1)` 及过敏史/慢病（未查到返 `code=0, is_initialized=false`）。
@@ -59,3 +66,9 @@
   - `doc_li`（`DOC_002` 李舒雅 · **皮肤科** · 主攻皮疹/湿疹/荨麻疹/过敏性皮炎 · 默认在线）
   - `doc_zhao`（`DOC_003` 赵明哲 · **皮肤科** · 主攻皮疹/皮肤感染/接触性皮炎/湿疹 · 默认在线）
   - `doc_wang`（`DOC_004` 王建国 · 消化内科 · 主攻腹痛/腹泻/胃炎/消化不良 · 默认在线）
+
+## 5. 管理端医生 CRUD 验收（v3.7）
+
+1. Admin 令牌可在 `:8090 POST /admin/doctors` 创建可登录的医生，入库的是 bcrypt 哈希而非明文，响应与公开医生目录均不含 `password_hash`/`username`；重复用户名返 `40001`。
+2. `PUT /admin/doctors/{doctor_id}` 仅更新给定字段、保留未给字段，能清空或修改 `specialties`，重复请求结果一致；路径编号覆盖请求体，未知编号返 `40401`，空更新/非法值返 `40001`。
+3. 患者/医生 JWT 不能调用管理端接口，`ADMIN_TOKEN` 也不能访问 `:8080` 的公开路由；既有登录、目录和上下线流程回归通过。

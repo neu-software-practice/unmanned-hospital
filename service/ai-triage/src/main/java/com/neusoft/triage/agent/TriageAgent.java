@@ -1,5 +1,6 @@
 package com.neusoft.triage.agent;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -28,6 +29,7 @@ import org.springframework.stereotype.Service;
 @Service
 class TriageAgent {
     private static final String QUERY_TOOL = "query_available_slots";
+    private static final String BOOK_TOOL = "create_appointment";
     private static final ZoneId HOSPITAL_ZONE = ZoneId.of("Asia/Shanghai");
     private static final int REQUIRED_SYMPTOM_QUESTIONS = 3;
     private static final Pattern DATE_PREFERENCE = Pattern.compile(
@@ -43,6 +45,7 @@ class TriageAgent {
     enum State { ASKING, SELECT_SLOT, NO_SLOTS, URGENT, BOOKED }
 
     private record Search(String department, String date) {}
+    private record Create(@JsonProperty("slot_id") String slotId) {}
     private record Availability(String department, List<Slot> slots) {
         private static final Availability EMPTY = new Availability(null, List.of());
     }
@@ -51,6 +54,7 @@ class TriageAgent {
         private final String id = "SES_TRIAGE_" + UUID.randomUUID();
         private final String patientId;
         private final List<Message> history = new ArrayList<>();
+        private String initialComplaint;
         private Availability availability = Availability.EMPTY;
         private String recommendationId;
         private String bookedSlot;
@@ -63,6 +67,10 @@ class TriageAgent {
         }
 
         private void addTurn(UserMessage user, String answer) {
+            // Keep the patient-authored text shown at confirmation even when older turns roll off.
+            if (history.isEmpty()) {
+                initialComplaint = user.getText();
+            }
             history.add(user);
             history.add(new AssistantMessage(answer));
             if (history.size() > 16) {
@@ -189,9 +197,23 @@ class TriageAgent {
             }
             Slot slot = session.availability.slots().stream().filter(s -> s.slotId().equals(request.slotId()))
                     .findFirst().orElseThrow(() -> new ApiException(40001, "请选择本轮导诊返回的可预约时段"));
+            Function<Create, Appointment> create = input -> {
+                if (!slot.slotId().equals(input.slotId())) {
+                    throw new ApiException(50301, "模型返回的号源与确认时段不一致");
+                }
+                return booking.bookFromTriage(patientId, slot.slotId(), session.id,
+                        session.initialComplaint, session.recommendationId);
+            };
+            var callback = FunctionToolCallback.builder(BOOK_TOOL, create)
+                    .description("按患者明确确认的 slot_id 创建预约。")
+                    .inputType(Create.class).build();
+            var answer = model.chat(List.of(new SystemMessage("患者已确认预约。请调用 create_appointment，使用所给的 slot_id。"),
+                    new UserMessage("已确认 slot_id=" + slot.slotId())), callback, true);
+            var call = onlyCall(answer, BOOK_TOOL);
+            Create arguments = readToolArguments(call.arguments(), Create.class);
             Appointment appointment;
             try {
-                appointment = booking.bookFromTriage(patientId, slot.slotId(), session.id, session.recommendationId);
+                appointment = create.apply(arguments);
             } catch (ApiException error) {
                 if (error.code() != 40901 && error.code() != 40401) {
                     throw error;

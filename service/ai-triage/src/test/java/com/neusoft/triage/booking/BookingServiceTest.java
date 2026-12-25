@@ -43,6 +43,8 @@ class BookingServiceTest {
 
     @BeforeEach
     void reset() {
+        jdbc.sql("DELETE FROM ai_triage_encounters").update();
+        jdbc.sql("DELETE FROM ai_triage_appointment_summaries").update();
         jdbc.sql("DELETE FROM ai_triage_appointment_visits").update();
         jdbc.sql("DELETE FROM ai_triage_booking_requests").update();
         jdbc.sql("DELETE FROM ai_triage_appointments").update();
@@ -81,10 +83,10 @@ class BookingServiceTest {
         var manual = booking.book(FIRST_PATIENT, MORNING_SLOT, "triage:SES_TEST");
         booking.cancel(FIRST_PATIENT, manual.appointmentId());
 
-        var triage = booking.bookFromTriage(FIRST_PATIENT, MORNING_SLOT, "SES_TEST");
+        var triage = booking.bookFromTriage(FIRST_PATIENT, MORNING_SLOT, "SES_TEST", "皮肤瘙痒");
         assertThat(triage.status()).isEqualTo("BOOKED");
         assertThat(triage.appointmentId()).isNotEqualTo(manual.appointmentId());
-        assertThat(booking.bookFromTriage(FIRST_PATIENT, MORNING_SLOT, "SES_TEST")).isEqualTo(triage);
+        assertThat(booking.bookFromTriage(FIRST_PATIENT, MORNING_SLOT, "SES_TEST", "皮肤瘙痒")).isEqualTo(triage);
     }
 
     @Test
@@ -105,9 +107,38 @@ class BookingServiceTest {
         assertThatThrownBy(() -> booking.updateVisit("DOC_003", id, "IN_PROGRESS"))
                 .isInstanceOf(ApiException.class).hasMessage("预约不存在");
         assertThat(booking.updateVisit("DOC_002", id, "IN_PROGRESS").status()).isEqualTo("IN_PROGRESS");
-        var completed = booking.updateVisit("DOC_002", id, "COMPLETED");
-        assertThat(booking.list(FIRST_PATIENT, "COMPLETED", 20, 0)).containsExactly(completed);
-        assertThat(booking.updateVisit("DOC_002", id, "COMPLETED")).isEqualTo(completed);
+        var started = booking.detail(FIRST_PATIENT, id);
+        assertThat(started.encounterId()).startsWith("ENC_");
+        assertThat(booking.updateVisit("DOC_002", id, "IN_PROGRESS")).isEqualTo(started);
+        assertThatThrownBy(() -> booking.updateVisit("DOC_002", id, "COMPLETED"))
+                .isInstanceOf(ApiException.class).hasMessage("请先签署门诊病历");
+        assertThat(booking.list(FIRST_PATIENT, "IN_PROGRESS", 20, 0)).containsExactly(started);
+    }
+
+    @Test
+    void queuePagesRespectVisitPeriodAndCheckInTime() {
+        var today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        insertSlot("TODAY_AM", today, "AM", true);
+        insertSlot("TODAY_PM", today, "PM", true);
+        jdbc.sql("UPDATE ai_triage_slots SET capacity = 3 WHERE slot_id = 'TODAY_AM'").update();
+        booking.book(FIRST_PATIENT, MORNING_SLOT, "tomorrow");
+        var pending = booking.book("P10003", "TODAY_AM", "pending");
+        var second = booking.book(SECOND_PATIENT, "TODAY_AM", "second");
+        var first = booking.book(FIRST_PATIENT, "TODAY_AM", "first");
+        var afternoon = booking.book(FIRST_PATIENT, "TODAY_PM", "afternoon");
+        for (var row : List.of(afternoon, first, second)) {
+            booking.checkIn(row.patientId(), row.appointmentId());
+        }
+        jdbc.sql("UPDATE ai_triage_appointment_visits SET checked_in_at_ms = 1 WHERE appointment_id = ?")
+                .param(first.appointmentId()).update();
+
+        var page = booking.doctorQueue("DOC_002", "today", 2, 0);
+        assertThat(page.total()).isEqualTo(4);
+        assertThat(page.appointments()).extracting(BookingService.Appointment::appointmentId)
+                .containsExactly(first.appointmentId(), second.appointmentId());
+        assertThat(booking.doctorQueue("DOC_002", "today", 2, 2).appointments())
+                .extracting(BookingService.Appointment::appointmentId)
+                .containsExactly(pending.appointmentId(), afternoon.appointmentId());
     }
 
     @Test
@@ -146,6 +177,38 @@ class BookingServiceTest {
         booking.updateVisit("DOC_002", secondBooked.appointmentId(), "IN_PROGRESS");
         assertThat(booking.doctorAppointments("DOC_002", today, "AM", true, 20, 0))
                 .extracting(BookingService.Appointment::appointmentId).containsExactly(firstBooked.appointmentId());
+    }
+
+    @Test
+    void doctorQueueKeepsLegacyWaitingOnlyCompatibleWithScopedQueues() {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        jdbc.sql("""
+                INSERT INTO ai_triage_slots (slot_id, doctor_id, doctor_name, department,
+                                             visit_date, time_slot, capacity, published)
+                VALUES ('SLOT_LEGACY_QUEUE', 'DOC_002', '李舒雅', '皮肤科', :date, 'AM', 4, TRUE)
+                """).param("date", today).update();
+        var completed = booking.book("P10001", "SLOT_LEGACY_QUEUE", "legacy-completed");
+        var waiting = booking.book("P10002", "SLOT_LEGACY_QUEUE", "legacy-waiting");
+        var unchecked = booking.book("P10003", "SLOT_LEGACY_QUEUE", "legacy-unchecked");
+        var active = booking.book("P10004", "SLOT_LEGACY_QUEUE", "legacy-active");
+        for (var appointment : List.of(completed, waiting, active)) {
+            booking.checkIn(appointment.patientId(), appointment.appointmentId());
+        }
+        booking.updateVisit("DOC_002", completed.appointmentId(), "IN_PROGRESS");
+        booking.updateVisit("DOC_002", active.appointmentId(), "IN_PROGRESS");
+        jdbc.sql("UPDATE ai_triage_appointment_visits SET status = 'COMPLETED' WHERE appointment_id = :id")
+                .param("id", completed.appointmentId()).update();
+
+        assertThat(booking.doctorQueue("DOC_002", null, today, "AM", true, 20, 0).appointments())
+                .extracting(BookingService.Appointment::appointmentId).containsExactly(waiting.appointmentId());
+        assertThat(booking.doctorQueue("DOC_002", "today", today, "AM", false, 20, 0).appointments())
+                .extracting(BookingService.Appointment::appointmentId)
+                .containsExactlyInAnyOrder(completed.appointmentId(), waiting.appointmentId(),
+                        unchecked.appointmentId(), active.appointmentId());
+        assertThat(booking.doctorQueue("DOC_002", "active", null, null, false, 20, 0).appointments())
+                .extracting(BookingService.Appointment::appointmentId).containsExactly(active.appointmentId());
+        assertThat(booking.doctorQueue("DOC_002", "history", null, null, true, 20, 0).appointments())
+                .extracting(BookingService.Appointment::appointmentId).containsExactly(completed.appointmentId());
     }
 
     @Test

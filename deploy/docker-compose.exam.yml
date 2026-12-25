@@ -1,17 +1,23 @@
-# Optional overlay: use together with docker-compose.yml.
+# Check scheduling and navigation overlay. The default Makefile includes it.
 services:
   gateway:
     environment:
-      EXAM_SCHEDULING_HTTP_URL: http://exam-scheduling:8891
-      EXAM_SCHEDULING_INTERNAL_TOKEN: "${TRIAGE_INTERNAL_TOKEN:-${LOCAL_TRIAGE_INTERNAL_TOKEN:-}}"
+      EXAM_SCHEDULING_HTTP_URL: "${EXAM_SCHEDULING_HTTP_URL-http://exam-scheduling:8891}"
+      EXAM_SCHEDULING_INTERNAL_TOKEN: "${EXAM_SCHEDULING_INTERNAL_TOKEN:-${TRIAGE_INTERNAL_TOKEN:-${LOCAL_TRIAGE_INTERNAL_TOKEN:-}}}"
     depends_on:
       exam-scheduling:
-        condition: service_started
+        condition: service_healthy
+  ai-triage:
+    environment:
+      EXAM_SCHEDULING_HTTP_URL: "${EXAM_SCHEDULING_HTTP_URL-http://exam-scheduling:8891}"
+      EXAM_SCHEDULING_INTERNAL_TOKEN: "${EXAM_SCHEDULING_INTERNAL_TOKEN:-${TRIAGE_INTERNAL_TOKEN:-${LOCAL_TRIAGE_INTERNAL_TOKEN:-}}}"
   navigation-db-init:
     image: unmanned-hospital-exam-scheduling
     build: ../service/exam-scheduling
     depends_on:
       mysql:
+        condition: service_healthy
+      ai-triage:
         condition: service_healthy
     restart: "no"
     entrypoint:
@@ -25,12 +31,42 @@ services:
       SPRING_DATASOURCE_USERNAME: triage
       SPRING_DATASOURCE_PASSWORD: "${TRIAGE_DB_PASSWORD:-hospital-triage-local}"
       SPRING_SQL_INIT_MODE: never
-      EXAM_INIT_NAVIGATION_DEMO: "${EXAM_INIT_NAVIGATION_DEMO:-false}"
+      EXAM_INIT_NAVIGATION_DEMO: "false"
+  navigation-demo-seed:
+    image: mysql:8.4
+    depends_on:
+      navigation-db-init:
+        condition: service_completed_successfully
+    restart: "no"
+    volumes:
+      - ../service/exam-scheduling/src/main/resources/db/handoff/navigation-demo-data.sql:/seed.sql:ro
+    environment:
+      MYSQL_PWD: "${TRIAGE_DB_PASSWORD:-hospital-triage-local}"
+      SEED_MODE: "${EXAM_INIT_NAVIGATION_DEMO-auto}"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        case "$$SEED_MODE" in
+          false) exit 0 ;;
+          true) ;;
+          ""|auto)
+            count=$$(mysql --protocol=TCP -hmysql -utriage hospital_triage -Nse "SELECT COUNT(*) FROM ai_triage_navigation_locations")
+            if [ "$$count" != "0" ]; then
+              echo "Existing navigation data found; skipping demo seed."
+              exit 0
+            fi
+            ;;
+          *)
+            echo "Invalid EXAM_INIT_NAVIGATION_DEMO=$$SEED_MODE" >&2
+            exit 2
+            ;;
+        esac
+        mysql --protocol=TCP -hmysql -utriage hospital_triage < /seed.sql
   exam-scheduling-db-init:
     image: unmanned-hospital-exam-scheduling
     build: ../service/exam-scheduling
     depends_on:
-      navigation-db-init:
+      navigation-demo-seed:
         condition: service_completed_successfully
     restart: "no"
     entrypoint:
@@ -54,5 +90,10 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/hospital_triage?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       SPRING_DATASOURCE_USERNAME: triage
       SPRING_DATASOURCE_PASSWORD: "${TRIAGE_DB_PASSWORD:-hospital-triage-local}"
-      TRIAGE_INTERNAL_TOKEN: "${TRIAGE_INTERNAL_TOKEN:-${LOCAL_TRIAGE_INTERNAL_TOKEN:-}}"
-      APP_DEMO_ENABLED: "true"
+      TRIAGE_INTERNAL_TOKEN: "${EXAM_SCHEDULING_INTERNAL_TOKEN:-${TRIAGE_INTERNAL_TOKEN:-${LOCAL_TRIAGE_INTERNAL_TOKEN:-}}}"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8891/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s

@@ -55,6 +55,27 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"ListDrugs": kitex.NewMethodInfo(
+		listDrugsHandler,
+		newPharmacyServiceListDrugsArgs,
+		newPharmacyServiceListDrugsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CreateDrug": kitex.NewMethodInfo(
+		createDrugHandler,
+		newPharmacyServiceCreateDrugArgs,
+		newPharmacyServiceCreateDrugResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"UpdateDrug": kitex.NewMethodInfo(
+		updateDrugHandler,
+		newPharmacyServiceUpdateDrugArgs,
+		newPharmacyServiceUpdateDrugResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 }
 
 var (
@@ -229,6 +250,60 @@ func newPharmacyServiceTriggerWarmupResult() interface{} {
 	return pharmacy.NewPharmacyServiceTriggerWarmupResult()
 }
 
+func listDrugsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*pharmacy.PharmacyServiceListDrugsArgs)
+	realResult := result.(*pharmacy.PharmacyServiceListDrugsResult)
+	success, err := handler.(pharmacy.PharmacyService).ListDrugs(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newPharmacyServiceListDrugsArgs() interface{} {
+	return pharmacy.NewPharmacyServiceListDrugsArgs()
+}
+
+func newPharmacyServiceListDrugsResult() interface{} {
+	return pharmacy.NewPharmacyServiceListDrugsResult()
+}
+
+func createDrugHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*pharmacy.PharmacyServiceCreateDrugArgs)
+	realResult := result.(*pharmacy.PharmacyServiceCreateDrugResult)
+	success, err := handler.(pharmacy.PharmacyService).CreateDrug(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newPharmacyServiceCreateDrugArgs() interface{} {
+	return pharmacy.NewPharmacyServiceCreateDrugArgs()
+}
+
+func newPharmacyServiceCreateDrugResult() interface{} {
+	return pharmacy.NewPharmacyServiceCreateDrugResult()
+}
+
+func updateDrugHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*pharmacy.PharmacyServiceUpdateDrugArgs)
+	realResult := result.(*pharmacy.PharmacyServiceUpdateDrugResult)
+	success, err := handler.(pharmacy.PharmacyService).UpdateDrug(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newPharmacyServiceUpdateDrugArgs() interface{} {
+	return pharmacy.NewPharmacyServiceUpdateDrugArgs()
+}
+
+func newPharmacyServiceUpdateDrugResult() interface{} {
+	return pharmacy.NewPharmacyServiceUpdateDrugResult()
+}
+
 type kClient struct {
 	c client.Client
 }
@@ -294,6 +369,36 @@ func (p *kClient) TriggerWarmup(ctx context.Context, req *pharmacy.TriggerWarmup
 	_args.Req = req
 	var _result pharmacy.PharmacyServiceTriggerWarmupResult
 	if err = p.c.Call(ctx, "TriggerWarmup", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListDrugs(ctx context.Context, req *pharmacy.ListDrugsReq) (r *pharmacy.ListDrugsResp, err error) {
+	var _args pharmacy.PharmacyServiceListDrugsArgs
+	_args.Req = req
+	var _result pharmacy.PharmacyServiceListDrugsResult
+	if err = p.c.Call(ctx, "ListDrugs", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateDrug(ctx context.Context, req *pharmacy.CreateDrugReq) (r *pharmacy.CreateDrugResp, err error) {
+	var _args pharmacy.PharmacyServiceCreateDrugArgs
+	_args.Req = req
+	var _result pharmacy.PharmacyServiceCreateDrugResult
+	if err = p.c.Call(ctx, "CreateDrug", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) UpdateDrug(ctx context.Context, req *pharmacy.UpdateDrugReq) (r *pharmacy.UpdateDrugResp, err error) {
+	var _args pharmacy.PharmacyServiceUpdateDrugArgs
+	_args.Req = req
+	var _result pharmacy.PharmacyServiceUpdateDrugResult
+	if err = p.c.Call(ctx, "UpdateDrug", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

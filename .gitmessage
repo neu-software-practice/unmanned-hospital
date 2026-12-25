@@ -1,0 +1,9 @@
+# <type>(<scope>): <中文主题>
+#
+# type: feat, fix, docs, test, refactor, chore, ci, perf, revert
+# scope: case-assistant, gateway, record, consult, pharmacy, billing, api, infra 等
+# 主题：祈使或陈述清楚，无句号，建议不超过 50 个字符
+#
+# 可选正文：说明原因、接口变化和一致性影响，而不只是复述代码。
+#
+# 可选脚注：关闭 #123；破坏性变更必须写明迁移方式。

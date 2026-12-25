@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -100,4 +101,115 @@ func hasTool(t *testing.T, request, name string) bool {
 		}
 	}
 	return false
+}
+
+func mockModelWithCall(call openaicompat.Call) Model {
+	client := &http.Client{Transport: transport(func(*http.Request) (*http.Response, error) {
+		response, _ := json.Marshal(schema{
+			"choices": []schema{{"message": schema{"tool_calls": []schema{{"function": call}}}}},
+		})
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(response)))}, nil
+	})}
+	return Model{
+		Media:  imageStore{},
+		Client: openaicompat.Client{HTTP: client, Key: "secret", Model: "mock", BaseURL: "https://offline.invalid/v1"},
+	}
+}
+
+func TestModelInvalidToolOutputWrapping(t *testing.T) {
+	ctx := t.Context()
+	stepCases := []struct {
+		name        string
+		call        openaicompat.Call
+		wantSubstr  string
+	}{
+		{
+			name:       "unexpected tool name",
+			call:       openaicompat.Call{Name: "unknown_tool", Arguments: `{}`},
+			wantSubstr: "unexpected consult tool",
+		},
+		{
+			name:       "malformed json syntax",
+			call:       openaicompat.Call{Name: "ask_patient", Arguments: `{"question":`},
+			wantSubstr: "invalid tool arguments",
+		},
+		{
+			name:       "json type mismatch on ask_patient",
+			call:       openaicompat.Call{Name: "ask_patient", Arguments: `{"question":123}`},
+			wantSubstr: "decode ask_patient arguments",
+		},
+		{
+			name:       "json type mismatch on prescribe",
+			call:       openaicompat.Call{Name: "prescribe", Arguments: `{"rx_items":"not-an-array"}`},
+			wantSubstr: "decode prescribe arguments",
+		},
+	}
+	for _, tc := range stepCases {
+		t.Run("Step/"+tc.name, func(t *testing.T) {
+			m := mockModelWithCall(tc.call)
+			_, err := m.Step(ctx, Input{Remaining: 1})
+			if !errors.Is(err, openaicompat.ErrInvalidToolOutput) {
+				t.Fatalf("expected ErrInvalidToolOutput, got %v", err)
+			}
+			if !strings.Contains(err.Error(), tc.wantSubstr) {
+				t.Fatalf("expected error containing %q, got %v", tc.wantSubstr, err)
+			}
+		})
+	}
+
+	evalCases := []struct {
+		name       string
+		call       openaicompat.Call
+		wantSubstr string
+	}{
+		{
+			name:       "unexpected tool name",
+			call:       openaicompat.Call{Name: "ask_patient", Arguments: `{"question":"追问"}`},
+			wantSubstr: "unexpected triage tool",
+		},
+		{
+			name:       "malformed json syntax",
+			call:       openaicompat.Call{Name: "evaluate_doctor_match", Arguments: `{"matches":[`},
+			wantSubstr: "invalid tool arguments",
+		},
+		{
+			name:       "json type mismatch on evaluate_doctor_match",
+			call:       openaicompat.Call{Name: "evaluate_doctor_match", Arguments: `{"matches":"not-an-array"}`},
+			wantSubstr: "decode triage arguments",
+		},
+	}
+	for _, tc := range evalCases {
+		t.Run("Evaluate/"+tc.name, func(t *testing.T) {
+			m := mockModelWithCall(tc.call)
+			_, err := m.Evaluate(ctx, "头痛", nil, []Candidate{{ID: "D1"}})
+			if !errors.Is(err, openaicompat.ErrInvalidToolOutput) {
+				t.Fatalf("expected ErrInvalidToolOutput, got %v", err)
+			}
+			if !strings.Contains(err.Error(), tc.wantSubstr) {
+				t.Fatalf("expected error containing %q, got %v", tc.wantSubstr, err)
+			}
+		})
+	}
+}
+
+func TestModelNilMediaReader(t *testing.T) {
+	ctx := t.Context()
+	httpCalled := false
+	client := &http.Client{Transport: transport(func(*http.Request) (*http.Response, error) {
+		httpCalled = true
+		return nil, errors.New("unexpected http call")
+	})}
+	m := Model{
+		Media:  nil,
+		Client: openaicompat.Client{HTTP: client, Key: "secret", Model: "mock", BaseURL: "https://offline.invalid/v1"},
+	}
+	if _, err := m.Step(ctx, Input{Remaining: 1, MediaIDs: []string{"IMG_1"}}); err == nil || !strings.Contains(err.Error(), "media reader not configured") {
+		t.Fatalf("Step with nil Media expected media reader error, got %v", err)
+	}
+	if _, err := m.Evaluate(ctx, "皮疹", []string{"IMG_1"}, []Candidate{{ID: "D1"}}); err == nil || !strings.Contains(err.Error(), "media reader not configured") {
+		t.Fatalf("Evaluate with nil Media expected media reader error, got %v", err)
+	}
+	if httpCalled {
+		t.Fatal("expected nil Media guard to fail before HTTP request")
+	}
 }

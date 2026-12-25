@@ -13,6 +13,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/obs"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -47,10 +48,16 @@ func (s *Syncer) NewMirror(r redis.UniversalClient) *Mirror {
 }
 
 // Compare decimal strings to avoid rounding int64 versions in Lua doubles.
+// When a drug's name changes at a newer version, atomically remove the stale
+// name_idx entry only if it still points to this drug_id.
 var cas = redis.NewScript(`
 local v=redis.call('HGET',KEYS[1],'data_version')
 local n=ARGV[1]
 if v and (#v>#n or (#v==#n and v>=n)) then return 0 end
+local old=redis.call('HGET',KEYS[1],'name')
+if old and old~=ARGV[3] and redis.call('HGET',KEYS[2],old)==ARGV[2] then
+ redis.call('HDEL',KEYS[2],old)
+end
 redis.call('HSET',KEYS[2],ARGV[3],ARGV[2])
 redis.call('HSET',KEYS[1],'data_version',n,'drug_id',ARGV[2],'name',ARGV[3],
  'spec',ARGV[4],'unit_price_cents',ARGV[5],'stock',ARGV[6],'status',ARGV[7])
@@ -120,7 +127,17 @@ const warmLock = "lock:pharmacy:warmup"
 var unlock = redis.NewScript(`if redis.call("GET",KEYS[1])==ARGV[1] then return redis.call("DEL",KEYS[1]) end return 0`)
 var publish = redis.NewScript(`if redis.call("GET",KEYS[1])~=ARGV[1] then return 0 end redis.call("SET",KEYS[2],"1") return 1`)
 
-func (s *Syncer) Warmup(ctx context.Context) (int32, error) {
+func (s *Syncer) Warmup(ctx context.Context) (count int32, err error) {
+	defer func() {
+		switch {
+		case err == nil:
+			obs.AddPharmacyWarmup("ok")
+		case errors.Is(err, errno.ErrSessionBusy):
+			obs.AddPharmacyWarmup("busy")
+		default:
+			obs.AddPharmacyWarmup("error")
+		}
+	}()
 	ctx, cancel := context.WithTimeout(ctx, 55*time.Second)
 	defer cancel()
 	token := rand.Text()
@@ -137,7 +154,7 @@ func (s *Syncer) Warmup(ctx context.Context) (int32, error) {
 		unlock.Run(cleanup, s.r, []string{warmLock}, token)
 	}()
 	var cursor int64
-	var count int32
+	seenNames := make(map[string]string)
 	for {
 		rows, err := s.db.QueryContext(ctx, "SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id > ? ORDER BY drug_id ASC LIMIT 200", cursor)
 		if err != nil {
@@ -160,6 +177,7 @@ func (s *Syncer) Warmup(ctx context.Context) (int32, error) {
 			if err := s.apply(ctx, d); err != nil {
 				return 0, err
 			}
+			seenNames[d.Name] = strconv.FormatInt(d.DrugID, 10)
 			cursor = d.DrugID
 			count++
 		}
@@ -172,6 +190,9 @@ func (s *Syncer) Warmup(ctx context.Context) (int32, error) {
 		case <-time.After(budget):
 		}
 	}
+	if err := s.pruneStaleIndex(ctx, seenNames); err != nil {
+		return 0, err
+	}
 	ok, err := publish.Run(ctx, s.r, []string{warmLock, ready}, token).Int()
 	if err != nil {
 		return 0, err
@@ -180,6 +201,31 @@ func (s *Syncer) Warmup(ctx context.Context) (int32, error) {
 		return 0, errno.ErrCacheUnavailable
 	}
 	return count, nil
+}
+
+// pruneStaleIndex removes orphaned name_idx fields whose target drug hash no longer
+// exists or has moved to a different name (e.g. after rename while Redis was down).
+func (s *Syncer) pruneStaleIndex(ctx context.Context, seen map[string]string) error {
+	all, err := s.r.HGetAll(ctx, index).Result()
+	if err != nil {
+		return err
+	}
+	var stale []string
+	for name, id := range all {
+		if seen[name] == id {
+			continue
+		}
+		cur, err := s.r.HGet(ctx, prefix+id, "name").Result()
+		if errors.Is(err, redis.Nil) || (err == nil && cur != name) {
+			stale = append(stale, name)
+		} else if err != nil {
+			return err
+		}
+	}
+	if len(stale) > 0 {
+		return s.r.HDel(ctx, index, stale...).Err()
+	}
+	return nil
 }
 
 // Run separates outbox replay from potentially long warmups. A coalesced wake

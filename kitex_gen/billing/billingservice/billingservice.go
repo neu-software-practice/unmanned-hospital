@@ -34,6 +34,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"ListOrders": kitex.NewMethodInfo(
+		listOrdersHandler,
+		newBillingServiceListOrdersArgs,
+		newBillingServiceListOrdersResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 	"RefundOrder": kitex.NewMethodInfo(
 		refundOrderHandler,
 		newBillingServiceRefundOrderArgs,
@@ -73,6 +80,27 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		updateAccountSettingsHandler,
 		newBillingServiceUpdateAccountSettingsArgs,
 		newBillingServiceUpdateAccountSettingsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"CancelOrder": kitex.NewMethodInfo(
+		cancelOrderHandler,
+		newBillingServiceCancelOrderArgs,
+		newBillingServiceCancelOrderResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"RedeemPickup": kitex.NewMethodInfo(
+		redeemPickupHandler,
+		newBillingServiceRedeemPickupArgs,
+		newBillingServiceRedeemPickupResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListPickupQueue": kitex.NewMethodInfo(
+		listPickupQueueHandler,
+		newBillingServiceListPickupQueueArgs,
+		newBillingServiceListPickupQueueResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
@@ -196,6 +224,24 @@ func newBillingServiceGetOrderResult() interface{} {
 	return billing.NewBillingServiceGetOrderResult()
 }
 
+func listOrdersHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*billing.BillingServiceListOrdersArgs)
+	realResult := result.(*billing.BillingServiceListOrdersResult)
+	success, err := handler.(billing.BillingService).ListOrders(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newBillingServiceListOrdersArgs() interface{} {
+	return billing.NewBillingServiceListOrdersArgs()
+}
+
+func newBillingServiceListOrdersResult() interface{} {
+	return billing.NewBillingServiceListOrdersResult()
+}
+
 func refundOrderHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*billing.BillingServiceRefundOrderArgs)
 	realResult := result.(*billing.BillingServiceRefundOrderResult)
@@ -304,6 +350,60 @@ func newBillingServiceUpdateAccountSettingsResult() interface{} {
 	return billing.NewBillingServiceUpdateAccountSettingsResult()
 }
 
+func cancelOrderHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*billing.BillingServiceCancelOrderArgs)
+	realResult := result.(*billing.BillingServiceCancelOrderResult)
+	success, err := handler.(billing.BillingService).CancelOrder(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newBillingServiceCancelOrderArgs() interface{} {
+	return billing.NewBillingServiceCancelOrderArgs()
+}
+
+func newBillingServiceCancelOrderResult() interface{} {
+	return billing.NewBillingServiceCancelOrderResult()
+}
+
+func redeemPickupHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*billing.BillingServiceRedeemPickupArgs)
+	realResult := result.(*billing.BillingServiceRedeemPickupResult)
+	success, err := handler.(billing.BillingService).RedeemPickup(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newBillingServiceRedeemPickupArgs() interface{} {
+	return billing.NewBillingServiceRedeemPickupArgs()
+}
+
+func newBillingServiceRedeemPickupResult() interface{} {
+	return billing.NewBillingServiceRedeemPickupResult()
+}
+
+func listPickupQueueHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*billing.BillingServiceListPickupQueueArgs)
+	realResult := result.(*billing.BillingServiceListPickupQueueResult)
+	success, err := handler.(billing.BillingService).ListPickupQueue(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newBillingServiceListPickupQueueArgs() interface{} {
+	return billing.NewBillingServiceListPickupQueueArgs()
+}
+
+func newBillingServiceListPickupQueueResult() interface{} {
+	return billing.NewBillingServiceListPickupQueueResult()
+}
+
 type kClient struct {
 	c client.Client
 }
@@ -339,6 +439,16 @@ func (p *kClient) GetOrder(ctx context.Context, req *billing.GetOrderReq) (r *bi
 	_args.Req = req
 	var _result billing.BillingServiceGetOrderResult
 	if err = p.c.Call(ctx, "GetOrder", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListOrders(ctx context.Context, req *billing.ListOrdersReq) (r *billing.ListOrdersResp, err error) {
+	var _args billing.BillingServiceListOrdersArgs
+	_args.Req = req
+	var _result billing.BillingServiceListOrdersResult
+	if err = p.c.Call(ctx, "ListOrders", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil
@@ -399,6 +509,36 @@ func (p *kClient) UpdateAccountSettings(ctx context.Context, req *billing.Update
 	_args.Req = req
 	var _result billing.BillingServiceUpdateAccountSettingsResult
 	if err = p.c.Call(ctx, "UpdateAccountSettings", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CancelOrder(ctx context.Context, req *billing.CancelOrderReq) (r *billing.OrderResp, err error) {
+	var _args billing.BillingServiceCancelOrderArgs
+	_args.Req = req
+	var _result billing.BillingServiceCancelOrderResult
+	if err = p.c.Call(ctx, "CancelOrder", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RedeemPickup(ctx context.Context, req *billing.RedeemPickupReq) (r *billing.RedeemPickupResp, err error) {
+	var _args billing.BillingServiceRedeemPickupArgs
+	_args.Req = req
+	var _result billing.BillingServiceRedeemPickupResult
+	if err = p.c.Call(ctx, "RedeemPickup", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListPickupQueue(ctx context.Context, req *billing.ListPickupQueueReq) (r *billing.ListPickupQueueResp, err error) {
+	var _args billing.BillingServiceListPickupQueueArgs
+	_args.Req = req
+	var _result billing.BillingServiceListPickupQueueResult
+	if err = p.c.Call(ctx, "ListPickupQueue", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

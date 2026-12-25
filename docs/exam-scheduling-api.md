@@ -122,6 +122,10 @@ Request:
 
 `source_system + source_order_item_id` 唯一，用于幂等同步。`patient_id` 必须先完成身份映射，不能简单把外部患者数字 ID 转成字符串。旧的 PENDING 消息不能覆盖已经进入 COMPLETED / CANCELLED 的终态任务。
 
+正式门诊检查接入固定使用 `source_system=outpatient`、`task_id=exam_id=EXAM_...`、`source_order_item_id=exam_id`、`source_order_id=encounter_id`、`source_registration_id=appointment_id`，患者使用原始 `patient_id`。`CBC`、`URINE`、`GLU`、`CRP`、`LIVER`、`RENAL` 保持项目代码，`CT` 映射为 `ct`、`US` 映射为 `ultrasound`；对应队列地点为 `ct`、`ultrasound`，其余检验任务进入 `blood`。
+
+患者缴费事务只写本地 outbox，提交后由门诊服务后台投递 `PENDING` 任务；检验科采样完成再投递任务和队列 `COMPLETED`。该正式链路不依赖演示开关或演示种子，网络调用不得位于 SQL 事务中。
+
 ### 3.2 更新检查队列快照
 
 `PUT /internal/v1/ai-triage/exam-queues/{task_id}`
@@ -139,6 +143,8 @@ Request:
 ```
 
 `status` 支持 `WAITING`、`IN_SERVICE`、`COMPLETED`、`CANCELLED`。队列入口的业务所有方应提供稳定的 `queue_entry_id`，同一次重试沿用该 ID。
+
+正式门诊检查的 `queue_entry_id` 固定为 `JQ_` 加 `UUID.nameUUIDFromBytes(taskId.getBytes(UTF_8)).toString().replace("-","")`，其中 `taskId` 为检查编号 `EXAM_...`。缴费后按 `WAITING` 同步，检验科受理时更新为 `IN_SERVICE`，采样完成时更新为 `COMPLETED`；重复投递必须保持同一编号和单调状态，不能用迟到事件覆盖终态。
 
 ### 3.3 更新检查室开放状态与并行服务台数
 
