@@ -1,6 +1,6 @@
 # 业务模块 3：预存钱包账目、统一结算与模拟支付（`service/billing` & `cmd/pay-mock`）
 
-> **一句话职责**：维护患者**预存钱包（含 `⚡自动扣款` 开关）与幂等资金流水**；以统一订单承载**药品费（`MEDICATION`）与检查费（`EXAMINATION`）**两种已实装类型，共用支付、取消、退款接口。药品订单沿用自动扣款出取药码与模拟发药机核销；检查费订单无取药码、不可取药，仅检验科受理前可退款，退款后撤销检查。同时支撑**手动退预存余额**与**患者本人订单历史分页查询**。
+> **一句话职责**：作为轻量级**总账 / 收银台**服务，仅维护患者**预存钱包（含 `⚡自动扣款` 开关）、幂等资金流水与统一订单总账**；以统一订单承载**药品费（`MEDICATION`）与检查费（`EXAMINATION`）**两种已实装类型，共用支付、取消、退款接口。药房待取药队列与自助/人工核销均下沉至 `pharmacy` 原生管理，计费侧仅通过内部异步 `MarkOrderPickedUp` 收敛总账单至 `PICKED_UP`（不再承担待取药队列扫描，也不维护任何领域定价表）；检查费订单无取药码、不可取药，仅检验科受理前可退款，退款后撤销检查。同时支撑**手动退预存余额**与**患者本人订单历史分页查询**。
 > **必读唯一接口契约（SSOT）**：[cross-service-interface-spec.md](../cross-service-interface-spec.md)（重点阅读 `§1~§2`、`§3.3 billing.thrift`、`§4.3~§4.4`、`§5~§7`、`§8.2~§8.3`）
 
 ---
@@ -12,7 +12,10 @@
   - `cmd/pay-mock/`（独立模拟三方支付进程，监听 `:9080`）
   - `cmd/seed-billing/`（初始化测试账号预存余额：`P10001` `¥500.00`、`P10002` `¥10.00`）
   - `migrations/billing/`
-- **设计边界**：采用 **“预存账户表 + 单表唯一幂等流水表 + 处方订单表”** 极简高并发三表模型（不做跨库双分片复式记账、不做异步 Webhook 回调、不做 T+1 对账）。
+- **设计边界（轻量级总账 / 收银台）**：
+  - 仅维护 **“预存账户表（`patient_accounts`）+ 幂等流水表（`account_ledgers`）+ 统一订单总账表（`pay_orders`，配复合索引）”** 极简高并发三表模型（不做跨库双分片复式记账、不做异步 Webhook 回调、不做 T+1 对账）。
+  - **严禁越界职责**：不扫描 `pay_orders` 提供药房待取药队列，不承担发药机/药房柜台核销逻辑（均归 `pharmacy` 原生持有 `dispense_orders`），也不维护药品或检查项目的领域定价表（单价与明细快照由业务域服务传入）。
+  - 药房完成物理发药核销后，由网关通过 `MarkOrderPickedUp` 异步同步总账订单状态至 `PICKED_UP` 并发布归档事件。
 
 ---
 
@@ -25,7 +28,7 @@
 
 ---
 
-## 3. 交付产物 B：`BillingService` 10 个 RPC 实现规范（`idl/billing.thrift`）
+## 3. 交付产物 B：`BillingService` 12 个 RPC 实现规范（`idl/billing.thrift`）
 
 > **核心资金恒等式**：任意已支付订单恒满足 `balance_paid_cents + channel_paid_cents == total_amount_cents`；退单时严格按此两列原路退回（`channel_paid_cents` 退三方渠道，`balance_paid_cents` 退回预存钱包），绝不串账。
 
@@ -42,7 +45,7 @@
    - 开启本地事务查账户 `FOR UPDATE`：若 `amount_cents == 0` 取当前全部 `balance_cents`（若余额本就为 `0` 返 `40001`）；若 `amount_cents > balance_cents` 返 `40001`；
    - 先在事务内条件扣减 `UPDATE patient_accounts SET balance_cents = balance_cents - ? WHERE patient_id = ? AND balance_cents >= ?` 并写入 `BALANCE_WITHDRAW` 流水（**严防一边看病自动扣款一边手动退钱并发双花**），提交事务后调 `pay-mock /mockpay/refund` 退钱。
 
-### 3.2 统一订单结算（5 个订单方法）
+### 3.2 统一订单结算（订单状态机与核心方法）
 
 `pay_orders.order_type` 当前只实装 `MEDICATION` 与 `EXAMINATION` 两种：请求省略或空值按 `MEDICATION` 处理，挂号、问诊、住院等费用属于未来扩展方向。药品订单沿用自动扣款与药房发码，检查费订单没有取药环节。
 
@@ -57,7 +60,7 @@ stateDiagram-v2
     PAYING --> REFUNDED: DispenseDrugs 返 40902/40001 (按原构成自动退钱)
     PAYING --> DISPENSE_PENDING: DispenseDrugs 超时/50001 (保留已扣款状态供免重扣补发)
     DISPENSE_PENDING --> PAID: 重调 PayOrder 跳过扣款直接补拿取药码
-    PAID --> PICKED_UP: PickupOrder (前端模拟发药机刷取药码 -> 锁死退单)
+    PAID --> PICKED_UP: PickupOrder / MarkOrderPickedUp (患者模拟取药或药房核销后异步同步总账 -> 锁死退单)
     PAID --> REFUNDED: RefundOrder (未取药手动退单: CancelDispense回库 + 原路拆分退钱)
 ```
 
@@ -94,6 +97,10 @@ stateDiagram-v2
    - 第一步：调 `pharmacy.CancelDispense(order_no)` 回加药房库存并作废取药码（若药房返 `40001` 已取药则同步修正本地状态并拒绝）；
    - 第二步：**按原支付构成原路退钱**——若 `channel_paid_cents > 0` 调 `pay-mock /mockpay/refund` 退三方；若 `balance_paid_cents > 0` 本地事务加回 `patient_accounts.balance_cents` 并写 `ORDER_REFUND` 流水；更新订单 `status = 'REFUNDED'`，发 `ORDER_STATUS_CHANGED (REFUNDED)` 事件并返回最新余额。
 5. **`GetOrder`**：校验归属权，返回 `OrderResp`（附带最新 `current_balance_cents`），并返回 `order_type`、`exam_id`、`exam_name`（药品订单为空串）。
+6. **`MarkOrderPickedUp(order_no)`（内部异步总账状态同步）**：
+   - 由网关在 `pharmacy.RedeemPickup` 完成物理发药核销后异步调用，不对外暴露患者入口；
+   - 在本地短事务内锁订单行：已 `PICKED_UP` 幂等返回 `code=0`；`PAID` 药品单原子更新为 `PICKED_UP` 并提交事务（事务内零网络 I/O）；提交后发布 `ORDER_STATUS_CHANGED (PICKED_UP)` 事件供 `record` 归档，并锁死后续退单；
+   - 配套地，`CreateAndSettleOrder` / `PayOrder` 调用 `pharmacy.DispenseDrugs` 时会透传 `source`、`paid_at_ms` 与 `item_details`，确保药房本地持有完整的待取药队列数据而无需反查 `billing`。
 
 ### 3.3 患者订单历史分页：`ListOrders`（v3.7）
 
@@ -117,6 +124,7 @@ stateDiagram-v2
 - **`patient_accounts`**：`patient_id VARCHAR(64) PK`, `balance_cents BIGINT NOT NULL DEFAULT 0`, `auto_deduct TINYINT NOT NULL DEFAULT 1`, `version BIGINT NOT NULL DEFAULT 1`, `updated_at_ms BIGINT NOT NULL`
 - **`account_ledgers`**：`ledger_id VARCHAR(64) PK`, `biz_no VARCHAR(64) NOT NULL UNIQUE`, `patient_id VARCHAR(64) NOT NULL INDEX`, `change_type VARCHAR(32) NOT NULL`, `delta_cents BIGINT NOT NULL`, `balance_after_cents BIGINT NOT NULL`, `related_order_no VARCHAR(64) NOT NULL DEFAULT ''`, `channel_trade_no VARCHAR(64) NOT NULL DEFAULT ''`, `remark VARCHAR(255) NOT NULL DEFAULT ''`, `created_at_ms BIGINT NOT NULL`
 - **`pay_orders`**：`order_no VARCHAR(64) PK`, `prescription_id VARCHAR(64) NULL UNIQUE`, `session_id VARCHAR(64) NOT NULL INDEX`, `patient_id VARCHAR(64) NOT NULL INDEX`, `items_json JSON NOT NULL`, `total_amount_cents BIGINT NOT NULL`, `balance_paid_cents BIGINT NOT NULL DEFAULT 0`, `channel_paid_cents BIGINT NOT NULL DEFAULT 0`, `status VARCHAR(32) NOT NULL`, `fail_code INT NOT NULL DEFAULT 0`, `channel VARCHAR(32) NOT NULL DEFAULT ''`, `channel_trade_no VARCHAR(64) NOT NULL DEFAULT ''`, `pickup_code VARCHAR(32) NOT NULL DEFAULT ''`, `paid_at_ms BIGINT NOT NULL DEFAULT 0`, `created_at_ms BIGINT NOT NULL`, `updated_at_ms BIGINT NOT NULL`, `order_type VARCHAR(32) NOT NULL DEFAULT 'MEDICATION'`, `exam_id VARCHAR(64) NULL UNIQUE`, `exam_name VARCHAR(255) NOT NULL DEFAULT ''`。约束保证 `order_type` 仅 `MEDICATION`/`EXAMINATION`，且 `EXAMINATION` 必须有 `exam_id`、`exam_name` 且 `prescription_id` 为空。
+  - **复合索引（`000003_order_indexes.up.sql`）**：`idx_pay_orders_patient_created (patient_id, created_at_ms, order_no)` 支撑 `ListOrders` 稳定倒序分页避免 filesort；`idx_pay_orders_session_type (session_id, order_type, status)` 支撑按会话与订单类型的高效幂等查询。
 - **`cmd/seed-billing`**：幂等预置 `P10001` 余额 `50000` 分（`¥500.00, auto_deduct=1`）、`P10002` 余额 `1000` 分（`¥10.00, auto_deduct=1`）。
 
 ---

@@ -7,7 +7,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
-	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
@@ -29,13 +29,13 @@ func (g *Gateway) pickupQueue(ctx context.Context, c *app.RequestContext) {
 		reply(c, errno.ErrInvalidParam, nil)
 		return
 	}
-	resp, err := invoke(ctx, 2*time.Second, 0, g.clients.Billing.ListPickupQueue, &billing.ListPickupQueueReq{Limit: limit, Offset: offset})
+	resp, err := invoke(ctx, 2*time.Second, 0, g.clients.Pharmacy.ListPickupQueue, &pharmacy.ListPickupQueueReq{Limit: limit, Offset: offset})
 	if status := rpcStatus(resp, err); status.Code != 0 {
 		reply(c, status.WithMsg("暂时无法读取待取药队列，请稍后重试"), nil)
 		return
 	}
 	if resp.Items == nil {
-		resp.Items = []*billing.PickupQueueEntry{}
+		resp.Items = []*pharmacy.PickupQueueEntry{}
 	}
 	reply(c, errno.OK, map[string]any{"items": resp.Items, "total": resp.Total})
 }
@@ -47,7 +47,7 @@ func (g *Gateway) pharmacyConfirm(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	order := input["order_no"]
-	result, err := invoke(ctx, 3*time.Second, 0, g.clients.Billing.RedeemPickup, &billing.RedeemPickupReq{
+	result, err := invoke(ctx, 3*time.Second, 0, g.clients.Pharmacy.RedeemPickup, &pharmacy.RedeemPickupReq{
 		PickupCode: input["pickup_code"], OrderNo: &order, Confirm: true,
 	})
 	if status := rpcStatus(result, err); status.Code != 0 {
@@ -67,4 +67,7 @@ func (g *Gateway) pharmacyConfirm(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	reply(c, errno.OK, map[string]string{"status": result.Status})
+	if result.OrderNo != "" {
+		g.syncBillingPickedUp(result.OrderNo)
+	}
 }

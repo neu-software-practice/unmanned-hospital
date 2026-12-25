@@ -6,7 +6,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cloudwego/kitex/client/callopt"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
@@ -178,6 +181,7 @@ func TestExamSettlementRecoversPayingAndRefundsAndCancels(t *testing.T) {
 }
 
 func TestPatientRefundStripsAuthorizationAndRequiresExamReservation(t *testing.T) {
+	var mu sync.Mutex
 	var reserved map[string]string
 	var claimBody map[string]string
 	var claims int
@@ -185,11 +189,19 @@ func TestPatientRefundStripsAuthorizationAndRequiresExamReservation(t *testing.T
 	g.triage.http = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {
 		case "/internal/outpatient/exams/refund":
-			_ = json.NewDecoder(r.Body).Decode(&reserved)
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			reserved = body
+			mu.Unlock()
 			return jsonHTTP(`{"code":0,"msg":"ok","data":{}}`), nil
 		case "/internal/outpatient/exams/claim":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
 			claims++
-			_ = json.NewDecoder(r.Body).Decode(&claimBody)
+			claimBody = body
+			mu.Unlock()
 			return jsonHTTP(`{"code":0,"msg":"ok","data":{"task":null}}`), nil
 		default:
 			t.Errorf("unexpected upstream path %s", r.URL.Path)
@@ -204,12 +216,15 @@ func TestPatientRefundStripsAuthorizationAndRequiresExamReservation(t *testing.T
 	if res.Code != 200 {
 		t.Fatal(res.Code, res.Body.String())
 	}
+	g.WaitAsync()
 	getReq := b.getReq.(*billing.GetOrderReq)
 	refundReq := b.refundReq.(*billing.RefundOrderReq)
 	if getReq.PatientId != "P1" || getReq.OrderNo != "ORD_1" || refundReq.PatientId != "P1" || refundReq.OrderNo != "ORD_1" ||
 		refundReq.Reason != "不做检查了" || !refundReq.ExamRefundAuthorized {
 		t.Fatalf("unexpected billing calls get=%+v refund=%+v", getReq, refundReq)
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	if reserved["exam_id"] != "EXAM_1" || reserved["patient_id"] != "P1" || reserved["order_no"] != "ORD_1" {
 		t.Fatalf("unexpected reservation %+v", reserved)
 	}
@@ -253,13 +268,18 @@ func TestPatientRefundExamReservationFailureBlocksBillingRefund(t *testing.T) {
 }
 
 func TestPatientPayReturnsExamFieldsAndTriggersSync(t *testing.T) {
+	var mu sync.Mutex
 	var claimBody map[string]string
 	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test", TriageHTTPURL: "http://triage.internal", TriageInternalToken: "internal"})
 	g.triage.http = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path != "/internal/outpatient/exams/claim" {
 			t.Errorf("unexpected upstream path %s", r.URL.Path)
 		}
-		_ = json.NewDecoder(r.Body).Decode(&claimBody)
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		claimBody = body
+		mu.Unlock()
 		return jsonHTTP(`{"code":0,"msg":"ok","data":{"task":null}}`), nil
 	})}
 	paid := examOrderFixture("PAID")
@@ -272,8 +292,140 @@ func TestPatientPayReturnsExamFieldsAndTriggersSync(t *testing.T) {
 		!strings.Contains(res.Body.String(), `"exam_id":"EXAM_1"`) || !strings.Contains(res.Body.String(), `"exam_name":"胸部CT"`) {
 		t.Fatal(res.Code, res.Body.String())
 	}
+	g.WaitAsync()
+	mu.Lock()
+	defer mu.Unlock()
 	if claimBody["exam_id"] != "EXAM_1" || claimBody["patient_id"] != "P1" {
 		t.Fatalf("unexpected sync claim %+v", claimBody)
+	}
+}
+
+func TestPatientPayDoesNotBlockOnSlowExamSync(t *testing.T) {
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var completed atomic.Bool
+	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test", TriageHTTPURL: "http://triage.internal", TriageInternalToken: "internal"})
+	g.triage.http = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/internal/outpatient/exams/claim" {
+			t.Errorf("unexpected upstream path %s", r.URL.Path)
+		}
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		}
+		completed.Store(true)
+		return jsonHTTP(`{"code":0,"msg":"ok","data":{"task":null}}`), nil
+	})}
+	b := &examBillingClient{payRes: examOrderFixture("PAID")}
+	g.clients.Billing, g.clients.BillingPay = b, b
+	patient, _ := g.sign(rolePatient, "P1")
+
+	start := time.Now()
+	res := send(h, "POST", "/v1/billing/orders/ORD_1/pay", patient, `{"channel":"mockpay","use_balance":true}`)
+	elapsed := time.Since(start)
+	if res.Code != 200 {
+		t.Fatalf("pay failed: code=%d body=%s", res.Code, res.Body.String())
+	}
+	if completed.Load() {
+		t.Fatal("exam sync should still be blocked when HTTP pay response returns")
+	}
+	if elapsed > time.Second {
+		t.Fatalf("pay handler blocked on slow exam sync: %v", elapsed)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("async exam sync never started")
+	}
+	close(release)
+	g.WaitAsync()
+	if !completed.Load() {
+		t.Fatal("async exam sync did not complete after release")
+	}
+}
+
+func TestPatientCancelTriggersAsyncExamSync(t *testing.T) {
+	var mu sync.Mutex
+	var claimBody map[string]string
+	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test", TriageHTTPURL: "http://triage.internal", TriageInternalToken: "internal"})
+	g.triage.http = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/internal/outpatient/exams/claim" {
+			t.Errorf("unexpected upstream path %s", r.URL.Path)
+		}
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		claimBody = body
+		mu.Unlock()
+		return jsonHTTP(`{"code":0,"msg":"ok","data":{"task":null}}`), nil
+	})}
+	b := &examBillingClient{cancelRes: examOrderFixture("CANCELLED")}
+	g.clients.Billing, g.clients.BillingPay = b, b
+	patient, _ := g.sign(rolePatient, "P1")
+
+	res := send(h, "POST", "/v1/billing/orders/ORD_1/cancel", patient, ``)
+	if res.Code != 200 {
+		t.Fatalf("cancel failed: code=%d body=%s", res.Code, res.Body.String())
+	}
+	g.WaitAsync()
+	mu.Lock()
+	defer mu.Unlock()
+	if claimBody["exam_id"] != "EXAM_1" || claimBody["patient_id"] != "P1" {
+		t.Fatalf("unexpected cancel sync claim %+v", claimBody)
+	}
+}
+
+func TestAsyncRunnerDropsWhenSaturatedAndRecoversPanic(t *testing.T) {
+	// Bare struct literal without New() must work safely.
+	bare := &Gateway{}
+	var ran atomic.Bool
+	bare.enqueueAsync("bare_task", func(ctx context.Context) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Error("expected bounded deadline on async context")
+		}
+		ran.Store(true)
+	})
+	bare.WaitAsync()
+	if !ran.Load() {
+		t.Fatal("bare gateway async task did not run")
+	}
+
+	// Bounded capacity drops gracefully without blocking and recovers panics.
+	g := &Gateway{asyncSem: make(chan struct{}, 1)}
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var droppedRan atomic.Bool
+	g.enqueueAsync("occupy", func(context.Context) {
+		started <- struct{}{}
+		<-release
+	})
+	<-started
+	g.enqueueAsync("dropped", func(context.Context) {
+		droppedRan.Store(true)
+	})
+	close(release)
+	g.WaitAsync()
+	if droppedRan.Load() {
+		t.Fatal("task should have been dropped when async pool was saturated")
+	}
+
+	// Panic inside async task must be recovered and release slot.
+	g.enqueueAsync("panicky", func(context.Context) {
+		panic("boom")
+	})
+	g.WaitAsync()
+	var afterPanic atomic.Bool
+	g.enqueueAsync("after_panic", func(context.Context) {
+		afterPanic.Store(true)
+	})
+	g.WaitAsync()
+	if !afterPanic.Load() {
+		t.Fatal("async slot was not released after panic")
 	}
 }
 

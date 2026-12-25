@@ -62,7 +62,21 @@ func request(items ...*p.DispenseItem) *p.DispenseDrugsReq {
 func TestValidation(t *testing.T) {
 	w, _, _ := setup(t)
 	item := &p.DispenseItem{DrugId: 1, Boxes: 1}
-	for _, req := range []*p.DispenseDrugsReq{nil, request(), request(nil), request(item, item), request(&p.DispenseItem{}), {OrderNo: " ", PrescriptionId: "R", Items: []*p.DispenseItem{item}}, {OrderNo: "O", Items: []*p.DispenseItem{item}}} {
+	badSource := "KIOSK"
+	for _, req := range []*p.DispenseDrugsReq{
+		nil,
+		request(),
+		request(nil),
+		request(item, item),
+		request(&p.DispenseItem{}),
+		{OrderNo: " ", PrescriptionId: "R", Items: []*p.DispenseItem{item}},
+		{OrderNo: "O", Items: []*p.DispenseItem{item}},
+		{OrderNo: "O", PrescriptionId: "R", Items: []*p.DispenseItem{item}, Source: &badSource},
+		{OrderNo: "O", PrescriptionId: "R", Items: []*p.DispenseItem{item}, ItemDetails: []*p.DispenseOrderItem{{DrugId: 1, Boxes: 1}, {DrugId: 2, Boxes: 1}}},
+		{OrderNo: "O", PrescriptionId: "R", Items: []*p.DispenseItem{item}, ItemDetails: []*p.DispenseOrderItem{nil}},
+		{OrderNo: "O", PrescriptionId: "R", Items: []*p.DispenseItem{item}, ItemDetails: []*p.DispenseOrderItem{{DrugId: 2, Boxes: 1}}},
+		{OrderNo: "O", PrescriptionId: "R", Items: []*p.DispenseItem{item}, ItemDetails: []*p.DispenseOrderItem{{DrugId: 1, Boxes: 2}}},
+	} {
 		r, err := w.DispenseDrugs(t.Context(), req)
 		if err != nil || r.Base.Code != 40001 {
 			t.Fatalf("%v %v", r, err)
@@ -85,7 +99,9 @@ func TestDeductionRollback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w, m, s := setup(t)
 			m.ExpectBegin()
-			m.ExpectExec("INSERT INTO dispense_orders").WillReturnResult(sqlmock.NewResult(1, 1))
+			m.ExpectExec(`INSERT INTO dispense_orders \(order_no,prescription_id,items_json,item_details_json,pickup_code,status,source,paid_at_ms\) VALUES \(\?,\?,\?,\?,\?,'READY',\?,\?\)`).
+				WithArgs("O", "R", `[{"drug_id":2,"boxes":3},{"drug_id":1,"boxes":2}]`, nil, sqlmock.AnyArg(), "ONLINE", sqlmock.AnyArg()).
+				WillReturnResult(sqlmock.NewResult(1, 1))
 			m.ExpectExec("UPDATE drugs").WithArgs(2, 1, 2).WillReturnResult(sqlmock.NewResult(0, 1))
 			m.ExpectExec("UPDATE drugs").WithArgs(3, 2, 3).WillReturnResult(sqlmock.NewResult(0, 0))
 			rows := sqlmock.NewRows([]string{"status", "stock"})
@@ -109,7 +125,9 @@ func TestDuplicateKeys(t *testing.T) {
 			w, m, _ := setup(t)
 			for attempt := 0; attempt < 2; attempt++ {
 				m.ExpectBegin()
-				m.ExpectExec("INSERT INTO dispense_orders").WillReturnError(&mysql.MySQLError{Number: 1062})
+				m.ExpectExec(`INSERT INTO dispense_orders \(order_no,prescription_id,items_json,item_details_json,pickup_code,status,source,paid_at_ms\) VALUES \(\?,\?,\?,\?,\?,'READY',\?,\?\)`).
+					WithArgs("O", "R", `[{"drug_id":1,"boxes":1}]`, nil, sqlmock.AnyArg(), "ONLINE", sqlmock.AnyArg()).
+					WillReturnError(&mysql.MySQLError{Number: 1062})
 				m.ExpectRollback()
 				rows := sqlmock.NewRows([]string{"pickup_code", "status"})
 				if attempt == 1 {
@@ -597,4 +615,50 @@ func TestUpdateDrugPatchRenameAndConflicts(t *testing.T) {
 			t.Fatalf("duplicate name touched outbox: %+v", s)
 		}
 	})
+}
+
+func TestDispenseOrderInsertSQLMockMetadata(t *testing.T) {
+	w, m, s := setup(t)
+	source := "OUTPATIENT"
+	paidAt := int64(1766501234567)
+	details := []*p.DispenseOrderItem{
+		{
+			DrugId:         2,
+			DrugName:       "布洛芬缓释胶囊",
+			Spec:           "0.3g*20粒/盒",
+			Boxes:          2,
+			UnitPriceCents: 1850,
+			Dosage:         "1粒",
+			Frequency:      "每日2次",
+			Duration:       "3天",
+		},
+	}
+	wantDetailsJSON := `[{"drug_id":2,"drug_name":"布洛芬缓释胶囊","spec":"0.3g*20粒/盒","boxes":2,"unit_price_cents":1850,"dosage":"1粒","frequency":"每日2次","duration":"3天"}]`
+
+	m.ExpectBegin()
+	m.ExpectExec(`INSERT INTO dispense_orders \(order_no,prescription_id,items_json,item_details_json,pickup_code,status,source,paid_at_ms\) VALUES \(\?,\?,\?,\?,\?,'READY',\?,\?\)`).
+		WithArgs("ORD-META-1", "RX-META-1", `[{"drug_id":2,"boxes":2}]`, wantDetailsJSON, sqlmock.AnyArg(), source, paidAt).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	m.ExpectExec("UPDATE drugs").WithArgs(2, 2, 2).WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectQuery("SELECT drug_id").WithArgs(2).WillReturnRows(
+		sqlmock.NewRows([]string{"id", "name", "spec", "price", "stock", "status", "version"}).
+			AddRow(2, "布洛芬缓释胶囊", "0.3g*20粒/盒", 1850, 8, 1, 2),
+	)
+	m.ExpectExec("INSERT INTO mock_outbox").WithArgs(2, 2).WillReturnResult(sqlmock.NewResult(1, 1))
+	m.ExpectCommit()
+
+	resp, err := w.DispenseDrugs(t.Context(), &p.DispenseDrugsReq{
+		OrderNo:        "ORD-META-1",
+		PrescriptionId: "RX-META-1",
+		Items:          []*p.DispenseItem{{DrugId: 2, Boxes: 2}},
+		Source:         &source,
+		PaidAtMs:       &paidAt,
+		ItemDetails:    details,
+	})
+	if err != nil || resp.Base.Code != 0 || resp.PickupCode == "" {
+		t.Fatalf("DispenseDrugs failed: resp=%+v err=%v", resp, err)
+	}
+	if len(s.recorded) != 1 || len(s.synced) != 1 || s.synced[0].DrugID != 2 || s.synced[0].Stock != 8 {
+		t.Fatalf("outbox/sync mismatch: recorded=%+v synced=%+v", s.recorded, s.synced)
+	}
 }

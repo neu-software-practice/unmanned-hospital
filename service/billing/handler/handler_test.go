@@ -24,6 +24,7 @@ type mock struct {
 	t                             *testing.T
 	charges, refunds              []int64
 	chargeKeys                    []string
+	dispenseReqs                  []*pharmacy.DispenseDrugsReq
 	events                        []contract.ConsultEventEnvelope
 	chargeErr, dispErr, cancelErr error
 	calls, cancels, pickups       int
@@ -55,9 +56,10 @@ func (m *mock) Refund(_ context.Context, r payment.Request) error {
 	return nil
 }
 
-func (m *mock) Dispense(context.Context, *pharmacy.DispenseDrugsReq) (string, error) {
+func (m *mock) Dispense(_ context.Context, req *pharmacy.DispenseDrugsReq) (string, error) {
 	m.assertNoOpenTx("pharmacy.Dispense")
 	m.calls++
+	m.dispenseReqs = append(m.dispenseReqs, req)
 	return "PICK-123456", m.dispErr
 }
 
@@ -74,6 +76,7 @@ func (m *mock) Cancel(context.Context, string) error {
 }
 
 func (m *mock) PublishConsultEvent(_ context.Context, e contract.ConsultEventEnvelope) error {
+	m.assertNoOpenTx("events.PublishConsultEvent")
 	m.events = append(m.events, e)
 	return nil
 }
@@ -431,5 +434,75 @@ func TestOrderHistoryValidationAndBounds(t *testing.T) {
 	failed := listOrders(t, h, &b.ListOrdersReq{PatientId: "P"})
 	if failed.Base.Code != 50001 || failed.Orders == nil || len(failed.Orders) != 0 {
 		t.Fatalf("database failure was not hidden: %+v", failed)
+	}
+}
+
+func TestCancelAndReplaceOrder(t *testing.T) {
+	for _, failedCharge := range []bool{false, true} {
+		h, m := setup(t, 500)
+		ctx := t.Context()
+		first, _ := h.CreateAndSettleOrder(ctx, visitRx())
+		if failedCharge {
+			m.chargeErr = errno.ErrUpstreamTimeout
+			if got := pay(t, h, first, true); got.Status != failed {
+				t.Fatal(got)
+			}
+		}
+		if other, _ := h.CancelOrder(ctx, &b.CancelOrderReq{OrderNo: first.OrderNo, PatientId: "P2"}); other.Base.Code != 40101 {
+			t.Fatal(other)
+		}
+		for range 2 {
+			got, err := h.CancelOrder(ctx, &b.CancelOrderReq{OrderNo: first.OrderNo, PatientId: "P"})
+			if err != nil || got.Base.Code != 0 || got.Status != cancelled || got.CurrentBalanceCents != 500 {
+				t.Fatal(got, err)
+			}
+		}
+		if got := pay(t, h, first, true); got.Base.Code != 40901 || m.calls != 0 || len(m.refunds) != 0 || len(m.events) != 0 {
+			t.Fatal(got, m)
+		}
+		second := visitRx()
+		second.PrescriptionId = "RX_REPLACEMENT"
+		replacement, _ := h.CreateAndSettleOrder(ctx, second)
+		if replacement.Base.Code != 0 || replacement.OrderNo == first.OrderNo || replacement.Status != unpaid {
+			t.Fatal(replacement)
+		}
+		second.PrescriptionId = "RX_CONFLICT"
+		if other, _ := h.CreateAndSettleOrder(ctx, second); other.Base.Code != 40001 {
+			t.Fatal(other)
+		}
+		replay, _ := h.CreateAndSettleOrder(ctx, visitRx())
+		if replay.OrderNo != first.OrderNo || replay.Status != cancelled {
+			t.Fatal(replay)
+		}
+		page := listOrders(t, h, &b.ListOrdersReq{PatientId: "P", Status: cancelled, SessionId: "ENC_1", PrescriptionId: first.PrescriptionId})
+		if !page.PrescriptionFilterApplied || page.Total != 1 || len(page.Orders) != 1 || page.Orders[0].OrderNo != first.OrderNo {
+			t.Fatal(page)
+		}
+		page = listOrders(t, h, &b.ListOrdersReq{PatientId: "P", Status: unpaid, PrescriptionId: first.PrescriptionId})
+		if page.Total != 0 || len(page.Orders) != 0 {
+			t.Fatal(page)
+		}
+	}
+}
+
+func TestCancelOrderOnlyBeforePayment(t *testing.T) {
+	h, m := setup(t, 100)
+	ctx := t.Context()
+	o := create(t, h)
+	for range 2 {
+		got, _ := h.CancelOrder(ctx, &b.CancelOrderReq{OrderNo: o.OrderNo, PatientId: "P"})
+		if got.Status != cancelled || got.Base.Code != 0 {
+			t.Fatal(got)
+		}
+	}
+	if len(m.events) != 1 {
+		t.Fatalf("online cancellation events=%d", len(m.events))
+	}
+	for i, status := range []string{paying, paid, dispensePending, picked, refunding, refunded} {
+		insertOrderForHistory(t, h, status, "P", status, int64(i+1))
+		got, _ := h.CancelOrder(ctx, &b.CancelOrderReq{OrderNo: status, PatientId: "P"})
+		if got.Base.Code != 40901 {
+			t.Fatal(status, got)
+		}
 	}
 }

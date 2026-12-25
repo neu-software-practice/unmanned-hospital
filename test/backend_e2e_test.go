@@ -449,16 +449,18 @@ func listenEphemeral(t *testing.T) net.Listener {
 }
 
 type e2eStack struct {
-	mr         *miniredis.Miniredis
-	publicBase string
-	adminBase  string
-	opsBase    string
-	adminToken string
-	auditDir   string
-	hc         *http.Client
-	payMock    *e2eMockPay
-	llmMock    *e2eMockLLM
-	bridge     *e2eEventBridge
+	mr             *miniredis.Miniredis
+	publicBase     string
+	adminBase      string
+	opsBase        string
+	adminToken     string
+	dispenserToken string
+	pharmacyToken  string
+	auditDir       string
+	hc             *http.Client
+	payMock        *e2eMockPay
+	llmMock        *e2eMockLLM
+	bridge         *e2eEventBridge
 }
 
 func startE2EStack(t *testing.T) *e2eStack {
@@ -476,6 +478,7 @@ func startE2EStack(t *testing.T) *e2eStack {
 		"../migrations/pharmacy/000001_outbox.up.sql",
 		"../migrations/pharmacy/000002_pharmacy.up.sql",
 	)
+	applySQLiteFixture(t, pharmacyDB, "fixtures/sqlite/pharmacy_pickup_queue.sql")
 	seedPharmacyCatalog(t, pharmacyDB)
 
 	// 2. Mock HTTP upstreams (pay-mock + OpenAI-compatible LLM).
@@ -580,8 +583,12 @@ func startE2EStack(t *testing.T) *e2eStack {
 	pubAddr := pubLn.Addr().String()
 	admAddr := admLn.Addr().String()
 	adminToken := "e2e-admin-secret"
+	dispenserToken := "e2e-dispenser-secret"
+	pharmacyToken := "e2e-pharmacy-secret"
 
 	gwCfg := config.GatewayConfig{
+		DispenserToken:     dispenserToken,
+		PharmacyToken:      pharmacyToken,
 		HTTPAddr:           pubAddr,
 		AdminAddr:          admAddr,
 		JWTSecret:          "e2e-jwt-secret-key-for-testing",
@@ -634,6 +641,7 @@ func startE2EStack(t *testing.T) *e2eStack {
 		_ = admSrv.Shutdown(shutCtx)
 		_ = pubSrv.Shutdown(shutCtx)
 		gwWG.Wait()
+		gw.WaitAsync()
 
 		cancelStack()
 		<-probesDone
@@ -642,16 +650,18 @@ func startE2EStack(t *testing.T) *e2eStack {
 	})
 
 	st := &e2eStack{
-		mr:         mr,
-		publicBase: "http://" + pubAddr,
-		adminBase:  "http://" + admAddr,
-		opsBase:    "http://" + opsAddr,
-		adminToken: adminToken,
-		auditDir:   auditDir,
-		hc:         hc,
-		payMock:    payMock,
-		llmMock:    llmMock,
-		bridge:     bridge,
+		mr:             mr,
+		publicBase:     "http://" + pubAddr,
+		adminBase:      "http://" + admAddr,
+		opsBase:        "http://" + opsAddr,
+		adminToken:     adminToken,
+		dispenserToken: dispenserToken,
+		pharmacyToken:  pharmacyToken,
+		auditDir:       auditDir,
+		hc:             hc,
+		payMock:        payMock,
+		llmMock:        llmMock,
+		bridge:         bridge,
 	}
 
 	// Wait for /readyz to turn 200 and initial pharmacy warmup to settle.
@@ -1538,6 +1548,208 @@ func TestBackendE2E(t *testing.T) {
 		}
 		if _, amt, ok := st.payMock.FindRefundWithPrefix("WDR_"); !ok || amt != 100 {
 			t.Fatalf("expected mockpay withdrawal refund 100, got ok=%v amount=%d", ok, amt)
+		}
+	})
+
+	// Scenario 3b: Pharmacy natively owns pickup queue & dispenser redemption; billing receives async MarkOrderPickedUp sync.
+	t.Run("DispenserAndPharmacyQueueDecoupledFromBilling", func(t *testing.T) {
+		_, pickupPatientTok := st.registerPatient(t, "patient_e2e_pickup")
+		status, resp := st.doJSON(t, http.MethodPut, st.publicBase+"/v1/records/profile", pickupPatientTok, map[string]any{
+			"age":              28,
+			"gender":           "FEMALE",
+			"allergies":        []string{},
+			"chronic_diseases": []string{},
+		})
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("save pickup patient profile failed: status=%d resp=%+v", status, resp)
+		}
+		status, resp = st.doJSON(t, http.MethodPost, st.publicBase+"/v1/billing/account/recharge", pickupPatientTok, map[string]any{
+			"request_id":   idgen.NewEventID(),
+			"amount_cents": 5000,
+			"channel":      "mockpay",
+		})
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("recharge pickup patient wallet failed: status=%d resp=%+v", status, resp)
+		}
+
+		// Start HUMAN session and have doctor prescribe Loratadine (2 boxes = ¥30.00, auto-deducted -> PAID + PICK-xxxxxx).
+		status, resp = st.doJSON(t, http.MethodPost, st.publicBase+"/v1/consult/sessions", pickupPatientTok, map[string]any{
+			"chief_complaint": "季节性过敏打喷嚏流涕",
+			"consult_mode":    "HUMAN",
+			"doctor_id":       doctorID,
+		})
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("start human session for pickup failed: status=%d resp=%+v", status, resp)
+		}
+		var startStep struct {
+			SessionID string `json:"session_id"`
+			FSMState  string `json:"fsm_state"`
+		}
+		if err := json.Unmarshal(resp.Data, &startStep); err != nil || startStep.SessionID == "" || startStep.FSMState != "S_WAIT_DOCTOR" {
+			t.Fatalf("unexpected pickup session start: %s", string(resp.Data))
+		}
+		pickupSessionID := startStep.SessionID
+
+		status, resp = st.doJSON(t, http.MethodPost, st.publicBase+"/v1/doctor/sessions/"+pickupSessionID+"/decide", doctorToken, map[string]any{
+			"action_kind": "PRESCRIBE",
+			"diagnosis":   "季节性过敏性鼻炎",
+			"basis":       "打喷嚏流涕明显",
+			"advice":      "规避花粉过敏原，按时服药",
+			"rx_items":    []map[string]any{{"drug_id": 2, "boxes": 2, "dosage": "1片", "frequency": "每日1次", "duration": "10天"}},
+		})
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("doctor PRESCRIBE for pickup failed: status=%d resp=%+v", status, resp)
+		}
+		var rxStep struct {
+			FSMState     string `json:"fsm_state"`
+			Prescription *struct {
+				PayOrderNo string `json:"pay_order_no"`
+				PayStatus  string `json:"pay_status"`
+				PickupCode string `json:"pickup_code"`
+			} `json:"prescription"`
+		}
+		if err := json.Unmarshal(resp.Data, &rxStep); err != nil || rxStep.FSMState != "S5_PAID_DISPENSED" || rxStep.Prescription == nil ||
+			rxStep.Prescription.PayStatus != "PAID" || rxStep.Prescription.PayOrderNo == "" || !strings.HasPrefix(rxStep.Prescription.PickupCode, "PICK-") {
+			t.Fatalf("expected auto-settled PAID medication order, got: %s", string(resp.Data))
+		}
+		orderNo := rxStep.Prescription.PayOrderNo
+		pickupCode := rxStep.Prescription.PickupCode
+
+		// 1. GET /v1/pharmacy/queue (with PharmacyToken) lists the order natively from pharmacy without exposing pickup_code.
+		status, resp = st.doJSON(t, http.MethodGet, st.publicBase+"/v1/pharmacy/queue?limit=20&offset=0", st.pharmacyToken, nil)
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("GET /v1/pharmacy/queue failed: status=%d resp=%+v", status, resp)
+		}
+		if strings.Contains(string(resp.Data), pickupCode) {
+			t.Fatalf("GET /v1/pharmacy/queue leaked pickup_code %s: %s", pickupCode, string(resp.Data))
+		}
+		var queueResp struct {
+			Total int64 `json:"total"`
+			Items []struct {
+				OrderNo  string `json:"order_no"`
+				Source   string `json:"source"`
+				PaidAtMs int64  `json:"paid_at_ms"`
+				Items    []struct {
+					DrugID   int64  `json:"drug_id"`
+					DrugName string `json:"drug_name"`
+					Spec     string `json:"spec"`
+					Boxes    int32  `json:"boxes"`
+				} `json:"items"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(resp.Data, &queueResp); err != nil || queueResp.Total < 1 {
+			t.Fatalf("unexpected pharmacy queue response: err=%v data=%s", err, string(resp.Data))
+		}
+		var foundInQueue bool
+		for _, entry := range queueResp.Items {
+			if entry.OrderNo == orderNo {
+				foundInQueue = true
+				if entry.Source != "ONLINE" || entry.PaidAtMs <= 0 || len(entry.Items) != 1 ||
+					entry.Items[0].DrugID != 2 || entry.Items[0].DrugName != "氯雷他定片" ||
+					entry.Items[0].Spec != "10片/盒" || entry.Items[0].Boxes != 2 {
+					t.Fatalf("unexpected pharmacy queue entry for %s: %+v", orderNo, entry)
+				}
+				break
+			}
+		}
+		if !foundInQueue {
+			t.Fatalf("order %s missing from GET /v1/pharmacy/queue: %s", orderNo, string(resp.Data))
+		}
+
+		// 2. POST /v1/dispenser/preview (with DispenserToken) returns status="PAID" and drug name/spec/boxes without exposing pickup_code.
+		status, resp = st.doJSON(t, http.MethodPost, st.publicBase+"/v1/dispenser/preview", st.dispenserToken, map[string]any{
+			"pickup_code": pickupCode,
+		})
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("POST /v1/dispenser/preview failed: status=%d resp=%+v", status, resp)
+		}
+		if strings.Contains(string(resp.Data), pickupCode) {
+			t.Fatalf("POST /v1/dispenser/preview leaked pickup_code %s: %s", pickupCode, string(resp.Data))
+		}
+		var previewResp struct {
+			Status string `json:"status"`
+			Items  []struct {
+				DrugName string `json:"drug_name"`
+				Spec     string `json:"spec"`
+				Boxes    int32  `json:"boxes"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(resp.Data, &previewResp); err != nil || previewResp.Status != "PAID" ||
+			len(previewResp.Items) != 1 || previewResp.Items[0].DrugName != "氯雷他定片" ||
+			previewResp.Items[0].Spec != "10片/盒" || previewResp.Items[0].Boxes != 2 {
+			t.Fatalf("unexpected dispenser preview response: %s", string(resp.Data))
+		}
+
+		// 3. POST /v1/dispenser/confirm returns status="PICKED_UP".
+		status, resp = st.doJSON(t, http.MethodPost, st.publicBase+"/v1/dispenser/confirm", st.dispenserToken, map[string]any{
+			"pickup_code": pickupCode,
+		})
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("POST /v1/dispenser/confirm failed: status=%d resp=%+v", status, resp)
+		}
+		var confirmResp struct {
+			Status string `json:"status"`
+			Items  []struct {
+				DrugName string `json:"drug_name"`
+				Spec     string `json:"spec"`
+				Boxes    int32  `json:"boxes"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(resp.Data, &confirmResp); err != nil || confirmResp.Status != "PICKED_UP" ||
+			len(confirmResp.Items) != 1 || confirmResp.Items[0].DrugName != "氯雷他定片" ||
+			confirmResp.Items[0].Spec != "10片/盒" || confirmResp.Items[0].Boxes != 2 {
+			t.Fatalf("unexpected dispenser confirm response: %s", string(resp.Data))
+		}
+
+		// 4. Poll GET /v1/billing/orders/:no until async MarkOrderPickedUp converges billing status to PICKED_UP.
+		deadline := time.Now().Add(3 * time.Second)
+		var billingPickedUp bool
+		for time.Now().Before(deadline) {
+			s1, r1 := st.doJSON(t, http.MethodGet, st.publicBase+"/v1/billing/orders/"+orderNo, pickupPatientTok, nil)
+			if s1 == http.StatusOK && r1.Code == 0 && strings.Contains(string(r1.Data), `"status":"PICKED_UP"`) {
+				billingPickedUp = true
+				break
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		if !billingPickedUp {
+			_, r1 := st.doJSON(t, http.MethodGet, st.publicBase+"/v1/billing/orders/"+orderNo, pickupPatientTok, nil)
+			t.Fatalf("billing order %s did not converge to PICKED_UP asynchronously: %s", orderNo, string(r1.Data))
+		}
+
+		// 5. GET /v1/pharmacy/queue no longer lists the picked-up order.
+		status, resp = st.doJSON(t, http.MethodGet, st.publicBase+"/v1/pharmacy/queue?limit=20&offset=0", st.pharmacyToken, nil)
+		if status != http.StatusOK || resp.Code != 0 {
+			t.Fatalf("GET /v1/pharmacy/queue after confirm failed: status=%d resp=%+v", status, resp)
+		}
+		if strings.Contains(string(resp.Data), orderNo) {
+			t.Fatalf("picked-up order %s still listed in GET /v1/pharmacy/queue: %s", orderNo, string(resp.Data))
+		}
+
+		// 6. Verify record archives PICKED_UP for this session.
+		deadline = time.Now().Add(3 * time.Second)
+		var recordArchived bool
+		for time.Now().Before(deadline) {
+			s1, r1 := st.doJSON(t, http.MethodGet, st.publicBase+"/v1/consult/sessions/"+pickupSessionID, pickupPatientTok, nil)
+			if s1 == http.StatusOK && r1.Code == 0 &&
+				strings.Contains(string(r1.Data), `"final_state":"S5_PAID_DISPENSED"`) &&
+				strings.Contains(string(r1.Data), `"order_status":"PICKED_UP"`) {
+				recordArchived = true
+				break
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		if !recordArchived {
+			_, r1 := st.doJSON(t, http.MethodGet, st.publicBase+"/v1/consult/sessions/"+pickupSessionID, pickupPatientTok, nil)
+			t.Fatalf("record did not archive PICKED_UP for session %s: %s", pickupSessionID, string(r1.Data))
+		}
+
+		// 7. Subsequent refund after PICKED_UP must be rejected.
+		status, resp = st.doJSON(t, http.MethodPost, st.publicBase+"/v1/billing/orders/"+orderNo+"/refund", pickupPatientTok, map[string]any{
+			"reason": "已取药后尝试退单",
+		})
+		if status != http.StatusBadRequest || resp.Code != errno.ErrInvalidParam.Code {
+			t.Fatalf("expected 400/%d refund rejection after PICKED_UP, got status=%d resp=%+v", errno.ErrInvalidParam.Code, status, resp)
 		}
 	})
 

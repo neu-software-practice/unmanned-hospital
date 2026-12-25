@@ -88,7 +88,7 @@
 #### 工作站授权与检查回诊
 
 - 取药端、检验科、药房分别使用独立的 `DISPENSER_TOKEN`、`LAB_TOKEN`、`PHARMACY_TOKEN`。缺省关闭对应入口。网关对工作站的 Bearer 凭据做等时比较，按角色和客户端地址限流，禁止将工作站密钥写入页面包。当前检验工作站身份固定为 `LAB_001`，网关注入 `X-Lab-ID`。患者和医生继续使用各自的 JWT。
-- 药房队列仅展示已付款待取药订单及药品。自助端通过 `RedeemPickup` 预览或确认，药房人工确认还要求订单编号匹配。两端与患者模拟取药复用同一发药状态。二维码只编码取药码。重复扫码不可再次发药，核销后不可普通退款。
+- 药房服务原生持有待取药队列与发药核销状态（`hospital_pharmacy.dispense_orders`）：药房端 `pharmacy.ListPickupQueue` 仅展示 `READY` 待取药发药单及药品明细（按 `paid_at_ms, order_no` 升序，禁止含取药码及患者标识）；自助发药机与药房人工核销均直调 `pharmacy.RedeemPickup` 预览或确认（药房人工确认还要求订单编号匹配；自助端对外将 `READY` 映射为 `PAID`）。物理核销完成后网关立即返回，并异步调用 `billing.MarkOrderPickedUp` 将总账订单状态收敛为 `PICKED_UP`（计费服务不再承担待取药队列扫描）。两端与患者模拟取药复用同一发药状态；二维码只编码取药码，重复扫码不可再次发药，核销后不可普通退款。
 - 医生的库存写入权限由 `INVENTORY_MANAGER_IDS` 逗号分隔名单控制。库存更新要求提供最新 `data_version`，冲突时刷新重试。保留运维管理端的原接口。
 - 门诊检查按申请编号独立流转。创建时使用请求编号去重。检查费以 `EXAMINATION` 订单进入计费，请求约束与退款授权见 3.3 节。检验科叫号、受理、采样和发布均使用 `LAB_TOKEN` 并返回同一 Exam DTO；接诊医生用医生令牌确认已阅。未撤销且未阅的申请阻止签署。
 - 候诊摘要只在患者确认后入库。门诊医生辅助仅读取本人当前接诊的资料，医生决定是否使用建议。AI 超时不阻止手填。签署时可选七天随访，与病历同事务写入。
@@ -132,8 +132,9 @@
 | `gateway -> consult`（医生） | `ListDoctorSessions` / `GetDoctorSessionView` | `500ms` | 1 次 | 天然幂等 | 纯读 Redis 活跃池与会话快照，支持 1 对 N 多病人并发切换 |
 | `gateway -> consult`（医生） | `DoctorDecide` | `5s` | **0 次** | `session_id` | 医生点 4 大功能按钮驱动同一 `ApplyDecision()` 内核（含过敏/库存 Guard 与自动扣预存出码） |
 | `gateway(/v1/doctor) -> pharmacy` | `QueryDrugSpecs` | `200ms` | **0 次** | 天然幂等 | 医生开方选药直查纯 Redis 缓存（0 MySQL QPS）；`50301` 提示缓存维护中 |
+| `gateway(/v1/dispenser,/v1/pharmacy) -> pharmacy` | `RedeemPickup` / `ListPickupQueue` | `3s` / `2s` | **0 次** | `pickup_code` / 只读 | 药房原生持有 `dispense_orders` 待取药队列与核销；核销完成后由网关异步调 `billing.MarkOrderPickedUp` 同步总账状态 |
 | `gateway -> billing` | `PayOrder` / `RechargeAccount` / `WithdrawAccount` / `RefundOrder` | `8s` | **0 次** | `order_no` / `request_id` | `40902` 缺货自动退款；`50401` 提示重新点击确认（幂等不重扣）。患者退款请求不得传入 `exam_refund_authorized` |
-| `gateway -> billing` | `PickupOrder` / `UpdateAccountSettings` / `GetOrder` / `GetAccount` | `2s` / `500ms` | 0~1 次 | `order_no` / `patient_id` | 模拟取药后置 `PICKED_UP` 锁死退单 |
+| `gateway -> billing` | `PickupOrder` / `MarkOrderPickedUp` / `UpdateAccountSettings` / `GetOrder` / `GetAccount` | `2s` / `500ms` | 0~1 次 | `order_no` / `patient_id` | `PickupOrder` 为患者模拟取药；`MarkOrderPickedUp` 仅供网关在药房核销后异步收敛总账单至 `PICKED_UP` 并锁死退单 |
 | `gateway -> billing`（患者） | `ListOrders` | `500ms` | 1 次 | `patient_id`（来自 JWT，只读） | 可按订单分类、状态等条件取交集筛选，按下单时间倒序分页；默认 20、最大 100，只返回本人订单及当前余额 |
 | `gateway -> record` | `GetSessionDetail` / `ListPatientRecords` / `GetPatientProfile` / `UpsertPatientProfile` / `ListDoctors` / `UpdateDoctorStatus` | `500ms~1s` | 1 次 | `patient_id` / `doctor_id` | 医生浏览接诊患者历史会话详情时由网关置 `by_doctor=true` |
 | `gateway(:8090) -> pharmacy` | `ListDrugs` / `CreateDrug` / `UpdateDrug` / `UpdateDrugStock` / `TriggerWarmup` | `1s` / `2s` / `2s` / `2s` / `30s` | `ListDrugs` 可重试 1 次，写操作 0 次 | `drug_id` + `name` 唯一 / `data_version` | 管理口校验 `Authorization: Bearer <ADMIN_TOKEN>`；`ListDrugs` 直查 MySQL 仅供后台展示；`CreateDrug` / `UpdateDrug` 写库递增 `data_version` + 同事务 Outbox + 提交后 Lua CAS 原子维护 `name_idx` |
@@ -202,10 +203,24 @@ struct DispenseItem {
     2: i32 boxes                    // 购买盒数 >= 1
 }
 
+struct DispenseOrderItem {
+    1: i64 drug_id
+    2: string drug_name
+    3: string spec
+    4: i32 boxes
+    5: i64 unit_price_cents
+    6: string dosage
+    7: string frequency
+    8: string duration
+}
+
 struct DispenseDrugsReq {
     1: string order_no              // 必填非空，幂等键（事务首句先 INSERT dispense_orders 抢唯一键锁）
     2: string prescription_id       // 必填非空
     3: list<DispenseItem> items     // 非空无重复 drug_id；按 drug_id ASC 排序扣减防死锁
+    4: optional string source       // ONLINE / OUTPATIENT；省略按 ONLINE 处理
+    5: optional i64 paid_at_ms      // 付款时间戳（毫秒）；省略或 <=0 按发药时间处理
+    6: optional list<DispenseOrderItem> item_details // 可选处方快照，省略时由药房在发药事务内回填药名与规格
 }
 
 struct DispenseDrugsResp {
@@ -293,6 +308,45 @@ struct UpdateDrugResp {
     2: AdminDrugInfo drug
 }
 
+struct RedeemPickupReq {
+    1: string pickup_code
+    2: bool confirm                  // false 仅预览，true 确认取药
+    3: optional string order_no      // 药房人工核销须同时核对订单号与取药码，重复核销返 40901
+}
+
+struct PickupItem {
+    1: i64 drug_id
+    2: string drug_name
+    3: string spec
+    4: i32 boxes
+}
+
+struct RedeemPickupResp {
+    1: base.BaseResp base
+    2: string status                 // READY / PICKED_UP
+    3: list<PickupItem> items        // 仅含分发所需药品信息
+    4: string order_no               // 对应总账订单号，供网关异步同步 billing 总账状态
+    5: bool newly_picked             // true=本次请求完成了 READY->PICKED_UP 转换
+}
+
+struct ListPickupQueueReq {
+    1: i32 limit                     // 0 默认 20，最多 100
+    2: i32 offset                    // 从 0 开始
+}
+
+struct PickupQueueEntry {
+    1: string order_no
+    2: string source                 // ONLINE / OUTPATIENT
+    3: i64 paid_at_ms
+    4: list<DispenseOrderItem> items
+}
+
+struct ListPickupQueueResp {
+    1: base.BaseResp base
+    2: list<PickupQueueEntry> items  // 仅 READY，按付款时间、单号升序，禁止含取药码及患者标识
+    3: i64 total
+}
+
 struct TriggerWarmupReq {}
 
 struct TriggerWarmupResp {
@@ -305,6 +359,8 @@ service PharmacyService {
     DispenseDrugsResp DispenseDrugs(1: DispenseDrugsReq req)
     CancelDispenseResp CancelDispense(1: CancelDispenseReq req)
     ConfirmPickupResp ConfirmPickup(1: ConfirmPickupReq req)
+    RedeemPickupResp RedeemPickup(1: RedeemPickupReq req)
+    ListPickupQueueResp ListPickupQueue(1: ListPickupQueueReq req)
     UpdateDrugStockResp UpdateDrugStock(1: UpdateDrugStockReq req)
     TriggerWarmupResp TriggerWarmup(1: TriggerWarmupReq req)
     ListDrugsResp ListDrugs(1: ListDrugsReq req)
@@ -416,41 +472,8 @@ struct CancelOrderReq {
     2: string patient_id
 }
 
-struct RedeemPickupReq {
-    1: string pickup_code
-    2: bool confirm                  // false 仅预览，true 确认取药
-    3: optional string order_no      // 药房人工核销须同时核对订单号与取药码，重复核销返 40901
-}
-
-struct PickupItem {
-    1: i64 drug_id
-    2: string drug_name
-    3: string spec
-    4: i32 boxes
-}
-
-struct RedeemPickupResp {
-    1: base.BaseResp base
-    2: string status                 // PAID / PICKED_UP
-    3: list<PickupItem> items         // 仅含分发所需药品信息
-}
-
-struct ListPickupQueueReq {
-    1: i32 limit                    // 0 默认 20，最多 100
-    2: i32 offset                   // 从 0 开始
-}
-
-struct PickupQueueEntry {
-    1: string order_no
-    2: string source                // ONLINE / OUTPATIENT
-    3: i64 paid_at_ms
-    4: list<OrderItem> items
-}
-
-struct ListPickupQueueResp {
-    1: base.BaseResp base
-    2: list<PickupQueueEntry> items  // 仅 PAID，按付款时间、单号升序，禁止含取药码及患者标识
-    3: i64 total
+struct MarkOrderPickedUpReq {
+    1: string order_no              // 内部异步同步：药房完成物理发药核销后将总账单置为 PICKED_UP
 }
 
 struct GetOrderReq {
@@ -524,8 +547,7 @@ service BillingService {
     AccountResp WithdrawAccount(1: WithdrawAccountReq req)
     AccountResp UpdateAccountSettings(1: UpdateAccountSettingsReq req)
     OrderResp CancelOrder(1: CancelOrderReq req)
-    RedeemPickupResp RedeemPickup(1: RedeemPickupReq req)
-    ListPickupQueueResp ListPickupQueue(1: ListPickupQueueReq req)
+    OrderResp MarkOrderPickedUp(1: MarkOrderPickedUpReq req)
 }
 ```
 
@@ -2634,6 +2656,8 @@ type EventPublisher interface {
 | **医生工作台** | `GET /v1/doctor/drugs/specs` | `?names=阿莫西林胶囊,布洛芬缓释胶囊` | `pharmacy.QueryDrugSpecs`（纯读 Redis，0 DB QPS） |
 | **医生工作台** | `POST /v1/doctor/sessions/:id/assist` | 医生确认后获取参考建议，不保存、不发送给患者 | 网关调用 `consult.GetDoctorSessionView` 核对归属、待回复状态和档案，向门诊服务 `POST /internal/online/assist` 发送主诉、最近至多 6 条文字对话（合计至多 2000 字）、过敏史、慢病和待开药品。服务凭据及请求编号同其他门诊调用，`X-Patient-ID` 仅用于身份信息遮蔽。网关返回前复查会话，无图片及历史病历传给模型 |
 | **医生工作台** | `POST /v1/doctor/sessions/:id/decide` | 医生点击 4 大按钮提交 `ASK / ADVISE_EXAM / PRESCRIBE / ADVICE_ONLY` | `consult.DoctorDecide`（走同一 Guard + 自动扣预存出码） |
+| **取药端（`DISPENSER_TOKEN`）** | `POST /v1/dispenser/preview` / `POST /v1/dispenser/confirm` | `{"pickup_code":"PICK-xxxxxx"}` | `pharmacy.RedeemPickup`（预览将 `READY` 映射为 `PAID`，不含 `pickup_code`）；确认核销后立即返回并异步调 `billing.MarkOrderPickedUp` 收敛总账状态 |
+| **药房工作台（`PHARMACY_TOKEN`）** | `GET /v1/pharmacy/queue` / `POST /v1/pharmacy/confirm` | `?limit=&offset=` / `{"order_no":"...","pickup_code":"..."}` | `pharmacy.ListPickupQueue`（直读药房 `dispense_orders` 待取队列）/ `pharmacy.RedeemPickup` + 异步 `billing.MarkOrderPickedUp` |
 | **运维管理口（`:8090`）** | `GET /admin/drugs` | `?limit=&offset=`，省略 `limit` 默认 20、最大 100，按 `drug_id` 升序 | `pharmacy.ListDrugs`：直接读 `hospital_pharmacy.drugs` 库存、价格、状态、版本与更新时间，仅供管理端展示；不改变公共读链路的纯 Redis 路径 |
 | **运维管理口（`:8090`）** | `POST /admin/drugs` | 必填 `name`、`spec`、`unit_price_cents`、`stock`、`status`；可选 `drug_id`（`0` 或省略自动分配 `MAX(drug_id)+1`） | `pharmacy.CreateDrug`：新建药品（初始 `data_version=1`）并经 Outbox + Lua CAS 同步至 Redis 镜像；名称或编号冲突返 `40901`，参数非法返 `40001` |
 | **运维管理口（`:8090`）** | `PUT /admin/drugs/:drug_id` | JSON 至少含 `name`、`spec`、`unit_price_cents`、`stock`、`status` 中一个；可选 `data_version` 乐观锁；`drug_id` 只取路径 | `pharmacy.UpdateDrug`：按需更新并递增 `data_version`，改名时经 Lua CAS 原子清理旧 `name_idx` 并写入新映射；不存在返 `40401`，重名或版本冲突返 `40901` |

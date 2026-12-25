@@ -200,56 +200,36 @@ func TestMySQLVisitOrderReplay(t *testing.T) {
 		}
 	}
 
-	// Verify real MySQL lookup and that a second terminal does not dispense
-	// after the first terminal confirms the pickup.
-	for i, status := range []string{paid, picked, picked} {
-		got, err := h.RedeemPickup(ctx, &b.RedeemPickupReq{PickupCode: order.PickupCode, Confirm: i > 0})
-		if err != nil || got.Base.Code != 0 || got.Status != status || len(got.Items) != 1 ||
-			got.Items[0].DrugName != req.ItemDetails[0].DrugName || stub.pickups != min(i, 1) {
-			t.Fatalf("pickup %d: %v %v calls=%d", i, got, err, stub.pickups)
-		}
-	}
-	if got, err := h.RedeemPickup(ctx, &b.RedeemPickupReq{
-		PickupCode: order.PickupCode, OrderNo: &order.OrderNo, Confirm: true,
-	}); err != nil || got.Base.Code != 40901 {
-		t.Fatalf("pharmacy must refuse a previously collected order: %v %v", got, err)
-	}
-
-	// Two staff terminals can see the same PAID row. Only the request that
-	// commits the transition may tell staff to release medication.
-	req.SessionId, req.PrescriptionId = "ENC_"+idgen.NewEventID(), idgen.NewPrescriptionID()
-	next, err := h.CreateAndSettleOrder(ctx, req)
-	if err != nil || next.Status != unpaid {
-		t.Fatal(next, err)
-	}
-	next, err = h.PayOrder(ctx, &b.PayOrderReq{PatientId: req.PatientId, OrderNo: next.OrderNo})
-	if err != nil || next.Status != paid {
-		t.Fatal(next, err)
-	}
-	codes := make([]int32, 8)
-	for i := range codes {
+	// Verify concurrent async MarkOrderPickedUp converges PAID -> PICKED_UP idempotently under InnoDB FOR UPDATE.
+	pickedResults := make([]*b.OrderResp, 8)
+	startSync := make(chan struct{})
+	for i := range pickedResults {
 		wg.Go(func() {
-			got, err := h.RedeemPickup(ctx, &b.RedeemPickupReq{OrderNo: &next.OrderNo, PickupCode: next.PickupCode, Confirm: true})
+			<-startSync
+			got, err := h.MarkOrderPickedUp(ctx, &b.MarkOrderPickedUpReq{OrderNo: order.OrderNo})
 			if err != nil {
 				t.Error(err)
 				return
 			}
-			codes[i] = got.Base.Code
+			pickedResults[i] = got
 		})
 	}
+	close(startSync)
 	wg.Wait()
-	var successes int
-	for _, code := range codes {
-		if code == 0 {
-			successes++
-		} else if code != 40901 {
-			t.Fatal(codes)
+	for _, got := range pickedResults {
+		if got == nil || got.Base.Code != 0 || got.Status != picked || got.OrderNo != order.OrderNo {
+			t.Fatalf("MarkOrderPickedUp failed: %+v", got)
 		}
 	}
-	if successes != 1 {
-		t.Fatalf("expected one authorized release, got %v", codes)
+	if detail, err := h.GetOrder(ctx, &b.GetOrderReq{OrderNo: order.OrderNo, PatientId: req.PatientId}); err != nil || detail.Status != picked {
+		t.Fatalf("order did not persist PICKED_UP: %+v err=%v", detail, err)
 	}
-
+	if ref, err := h.RefundOrder(ctx, &b.RefundOrderReq{OrderNo: order.OrderNo, PatientId: req.PatientId}); err != nil || ref.Base.Code != errno.ErrInvalidParam.Code {
+		t.Fatalf("refund after MarkOrderPickedUp must be rejected: %+v err=%v", ref, err)
+	}
+	if missing, err := h.MarkOrderPickedUp(ctx, &b.MarkOrderPickedUpReq{OrderNo: "ORD_MISSING"}); err != nil || missing.Base.Code != errno.ErrNotFound.Code {
+		t.Fatalf("missing order MarkOrderPickedUp wrong: %+v err=%v", missing, err)
+	}
 }
 
 func TestMySQLListOrders(t *testing.T) {
@@ -360,6 +340,9 @@ func TestMySQLExamOrder(t *testing.T) {
 	second, _ := h.CreateAndSettleOrder(ctx, &secondReq)
 	if second.Base.Code != 0 || second.OrderNo == first.OrderNo {
 		t.Fatalf("same visit could not create a second exam: %+v", second)
+	}
+	if synced, err := h.MarkOrderPickedUp(ctx, &b.MarkOrderPickedUpReq{OrderNo: first.OrderNo}); err != nil || synced.Base.Code != errno.ErrInvalidParam.Code {
+		t.Fatalf("MySQL exam MarkOrderPickedUp was accepted: %+v err=%v", synced, err)
 	}
 	if denied, _ := h.RefundOrder(ctx, &b.RefundOrderReq{OrderNo: first.OrderNo, PatientId: patientID}); denied.Base.Code != errno.ErrUnauthorized.Code {
 		t.Fatalf("MySQL exam refund bypassed authorization: %+v", denied)
