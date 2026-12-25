@@ -29,7 +29,7 @@ migrate:
 		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-record-local mysql mysql -urecord hospital_record < "$$f"; \
 	done; \
 	for f in migrations/caseassistant/*.up.sql; do \
-		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-caseassistant-local mysql mysql -ucaseassistant hospital_caseassistant < "$$f"; \
+		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-caseassistant-local mysql mysql --default-character-set=utf8mb4 -ucaseassistant hospital_caseassistant < "$$f"; \
 	done
 
 seed: export GOOS := linux

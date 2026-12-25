@@ -5,6 +5,7 @@ package dal
 import (
 	"context"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -275,5 +276,162 @@ func TestMySQLDocumentsSigningAndGenerationTask(t *testing.T) {
 		`SELECT COUNT(*) FROM work_dead_letters WHERE task_kind='DOCUMENT_GENERATION' AND task_id=?`,
 		retryTask.TaskId); err != nil || deadLetters != 1 {
 		t.Fatalf("dead letters=%d err=%v", deadLetters, err)
+	}
+}
+
+func TestMySQLDischargedManualDischargeSummaryCreation(t *testing.T) {
+	if os.Getenv("MYSQL_DSN") == "" {
+		t.Skip("requires MYSQL_DSN")
+	}
+	ctx := t.Context()
+	db, err := dbx.Open(ctx, config.MySQLDSN("caseassistant"), dbx.PoolConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	store := New(db)
+	suffix := idgen.NewEventID()
+	patientID := "P_DOC_CLOSED_" + suffix
+	now := time.Now().UnixMilli()
+
+	t.Cleanup(func() {
+		cleanup := context.Background()
+		_, _ = db.ExecContext(cleanup, `DELETE FROM document_signatures WHERE document_id IN
+ (SELECT document_id FROM inpatient_documents WHERE patient_id=?)`, patientID)
+		_, _ = db.ExecContext(cleanup, `DELETE FROM document_versions WHERE document_id IN
+ (SELECT document_id FROM inpatient_documents WHERE patient_id=?)`, patientID)
+		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_documents WHERE patient_id=?`, patientID)
+		_, _ = db.ExecContext(cleanup, `DELETE FROM encounter_events WHERE encounter_no IN
+ (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)`, patientID)
+		_, _ = db.ExecContext(cleanup, `DELETE FROM audit_events WHERE request_id LIKE ?`, "%"+suffix+"%")
+		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_encounters WHERE patient_id=?`, patientID)
+	})
+
+	encounterStatuses := map[string]string{
+		"DISTINCT":    "DISCHARGED",
+		"SAME_REPLAY": "DISCHARGED",
+		"OTHER_TYPE":  "DISCHARGED",
+		"ARCHIVED":    "ARCHIVED",
+	}
+	encounters := make(map[string]string, len(encounterStatuses))
+	for name, status := range encounterStatuses {
+		encounterNo := "ENC_DOC_CLOSED_" + name + "_" + suffix
+		encounters[name] = encounterNo
+		_, err := db.ExecContext(ctx, `INSERT INTO inpatient_encounters
+ (encounter_no,case_no,patient_id,department,ward_id,bed_id,attending_doctor_id,nursing_level,
+ condition_level,chief_complaint,admission_diagnosis,status,admitted_at_ms,discharged_at_ms,
+ recorded_at_ms,version,demo,request_id,active_bed_slot,active_case_slot,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,?,?)`,
+			encounterNo, "CASE_DOC_CLOSED_"+name+"_"+suffix, patientID, "心内科",
+			"WARD_DOC_CLOSED_"+name+"_"+suffix, "BED_DOC_CLOSED_"+name+"_"+suffix, "DOC_1",
+			"LEVEL_2", "STABLE", "胸闷两天", "胸闷待查", status, now-1_000, now, now, 1, false,
+			"REQ_CLOSED_ENCOUNTER_"+name+"_"+suffix, now, now)
+		if err != nil {
+			t.Fatalf("insert %s encounter: %v", name, err)
+		}
+	}
+
+	type createResult struct {
+		document *ca.DocumentDTO
+		err      error
+	}
+	createConcurrently := func(encounterNo string, requestIDs []string) []createResult {
+		results := make([]createResult, len(requestIDs))
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i, requestID := range requestIDs {
+			wg.Add(1)
+			go func(i int, requestID string) {
+				defer wg.Done()
+				<-start
+				document, err := store.CreateDocument(
+					ctx, encounterNo, "DISCHARGE_SUMMARY", "出院小结", "DOC_1",
+					"补录出院小结", requestID, 0,
+				)
+				results[i] = createResult{document: document, err: err}
+			}(i, requestID)
+		}
+		close(start)
+		wg.Wait()
+		return results
+	}
+	countDocuments := func(encounterNo, docType string) int {
+		var count int
+		if err := db.GetContext(ctx, &count, `SELECT COUNT(*) FROM inpatient_documents
+ WHERE encounter_no=? AND doc_type=?`, encounterNo, docType); err != nil {
+			t.Fatalf("count documents: %v", err)
+		}
+		return count
+	}
+
+	distinctRequests := make([]string, 8)
+	for i := range distinctRequests {
+		distinctRequests[i] = "REQ_CLOSED_DISTINCT_" + suffix + "_" + string(rune('A'+i))
+	}
+	distinctResults := createConcurrently(encounters["DISTINCT"], distinctRequests)
+	var createdDocumentID, winningRequestID string
+	successes := 0
+	for i, result := range distinctResults {
+		if result.err == nil {
+			successes++
+			createdDocumentID = result.document.DocumentId
+			winningRequestID = distinctRequests[i]
+		}
+	}
+	if successes != 1 || createdDocumentID == "" {
+		t.Fatalf("concurrent creates succeeded %d times, document=%q", successes, createdDocumentID)
+	}
+	if count := countDocuments(encounters["DISTINCT"], "DISCHARGE_SUMMARY"); count != 1 {
+		t.Fatalf("discharge summaries after concurrent creates = %d, want 1", count)
+	}
+	replayed, err := store.CreateDocument(
+		ctx, encounters["DISTINCT"], "DISCHARGE_SUMMARY", "出院小结", "DOC_1",
+		"补录出院小结", winningRequestID, 0,
+	)
+	if err != nil || replayed.DocumentId != createdDocumentID || replayed.Status != "DRAFT" ||
+		replayed.Current.SourceType != "MANUAL" {
+		t.Fatalf("replayed document=%+v err=%v, want manual draft %q", replayed, err, createdDocumentID)
+	}
+
+	sameRequestID := "REQ_CLOSED_SAME_" + suffix
+	sameRequests := make([]string, 8)
+	for i := range sameRequests {
+		sameRequests[i] = sameRequestID
+	}
+	sameResults := createConcurrently(encounters["SAME_REPLAY"], sameRequests)
+	sameDocumentID := ""
+	for _, result := range sameResults {
+		if result.err != nil || result.document == nil {
+			t.Fatalf("same request replay failed: document=%+v err=%v", result.document, result.err)
+		}
+		if sameDocumentID == "" {
+			sameDocumentID = result.document.DocumentId
+		} else if result.document.DocumentId != sameDocumentID {
+			t.Fatalf("same request created different documents: %q and %q",
+				sameDocumentID, result.document.DocumentId)
+		}
+	}
+	if count := countDocuments(encounters["SAME_REPLAY"], "DISCHARGE_SUMMARY"); count != 1 {
+		t.Fatalf("discharge summaries after same request replay = %d, want 1", count)
+	}
+
+	if _, err := store.CreateDocument(
+		ctx, encounters["OTHER_TYPE"], "ADMISSION_RECORD", "入院记录", "DOC_1",
+		"补录入院记录", "REQ_CLOSED_OTHER_"+suffix, 0,
+	); err == nil {
+		t.Fatal("discharged encounter allowed a new admission record")
+	}
+	if count := countDocuments(encounters["OTHER_TYPE"], "ADMISSION_RECORD"); count != 0 {
+		t.Fatalf("admission records on discharged encounter = %d, want 0", count)
+	}
+
+	if _, err := store.CreateDocument(
+		ctx, encounters["ARCHIVED"], "DISCHARGE_SUMMARY", "出院小结", "DOC_1",
+		"补录出院小结", "REQ_CLOSED_ARCHIVED_"+suffix, 0,
+	); err == nil {
+		t.Fatal("archived encounter allowed a new discharge summary")
+	}
+	if count := countDocuments(encounters["ARCHIVED"], "DISCHARGE_SUMMARY"); count != 0 {
+		t.Fatalf("discharge summaries on archived encounter = %d, want 0", count)
 	}
 }

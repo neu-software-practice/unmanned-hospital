@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -9,8 +10,10 @@ import (
 )
 
 type fakeEncounterStore struct {
-	admitCalls int
-	admitted   *ca.EncounterDTO
+	admitCalls   int
+	admitted     *ca.EncounterDTO
+	getCalls     int
+	getEncounter *ca.EncounterDTO
 }
 
 func (s *fakeEncounterStore) AdmitPatient(
@@ -23,7 +26,8 @@ func (s *fakeEncounterStore) AdmitPatient(
 	return &out, nil
 }
 func (s *fakeEncounterStore) GetEncounter(context.Context, string) (*ca.EncounterDTO, error) {
-	return nil, nil
+	s.getCalls++
+	return s.getEncounter, nil
 }
 func (s *fakeEncounterStore) ListEncounters(
 	context.Context, string, string, string, int32, int32,
@@ -92,6 +96,25 @@ func (s *fakeCareStore) ListCareTasks(
 	return []*ca.CareTaskDTO{}, nil
 }
 
+type fakeEncounterAccess struct {
+	AccessStore
+	requireEncounterAccess func(context.Context, string, string) error
+	auditCalls             int
+}
+
+func (s *fakeEncounterAccess) RequireEncounterAccess(
+	ctx context.Context, doctorID, encounterNo string,
+) error {
+	return s.requireEncounterAccess(ctx, doctorID, encounterNo)
+}
+
+func (s *fakeEncounterAccess) AuditAccess(
+	context.Context, string, string, string, string, string,
+) error {
+	s.auditCalls++
+	return nil
+}
+
 func TestAdmitPatientStartsInHospitalWithSeparateRecordedTime(t *testing.T) {
 	store := &fakeEncounterStore{}
 	s := NewService(Dependencies{Encounters: store})
@@ -144,6 +167,72 @@ func TestTransferAndDischargeRequireVersionAndReason(t *testing.T) {
 		DoctorId:        "DOC_1",
 	}); err == nil {
 		t.Fatal("discharge without reason was accepted")
+	}
+}
+
+func TestGetEncounterReturnsBeforeReadingOrAuditingWhenUnauthorized(t *testing.T) {
+	accessErr := errors.New("encounter access denied")
+	encounters := &fakeEncounterStore{
+		getEncounter: &ca.EncounterDTO{EncounterNo: "ENC_1"},
+	}
+	access := &fakeEncounterAccess{
+		requireEncounterAccess: func(_ context.Context, doctorID, encounterNo string) error {
+			if doctorID != "DOC_1" || encounterNo != "ENC_1" {
+				t.Fatalf("unexpected access check: doctor=%q encounter=%q", doctorID, encounterNo)
+			}
+			return accessErr
+		},
+	}
+	s := NewService(Dependencies{Encounters: encounters, Access: access})
+
+	resp, err := s.GetEncounter(t.Context(), &ca.GetEncounterReq{
+		EncounterNo: "ENC_1",
+		DoctorId:    "DOC_1",
+	})
+
+	if !errors.Is(err, accessErr) {
+		t.Fatalf("GetEncounter error = %v, want %v", err, accessErr)
+	}
+	if resp != nil {
+		t.Fatalf("GetEncounter response = %+v, want nil", resp)
+	}
+	if encounters.getCalls != 0 {
+		t.Fatalf("GetEncounter read encounter %d times after access denial", encounters.getCalls)
+	}
+	if access.auditCalls != 0 {
+		t.Fatalf("GetEncounter recorded %d successful reads after access denial", access.auditCalls)
+	}
+}
+
+func TestGetEncounterReadsAndAuditsWhenAuthorized(t *testing.T) {
+	encounter := &ca.EncounterDTO{EncounterNo: "ENC_1"}
+	encounters := &fakeEncounterStore{getEncounter: encounter}
+	access := &fakeEncounterAccess{
+		requireEncounterAccess: func(_ context.Context, doctorID, encounterNo string) error {
+			if doctorID != "DOC_1" || encounterNo != "ENC_1" {
+				t.Fatalf("unexpected access check: doctor=%q encounter=%q", doctorID, encounterNo)
+			}
+			return nil
+		},
+	}
+	s := NewService(Dependencies{Encounters: encounters, Access: access})
+
+	resp, err := s.GetEncounter(t.Context(), &ca.GetEncounterReq{
+		EncounterNo: "ENC_1",
+		DoctorId:    "DOC_1",
+	})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Encounter != encounter {
+		t.Fatalf("GetEncounter response = %+v, want encounter %+v", resp.Encounter, encounter)
+	}
+	if encounters.getCalls != 1 {
+		t.Fatalf("GetEncounter read encounter %d times, want 1", encounters.getCalls)
+	}
+	if access.auditCalls != 1 {
+		t.Fatalf("GetEncounter audited %d times, want 1", access.auditCalls)
 	}
 }
 

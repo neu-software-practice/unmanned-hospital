@@ -112,6 +112,8 @@ Authorization: Bearer <patient_token>
 
 每次保存都会生成新版本，旧版本和签署不会覆盖。只有已签署的当前版本可以通过 `revise` 创建下一修订草稿。入院后系统会生成服务器权威时限；前端展示 `remaining_seconds`、`PENDING`、`OVERDUE` 和 `COMPLETED`，不要用浏览器时间倒推是否逾期。
 
+住院周期已出院但尚未归档（`DISCHARGED`）时，具有该住院周期访问权限的医生仍可通过 `POST /documents` 补建缺失的 `DISCHARGE_SUMMARY` 人工草稿。只有当前不存在出院小结时允许补建，其他文书类型继续拒绝。并发补建只会生成一份出院小结，相同 `request_id` 的重试返回原文书。归档（`ARCHIVED`）后不再允许新建任何文书。该补建不改变 AI 生成、质控、时限或签署规则。
+
 ### 3.5 AI 文书草稿
 
 | 能力 | 接口 |
@@ -217,8 +219,9 @@ AI 生成使用与上文相同的 7 类 `doc_type`。请求可以指定已有草
 
 1. 完成出院小结、病案首页、诊断确认和其他必需文书；处理全部阻断缺陷并再次质控。
 2. 调用 `POST /encounters/{encounter_no}/discharge`，传当前 `expected_version`、`reason` 和可选的服务器业务生效时间。
-3. 调用 `POST /encounters/{encounter_no}/archive`。失败时根据接口错误补齐门禁；成功时保存 `archive_id`、`snapshot_version` 和 `snapshot_hash`。
-4. 导出时调用 `POST /export-tasks`，传 `archive_id` 和 `export_kind`；轮询 `GET /export-tasks/{task_id}`，仅在 `READY` 后调用 `GET /export-tasks/{task_id}/content`。
+3. 若出院时缺少出院小结，可在 `DISCHARGED` 状态下补建一份人工草稿，再完成编辑、质控和签署。
+4. 调用 `POST /encounters/{encounter_no}/archive`。失败时根据接口错误补齐门禁；成功时保存 `archive_id`、`snapshot_version` 和 `snapshot_hash`。
+5. 导出时调用 `POST /export-tasks`，传 `archive_id` 和 `export_kind`；轮询 `GET /export-tasks/{task_id}`，仅在 `READY` 后调用 `GET /export-tasks/{task_id}/content`。
 
 ## 5. 联调验收清单
 
