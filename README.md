@@ -11,12 +11,15 @@
 - **双端独立登录与全景病历预读**：患者端（`/patient`）与医生工作台（`/doctor`）独立账号鉴权；新客首次引导完善过敏/慢病（纯手动保存）；开诊自动拉取过敏史与全部过往就诊记录（自动注入 AI 上下文或供医生穿透浏览）。
 - **AI 极速自诊 + AI“主攻领域 × 实时空闲度”智能分诊真人坐诊**：患者先说明哪里不舒服（支持上传患处图与化验单图），既可走 **AI 极速无人多轮问诊**，也可由 AI 按医生主攻领域与 Redis 实时在诊负载智能分配**真人医生 1 对 N 多会话并发坐诊**（医生工作台 4 大功能按钮无缝替换 AI 决策引擎，100% 共用后端护栏）。
 - **预存钱包统一结算 + 药房纯 Redis 缓存防击穿**：药房读链路纯查 Redis（4 层 Fail-Fast 零回源 DB + 版本号 Lua + Outbox 一致性）；药费与检查费以 `MEDICATION`/`EXAMINATION` 订单共用支付、取消、退款接口。药品开方支持**预存钱包自动扣款当场吐出取药码 `PICK-xxxxxx`**（或自由选余额抵扣补差价 / 直接全额付）、模拟发药机刷码取药，以及未取药退单回库；检查费无取药码、不可取药，仅检验科受理前可退款，退款后撤销检查。
+- **普通住院系统与智能体分层**：普通住院 P0 已落库预入院、床位、CPOE、护理、临床流程、文书、medicalrecordassistant 权威计价与本地结算、billing 轻量总账支付退款、出院、归档和终末/纠错源码；独立 `medicalrecordagent` 已实现首期任务、授权、审核、停止和恢复闭环，当前只开放只读/草稿与普通护理任务分发。
+
+> **当前状态（2026-12-26）**：普通住院 P0 功能基线保持通过，病历助手首期独立执行层已实现患者/医生只读与草稿、管理员单病区普通护理任务持续授权、L1/L2 审核、停止接管、租约恢复和死信。床位写入、医嘱、给药、签署、归档和权限修改等其他住院写能力尚未开放。完整事实见[项目当前状态](docs/project-status.md)。
 
 ---
 
-## 本地开发（M1 集成版）
+## 本地开发（当前开发版）
 
-当前已接入统一网关、诊疗、药房、缴费、病历、病例助手 M1-M8、模拟支付和门诊导诊预约服务，并提供数据库迁移、演示数据和双端冒烟测试页面。
+当前已接入统一网关、在线诊疗、药房、billing、record、普通住院核心、既有文书 AI、独立病历助手执行层、模拟支付、门诊导诊预约、检查调度和导航服务，并提供数据库迁移、演示数据和联调页面。住院核心仍与既有文书 AI 共用在 `medicalrecordassistant` 服务中；分诊和门诊处方由其他智能体负责。
 
 需要 Go 1.27、Make、OpenSSL、Docker Compose v2.20+（冒烟页需 Node.js 22.12+；本地跑 `make lint` 需安装 `golangci-lint v2`，如 `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0`）。生成代码已纳入仓库，首次运行无需安装 Kitex CLI。
 
@@ -30,7 +33,7 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 
 - 默认本地演示账号（密码均为 `123456`，由 `make up` 自动写入）：患者 `patient_zhang`（余额 ¥500，青霉素过敏）、`patient_li`（余额 ¥10）；医生 `doc_zhang`（全科/呼吸）、`doc_li` / `doc_zhao`（皮肤科）、`doc_wang`（消化内科）。
 - 冒烟页面联调：在 `frontend/` 执行 `npm ci && GATEWAY=http://127.0.0.1:${GATEWAY_PORT:-8080} npm run dev`，浏览器分别打开 `/patient`（患者端）与 `/doctor`（医生工作台）；也可执行 `npm test` 运行前端单测。
-- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，按服务通过 `pkg/config` 的 `LoadGateway` / `LoadConsult` / `LoadPharmacy` / `LoadBilling` / `LoadRecord` / `LoadCaseAssistant` / `LoadPayMock` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。导航演示数据默认 `auto`，只在导航表为空时导入，已有数据不会覆盖；`false` 完全关闭，`true` 才强制 upsert。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖其他配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
+- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，按服务通过 `pkg/config` 的 `LoadGateway` / `LoadConsult` / `LoadPharmacy` / `LoadBilling` / `LoadRecord` / `LoadMedicalRecordAssistant` / `LoadPayMock` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。导航演示数据默认 `auto`，只在导航表为空时导入，已有数据不会覆盖；`false` 完全关闭，`true` 才强制 upsert。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖其他配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。
 - `make up` 默认包含检查调度与导航服务，沿用同一个 `hospital_triage` 库且不发布 8891。初始化按原 ai-triage → 导航表 → 导航演示数据 → 检查表 → 检查服务健康 → 网关的顺序执行；网关与 ai-triage 共用 `EXAM_SCHEDULING_HTTP_URL` 和 `EXAM_SCHEDULING_INTERNAL_TOKEN`。导航演示数据在空库时默认导入，但 `demo-exams.sql` 中的演示检查任务默认不导入、也不会自动开始；需要时按[检查调度与三维导航接入](docs/exam-journey-integration.md#数据准备)为专用演示患者手工导入。
 - 8080 被占用时，先执行 `export GATEWAY_PORT=18080` 再运行上述命令。修改服务后重新运行 `make up` 即可重建应用容器。
 - 门诊导诊、号源与预约接口和模型配置见[门诊模块手册](docs/modules/ai-triage.md)。
@@ -69,12 +72,13 @@ python3 test/joint_workflow.py
 
 可按需设置两个验收开关，且允许同时启用：`EXAM_AUTO_TEST=1` 验收检查单自动建单与撤销、余额自动扣款、旧缴费入口幂等重试、自动扣款退款及账户恢复；`EXAM_REFUND_TEST=1` 验收检查费余额与渠道混合支付、受理前退款及检查与导航任务撤销、受理后伪造退款被拒绝。历史未付款检查仅补建统一计费单，不会自动扣款；历史 `SIM_` 收据只读。
 
-## 文档体系导航（按架构结构分册 · v3.7）
+## 文档体系导航（按架构结构分册 · v3.8）
 
 > **汇报展示首推入口**：**[📊 项目结构与核心流程展示简报（3 分钟图文汇报版）](./docs/project-showcase.md)**
 > **组员开发首推入口**：**[⚡ 组员上手指南（业务 CRUD 与 AI 看病调用）](./docs/crud-onboarding.md)** · **[仓库工程硬规则（AGENTS.md）](./AGENTS.md)**
 
 ### 1. 全局总纲、唯一接口契约（SSOT）与双端交互全流程
+- **[项目当前状态](./docs/project-status.md)**：按代码、需求、演示边界和未实现能力列出截至 2026-12-25 的真实状态。
 - **[基础住院全流程系统需求（患者/管理员/医生三端 API）](./docs/inpatient-system-requirements.md)**：覆盖预入院到归档、护士站、病房医生/排班、医护与护理等级、病区标准、CPOE/给药输液、检查检验、会诊、手术麻醉、输血、院感、不良事件、耗材、分病区收费、工作量统计及验收场景。
 - **[全局架构与分工总纲](./docs/architecture.md)**：3 分钟全局速览、微服务拓扑、架构红线、Monorepo 目录树与 **组员/Coding Agent 认领索引表**。
 - **[后端开发与接口书写规范](./docs/standards/backend-development.md)**：纯后端边界、微服务职责、OpenAPI/IDL 落点、目录、数据库、测试与提交规则。
@@ -92,7 +96,7 @@ python3 test/joint_workflow.py
 - **[业务模块 3：预存钱包账目、药费与检查费统一结算、模拟支付（`billing` + `pay-mock`）](./docs/modules/billing.md)**
 - **[业务模块 4：双端独立认证、医生信息库与图文病历归档中心（`record`）](./docs/modules/record.md)**
 - **[参考客户端交互（非正式前端交付物）](./docs/modules/client.md)**
-- **[业务模块 6：病例助手与住院系统实现（`caseassistant`，M1-M8 已实现）](./docs/modules/case-assistant.md)** · [基础住院全流程需求](./docs/inpatient-system-requirements.md) · [AI Prompt 规范](./docs/modules/case-assistant-ai-prompts.md) · [备份与数据保护](./docs/modules/case-assistant-operations.md)
+- **[业务模块 6：当前住院核心与既有文书 AI 实现（`medicalrecordassistant`）](./docs/modules/medical-record-assistant.md)** · [普通住院系统需求](./docs/inpatient-system-requirements.md) · [病历助手智能体需求](./docs/medical-record-assistant-agent-requirements.md) · [AI Prompt 规范](./docs/modules/medical-record-assistant-ai-prompts.md) · [备份与数据保护](./docs/modules/medical-record-assistant-operations.md)
 
 ---
 

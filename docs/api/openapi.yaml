@@ -223,7 +223,7 @@ paths:
       summary: "开诊"
       operationId: "startSession"
       tags: ["consult"]
-      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}, {"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StartSession"}, "example": {"chief_complaint": "演示主诉", "consult_mode": "HUMAN", "doctor_id": "DOC_002"}}}}
       responses: {"200": {"$ref": "#/components/responses/ConsultStepResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/consult/sessions/{id}:
@@ -1195,11 +1195,367 @@ paths:
       security: [{"Admin": []}]
       servers: [{"url": "http://127.0.0.1:8090"}]
       responses: {"200": {"$ref": "#/components/responses/TriggerWarmupResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/cases:
+  /v1/medical-record-assistant/tasks:
+    post:
+      summary: "创建一次性病历助手任务"
+      description: "患者只能处理本人资料；医生只能处理其当前有效授权范围内资料。actor、患者身份和幂等键由网关可信注入。"
+      operationId: "createMedicalRecordAgentTask"
+      tags: ["medical-record-assistant-agent"]
+      security: [{"Patient": []}, {"Doctor": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                task_kind: {"type": "string", "enum": ["PATIENT_INPATIENT_SUMMARY", "DOCTOR_INPATIENT_SUMMARY", "DOCTOR_DOCUMENT_DRAFT", "PATIENT_RECORD_RESPONSE", "PATIENT_SERVICE_REQUEST_SUBMIT", "DOCTOR_DOCUMENT_DRAFT_SAVE"]}
+                patient_id: {"type": "string"}
+                encounter_no: {"type": "string"}
+                goal: {"type": "string", "minLength": 1, "maxLength": 2000}
+                expires_at_ms: {"type": "integer", "format": "int64"}
+                input_json: {"type": "string", "description": "由对应版本化能力 Schema 校验的只读输入或 R5 白名单输入"}
+              required: ["task_kind", "goal"]
+      responses: {"200": {"$ref": "#/components/responses/AgentTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    get:
+      summary: "列出本人的病历助手任务"
+      operationId: "listMedicalRecordAgentTasks"
+      tags: ["medical-record-assistant-agent"]
+      security: [{"Patient": []}, {"Doctor": []}]
+      parameters: [{"name": "state", "in": "query", "schema": {"type": "string"}}, {"name": "limit", "in": "query", "schema": {"type": "integer"}}, {"name": "offset", "in": "query", "schema": {"type": "integer"}}]
+      responses: {"200": {"$ref": "#/components/responses/AgentTaskListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/medical-record-assistant/capabilities:
+    get:
+      summary: "查看当前角色可见的智能体能力目录"
+      operationId: "listMedicalRecordAssistantCapabilities"
+      tags: ["medical-record-assistant-agent"]
+      security: [{"Patient": []}, {"Doctor": []}]
+      responses: {"200": {"$ref": "#/components/responses/AgentCapabilityListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/medical-record-assistant/tasks/{task_id}:
+    get:
+      summary: "查看一次性病历助手任务"
+      operationId: "getMedicalRecordAgentTask"
+      tags: ["medical-record-assistant-agent"]
+      security: [{"Patient": []}, {"Doctor": []}]
+      parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/AgentTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/medical-record-assistant/tasks/{task_id}/control:
+    post:
+      summary: "停止或接管一次性任务"
+      operationId: "controlMedicalRecordAgentTask"
+      tags: ["medical-record-assistant-agent"]
+      security: [{"Patient": []}, {"Doctor": []}]
+      parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"action": {"type": "string", "enum": ["STOP", "TAKE_OVER"]}, "reason": {"type": "string", "minLength": 1}}, "required": ["action", "reason"]}
+      responses: {"200": {"$ref": "#/components/responses/AgentTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/medical-record-assistant/tasks/{task_id}/l3-confirmation:
+    post:
+      summary: "医生确认固定 L3 医嘱方案"
+      description: "仅医生 JWT 可用；服务验证医生仍能访问方案绑定的住院周期。该接口不能由患者或智能体代签。"
+      operationId: "confirmMedicalRecordAgentCPOEDoctorPlan"
+      tags: ["medical-record-assistant-agent"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"expected_version": {"type": "integer", "format": "int64"}, "plan_hash": {"type": "string"}, "decision": {"type": "string", "enum": ["CONFIRMED", "REJECTED"]}, "reason": {"type": "string"}, "evidence_hash": {"type": "string"}}, "required": ["expected_version", "plan_hash", "decision", "reason", "evidence_hash"]}
+      responses: {"200": {"$ref": "#/components/responses/AgentTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/continuous-authorizations:
+    post:
+      summary: "创建机构持续授权草稿"
+      description: "必须通过管理令牌鉴权并显式提供 X-Admin-ID；新授权为 DRAFT，激活后才能产生工作。"
+      operationId: "createMedicalRecordAgentAuthorization"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}, {"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                function_kind: {"type": "string", "enum": ["NURSING_TASK_DISPATCH", "NURSING_TASK_COORDINATION", "BED_COORDINATION", "HIGH_RISK_CLINICAL"]}
+                hospital_id: {"type": "string"}
+                department_id: {"type": "string"}
+                ward_id: {"type": "string"}
+                nurse_station_id: {"type": "string"}
+                allowed_nurse_station_ids: {"type": "array", "items": {"type": "string"}, "maxItems": 20, "description": "显式授权的护士站范围；省略时仅包含 nurse_station_id"}
+                assigned_staff_id: {"type": "string"}
+                responsible_department: {"type": "string"}
+                max_actions_per_batch: {"type": "integer", "minimum": 1}
+                valid_from_ms: {"type": "integer", "format": "int64"}
+                valid_until_ms: {"type": "integer", "format": "int64"}
+                request_id: {"type": "string"}
+              required: ["function_kind", "hospital_id", "department_id", "ward_id", "nurse_station_id", "assigned_staff_id", "responsible_department", "max_actions_per_batch"]
+      responses: {"200": {"$ref": "#/components/responses/AgentAuthorizationResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    get:
+      summary: "列出机构持续授权"
+      operationId: "listMedicalRecordAgentAuthorizations"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"name": "state", "in": "query", "schema": {"type": "string"}}, {"name": "ward_id", "in": "query", "schema": {"type": "string"}}, {"name": "responsible_actor_id", "in": "query", "schema": {"type": "string"}}, {"name": "limit", "in": "query", "schema": {"type": "integer"}}, {"name": "offset", "in": "query", "schema": {"type": "integer"}}]
+      responses: {"200": {"$ref": "#/components/responses/AgentAuthorizationListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/continuous-authorizations/{authorization_id}:
+    get:
+      summary: "查看机构持续授权"
+      operationId: "getMedicalRecordAgentAuthorization"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}, {"name": "authorization_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/AgentAuthorizationResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/continuous-authorizations/{authorization_id}/state:
+    post:
+      summary: "激活、暂停、停止或撤销持续授权"
+      operationId: "setMedicalRecordAgentAuthorizationState"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}, {"name": "authorization_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"expected_version": {"type": "integer", "format": "int64", "minimum": 1}, "action": {"type": "string", "enum": ["ACTIVATE", "PAUSE", "STOP", "REVOKE"]}, "reason": {"type": "string", "minLength": 1}}, "required": ["expected_version", "action", "reason"]}
+      responses: {"200": {"$ref": "#/components/responses/AgentAuthorizationResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/tasks:
+    post:
+      summary: "创建只读病区运行态势与建议任务"
+      operationId: "createAdminMedicalRecordAgentRuntimeBrief"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                task_kind: {"type": "string", "enum": ["ADMIN_WARD_RUNTIME_BRIEF"]}
+                ward_id: {"type": "string"}
+                nurse_station_id: {"type": "string"}
+                from_ms: {"type": "integer", "format": "int64"}
+                to_ms: {"type": "integer", "format": "int64"}
+                goal: {"type": "string"}
+              required: ["task_kind", "ward_id", "nurse_station_id", "from_ms", "to_ms", "goal"]
+      responses: {"200": {"$ref": "#/components/responses/AgentTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    get:
+      summary: "管理员列出智能体任务"
+      operationId: "listAdminMedicalRecordAgentTasks"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}, {"name": "state", "in": "query", "schema": {"type": "string"}}, {"name": "authorization_id", "in": "query", "schema": {"type": "string"}}, {"name": "patient_id", "in": "query", "schema": {"type": "string"}}, {"name": "ward_id", "in": "query", "schema": {"type": "string"}}, {"name": "responsible_actor_id", "in": "query", "schema": {"type": "string"}}, {"name": "limit", "in": "query", "schema": {"type": "integer"}}, {"name": "offset", "in": "query", "schema": {"type": "integer"}}]
+      responses: {"200": {"$ref": "#/components/responses/AgentTaskListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/capabilities:
+    get:
+      summary: "管理员查看智能体能力目录"
+      operationId: "listAdminMedicalRecordAssistantCapabilities"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}]
+      responses: {"200": {"$ref": "#/components/responses/AgentCapabilityListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/tasks/{task_id}:
+    get:
+      summary: "管理员查看智能体任务"
+      operationId: "getAdminMedicalRecordAgentTask"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}, {"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"$ref": "#/components/responses/AgentTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/tasks/{task_id}/control:
+    post:
+      summary: "管理员停止或接管智能体任务"
+      operationId: "controlAdminMedicalRecordAgentTask"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}, {"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"action": {"type": "string", "enum": ["STOP", "TAKE_OVER"]}, "reason": {"type": "string", "minLength": 1}}, "required": ["action", "reason"]}
+      responses: {"200": {"$ref": "#/components/responses/AgentTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/authorized-actions:
+    post:
+      summary: "在持续授权下创建目录驱动的动作任务"
+      operationId: "createAdminMedicalRecordAgentAuthorizedAction"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                authorization_id: {"type": "string"}
+                expected_authorization_version: {"type": "integer", "format": "int64"}
+                capability_id: {"type": "string"}
+                target_type: {"type": "string"}
+                target_id: {"type": "string"}
+                expected_version: {"type": "integer", "format": "int64"}
+                input_json: {"type": "string"}
+                goal: {"type": "string"}
+                model_name: {"type": "string", "description": "R6 受治理能力必须与核心有效治理记录一致"}
+                prompt_version: {"type": "string"}
+                policy_version: {"type": "string"}
+              required: ["authorization_id", "expected_authorization_version", "capability_id", "target_type", "target_id", "expected_version", "input_json", "goal"]
+      responses: {"200": {"$ref": "#/components/responses/AgentTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/tasks/{task_id}/l3-confirmation:
+    post:
+      summary: "机构负责人确认固定 L3 方案"
+      operationId: "confirmAdminMedicalRecordAgentL3Action"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}, {"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expected_version: {"type": "integer", "format": "int64"}
+                plan_hash: {"type": "string"}
+                decision: {"type": "string", "enum": ["CONFIRMED", "REJECTED"]}
+                reason: {"type": "string"}
+                evidence_hash: {"type": "string"}
+              required: ["expected_version", "plan_hash", "decision", "reason", "evidence_hash"]
+      responses: {"200": {"$ref": "#/components/responses/AgentTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/emergency-stops:
+    post:
+      summary: "设置或清除医院、能力、持续授权或任务级紧急停止"
+      operationId: "setMedicalRecordAgentEmergencyStop"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope_type: {"type": "string", "enum": ["HOSPITAL", "CAPABILITY", "AUTHORIZATION", "TASK"]}
+                scope_id: {"type": "string"}
+                hospital_id: {"type": "string"}
+                capability_id: {"type": "string"}
+                authorization_id: {"type": "string"}
+                task_id: {"type": "string"}
+                action: {"type": "string", "enum": ["STOP", "CLEAR"]}
+                reason: {"type": "string"}
+              required: ["scope_type", "scope_id", "hospital_id", "action", "reason"]
+      responses: {"200": {"description": "停止结果、受影响任务和撤回后可人工继续清单"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/pilot-audit-exports:
+    post:
+      summary: "一键导出试点任务、审核和动作证据"
+      operationId: "exportMedicalRecordAgentPilotAudit"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                governance_id: {"type": "string"}
+                hospital_id: {"type": "string"}
+                ward_id: {"type": "string"}
+                capability_id: {"type": "string"}
+                from_ms: {"type": "integer", "format": "int64"}
+                to_ms: {"type": "integer", "format": "int64"}
+                sample_size: {"type": "integer", "minimum": 0, "maximum": 100}
+              required: ["governance_id", "hospital_id", "ward_id", "capability_id", "from_ms", "to_ms"]
+      responses: {"200": {"description": "只读审计证据与确定性人工抽样任务"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/shadow-comparisons:
+    post:
+      summary: "记录影子建议与真人实际决策的对照"
+      operationId: "compareMedicalRecordAgentShadow"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                task_id: {"type": "string"}
+                human_eligible: {"type": "boolean"}
+                human_fact_hash: {"type": "string"}
+                reason: {"type": "string"}
+              required: ["task_id", "human_eligible", "human_fact_hash", "reason"]
+      responses: {"200": {"description": "对照结果与治理指标更新"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/agent-governance:
+    get:
+      summary: "列出高危能力医院治理记录"
+      operationId: "listMedicalRecordAgentGovernance"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"name": "capability_id", "in": "query", "schema": {"type": "string"}}, {"name": "hospital_id", "in": "query", "schema": {"type": "string"}}, {"name": "state", "in": "query", "schema": {"type": "string"}}]
+      responses: {"200": {"description": "治理记录列表"}, "default": {"$ref": "#/components/responses/Failure"}}
+    post:
+      summary: "创建高危能力治理草稿"
+      description: "由住院核心维护；智能体没有创建、批准或启用治理记录的接口。"
+      operationId: "createMedicalRecordAgentGovernance"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}, {"$ref": "#/components/parameters/RequestId"}]
+      responses: {"200": {"description": "治理草稿"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/agent-governance/{governance_id}:
+    get:
+      summary: "查看单项治理记录和六类独立批准"
+      operationId: "getMedicalRecordAgentGovernance"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"name": "governance_id", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses: {"200": {"description": "治理记录"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/agent-governance/{governance_id}/approval:
+    post:
+      summary: "提交医疗、护理、质量、隐私、安全或机构负责人批准"
+      operationId: "approveMedicalRecordAgentGovernance"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}, {"name": "governance_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"domain": {"type": "string", "enum": ["MEDICAL", "NURSING", "QUALITY", "PRIVACY", "SECURITY", "INSTITUTION_LEAD"]}, "decision": {"type": "string", "enum": ["APPROVED", "REJECTED"]}, "evidence_hash": {"type": "string"}, "reason": {"type": "string"}}, "required": ["domain", "decision", "evidence_hash", "reason"]}
+      responses: {"200": {"description": "更新后的治理记录"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/agent-governance/{governance_id}/state:
+    post:
+      summary: "激活、暂停、紧急停用或撤销医院治理"
+      operationId: "setMedicalRecordAgentGovernanceState"
+      tags: ["admin", "medical-record-assistant-agent"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}, {"name": "governance_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      responses: {"200": {"description": "治理状态"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/inpatient-adapters:
+    get:
+      summary: "查看正式院内系统适配器状态"
+      description: "未注入真实适配器时明确返回 NOT_CONNECTED；演示数据始终标记 DEMO_ADAPTER。"
+      operationId: "listMedicalRecordAssistantInpatientAdapters"
+      tags: ["admin", "medical-record-assistant"]
+      security: [{"Admin": []}]
+      parameters: [{"$ref": "#/components/parameters/MedicalRecordAgentAdminId"}]
+      responses: {"200": {"description": "各领域适配器状态与证据边界"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/medical-record-assistant/cases:
     get:
       summary: "分页查询住院病案"
-      operationId: "listCaseAssistantCases"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantCases"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "patient_id", "in": "query", "schema": {"type": "string"}}
@@ -1209,69 +1565,69 @@ paths:
     post:
       summary: "创建患者级住院病案"
       description: "同一患者重复创建返回已有病案；空列表只有在 field_states 明确为 KNOWN_NONE 时才表示“无”。"
-      operationId: "createCaseAssistantCase"
-      tags: ["case-assistant"]
+      operationId: "createMedicalRecordAssistantCase"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CaseCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/CaseResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/cases/{case_no}:
+  /v1/medical-record-assistant/cases/{case_no}:
     get:
       summary: "读取住院病案"
-      operationId: "getCaseAssistantCase"
-      tags: ["case-assistant"]
+      operationId: "getMedicalRecordAssistantCase"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "case_no", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/CaseResp"}, "default": {"$ref": "#/components/responses/Failure"}}
     put:
       summary: "按版本修改住院病案字段"
-      operationId: "updateCaseAssistantCase"
-      tags: ["case-assistant"]
+      operationId: "updateMedicalRecordAssistantCase"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "case_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CaseUpdate"}}}}
       responses: {"200": {"$ref": "#/components/responses/CaseResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/case-imports:
+  /v1/medical-record-assistant/case-imports:
     post:
       summary: "从 record 生成病案导入候选"
       description: "只读外部导入并保存字段差异；record 不可用时保存 IMPORT_FAILED 候选，不修改已有病案。"
-      operationId: "createCaseAssistantImport"
-      tags: ["case-assistant"]
+      operationId: "createMedicalRecordAssistantImport"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"patient_id": {"type": "string"}}, "required": ["patient_id"]}}}}
       responses: {"200": {"$ref": "#/components/responses/ImportCandidateResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/case-imports/{candidate_id}:
+  /v1/medical-record-assistant/case-imports/{candidate_id}:
     get:
       summary: "读取导入候选和字段差异"
-      operationId: "getCaseAssistantImport"
-      tags: ["case-assistant"]
+      operationId: "getMedicalRecordAssistantImport"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "candidate_id", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/ImportCandidateResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/case-imports/{candidate_id}/accept:
+  /v1/medical-record-assistant/case-imports/{candidate_id}/accept:
     post:
       summary: "接受导入候选中的选定字段"
-      operationId: "acceptCaseAssistantImport"
-      tags: ["case-assistant"]
+      operationId: "acceptMedicalRecordAssistantImport"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "candidate_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ImportAccept"}}}}
       responses: {"200": {"$ref": "#/components/responses/CaseResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/case-imports/{candidate_id}/discard:
+  /v1/medical-record-assistant/case-imports/{candidate_id}/discard:
     post:
       summary: "放弃导入候选"
-      operationId: "discardCaseAssistantImport"
-      tags: ["case-assistant"]
+      operationId: "discardMedicalRecordAssistantImport"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "candidate_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"reason": {"type": "string"}}, "required": ["reason"]}}}}
       responses: {"200": {"$ref": "#/components/responses/DiscardCandidateResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/wards:
+  /v1/medical-record-assistant/wards:
     get:
       summary: "查询病区"
-      operationId: "listCaseAssistantWards"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantWards"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "include_disabled", "in": "query", "schema": {"type": "boolean", "default": false}}
@@ -1280,17 +1636,17 @@ paths:
       responses: {"200": {"$ref": "#/components/responses/WardListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
     post:
       summary: "创建病区"
-      operationId: "createCaseAssistantWard"
-      tags: ["case-assistant"]
+      operationId: "createMedicalRecordAssistantWard"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WardCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/WardResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/beds:
+  /v1/medical-record-assistant/beds:
     get:
       summary: "查询床位"
-      operationId: "listCaseAssistantBeds"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantBeds"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "ward_id", "in": "query", "schema": {"type": "string"}}
@@ -1300,27 +1656,27 @@ paths:
       responses: {"200": {"$ref": "#/components/responses/BedListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
     post:
       summary: "创建床位"
-      operationId: "createCaseAssistantBed"
-      tags: ["case-assistant"]
+      operationId: "createMedicalRecordAssistantBed"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BedCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/BedResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/beds/{bed_id}/status:
+  /v1/medical-record-assistant/beds/{bed_id}/status:
     patch:
       summary: "更新空闲床位的停用、维修或恢复状态"
       description: "不能手工设置 RESERVED、OCCUPIED 或 CLEANING，也不能释放预留、占用或待清洁床位；这些变更只能由对应流程完成。"
-      operationId: "updateCaseAssistantBedStatus"
-      tags: ["case-assistant"]
+      operationId: "updateMedicalRecordAssistantBedStatus"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "bed_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BedStatusUpdate"}}}}
       responses: {"200": {"$ref": "#/components/responses/BedResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/encounters:
+  /v1/medical-record-assistant/encounters:
     get:
       summary: "查询住院周期"
-      operationId: "listCaseAssistantEncounters"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantEncounters"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "case_no", "in": "query", "schema": {"type": "string"}}
@@ -1332,54 +1688,54 @@ paths:
     post:
       summary: "已停用：办理入院必须经过预入院与床位预留流程"
       deprecated: true
-      description: "为阻止绕过预入院、预留、病区标准和幂等链，此旧入口返回 40001；请使用 /v1/case-assistant/pre-admissions 和 .../admit。"
-      operationId: "admitCaseAssistantPatient"
-      tags: ["case-assistant"]
+      description: "为阻止绕过预入院、预留、病区标准和幂等链，此旧入口返回 40001；请使用 /v1/medical-record-assistant/pre-admissions 和 .../admit。"
+      operationId: "admitMedicalRecordAssistantPatient"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmitEncounter"}}}}
       responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/encounters/{encounter_no}:
+  /v1/medical-record-assistant/encounters/{encounter_no}:
     get:
       summary: "读取住院周期"
-      operationId: "getCaseAssistantEncounter"
-      tags: ["case-assistant"]
+      operationId: "getMedicalRecordAssistantEncounter"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
     patch:
       summary: "按版本更新医护分工、护理级别和病情"
-      operationId: "updateCaseAssistantEncounter"
-      tags: ["case-assistant"]
+      operationId: "updateMedicalRecordAssistantEncounter"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EncounterUpdate"}}}}
       responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/encounters/{encounter_no}/transfer-bed:
+  /v1/medical-record-assistant/encounters/{encounter_no}/transfer-bed:
     post:
       summary: "原子转床"
-      operationId: "transferCaseAssistantBed"
-      tags: ["case-assistant"]
+      operationId: "transferMedicalRecordAssistantBed"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransferBed"}}}}
       responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/encounters/{encounter_no}/discharge:
+  /v1/medical-record-assistant/encounters/{encounter_no}/discharge:
     post:
       summary: "已停用：正式出院必须经过出院申请、门禁和双重确认"
       deprecated: true
       description: "旧入口返回 40001；请使用 /v1/inpatient/doctor/records 创建 DISCHARGE_APPLICATION 并执行 CONFIRM。"
-      operationId: "dischargeCaseAssistantEncounter"
-      tags: ["case-assistant"]
+      operationId: "dischargeMedicalRecordAssistantEncounter"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DischargeEncounter"}}}}
       responses: {"200": {"$ref": "#/components/responses/EncounterResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/encounters/{encounter_no}/events:
+  /v1/medical-record-assistant/encounters/{encounter_no}/events:
     get:
       summary: "查询住院事件时间线"
-      operationId: "listCaseAssistantEncounterEvents"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantEncounterEvents"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}
@@ -1387,11 +1743,11 @@ paths:
         - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
         - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
       responses: {"200": {"$ref": "#/components/responses/EncounterEventListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/care-sources:
+  /v1/medical-record-assistant/care-sources:
     get:
       summary: "查询模拟护理执行来源"
-      operationId: "listCaseAssistantCareSources"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantCareSources"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "ward_id", "in": "query", "schema": {"type": "string"}}
@@ -1401,26 +1757,26 @@ paths:
       responses: {"200": {"$ref": "#/components/responses/CareSourceListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
     post:
       summary: "创建模拟护理执行来源"
-      operationId: "createCaseAssistantCareSource"
-      tags: ["case-assistant"]
+      operationId: "createMedicalRecordAssistantCareSource"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CareSourceCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/CareSourceResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/care-sources/{source_id}:
+  /v1/medical-record-assistant/care-sources/{source_id}:
     patch:
       summary: "更新模拟护理执行来源"
-      operationId: "updateCaseAssistantCareSource"
-      tags: ["case-assistant"]
+      operationId: "updateMedicalRecordAssistantCareSource"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "source_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CareSourceUpdate"}}}}
       responses: {"200": {"$ref": "#/components/responses/CareSourceResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/care-tasks:
+  /v1/medical-record-assistant/care-tasks:
     get:
       summary: "分页查询护理任务"
-      operationId: "listCaseAssistantCareTasks"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantCareTasks"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "encounter_no", "in": "query", "schema": {"type": "string"}}
@@ -1432,26 +1788,26 @@ paths:
     post:
       summary: "创建护理任务并立即派遣"
       description: "创建成功后业务状态直接为 DISPATCHED；不提供接单或执行中阶段。"
-      operationId: "createCaseAssistantCareTask"
-      tags: ["case-assistant"]
+      operationId: "createMedicalRecordAssistantCareTask"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CareTaskCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/CareTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/care-tasks/{task_id}/confirm:
+  /v1/medical-record-assistant/care-tasks/{task_id}/confirm:
     post:
       summary: "确认护理任务完成"
       description: "只把 DISPATCHED 变为 COMPLETED；重复确认返回同一完成结果。"
-      operationId: "confirmCaseAssistantCareTask"
-      tags: ["case-assistant"]
+      operationId: "confirmMedicalRecordAssistantCareTask"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       responses: {"200": {"$ref": "#/components/responses/CareTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/document-templates:
+  /v1/medical-record-assistant/document-templates:
     get:
       summary: "查询版本化文书模板"
-      operationId: "listCaseAssistantDocumentTemplates"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantDocumentTemplates"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "doc_type", "in": "query", "schema": {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE", "DAILY_PROGRESS_NOTE", "DISCHARGE_SUMMARY", "NURSING_RECORD", "HANDOVER_RECORD", "RESCUE_RECORD"]}}
@@ -1460,17 +1816,17 @@ paths:
       responses: {"200": {"$ref": "#/components/responses/DocumentTemplateListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
     post:
       summary: "创建新的不可变文书模板版本"
-      operationId: "createCaseAssistantDocumentTemplate"
-      tags: ["case-assistant"]
+      operationId: "createMedicalRecordAssistantDocumentTemplate"
+      tags: ["medical-record-assistant"]
       security: [{"Admin": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentTemplateCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentTemplateResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/documents:
+  /v1/medical-record-assistant/documents:
     get:
       summary: "查询住院文书"
-      operationId: "listCaseAssistantDocuments"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantDocuments"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "encounter_no", "in": "query", "schema": {"type": "string"}}
@@ -1481,25 +1837,25 @@ paths:
       responses: {"200": {"$ref": "#/components/responses/DocumentListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
     post:
       summary: "创建人工文书草稿"
-      operationId: "createCaseAssistantDocumentDraft"
-      tags: ["case-assistant"]
+      operationId: "createMedicalRecordAssistantDocumentDraft"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentDraftCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/documents/{document_id}:
+  /v1/medical-record-assistant/documents/{document_id}:
     get:
       summary: "读取文书当前版本"
-      operationId: "getCaseAssistantDocument"
-      tags: ["case-assistant"]
+      operationId: "getMedicalRecordAssistantDocument"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/documents/{document_id}/versions:
+  /v1/medical-record-assistant/documents/{document_id}/versions:
     get:
       summary: "查询不可变文书版本"
-      operationId: "listCaseAssistantDocumentVersions"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantDocumentVersions"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}
@@ -1508,44 +1864,44 @@ paths:
       responses: {"200": {"$ref": "#/components/responses/DocumentVersionListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
     put:
       summary: "保存为新的草稿版本"
-      operationId: "updateCaseAssistantDocumentVersion"
-      tags: ["case-assistant"]
+      operationId: "updateMedicalRecordAssistantDocumentVersion"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentVersionUpdate"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/documents/{document_id}/submit:
+  /v1/medical-record-assistant/documents/{document_id}/submit:
     post:
       summary: "提交当前文书版本并完成对应时限"
-      operationId: "submitCaseAssistantDocument"
-      tags: ["case-assistant"]
+      operationId: "submitMedicalRecordAssistantDocument"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentVersionReason"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/documents/{document_id}/sign:
+  /v1/medical-record-assistant/documents/{document_id}/sign:
     post:
       summary: "医生签署确定文书版本"
-      operationId: "signCaseAssistantDocument"
-      tags: ["case-assistant"]
+      operationId: "signMedicalRecordAssistantDocument"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentSign"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/documents/{document_id}/revise:
+  /v1/medical-record-assistant/documents/{document_id}/revise:
     post:
       summary: "从已签署版本创建修订草稿"
-      operationId: "reviseCaseAssistantDocument"
-      tags: ["case-assistant"]
+      operationId: "reviseMedicalRecordAssistantDocument"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentVersionReason"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/document-deadlines:
+  /v1/medical-record-assistant/document-deadlines:
     get:
       summary: "查询服务器权威文书时限"
-      operationId: "listCaseAssistantDocumentDeadlines"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantDocumentDeadlines"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "encounter_no", "in": "query", "required": true, "schema": {"type": "string"}}
@@ -1553,47 +1909,47 @@ paths:
         - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
         - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
       responses: {"200": {"$ref": "#/components/responses/DocumentDeadlineListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/document-generation-tasks:
+  /v1/medical-record-assistant/document-generation-tasks:
     post:
       summary: "创建 AI 文书草稿生成任务"
       description: "任务异步执行。模型不可用、输出 Schema 或引用校验失败时任务标记 FAILED，不创建文书版本。"
-      operationId: "createCaseAssistantDocumentGenerationTask"
-      tags: ["case-assistant"]
+      operationId: "createMedicalRecordAssistantDocumentGenerationTask"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentGenerationCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentGenerationTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/document-generation-tasks/{task_id}:
+  /v1/medical-record-assistant/document-generation-tasks/{task_id}:
     get:
       summary: "查询 AI 文书生成任务"
-      operationId: "getCaseAssistantDocumentGenerationTask"
-      tags: ["case-assistant"]
+      operationId: "getMedicalRecordAssistantDocumentGenerationTask"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/DocumentGenerationTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/quality-runs:
+  /v1/medical-record-assistant/quality-runs:
     post:
       summary: "创建质控运行"
       description: "先同步执行版本化确定性规则，再创建独立 AI_QC 任务；模型不可用时保留确定性结果且 AI 状态失败，智能体不能关闭确定性缺陷。"
-      operationId: "createCaseAssistantQualityRun"
-      tags: ["case-assistant"]
+      operationId: "createMedicalRecordAssistantQualityRun"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/QualityRunCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/QualityRunResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/quality-runs/{run_id}:
+  /v1/medical-record-assistant/quality-runs/{run_id}:
     get:
       summary: "查询质控运行"
-      operationId: "getCaseAssistantQualityRun"
-      tags: ["case-assistant"]
+      operationId: "getMedicalRecordAssistantQualityRun"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "run_id", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/QualityRunResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/quality-defects:
+  /v1/medical-record-assistant/quality-defects:
     get:
       summary: "查询授权住院的质控缺陷"
-      operationId: "listCaseAssistantQualityDefects"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantQualityDefects"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "encounter_no", "in": "query", "schema": {"type": "string"}}
@@ -1602,75 +1958,75 @@ paths:
         - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
         - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
       responses: {"200": {"$ref": "#/components/responses/QualityDefectListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/quality-defects/{defect_id}/remediation:
+  /v1/medical-record-assistant/quality-defects/{defect_id}/remediation:
     post:
       summary: "提交缺陷整改证据"
       description: "整改证据进入复核，不直接关闭确定性缺陷；重新质控通过后才能关闭。"
-      operationId: "submitCaseAssistantDefectRemediation"
-      tags: ["case-assistant"]
+      operationId: "submitMedicalRecordAssistantDefectRemediation"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "defect_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/QualityDefectRemediation"}}}}
       responses: {"200": {"$ref": "#/components/responses/QualityDefectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/quality-defects/{defect_id}/adjudicate:
+  /v1/medical-record-assistant/quality-defects/{defect_id}/adjudicate:
     post:
       summary: "医生裁决 AI 不确定性缺陷"
       description: "仅 AI 语义缺陷可裁决；理由和主体进入审计，确定性缺陷必须修正后复检。"
-      operationId: "adjudicateCaseAssistantQualityDefect"
-      tags: ["case-assistant"]
+      operationId: "adjudicateMedicalRecordAssistantQualityDefect"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "defect_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/QualityDefectAdjudication"}}}}
       responses: {"200": {"$ref": "#/components/responses/QualityDefectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/encounters/{encounter_no}/homepage:
+  /v1/medical-record-assistant/encounters/{encounter_no}/homepage:
     get:
       summary: "查询病案首页"
-      operationId: "getCaseAssistantHomepage"
-      tags: ["case-assistant"]
+      operationId: "getMedicalRecordAssistantHomepage"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/HomepageResp"}, "default": {"$ref": "#/components/responses/Failure"}}
     put:
       summary: "修订病案首页字段"
       description: "版本冲突返回 40901；未接入的手术、操作、处方和费用必须标记 NOT_CONNECTED，人工导入使用 MANUAL_IMPORT。"
-      operationId: "updateCaseAssistantHomepage"
-      tags: ["case-assistant"]
+      operationId: "updateMedicalRecordAssistantHomepage"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomepageUpdate"}}}}
       responses: {"200": {"$ref": "#/components/responses/HomepageResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/encounters/{encounter_no}/homepage/refresh:
+  /v1/medical-record-assistant/encounters/{encounter_no}/homepage/refresh:
     post:
       summary: "从已确认住院数据刷新病案首页"
-      operationId: "refreshCaseAssistantHomepage"
-      tags: ["case-assistant"]
+      operationId: "refreshMedicalRecordAssistantHomepage"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReasonRequest"}}}}
       responses: {"200": {"$ref": "#/components/responses/HomepageResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/encounters/{encounter_no}/homepage/confirm:
+  /v1/medical-record-assistant/encounters/{encounter_no}/homepage/confirm:
     post:
       summary: "医生确认主要诊断和出院诊断"
-      operationId: "confirmCaseAssistantHomepage"
-      tags: ["case-assistant"]
+      operationId: "confirmMedicalRecordAssistantHomepage"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HomepageConfirm"}}}}
       responses: {"200": {"$ref": "#/components/responses/HomepageResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/standard-packages:
+  /v1/medical-record-assistant/standard-packages:
     post:
       summary: "导入版本化标准数据包"
       description: "仅技术管理员可导入；支持 ICD10、TERMINOLOGY、TEMPLATE、QC_RULE 和 CLINICAL_RULE，版本不可覆盖。"
-      operationId: "importCaseAssistantStandardPackage"
-      tags: ["case-assistant"]
+      operationId: "importMedicalRecordAssistantStandardPackage"
+      tags: ["medical-record-assistant"]
       security: [{"Admin": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StandardPackageImport"}}}}
       responses: {"200": {"$ref": "#/components/responses/StandardPackageResp"}, "default": {"$ref": "#/components/responses/Failure"}}
     get:
       summary: "查询标准数据包版本"
-      operationId: "listCaseAssistantStandardPackages"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantStandardPackages"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "package_kind", "in": "query", "schema": {"type": "string", "enum": ["ICD10", "TERMINOLOGY", "TEMPLATE", "QC_RULE", "CLINICAL_RULE"]}}
@@ -1678,47 +2034,47 @@ paths:
         - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
         - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
       responses: {"200": {"$ref": "#/components/responses/StandardPackageListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/encounters/{encounter_no}/icd-suggestions:
+  /v1/medical-record-assistant/encounters/{encounter_no}/icd-suggestions:
     post:
       summary: "从指定 ICD-10 词表建议编码"
       description: "只返回词表命中；未命中保持 UNMAPPED，不构造编码。"
-      operationId: "suggestCaseAssistantIcdMappings"
-      tags: ["case-assistant"]
+      operationId: "suggestMedicalRecordAssistantIcdMappings"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IcdSuggestionCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/IcdSuggestionListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/icd-mappings/{mapping_id}/confirm:
+  /v1/medical-record-assistant/icd-mappings/{mapping_id}/confirm:
     post:
       summary: "人工确认 ICD-10 映射"
-      operationId: "confirmCaseAssistantIcdMapping"
-      tags: ["case-assistant"]
+      operationId: "confirmMedicalRecordAssistantIcdMapping"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "mapping_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IcdMappingConfirm"}}}}
       responses: {"200": {"$ref": "#/components/responses/IcdSuggestionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/encounters/{encounter_no}/archive:
+  /v1/medical-record-assistant/encounters/{encounter_no}/archive:
     post:
       summary: "执行受控归档"
       description: "出院、必需文书签署、时限、首页确认及阻断缺陷全部门禁通过后生成不可变快照；重试返回同一归档。"
-      operationId: "createCaseAssistantArchive"
-      tags: ["case-assistant"]
+      operationId: "createMedicalRecordAssistantArchive"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReasonRequest"}}}}
       responses: {"200": {"$ref": "#/components/responses/ArchiveResp"}, "default": {"$ref": "#/components/responses/Failure"}}
     get:
       summary: "查询住院归档"
-      operationId: "getCaseAssistantArchive"
-      tags: ["case-assistant"]
+      operationId: "getMedicalRecordAssistantArchive"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/ArchiveResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/archives/search:
+  /v1/medical-record-assistant/archives/search:
     get:
       summary: "按主治医生权限全文检索归档"
-      operationId: "searchCaseAssistantArchives"
-      tags: ["case-assistant"]
+      operationId: "searchMedicalRecordAssistantArchives"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 500}}
@@ -1729,115 +2085,115 @@ paths:
         - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
         - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
       responses: {"200": {"$ref": "#/components/responses/ArchiveSearchResultListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/export-tasks:
+  /v1/medical-record-assistant/export-tasks:
     post:
       summary: "创建 PDF、打印、数据包或导出清单任务"
-      operationId: "createCaseAssistantExportTask"
-      tags: ["case-assistant"]
+      operationId: "createMedicalRecordAssistantExportTask"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ExportTaskCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/ExportTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/export-tasks/{task_id}:
+  /v1/medical-record-assistant/export-tasks/{task_id}:
     get:
       summary: "查询归档导出任务"
-      operationId: "getCaseAssistantExportTask"
-      tags: ["case-assistant"]
+      operationId: "getMedicalRecordAssistantExportTask"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/ExportTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/export-tasks/{task_id}/content:
+  /v1/medical-record-assistant/export-tasks/{task_id}/content:
     get:
       summary: "下载已完成且有权访问的导出文件"
       description: "返回 JSON 中的 Base64 content、文件哈希和内容类型；无权限返回 404，避免泄露对象存在性。"
-      operationId: "getCaseAssistantExportContent"
-      tags: ["case-assistant"]
+      operationId: "getMedicalRecordAssistantExportContent"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/ExportContentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/statistics:
+  /v1/medical-record-assistant/statistics:
     get:
       summary: "查询主治医生范围内的去标识统计"
       description: "REAL 与 DEMO 必分行返回；未确认、演示混入真实指标均被禁止。"
-      operationId: "getCaseAssistantStatistics"
-      tags: ["case-assistant"]
+      operationId: "getMedicalRecordAssistantStatistics"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "from_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
         - {"name": "to_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
-      responses: {"200": {"$ref": "#/components/responses/CaseAssistantStatisticsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/statistics.csv:
+      responses: {"200": {"$ref": "#/components/responses/MedicalRecordAssistantStatisticsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/medical-record-assistant/statistics.csv:
     get:
       summary: "导出授权医生范围内的 CSV 统计"
-      operationId: "getCaseAssistantStatisticsCsv"
-      tags: ["case-assistant"]
+      operationId: "getMedicalRecordAssistantStatisticsCsv"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "from_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
         - {"name": "to_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
-      responses: {"200": {"$ref": "#/components/responses/CaseAssistantCsvResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/terminology-suggestions:
+      responses: {"200": {"$ref": "#/components/responses/MedicalRecordAssistantCsvResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/medical-record-assistant/terminology-suggestions:
     post:
       summary: "根据已导入术语版本提供标准词建议"
-      operationId: "suggestCaseAssistantTerminology"
-      tags: ["case-assistant"]
+      operationId: "suggestMedicalRecordAssistantTerminology"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TerminologySuggestionCreate"}}}}
-      responses: {"200": {"$ref": "#/components/responses/CaseAssistantTerminologyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /admin/case-assistant/doctor-ward-assignments:
+      responses: {"200": {"$ref": "#/components/responses/MedicalRecordAssistantTerminologyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/doctor-ward-assignments:
     post:
       summary: "授权医生访问病区"
-      operationId: "upsertCaseAssistantDoctorWardAssignment"
-      tags: ["case-assistant"]
+      operationId: "upsertMedicalRecordAssistantDoctorWardAssignment"
+      tags: ["medical-record-assistant"]
       security: [{"Admin": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DoctorWardAssignmentUpsert"}}}}
-      responses: {"200": {"$ref": "#/components/responses/CaseAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /admin/case-assistant/doctor-patient-grants:
+      responses: {"200": {"$ref": "#/components/responses/MedicalRecordAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/doctor-patient-grants:
     post:
       summary: "授权医生处理指定患者"
-      operationId: "upsertCaseAssistantDoctorPatientGrant"
-      tags: ["case-assistant"]
+      operationId: "upsertMedicalRecordAssistantDoctorPatientGrant"
+      tags: ["medical-record-assistant"]
       security: [{"Admin": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DoctorPatientGrantUpsert"}}}}
-      responses: {"200": {"$ref": "#/components/responses/CaseAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /admin/case-assistant/document-templates/{template_id}/publish:
+      responses: {"200": {"$ref": "#/components/responses/MedicalRecordAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/document-templates/{template_id}/publish:
     patch:
       summary: "发布或停用文书模板版本"
-      operationId: "setCaseAssistantTemplatePublished"
-      tags: ["case-assistant"]
+      operationId: "setMedicalRecordAssistantTemplatePublished"
+      tags: ["medical-record-assistant"]
       security: [{"Admin": []}]
       parameters: [{"name": "template_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TemplatePublishUpdate"}}}}
-      responses: {"200": {"$ref": "#/components/responses/CaseAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /admin/case-assistant/document-templates/rollback:
+      responses: {"200": {"$ref": "#/components/responses/MedicalRecordAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/document-templates/rollback:
     post:
       summary: "回滚某类文书模板的发布版本"
-      operationId: "rollbackCaseAssistantTemplate"
-      tags: ["case-assistant"]
+      operationId: "rollbackMedicalRecordAssistantTemplate"
+      tags: ["medical-record-assistant"]
       security: [{"Admin": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TemplateRollback"}}}}
-      responses: {"200": {"$ref": "#/components/responses/CaseAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /admin/case-assistant/archive-search-index/rebuild:
+      responses: {"200": {"$ref": "#/components/responses/MedicalRecordAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /admin/medical-record-assistant/archive-search-index/rebuild:
     post:
-      summary: "重建病例助手归档检索索引"
-      operationId: "rebuildCaseAssistantArchiveSearchIndex"
-      tags: ["case-assistant"]
+      summary: "重建病历助手归档检索索引"
+      operationId: "rebuildMedicalRecordAssistantArchiveSearchIndex"
+      tags: ["medical-record-assistant"]
       security: [{"Admin": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
-      responses: {"200": {"$ref": "#/components/responses/CaseAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/patient/case-assistant/archives:
+      responses: {"200": {"$ref": "#/components/responses/MedicalRecordAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/patient/medical-record-assistant/archives:
     get:
       summary: "患者只读查看本人已归档病案"
-      operationId: "listPatientCaseAssistantArchives"
-      tags: ["case-assistant"]
+      operationId: "listPatientMedicalRecordAssistantArchives"
+      tags: ["medical-record-assistant"]
       security: [{"Patient": []}]
       parameters:
         - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
         - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
-      responses: {"200": {"$ref": "#/components/responses/CaseAssistantArchiveListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+      responses: {"200": {"$ref": "#/components/responses/MedicalRecordAssistantArchiveListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/ai-triage/navigation/clinic-locations:
     get:
       summary: 查询可导航场所
@@ -2289,11 +2645,11 @@ paths:
               properties: {file: {type: string, format: binary}}
               required: [file]
       responses: {"200":{"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"type":"object","properties":{"imported":{"type":"integer"},"failed":{"type":"integer"},"errors":{"type":"array","items":{"type":"string"}}},"required":["imported","failed","errors"]}},"required":["data"]}]}}}},"default":{"$ref":"#/components/responses/Failure"}}
-  /v1/case-assistant/pre-admissions:
+  /v1/medical-record-assistant/pre-admissions:
     get:
       summary: "分页查询预入院"
-      operationId: "listCaseAssistantPreAdmissions"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantPreAdmissions"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "patient_id", "in": "query", "schema": {"type": "string"}}
@@ -2305,53 +2661,53 @@ paths:
     post:
       summary: "创建预入院，无床位时进入等待队列"
       description: "指定床位时在同一短事务中创建预入院并预留床位；未指定床位时进入目标病区等待队列。"
-      operationId: "createCaseAssistantPreAdmission"
-      tags: ["case-assistant"]
+      operationId: "createMedicalRecordAssistantPreAdmission"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PreAdmissionCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/PreAdmissionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/pre-admissions/{pre_admission_no}:
+  /v1/medical-record-assistant/pre-admissions/{pre_admission_no}:
     get:
       summary: "读取预入院"
-      operationId: "getCaseAssistantPreAdmission"
-      tags: ["case-assistant"]
+      operationId: "getMedicalRecordAssistantPreAdmission"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "pre_admission_no", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/PreAdmissionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/pre-admissions/{pre_admission_no}/reserve-bed:
+  /v1/medical-record-assistant/pre-admissions/{pre_admission_no}/reserve-bed:
     post:
       summary: "为预入院预留床位"
-      operationId: "reserveCaseAssistantPreAdmissionBed"
-      tags: ["case-assistant"]
+      operationId: "reserveMedicalRecordAssistantPreAdmissionBed"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "pre_admission_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PreAdmissionBedReserve"}}}}
       responses: {"200": {"$ref": "#/components/responses/PreAdmissionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/pre-admissions/{pre_admission_no}/cancel:
+  /v1/medical-record-assistant/pre-admissions/{pre_admission_no}/cancel:
     post:
       summary: "取消预入院并释放预留床位"
       description: "已正式入院对象不能通过此接口撤销。"
-      operationId: "cancelCaseAssistantPreAdmission"
-      tags: ["case-assistant"]
+      operationId: "cancelMedicalRecordAssistantPreAdmission"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "pre_admission_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PreAdmissionCancel"}}}}
       responses: {"200": {"$ref": "#/components/responses/PreAdmissionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/pre-admissions/{pre_admission_no}/admit:
+  /v1/medical-record-assistant/pre-admissions/{pre_admission_no}/admit:
     post:
       summary: "将已预留床位的预入院转为正式入院"
-      operationId: "admitCaseAssistantPreAdmission"
-      tags: ["case-assistant"]
+      operationId: "admitMedicalRecordAssistantPreAdmission"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "pre_admission_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmitFromPreAdmission"}}}}
       responses: {"200": {"$ref": "#/components/responses/AdmitPreAdmissionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/bed-waitlist:
+  /v1/medical-record-assistant/bed-waitlist:
     get:
       summary: "查询床位等待队列"
-      operationId: "listCaseAssistantBedWaitlist"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantBedWaitlist"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "ward_id", "in": "query", "schema": {"type": "string"}}
@@ -2359,11 +2715,11 @@ paths:
         - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
         - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
       responses: {"200": {"$ref": "#/components/responses/BedWaitlistListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/bed-cleaning-tasks:
+  /v1/medical-record-assistant/bed-cleaning-tasks:
     get:
       summary: "查询床位清洁任务"
-      operationId: "listCaseAssistantBedCleaningTasks"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantBedCleaningTasks"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "ward_id", "in": "query", "schema": {"type": "string"}}
@@ -2371,20 +2727,20 @@ paths:
         - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
         - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
       responses: {"200": {"$ref": "#/components/responses/BedCleaningTaskListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/bed-cleaning-tasks/{task_id}/complete:
+  /v1/medical-record-assistant/bed-cleaning-tasks/{task_id}/complete:
     post:
       summary: "完成床位清洁并恢复可用"
-      operationId: "completeCaseAssistantBedCleaning"
-      tags: ["case-assistant"]
+      operationId: "completeMedicalRecordAssistantBedCleaning"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BedCleaningComplete"}}}}
       responses: {"200": {"$ref": "#/components/responses/BedCleaningCompleteResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/case-assistant/bed-occupancy-history:
+  /v1/medical-record-assistant/bed-occupancy-history:
     get:
       summary: "查询床位占用历史"
-      operationId: "listCaseAssistantBedOccupancyHistory"
-      tags: ["case-assistant"]
+      operationId: "listMedicalRecordAssistantBedOccupancyHistory"
+      tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       parameters:
         - {"name": "bed_id", "in": "query", "schema": {"type": "string"}}
@@ -3625,6 +3981,7 @@ components:
     ExamOrderId: {"name":"id","in":"path","required":true,"schema":{"type":"string","pattern":"^EXAM_[A-Za-z0-9_-]{1,59}$"}}
     ExamLimit: {"name":"limit","in":"query","schema":{"type":"integer","minimum":1,"maximum":100,"default":50}}
     RequestId: {"name": "X-Request-ID", "in": "header", "required": true, "description": "每次新操作用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
+    MedicalRecordAgentAdminId: {"name": "X-Admin-ID", "in": "header", "required": true, "description": "经管理令牌验证后代表具体机构管理员的稳定编号", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$"}}
     WalletRequestId: {"name":"X-Request-ID","in":"header","description":"充值或提现时，正文未传 request_id 则必须传此请求头。两处同时提供时按正文去重。同一笔重试始终复用原值。","schema":{"type":"string","pattern":"^[A-Za-z0-9_.:-]{1,64}$"}}
     TriageBookingRequestId: {"name": "X-Request-ID", "in": "header", "required": true, "description": "每次手动预约用独立 UUID，同一次重试保持不变", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}}
     TriageAppointmentId: {"name": "id", "in": "path", "required": true, "description": "预约编号", "schema": {"type": "string", "pattern": "^APPT_[A-Za-z0-9_-]{1,64}$", "example": "APPT_1234"}}
@@ -3735,11 +4092,11 @@ components:
     ArchiveSearchResultListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ArchiveSearchResultListEnvelope"}}, "required": ["data"]}]}}}}
     ExportTaskResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ExportTaskEnvelope"}}, "required": ["data"]}]}}}}
     ExportContentResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ExportContentEnvelope"}}, "required": ["data"]}]}}}}
-    CaseAssistantStatisticsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/StatisticsEnvelope"}}, "required": ["data"]}]}}}}
-    CaseAssistantCsvResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "object", "properties": {"file_name": {"type": "string"}, "content_type": {"type": "string"}, "content": {"type": "string", "format": "byte"}}}}}]}}}}
-    CaseAssistantTerminologyResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TerminologySuggestionEnvelope"}}, "required": ["data"]}]}}}}
-    CaseAssistantObjectResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "object", "additionalProperties": true}}}]}}}}
-    CaseAssistantArchiveListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ArchiveListEnvelope"}}, "required": ["data"]}]}}}}
+    MedicalRecordAssistantStatisticsResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/StatisticsEnvelope"}}, "required": ["data"]}]}}}}
+    MedicalRecordAssistantCsvResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "object", "properties": {"file_name": {"type": "string"}, "content_type": {"type": "string"}, "content": {"type": "string", "format": "byte"}}}}}]}}}}
+    MedicalRecordAssistantTerminologyResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/TerminologySuggestionEnvelope"}}, "required": ["data"]}]}}}}
+    MedicalRecordAssistantObjectResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "object", "additionalProperties": true}}}]}}}}
+    MedicalRecordAssistantArchiveListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ArchiveListEnvelope"}}, "required": ["data"]}]}}}}
     WeeklyScheduleRevisionListResp:
       description: "历史版本摘要列表"
       content:
@@ -3869,6 +4226,11 @@ components:
     InpatientStayTerminationResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/InpatientStayTerminationEnvelope"}}, "required": ["data"]}]}}}}
     InpatientCorrectionResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/InpatientCorrectionEnvelope"}}, "required": ["data"]}]}}}}
     InpatientRescueResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/InpatientRescueEnvelope"}}, "required": ["data"]}]}}}}
+    AgentTaskResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AgentTaskEnvelope"}}, "required": ["data"]}]}}}}
+    AgentTaskListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AgentTaskListEnvelope"}}, "required": ["data"]}]}}}}
+    AgentAuthorizationResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AgentAuthorizationEnvelope"}}, "required": ["data"]}]}}}}
+    AgentAuthorizationListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AgentAuthorizationListEnvelope"}}, "required": ["data"]}]}}}}
+    AgentCapabilityListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "object", "properties": {"capabilities": {"type": "array", "items": {"type": "object"}}}, "required": ["capabilities"]}}, "required": ["data"]}]}}}}
   schemas:
     ExamCatalog:
       type: object
@@ -7992,3 +8354,69 @@ components:
         refunded_cents: {"type": "integer", "format": "int64", "minimum": 0}
         current_balance_cents: {"type": "integer", "format": "int64", "minimum": 0}
       required: ["billing_order_no", "status", "refunded_cents", "current_balance_cents"]
+    AgentTask:
+      type: object
+      properties:
+        task_id: {"type": "string"}
+        task_kind: {"type": "string"}
+        state: {"type": "string", "enum": ["CREATED", "RUNNING", "WAITING_REVIEW", "WAITING_HUMAN", "COMPLETED", "FAILED", "CANCELLED", "HUMAN_TAKEOVER"]}
+        goal: {"type": "string"}
+        actor_id: {"type": "string"}
+        actor_role: {"type": "string"}
+        patient_id: {"type": "string"}
+        encounter_no: {"type": "string"}
+        authorization_id: {"type": "string"}
+        authorization_version: {"type": "integer", "format": "int64"}
+        plan_hash: {"type": "string"}
+        result_json: {"type": "string"}
+        result_status: {"type": "string"}
+        error_code: {"type": "string"}
+        stop_requested: {"type": "boolean"}
+        steps_json: {"type": "string"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+        updated_at_ms: {"type": "integer", "format": "int64"}
+        version: {"type": "integer", "format": "int64"}
+      required: ["task_id", "task_kind", "state", "goal", "plan_hash", "steps_json", "version"]
+    AgentTaskEnvelope:
+      type: object
+      properties:
+        task: {"$ref": "#/components/schemas/AgentTask"}
+      required: ["task"]
+    AgentTaskListEnvelope:
+      type: object
+      properties:
+        tasks: {"type": "array", "items": {"$ref": "#/components/schemas/AgentTask"}}
+      required: ["tasks"]
+    AgentAuthorization:
+      type: object
+      properties:
+        authorization_id: {"type": "string"}
+        function_kind: {"type": "string"}
+        state: {"type": "string", "enum": ["DRAFT", "ACTIVE", "PAUSED", "STOPPED", "REVOKED", "FAILED"]}
+        hospital_id: {"type": "string"}
+        department_id: {"type": "string"}
+        ward_id: {"type": "string"}
+        nurse_station_id: {"type": "string"}
+        allowed_nurse_station_ids: {"type": "array", "items": {"type": "string"}}
+        assigned_staff_id: {"type": "string"}
+        responsible_department: {"type": "string"}
+        responsible_actor_id: {"type": "string"}
+        created_by: {"type": "string"}
+        max_actions_per_batch: {"type": "integer"}
+        valid_from_ms: {"type": "integer", "format": "int64"}
+        valid_until_ms: {"type": "integer", "format": "int64"}
+        last_run_at_ms: {"type": "integer", "format": "int64"}
+        created_at_ms: {"type": "integer", "format": "int64"}
+        updated_at_ms: {"type": "integer", "format": "int64"}
+        version: {"type": "integer", "format": "int64"}
+      required: ["authorization_id", "function_kind", "state", "ward_id", "nurse_station_id", "assigned_staff_id", "version"]
+    AgentAuthorizationEnvelope:
+      type: object
+      properties:
+        authorization: {"$ref": "#/components/schemas/AgentAuthorization"}
+      required: ["authorization"]
+    AgentAuthorizationListEnvelope:
+      type: object
+      properties:
+        authorizations: {"type": "array", "items": {"$ref": "#/components/schemas/AgentAuthorization"}}
+      required: ["authorizations"]

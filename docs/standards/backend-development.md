@@ -1,6 +1,6 @@
 # 后端开发与接口书写规范
 
-> 适用范围：本仓库全部后端模块，以及后续开发的“病例助手”模块。  
+> 适用范围：本仓库全部后端模块，包括普通住院核心、现有文书 AI 和后续病历助手智能体实现。
 > 本规范与 [仓库工程硬规则](../../AGENTS.md)、[接口契约总表](../cross-service-interface-spec.md) 同时生效；若有冲突，以更严格的一方为准。
 
 ## 1. 仓库交付边界
@@ -20,7 +20,7 @@
 | 独立模块的前端接入指南 | `docs/api/<module>-api.md` | 模块较多或独立交付时，分别说明能力范围、调用顺序、鉴权和限制；字段、枚举和 Schema 仍只引用 OpenAPI，不复制第二套定义 |
 | 服务间同步 RPC、Kafka 事件、环境变量 | [docs/cross-service-interface-spec.md](../cross-service-interface-spec.md) | 内部契约 SSOT |
 | 全局服务边界和架构 | [docs/architecture.md](../architecture.md) | 只描述真实存在的服务；规划内容必须标明“规划中” |
-| 模块职责与开发手册 | `docs/modules/<module>.md` | 病例助手固定为 [case-assistant.md](../modules/case-assistant.md) |
+| 模块职责与开发手册 | `docs/modules/<module>.md` | 当前 `medicalrecordassistant` 物理服务见 [medical-record-assistant.md](../modules/medical-record-assistant.md)；智能体目标需求单独维护，不得混用实现与需求状态 |
 | 代码与接口写作规范 | 本文件 | 后端成员共同遵守 |
 | 测试和运行命令 | [README.md](../../README.md) | 命令必须可复制执行 |
 
@@ -35,10 +35,11 @@
 | `gateway` | Hertz HTTP `/v1/*`、管理口 `/admin/*` | 仅共享媒体卷，不持有业务主数据 | JWT 鉴权、限流、请求体限制、聚合转发、身份注入；不得承载核心业务状态机 |
 | `consult` | Kitex RPC | Redis 会话与队列；不持有 MySQL 主数据 | 在线 AI/真人问诊编排、FSM、工具调用与安全护栏 |
 | `pharmacy` | Kitex RPC | `hospital_pharmacy`、Redis 药品镜像 | 库存、发药单、取药码、缓存一致性；读链路不访问 MySQL |
-| `billing` | Kitex RPC | `hospital_billing` | 钱包、订单、支付、退款和资金状态机 |
+| `billing` | Kitex RPC | `hospital_billing` | 钱包、统一订单、支付、退款和总账资金状态机；不保存领域价格或费用明细 |
 | `record` | Kitex RPC + Kafka 消费 | `hospital_record` | 认证、医生、健康档案、在线问诊归档与病历主数据 |
 | `ai-triage` | 容器内 HTTP，仅由 gateway 调用 | `hospital_triage` | 门诊导诊、预约、门诊记录、排班、随访和微信绑定 |
-| `caseassistant`（M1-M8 已实现） | Kitex RPC，仅由 gateway 调用 | 独立 `hospital_caseassistant` | 已实现病案、导入、住院周期、模拟护理、版本化文书、签署、证据约束 AI 草稿、确定性与独立 AI 质控、整改裁决、病案首页与 ICD、不可变归档、权限检索、异步 PDF/数据包、隔离统计及恢复验证 |
+| `medicalrecordassistant` | Kitex RPC，仅由 gateway 调用 | 独立 `hospital_medicalrecordassistant` | 当前过渡承载普通住院 P0 和既有文书 AI，包括病案、床位、医护组织、CPOE、护理、临床流程、文书、归档、权限、审计和工作量 |
+| 病历助手智能体 | 目标为独立服务，尚未实现 | 不应直接持有住院权威业务数据 | 只负责住院与患者病历相关职能；按三端委托或机构持续授权调用住院核心能力，不承担分诊和门诊处方 |
 | `pay-mock` | HTTP | 无业务数据库 | 仅用于支付联调模拟，不是正式支付系统 |
 
 ### 3.1 强制边界
@@ -49,28 +50,43 @@
 - 网关只做认证、校验、限流、协议转换和编排转发。复杂状态机、补偿和数据库事务必须留在所属服务。
 - 正式身份只来自网关验签后的 `sub`。请求体中的 `patient_id`、`doctor_id` 等身份字段不得由客户端决定。
 
-## 4. 病例助手模块边界
+## 4. 普通住院核心与病历助手智能体边界
 
-1. 对外中文名固定为 **病例助手**。
-2. 技术标识固定为 `caseassistant`；目录、Go 包和 IDL 使用 `caseassistant`，对外 HTTP 前缀使用 `/v1/case-assistant`。
-3. 默认作为独立 Go/Kitex 微服务开发，代码位于 `service/caseassistant/`，入口位于 `cmd/caseassistant/`，避免侵入其他成员负责的 `record` 或 `ai-triage`。
-4. 病例助手拥有独立的住院病案域。患者账号、医生账号和在线问诊/健康档案主数据仍属于 `record`，门诊主数据属于 `ai-triage`，但住院端导入后的患者级病案、住院周期、文书、质控和归档副本由 `caseassistant` 持续维护。
-5. `record` 只是住院病案的可选导入来源，不是住院运行时依赖。导入必须形成候选快照和差异，不得静默覆盖住院端修改；本期不回写 `record`，不得把导入失败解释为“无病史”或“无过敏史”。
-6. 一个患者可以绑定一个持续维护的患者级病案，每次实际住院必须使用新的唯一住院号。文书、护理任务、质控和归档只能关联准确的住院周期。
-7. 病例助手读取外部数据时必须调用数据所属服务的正式接口；不得直连其他服务数据库或 import 其他服务业务包。现有接口不足时先新增并登记内部契约，不改变已发布字段的语义。
-8. 护理执行来源只表示模拟资源，对外业务状态只有 `DISPATCHED` 和 `COMPLETED`。演示数据必须带 `demo`/`simulation` 标识，统计默认排除演示数据。
-9. AI 生成、确定性规则、AI 质控、医生签署和归档必须使用独立任务与权限。模型不能代签、推翻确定性硬规则、关闭医生裁决项或越过阻断缺陷。
-10. LLM 调用属于网络调用，不得放在数据库事务中。外部模型默认关闭，部署明确允许后才能处理患者数据；模型不可用时不得默认通过。
-11. 正式国家病案格式、电子签名和术语授权版本确认前，只使用带明确标识的 `DEMO_CASE_V1` 标准档，不得宣称生产合规。
+### 4.1 当前代码与目标边界
 
-完整数据归属、权限矩阵、字段状态和开发顺序见 [病例助手模块手册](../modules/case-assistant.md) 与 [ADR-0001](../adr/0001-caseassistant-inpatient-record-ownership.md)。
+1. `medicalrecordassistant` 是当前已经存在的技术标识；截至 2026-12-25，该服务过渡承载普通住院核心 P0 和既有文书 AI，不能据此把两者定义成同一个产品领域。
+2. 普通住院系统必须能够在关闭模型、智能体和自然语言能力时独立完成全部人工流程。其需求基线是[普通住院系统需求](../inpatient-system-requirements.md)。
+3. 病历助手智能体是独立目标执行层，只负责普通住院系统和患者病历相关职能，不承担分诊、导诊和门诊处方。它没有固有岗位和权限，能力由三端使用者当次委托或管理员建立的持续授权决定；需求见[病历助手智能体需求](../medical-record-assistant-agent-requirements.md)。
+4. 截至本文状态日期，通用智能体运行时、权限代理、持续授权、独立审核和停止控制尚未实现。现有 `AI_DOCUMENT_ASSISTANT` 与 `AI_QC` 只能作为当前文书任务的受限身份，不能充当通用智能体身份。
+
+### 4.2 普通住院核心
+
+1. 普通住院核心拥有患者级住院病案、住院周期、床位、医护组织、CPOE、护理、临床流程、文书、质控、归档和工作量等权威事实。
+2. 患者账号、医生账号和基础健康档案主数据属于 `record`；药品及检查的价格与明细属于对应业务域，住院价格、费用明细、调整和结算快照属于 `medicalrecordassistant`；`billing` 仅作为钱包、统一订单、支付和原路退款的轻量总账；药品目录、库存和配发以 `pharmacy` 为权威。
+3. `record` 是住院病案的可选导入来源，不是住院运行时依赖。导入必须形成候选快照和差异，不得静默覆盖住院端修改，不得把导入失败解释为“无病史”或“无过敏史”。
+4. 一个患者可以绑定一个持续维护的患者级病案，每次实际住院必须使用新的唯一住院号。文书、护理任务、质控和归档只能关联准确的住院周期。
+5. 跨服务调用必须使用正式接口，不得直连其他服务数据库或 import 其他服务业务包。网络调用必须在数据库事务外进行。
+6. 当前真实护理任务使用业务状态、实际执行人和结果记录；`care-sources` 下的 `DISPATCHED/COMPLETED` 二态对象只作为历史模拟接口保留，不得表述为真实护理执行或设备接入。
+7. 既有 AI 生成、确定性规则、AI 质控、医生签署和归档使用独立任务与权限。模型不能代签、推翻确定性硬规则、关闭医生裁决项或越过阻断缺陷。
+8. LLM 调用属于网络调用，不得放在数据库事务中。外部模型默认关闭，部署明确允许后才能处理患者数据；模型不可用时不得默认通过。
+9. 正式国家病案格式、电子签名和术语授权版本确认前，只使用带明确标识的 `DEMO_CASE_V1` 标准档，不得宣称生产合规。
+
+### 4.3 后续智能体实现禁止的捷径
+
+1. 禁止把当前用户的原始 JWT 交给模型；只能由权限代理根据任务标识签发短期、限定动作和方案哈希的执行凭证。
+2. 禁止直接读取住院数据库、复用内部业务包、调用未登记接口或模拟界面点击来绕过普通住院核心。
+3. 禁止建立具有永久全量权限的常驻智能体账号。持续授权必须有机构归属、责任人、范围、版本、短期凭证、暂停、停止和撤销路径。
+4. 禁止由模型自行选择审核等级、审批自己或通过不同子实例编号伪造独立审核。高风险动作的审核要求由能力目录、参数和当前状态决定。
+5. 禁止把智能体生成的“已审核”“已签署”“符合国家标准”或业务成功文本作为完成证据；必须以确定性规则、外部合规适配器和住院核心权威状态为准。
+
+完整数据归属和当前实现见[当前住院核心实现手册](../modules/medical-record-assistant.md)及[项目当前状态](../project-status.md)。
 
 ## 5. 对外 HTTP API 规则
 
 ### 5.1 路径与语义
 
 - 公共接口统一由 `gateway` 暴露，路径以 `/v1/` 开头。
-- 资源使用小写复数名词和 kebab-case，例如 `/v1/case-assistant/sessions`。
+- 资源使用小写复数名词和 kebab-case，例如 `/v1/medical-record-assistant/sessions`。
 - 查询使用 `GET`，创建使用 `POST`，完整替换使用 `PUT`，局部修改使用 `PATCH`，删除使用 `DELETE`。
 - 无法自然映射为 CRUD 的业务命令使用子路径动作，例如 `POST /sessions/{id}/confirm`，不得使用 `/doSomething` 这类含糊名称。
 - 新模块禁止新增 `/v2/`，除非存在无法向后兼容的公开契约变更。
@@ -172,7 +188,7 @@ pkg/                           无业务状态的公共基础库
 - `@Transactional` 只覆盖本地数据库逻辑，模型、微信和下游 HTTP 调用放在事务外。
 - 对外字段遵循 `snake_case`，错误遵循统一 `Body(code,msg,request_id,data)`。
 - 测试使用 JUnit 5；涉及数据库和并发的逻辑必须有集成式测试。
-- 不允许为了病例助手模块把业务塞进现有 `ai-triage` Controller；病例助手使用自己的边界。
+- 不允许为了病历助手模块把业务塞进现有 `ai-triage` Controller；病历助手使用自己的边界。
 
 ## 9. 测试与提交门禁
 
@@ -191,7 +207,7 @@ Go 改动至少覆盖：
 ## 10. 分支、提交与评审
 
 - 源码、SQL、IDL 和 Markdown 统一使用 UTF-8 无 BOM、LF 换行；不要用编辑器批量改成 CRLF，根目录 `.gitattributes` 负责统一。
-- 从最新 `main` 创建短期分支；病例助手分支为 `feature/case-assistant-module`。
+- 从最新 `main` 创建短期分支；病历助手分支为 `feature/medical-record-assistant-module`。
 - 提交格式：
 
 ```text
@@ -199,7 +215,7 @@ Go 改动至少覆盖：
 ```
 
 常用类型：`feat`、`fix`、`docs`、`test`、`refactor`、`chore`、`ci`、`perf`。  
-病例助手 scope 统一为 `case-assistant`，示例：`feat(case-assistant): 增加病历摘要请求契约`。
+病历助手 scope 统一为 `medical-record-assistant`，示例：`feat(medical-record-assistant): 增加病历摘要请求契约`。
 
 - 一个提交只解决一件事；接口契约与实现可以拆成连续提交，但必须处于同一个 PR。
 - 完成前主动同步 `origin/main`；自己的未共享分支可使用 rebase，已共享分支使用 merge。
