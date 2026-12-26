@@ -1339,7 +1339,8 @@ func (h *Handler) invokeCareOrderList(
 		Limit           int    `json:"limit"`
 	}
 	if err := json.Unmarshal([]byte(req.InputJson), &input); err != nil ||
-		input.WardID != grant.ObjectID {
+		input.WardID != grant.ObjectID ||
+		!agentGrantCoversScope(grant, input.WardID, input.NurseStationID) {
 		return &mra.AgentCapabilityResp{
 			Base: errno.ToBaseResp(errno.ErrUnauthorized), Outcome: "DENIED",
 		}
@@ -1400,7 +1401,8 @@ func (h *Handler) invokeCareTaskCreate(
 	if err := json.Unmarshal([]byte(req.InputJson), &input); err != nil ||
 		input.OrderRecordID != grant.ObjectID ||
 		input.OrderVersion != grant.ExpectedVersion ||
-		input.AuthorizationID != grant.AuthorizationID {
+		input.AuthorizationID != grant.AuthorizationID ||
+		!agentGrantCoversScope(grant, input.WardID, input.NurseStationID) {
 		return &mra.AgentCapabilityResp{
 			Base: errno.ToBaseResp(errno.ErrUnauthorized), Outcome: "DENIED",
 		}

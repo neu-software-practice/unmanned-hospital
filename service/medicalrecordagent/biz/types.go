@@ -652,6 +652,7 @@ type Store interface {
 	GetTask(context.Context, string) (*Task, error)
 	ListTasks(context.Context, TaskFilter) ([]*Task, error)
 	ClaimTask(context.Context, string, int64, int64) (*Task, error)
+	RenewTaskLease(context.Context, string, string, int64, int64) (bool, error)
 	SaveTask(context.Context, *Task, int64) (*Task, error)
 	CreateAuthorization(context.Context, *ContinuousAuthorization) (*ContinuousAuthorization, error)
 	GetAuthorization(context.Context, string) (*ContinuousAuthorization, error)
@@ -701,6 +702,8 @@ type Options struct {
 	InputCostMicrosPerMillionTokens  int64
 	OutputCostMicrosPerMillionTokens int64
 	MaxModelCostMicrosPerTask        int64
+	LeaseDuration                    time.Duration
+	LeaseRenewInterval               time.Duration
 }
 
 type Dependencies struct {

@@ -83,13 +83,13 @@ func TestSQLStoreReclaimsExpiredRunningTaskAfterCrash(t *testing.T) {
 		State: biz.TaskStateCreated, Goal: "总结住院资料",
 		Actor: biz.Actor{ID: "P1", Role: "PATIENT"}, PatientID: "P1",
 		DelegationID: "DELEG-CRASH",
-		Plan: &biz.Plan{Version: 1, RiskLevel: biz.RiskL0}, PlanHash: "plan-hash",
+		Plan:         &biz.Plan{Version: 1, RiskLevel: biz.RiskL0}, PlanHash: "plan-hash",
 		IdempotencyKey: "idem-crash", CreatedAtMS: 1_000, UpdatedAtMS: 1_000, Version: 1,
 	}
 	if _, err := store.CreateTask(t.Context(), task, &biz.Delegation{
 		DelegationID: "DELEG-CRASH", TaskID: task.TaskID, Actor: task.Actor,
 		Capabilities: []string{biz.CapabilityPatientRecordsRead},
-		ScopeJSON: `{"patient_id":"P1"}`, ExpiresAtMS: 20_000, CreatedAtMS: 1_000,
+		ScopeJSON:    `{"patient_id":"P1"}`, ExpiresAtMS: 20_000, CreatedAtMS: 1_000,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +110,66 @@ func TestSQLStoreReclaimsExpiredRunningTaskAfterCrash(t *testing.T) {
 	}
 }
 
+func TestSQLStoreRenewsTaskLeaseOnlyForCurrentActiveOwner(t *testing.T) {
+	db := openAgentTestDB(t)
+	store := New(db)
+	task := &biz.Task{
+		TaskID: "TASK-RENEW", Kind: biz.TaskKindPatientSummary,
+		State: biz.TaskStateCreated, Goal: "总结住院资料",
+		Actor: biz.Actor{ID: "P-RENEW", Role: "PATIENT"}, PatientID: "P-RENEW",
+		DelegationID: "DELEG-RENEW",
+		Plan:         &biz.Plan{Version: 1, RiskLevel: biz.RiskL0}, PlanHash: "plan-hash",
+		IdempotencyKey: "idem-renew", CreatedAtMS: 1_000, UpdatedAtMS: 1_000,
+		Version: 1,
+	}
+	if _, err := store.CreateTask(t.Context(), task, &biz.Delegation{
+		DelegationID: "DELEG-RENEW", TaskID: task.TaskID, Actor: task.Actor,
+		Capabilities: []string{biz.CapabilityPatientRecordsRead},
+		ScopeJSON:    `{"patient_id":"P-RENEW"}`, ExpiresAtMS: 20_000, CreatedAtMS: 1_000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimTask(t.Context(), "worker-a", 2_000, 3_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renewed, err := store.RenewTaskLease(
+		t.Context(), task.TaskID, "worker-b", 2_500, 5_000,
+	); err != nil || renewed {
+		t.Fatalf("wrong owner renewal=%v err=%v, want false/nil", renewed, err)
+	}
+	if renewed, err := store.RenewTaskLease(
+		t.Context(), task.TaskID, "worker-a", 2_500, 5_000,
+	); err != nil || !renewed {
+		t.Fatalf("current owner renewal=%v err=%v, want true/nil", renewed, err)
+	}
+	renewed, err := store.GetTask(t.Context(), task.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renewed.LeaseOwner != "worker-a" || renewed.LeaseUntilMS != 5_000 ||
+		renewed.Version != claimed.Version {
+		t.Fatalf("task after renewal=%+v claimed version=%d", renewed, claimed.Version)
+	}
+	renewed.StopRequested = true
+	stopped, err := store.SaveTask(t.Context(), renewed, renewed.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alive, err := store.RenewTaskLease(
+		t.Context(), task.TaskID, "worker-a", 3_500, 7_000,
+	); err != nil || alive {
+		t.Fatalf("stopped task renewal=%v err=%v, want false/nil", alive, err)
+	}
+	afterStop, err := store.GetTask(t.Context(), task.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterStop.Version != stopped.Version {
+		t.Fatalf("stopped task version=%d, want %d", afterStop.Version, stopped.Version)
+	}
+}
+
 func TestSQLStoreClaimsStoppedRunningTaskForCancellation(t *testing.T) {
 	db := openAgentTestDB(t)
 	store := New(db)
@@ -118,13 +178,13 @@ func TestSQLStoreClaimsStoppedRunningTaskForCancellation(t *testing.T) {
 		State: biz.TaskStateCreated, Goal: "总结住院资料",
 		Actor: biz.Actor{ID: "P2", Role: "PATIENT"}, PatientID: "P2",
 		DelegationID: "DELEG-STOP",
-		Plan: &biz.Plan{Version: 1, RiskLevel: biz.RiskL0}, PlanHash: "plan-hash",
+		Plan:         &biz.Plan{Version: 1, RiskLevel: biz.RiskL0}, PlanHash: "plan-hash",
 		IdempotencyKey: "idem-stop", CreatedAtMS: 1_000, UpdatedAtMS: 1_000, Version: 1,
 	}
 	if _, err := store.CreateTask(t.Context(), task, &biz.Delegation{
 		DelegationID: "DELEG-STOP", TaskID: task.TaskID, Actor: task.Actor,
 		Capabilities: []string{biz.CapabilityPatientRecordsRead},
-		ScopeJSON: `{"patient_id":"P2"}`, ExpiresAtMS: 20_000, CreatedAtMS: 1_000,
+		ScopeJSON:    `{"patient_id":"P2"}`, ExpiresAtMS: 20_000, CreatedAtMS: 1_000,
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -35,6 +36,8 @@ type Service struct {
 	inputCostPerMTok  int64
 	outputCostPerMTok int64
 	maxModelCost      int64
+	leaseDuration     time.Duration
+	leaseRenew        time.Duration
 }
 
 func NewService(deps Dependencies) *Service {
@@ -65,6 +68,14 @@ func NewService(deps Dependencies) *Service {
 	if maxModelCost <= 0 {
 		maxModelCost = 1_000_000
 	}
+	leaseDuration := deps.Options.LeaseDuration
+	if leaseDuration <= 0 {
+		leaseDuration = 30 * time.Second
+	}
+	leaseRenew := deps.Options.LeaseRenewInterval
+	if leaseRenew <= 0 || leaseRenew >= leaseDuration {
+		leaseRenew = leaseDuration / 3
+	}
 	return &Service{
 		store:             deps.Store,
 		core:              deps.Core,
@@ -85,6 +96,8 @@ func NewService(deps Dependencies) *Service {
 		inputCostPerMTok:  deps.Options.InputCostMicrosPerMillionTokens,
 		outputCostPerMTok: deps.Options.OutputCostMicrosPerMillionTokens,
 		maxModelCost:      maxModelCost,
+		leaseDuration:     leaseDuration,
+		leaseRenew:        leaseRenew,
 	}
 }
 
@@ -571,13 +584,17 @@ func (s *Service) RunOnce(ctx context.Context, workerID string) (bool, error) {
 		}
 		scheduled = scheduled || worked
 	}
-	task, err := s.store.ClaimTask(ctx, workerID, nowMS, nowMS+30_000)
+	task, err := s.store.ClaimTask(
+		ctx, workerID, nowMS, nowMS+s.leaseDuration.Milliseconds(),
+	)
 	if errors.Is(err, ErrNoWork) {
 		return scheduled, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	stopHeartbeat := s.startTaskLeaseHeartbeat(ctx, task.TaskID, workerID)
+	defer stopHeartbeat()
 	if task.StopRequested {
 		task.State = TaskStateCancelled
 		task.LeaseOwner = ""
@@ -631,6 +648,44 @@ func (s *Service) RunOnce(ctx context.Context, workerID string) (bool, error) {
 			obs.AddMedicalRecordAgentTask(task.Kind, task.State)
 		}
 		return true, err
+	}
+}
+
+func (s *Service) startTaskLeaseHeartbeat(
+	ctx context.Context, taskID, workerID string,
+) func() {
+	heartbeatCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(s.leaseRenew)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-heartbeatCtx.Done():
+				return
+			case <-ticker.C:
+				nowMS := s.now().UnixMilli()
+				renewed, err := s.store.RenewTaskLease(
+					heartbeatCtx, taskID, workerID, nowMS,
+					nowMS+s.leaseDuration.Milliseconds(),
+				)
+				if err != nil {
+					log.Printf(
+						"medicalrecordagent lease renewal failed task=%s worker=%s: %v",
+						taskID, workerID, err,
+					)
+					continue
+				}
+				if !renewed {
+					return
+				}
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
 	}
 }
 

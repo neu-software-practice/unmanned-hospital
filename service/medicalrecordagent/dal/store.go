@@ -319,6 +319,26 @@ func (s *Store) ClaimTask(
 	return nil, biz.ErrNoWork
 }
 
+func (s *Store) RenewTaskLease(
+	ctx context.Context, taskID, worker string, nowMS, leaseUntilMS int64,
+) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `UPDATE agent_tasks
+ SET lease_until_ms=?,updated_at_ms=?
+ WHERE task_id=? AND lease_owner=? AND stop_requested=0
+   AND state IN (?,?,?)`,
+		leaseUntilMS, nowMS, taskID, worker,
+		biz.TaskStateCreated, biz.TaskStateWaitingReview, biz.TaskStateRunning,
+	)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected == 1, nil
+}
+
 func (s *Store) SaveTask(
 	ctx context.Context, task *biz.Task, expectedVersion int64,
 ) (*biz.Task, error) {

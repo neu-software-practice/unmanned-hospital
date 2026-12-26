@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
@@ -35,7 +36,9 @@ func (s *Service) HandleInpatientEvent(
 	}
 	if len(event.Payload) > 0 {
 		if err := json.Unmarshal(event.Payload, &payload); err != nil {
-			return err
+			return fmt.Errorf(
+				"%w: inpatient event payload: %w", contract.ErrNonRetryable, err,
+			)
 		}
 	}
 	if payload.WardID == "" {

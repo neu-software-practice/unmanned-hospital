@@ -69,6 +69,88 @@ func defaultHandlerAgentCatalog() handlerAgentCatalog {
 	}}
 }
 
+func TestAgentCareCapabilitiesRejectScopeOutsideSignedGrant(t *testing.T) {
+	const secret = "care-scope-test-signing-secret"
+	tests := []struct {
+		name         string
+		capabilityID string
+		objectType   string
+		objectID     string
+		inputJSON    string
+	}{
+		{
+			name:         "care order list rejects a different nurse station",
+			capabilityID: "inpatient.care_order.list_eligible",
+			objectType:   "ward",
+			objectID:     "WARD-1",
+			inputJSON: `{
+				"ward_id":"WARD-1","nurse_station_id":"NS-2",
+				"assigned_staff_id":"NURSE-1","limit":10
+			}`,
+		},
+		{
+			name:         "care task create rejects a different ward and nurse station",
+			capabilityID: "inpatient.care_task.create_from_order",
+			objectType:   "inpatient_order",
+			objectID:     "ORDER-1",
+			inputJSON: `{
+				"order_record_id":"ORDER-1","order_version":2,
+				"assigned_staff_id":"NURSE-1","ward_id":"WARD-2",
+				"nurse_station_id":"NS-2","authorization_id":"AUTH-1"
+			}`,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			h := New(biz.NewService(biz.Dependencies{
+				AgentCapabilities: handlerAgentCatalog{versions: []*biz.AgentCapabilityVersion{{
+					CapabilityID: test.capabilityID, CapabilityVersion: 1,
+					ActorRoles: []string{"AGENT"}, RiskLevel: "L1",
+					State: "PUBLISHED", EffectiveFromMS: 1,
+				}}},
+			})).WithAgentCredentialSecret(secret)
+			nowMS := time.Now().UnixMilli()
+			grant, err := agentcapability.SignGrant(agentcapability.Grant{
+				GrantID: "GRANT-CARE-SCOPE", TaskID: "TASK-CARE-SCOPE",
+				DelegationID: "DELEGATION-CARE-SCOPE", AuthorizationID: "AUTH-1",
+				AuthorizationVer: 7, CapabilityID: test.capabilityID,
+				CapabilityVer: 1, ActorID: "AGENT:AUTH-1", ActorRole: "AGENT",
+				HospitalID: "HOSPITAL-1", DepartmentID: "DEPARTMENT-1",
+				WardID: "WARD-1", NurseStationID: "NS-1",
+				ObjectType: test.objectType, ObjectID: test.objectID,
+				ExpectedVersion: 2, PlanHash: "plan-hash",
+				IdempotencyKey: "TASK-CARE-SCOPE:action-1",
+				IssuedAtMS:     nowMS, ExpiresAtMS: nowMS + 10_000,
+			}, secret)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, callErr := h.InvokeAgentCapability(t.Context(), &mra.AgentCapabilityReq{
+				GrantId: grant.GrantID, TaskId: grant.TaskID,
+				DelegationId:         grant.DelegationID,
+				AuthorizationId:      grant.AuthorizationID,
+				AuthorizationVersion: grant.AuthorizationVer,
+				CapabilityId:         grant.CapabilityID, CapabilityVersion: grant.CapabilityVer,
+				ActorId: grant.ActorID, ActorRole: grant.ActorRole,
+				ActorHospitalId: grant.HospitalID, ActorDepartmentId: grant.DepartmentID,
+				ActorWardId: grant.WardID, NurseStationId: grant.NurseStationID,
+				ObjectType: grant.ObjectType, ObjectId: grant.ObjectID,
+				ExpectedVersion: grant.ExpectedVersion, PlanHash: grant.PlanHash,
+				IdempotencyKey: grant.IdempotencyKey,
+				IssuedAtMs:     grant.IssuedAtMS, ExpiresAtMs: grant.ExpiresAtMS,
+				Signature: grant.Signature, InputJson: test.inputJSON,
+			})
+			if callErr != nil {
+				t.Fatal(callErr)
+			}
+			if resp.Outcome != "DENIED" ||
+				resp.Base.Code != errno.ErrUnauthorized.Code {
+				t.Fatalf("out-of-scope capability response=%+v", resp)
+			}
+		})
+	}
+}
+
 func TestInvokeAgentCapabilityRejectsTamperedGrantBeforeReadingData(t *testing.T) {
 	archives := &patientArchiveStore{}
 	h := New(biz.NewService(biz.Dependencies{

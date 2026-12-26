@@ -2048,6 +2048,23 @@ func (s *memoryStore) ClaimTask(
 	return nil, ErrNoWork
 }
 
+func (s *memoryStore) RenewTaskLease(
+	_ context.Context, taskID, worker string, nowMS, leaseUntilMS int64,
+) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	task := s.tasks[taskID]
+	if task == nil || task.StopRequested || task.LeaseOwner != worker ||
+		(task.State != TaskStateCreated &&
+			task.State != TaskStateWaitingReview &&
+			task.State != TaskStateRunning) {
+		return false, nil
+	}
+	task.LeaseUntilMS = leaseUntilMS
+	task.UpdatedAtMS = nowMS
+	return true, nil
+}
+
 func (s *memoryStore) ClaimL3ReviewTask(
 	_ context.Context, worker string, nowMS, leaseUntilMS int64,
 ) (*Task, error) {
