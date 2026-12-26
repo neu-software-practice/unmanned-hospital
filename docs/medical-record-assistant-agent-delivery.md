@@ -70,6 +70,36 @@ X-Admin-ID: <可审计管理员编号>
 
 持续授权的责任人由 `X-Admin-ID` 指定，并在创建授权和每次动作前通过正式机构账号接口实时核验。接口缺失、超时、人员停用或无法验证时必须失败关闭。
 
+### 2.4 业务网关与管理网关
+
+本地 Compose 默认地址：
+
+```text
+业务网关：http://127.0.0.1:8080
+管理网关：http://127.0.0.1:8090
+```
+
+患者和医生接口、能力目录和公共任务接口位于业务网关 `8080`。以下运行控制接口位于管理网关 `8090`：
+
+```text
+/admin/medical-record-assistant/capabilities
+/admin/medical-record-assistant/continuous-authorizations*
+/admin/medical-record-assistant/tasks*
+/admin/medical-record-assistant/authorized-actions
+/admin/medical-record-assistant/emergency-stops
+/admin/medical-record-assistant/pilot-audit-exports
+/admin/medical-record-assistant/shadow-comparisons
+```
+
+医院治理记录和院内适配器状态接口仍随普通住院核心注册在业务网关 `8080`，但同样要求管理员令牌：
+
+```text
+/admin/medical-record-assistant/agent-governance*
+/admin/medical-record-assistant/inpatient-adapters
+```
+
+仓库本地端口避让配置会把业务网关映射为 `28080`，管理网关仍为 `8090`。
+
 ## 3. 通用调用规则
 
 - JSON 使用 `snake_case`；
@@ -225,13 +255,13 @@ POST /v1/medical-record-assistant/tasks/{task_id}/l3-confirmation
 {
   "expected_version": 3,
   "plan_hash": "服务端当前方案哈希",
-  "decision": "APPROVE",
+  "decision": "CONFIRMED",
   "reason": "已核对当前患者、版本和处置内容",
   "evidence_hash": "服务端要求的证据哈希"
 }
 ```
 
-`decision` 必须使用 OpenAPI 允许的枚举值。确认只对当前 `task_id`、`plan_hash` 和版本有效；方案或证据变化后必须重新审核和确认。
+`decision` 只允许 `CONFIRMED` 或 `REJECTED`。确认只对当前 `task_id`、`plan_hash` 和版本有效；方案或证据变化后必须重新审核和确认。
 
 ## 5. 持续授权与受权动作
 
@@ -529,3 +559,147 @@ migrations/medicalrecordassistant
 ```
 
 智能体相关代码、契约、迁移、治理和故障测试、全量 Go 测试、竞态检查、lint 与构建是重新发布前的必跑项。正式试点还必须注入真实医院身份、合规和院内适配器，并在真实 MySQL、Kafka 和多进程部署拓扑上完成故障演练。
+
+## 10. 前端自助接入索引
+
+### 10.1 OpenAPI 和类型生成
+
+请求和响应的准确字段以 [OpenAPI](./api/openapi.yaml) 为准。下面每个接口都给出 `operationId`，在 OpenAPI 中搜索该值即可定位权限、请求 Schema 和响应 Schema。
+
+```bash
+npx openapi-typescript docs/api/openapi.yaml -o src/api/generated.ts
+```
+
+`input_json`、`result_json` 和 `steps_json` 在传输层都是字符串。前端典型处理方式：
+
+```ts
+function parseJsonObject<T>(value: string | undefined, fallback: T): T {
+  if (!value) return fallback;
+  return JSON.parse(value) as T;
+}
+```
+
+解析失败时按接口数据异常处理，不要把所有字符串直接 `JSON.parse`。普通文本结果和结构化结果先查看 `result_status`、对应能力输出 Schema 以及服务端返回的 `error_code`。
+
+### 10.2 智能体任务字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `task_id` | string | 任务主键，后续查询和控制必须原样使用 |
+| `task_kind` | string | 一次性任务或管理/受权动作类型 |
+| `state` | string | `CREATED`、`RUNNING`、`WAITING_REVIEW`、`WAITING_HUMAN`、`COMPLETED`、`FAILED`、`CANCELLED`、`HUMAN_TAKEOVER` |
+| `goal` | string | 创建任务时提交的目标，不得超过 OpenAPI 长度限制 |
+| `actor_id` / `actor_role` | string | 网关确认的任务发起者，不可由请求体覆盖 |
+| `patient_id` / `encounter_no` | string | 任务绑定的患者和住院周期，可为空但不可跨授权范围 |
+| `authorization_id` | string | 来自持续授权的任务才有 |
+| `authorization_version` | int64 | 创建动作时绑定的授权版本 |
+| `plan_hash` | string | 固定执行方案哈希；L3 确认必须原样提交 |
+| `result_json` | JSON string | 服务端权威结果或候选结果，读取前二次解析 |
+| `result_status` | string | 结果语义状态，不等同于任务 `state` |
+| `error_code` | string | 失败关闭原因；前端可映射本地化文案，但不能改写原始值 |
+| `stop_requested` | boolean | 当前运行步骤结束后不再继续 |
+| `created_at_ms` / `updated_at_ms` | int64 | Unix 毫秒 |
+| `version` | int64 | 下次控制、确认或更新时使用的当前版本 |
+| `steps_json` | JSON string | 已执行和待执行步骤、能力版本及证据摘要 |
+
+轮询建议只依据接口可用性和产品体验配置间隔，并在页面隐藏或终态后停止。后端没有承诺固定完成时间，前端不应无限并发创建相同任务。
+
+### 10.3 持续授权字段
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `function_kind` | 是 | `NURSING_TASK_DISPATCH`、`NURSING_TASK_COORDINATION`、`BED_COORDINATION`、`HIGH_RISK_CLINICAL` |
+| `hospital_id`、`department_id`、`ward_id` | 是 | 机构、科室、病区范围 |
+| `nurse_station_id` | 是 | 主护士站 |
+| `allowed_nurse_station_ids` | 否 | 同病区额外授权护士站，最多 20 个；最终范围包含主护士站 |
+| `assigned_staff_id` | 是 | 该职责默认关联的工作人员 |
+| `responsible_department` | 是 | 当前责任人所属部门，用于实时权威核验 |
+| `max_actions_per_batch` | 是 | 单次授权任务容量，必须大于 0 |
+| `valid_from_ms` / `valid_until_ms` | 否 | 生效和失效时间；`valid_until_ms=0` 表示未设固定结束时间 |
+| `request_id` | 是 | 创建授权操作的幂等号 |
+| `state` | 响应 | `DRAFT`、`ACTIVE`、`PAUSED`、`STOPPED`、`REVOKED` |
+| `responsible_actor_id` | 响应 | 服务端确认的当前责任人 |
+| `version` | 响应 | 激活、暂停、停止和撤销时提交 `expected_version` |
+
+持续授权的责任人由管理端 `X-Admin-ID` 决定，不能由普通浏览器随意提交其他责任人。范围、版本和责任人无效时服务端拒绝创建动作。
+
+### 10.4 能力目录字段
+
+前端先读取能力目录，再决定是否展示入口：
+
+```ts
+type Capability = {
+  capability_id: string;
+  capability_version: number;
+  display_name: string;
+  description: string;
+  actor_roles: string[];
+  risk_level: "L0" | "L1" | "L2" | "L3" | "L1/L2";
+  enabled: boolean;
+  input_schema_json: string;
+  output_schema_json: string;
+  preconditions_json: string;
+  risk_rules_json: string;
+  unavailable_reason: string;
+  governance_id?: string;
+  governance_version?: number;
+};
+```
+
+`enabled=false` 时按钮禁用并显示 `unavailable_reason`。前端不得因为 Schema 已存在就允许调用，也不得根据 `capability_id` 猜测风险等级。
+
+### 10.5 完整接口索引
+
+以下 26 个操作覆盖当前智能体公共入口和管理入口。
+
+| 方法 | 路径 | 用途 | `operationId` |
+| --- | --- | --- | --- |
+| POST | `/v1/medical-record-assistant/tasks` | 创建一次性病历助手任务 | `createMedicalRecordAgentTask` |
+| GET | `/v1/medical-record-assistant/tasks` | 列出本人任务 | `listMedicalRecordAgentTasks` |
+| GET | `/v1/medical-record-assistant/capabilities` | 查看当前角色能力目录 | `listMedicalRecordAssistantCapabilities` |
+| GET | `/v1/medical-record-assistant/tasks/{task_id}` | 查看任务 | `getMedicalRecordAgentTask` |
+| POST | `/v1/medical-record-assistant/tasks/{task_id}/control` | 停止或接管任务 | `controlMedicalRecordAgentTask` |
+| POST | `/v1/medical-record-assistant/tasks/{task_id}/l3-confirmation` | 医生确认固定 L3 方案 | `confirmMedicalRecordAgentCPOEDoctorPlan` |
+| POST | `/admin/medical-record-assistant/continuous-authorizations` | 创建持续授权草稿 | `createMedicalRecordAgentAuthorization` |
+| GET | `/admin/medical-record-assistant/continuous-authorizations` | 列出持续授权 | `listMedicalRecordAgentAuthorizations` |
+| GET | `/admin/medical-record-assistant/continuous-authorizations/{authorization_id}` | 查看持续授权 | `getMedicalRecordAgentAuthorization` |
+| POST | `/admin/medical-record-assistant/continuous-authorizations/{authorization_id}/state` | 激活、暂停、停止或撤销 | `setMedicalRecordAgentAuthorizationState` |
+| POST | `/admin/medical-record-assistant/tasks` | 创建病区运行建议任务 | `createAdminMedicalRecordAgentRuntimeBrief` |
+| GET | `/admin/medical-record-assistant/tasks` | 管理员查询任务 | `listAdminMedicalRecordAgentTasks` |
+| GET | `/admin/medical-record-assistant/capabilities` | 管理员查看能力目录 | `listAdminMedicalRecordAssistantCapabilities` |
+| GET | `/admin/medical-record-assistant/tasks/{task_id}` | 管理员查看任务 | `getAdminMedicalRecordAgentTask` |
+| POST | `/admin/medical-record-assistant/tasks/{task_id}/control` | 管理员停止或接管任务 | `controlAdminMedicalRecordAgentTask` |
+| POST | `/admin/medical-record-assistant/authorized-actions` | 创建受权动作 | `createAdminMedicalRecordAgentAuthorizedAction` |
+| POST | `/admin/medical-record-assistant/tasks/{task_id}/l3-confirmation` | 机构负责人确认 L3 方案 | `confirmAdminMedicalRecordAgentL3Action` |
+| POST | `/admin/medical-record-assistant/emergency-stops` | 设置或清除紧急停止 | `setMedicalRecordAgentEmergencyStop` |
+| POST | `/admin/medical-record-assistant/pilot-audit-exports` | 导出试点审计证据 | `exportMedicalRecordAgentPilotAudit` |
+| POST | `/admin/medical-record-assistant/shadow-comparisons` | 记录影子对照 | `compareMedicalRecordAgentShadow` |
+| GET | `/admin/medical-record-assistant/agent-governance` | 查询治理记录 | `listMedicalRecordAgentGovernance` |
+| POST | `/admin/medical-record-assistant/agent-governance` | 创建治理草稿 | `createMedicalRecordAgentGovernance` |
+| GET | `/admin/medical-record-assistant/agent-governance/{governance_id}` | 查看治理记录 | `getMedicalRecordAgentGovernance` |
+| POST | `/admin/medical-record-assistant/agent-governance/{governance_id}/approval` | 提交领域独立批准 | `approveMedicalRecordAgentGovernance` |
+| POST | `/admin/medical-record-assistant/agent-governance/{governance_id}/state` | 变更治理状态 | `setMedicalRecordAgentGovernanceState` |
+| GET | `/admin/medical-record-assistant/inpatient-adapters` | 查看正式适配器状态 | `listMedicalRecordAssistantInpatientAdapters` |
+
+### 10.6 演示身份和种子数据
+
+种子脚本会创建以下可登录账户，开发环境初始密码均为 `123456`：
+
+| 角色 | 用户名 | 主体编号 |
+| --- | --- | --- |
+| 患者 | `patient_zhang` | `P10001` |
+| 患者 | `patient_li` | `P10002` |
+| 医生 | `doc_zhang` | `DOC_001` |
+| 医生 | `demo_doc_001` | `DOC_DEMO_001` |
+
+住院演示数据还包括：
+
+```text
+WARD_DEMO_01
+BED_DEMO_01
+CASE_DEMO_01
+P_DEMO_CASE_01
+ENC_DEMO_01
+```
+
+当前 `ENC_DEMO_01` 的接诊医生字段是种子数据中的 `DOC_DEMO_01`，与可通过登录创建的 `DOC_DEMO_001` 不是同一个编号。演示前应由管理员把准备登录演示的医生授权到目标病区和患者，并优先使用该医生重新办理一条演示住院，不要依赖不存在的 `DOC_DEMO_01` 登录账号。
