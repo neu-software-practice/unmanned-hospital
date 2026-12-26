@@ -20,7 +20,7 @@
 | 独立模块的前端接入指南 | `docs/api/<module>-api.md` | 模块较多或独立交付时，分别说明能力范围、调用顺序、鉴权和限制；字段、枚举和 Schema 仍只引用 OpenAPI，不复制第二套定义 |
 | 服务间同步 RPC、Kafka 事件、环境变量 | [docs/cross-service-interface-spec.md](../cross-service-interface-spec.md) | 内部契约 SSOT |
 | 全局服务边界和架构 | [docs/architecture.md](../architecture.md) | 只描述真实存在的服务；规划内容必须标明“规划中” |
-| 模块职责与开发手册 | `docs/modules/<module>.md` | 当前 `medicalrecordassistant` 物理服务见 [medical-record-assistant.md](../modules/medical-record-assistant.md)；智能体目标需求单独维护，不得混用实现与需求状态 |
+| 模块职责与开发手册 | `docs/modules/<module>.md` | 当前 `medicalrecordassistant` 的职责、接口和交付说明见 [普通住院交付手册](../inpatient-system-delivery.md)；智能体目标需求单独维护，不得混用实现与需求状态 |
 | 代码与接口写作规范 | 本文件 | 后端成员共同遵守 |
 | 测试和运行命令 | [README.md](../../README.md) | 命令必须可复制执行 |
 
@@ -39,7 +39,7 @@
 | `record` | Kitex RPC + Kafka 消费 | `hospital_record` | 认证、医生、健康档案、在线问诊归档与病历主数据 |
 | `ai-triage` | 容器内 HTTP，仅由 gateway 调用 | `hospital_triage` | 门诊导诊、预约、门诊记录、排班、随访和微信绑定 |
 | `medicalrecordassistant` | Kitex RPC，仅由 gateway 调用 | 独立 `hospital_medicalrecordassistant` | 当前过渡承载普通住院 P0 和既有文书 AI，包括病案、床位、医护组织、CPOE、护理、临床流程、文书、归档、权限、审计和工作量 |
-| 病历助手智能体 | 目标为独立服务，尚未实现 | 不应直接持有住院权威业务数据 | 只负责住院与患者病历相关职能；按三端委托或机构持续授权调用住院核心能力，不承担分诊和门诊处方 |
+| `medicalrecordagent` | Kitex RPC + HTTP，独立部署 | `hospital_medicalrecordagent` | 只保存任务、委托、持续授权、审核、审计和恢复状态，不直接持有住院权威业务数据；只通过签名能力入口调用住院核心，不承担分诊和门诊处方 |
 | `pay-mock` | HTTP | 无业务数据库 | 仅用于支付联调模拟，不是正式支付系统 |
 
 ### 3.1 强制边界
@@ -57,7 +57,7 @@
 1. `medicalrecordassistant` 是当前已经存在的技术标识；截至 2026-12-25，该服务过渡承载普通住院核心 P0 和既有文书 AI，不能据此把两者定义成同一个产品领域。
 2. 普通住院系统必须能够在关闭模型、智能体和自然语言能力时独立完成全部人工流程。其需求基线是[普通住院系统需求](../inpatient-system-requirements.md)。
 3. 病历助手智能体是独立目标执行层，只负责普通住院系统和患者病历相关职能，不承担分诊、导诊和门诊处方。它没有固有岗位和权限，能力由三端使用者当次委托或管理员建立的持续授权决定；需求见[病历助手智能体需求](../medical-record-assistant-agent-requirements.md)。
-4. 截至本文状态日期，通用智能体运行时、权限代理、持续授权、独立审核和停止控制尚未实现。现有 `AI_DOCUMENT_ASSISTANT` 与 `AI_QC` 只能作为当前文书任务的受限身份，不能充当通用智能体身份。
+4. 当前提交已经实现首期通用智能体运行时、权限代理、有限委托、持续授权、独立审核、停止接管和租约恢复。`medicalrecordagent` 使用独立数据库，只能通过签名能力入口访问 `medicalrecordassistant` 的权威事实；高风险动作仍必须按能力目录逐项开放，不能在文档中把“运行时已实现”解释成所有能力均已开放。
 
 ### 4.2 普通住院核心
 
@@ -79,7 +79,7 @@
 4. 禁止由模型自行选择审核等级、审批自己或通过不同子实例编号伪造独立审核。高风险动作的审核要求由能力目录、参数和当前状态决定。
 5. 禁止把智能体生成的“已审核”“已签署”“符合国家标准”或业务成功文本作为完成证据；必须以确定性规则、外部合规适配器和住院核心权威状态为准。
 
-完整数据归属和当前实现见[当前住院核心实现手册](../modules/medical-record-assistant.md)及[项目当前状态](../project-status.md)。
+完整数据归属和当前实现见[普通住院交付手册](../inpatient-system-delivery.md)及[普通住院系统需求](../inpatient-system-requirements.md)。
 
 ## 5. 对外 HTTP API 规则
 

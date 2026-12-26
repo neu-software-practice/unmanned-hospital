@@ -62,6 +62,12 @@ func main() {
 	if err := fault.Init(os.Getenv("FAULT_POINTS")); err != nil {
 		log.Fatal(err)
 	}
+	if config.MedicalRecordAssistantDSNNeedsRewrite() {
+		log.Fatal(
+			"CASEASSISTANT_MYSQL_DSN is no longer accepted; configure " +
+				"MEDICALRECORDASSISTANT_MYSQL_DSN for hospital_medicalrecordassistant",
+		)
+	}
 	cfg := config.LoadMedicalRecordAssistant()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

@@ -133,7 +133,7 @@ func TestTypedServiceLoaders(t *testing.T) {
 	}
 }
 
-func TestMedicalRecordAssistantLoadsLegacyEnvironment(t *testing.T) {
+func TestMedicalRecordAssistantKeepsNewDatabaseIdentityWithLegacyApplicationSettings(t *testing.T) {
 	t.Setenv("MYSQL_DSN", "")
 	t.Setenv("MEDICALRECORDASSISTANT_MYSQL_DSN", "")
 	t.Setenv("CASEASSISTANT_MYSQL_DSN", "legacy:secret@tcp(mysql:3306)/hospital_caseassistant")
@@ -162,7 +162,7 @@ func TestMedicalRecordAssistantLoadsLegacyEnvironment(t *testing.T) {
 		t.Fatalf("record import token=%q", record.MedicalRecordAssistantImportToken)
 	}
 	assistant := LoadMedicalRecordAssistant()
-	if assistant.MySQLDSN != "legacy:secret@tcp(mysql:3306)/hospital_caseassistant" ||
+	if assistant.MySQLDSN != "medicalrecordassistant:hospital-medicalrecordassistant-local@tcp(127.0.0.1:3306)/hospital_medicalrecordassistant?parseTime=true&charset=utf8mb4" ||
 		assistant.RecordImportToken != "legacy-import-token" ||
 		!assistant.LLMEnabled ||
 		assistant.LLMBaseURL != "https://legacy-model.example/v1" ||
@@ -170,5 +170,18 @@ func TestMedicalRecordAssistantLoadsLegacyEnvironment(t *testing.T) {
 		assistant.LLMModel != "legacy-model" ||
 		assistant.LLMTimeoutMS != 41000 {
 		t.Fatalf("legacy medicalrecordassistant config=%+v", assistant)
+	}
+}
+
+func TestMedicalRecordAssistantRequiresExplicitNewDSNWhenLegacyDSNIsSet(t *testing.T) {
+	t.Setenv("MYSQL_DSN", "")
+	t.Setenv("MEDICALRECORDASSISTANT_MYSQL_DSN", "")
+	t.Setenv("CASEASSISTANT_MYSQL_DSN", "legacy:secret@tcp(mysql:3306)/hospital_caseassistant")
+	if !MedicalRecordAssistantDSNNeedsRewrite() {
+		t.Fatal("legacy-only DSN must require an explicit new database identity")
+	}
+	t.Setenv("MYSQL_DSN", "medicalrecordassistant:secret@tcp(mysql:3306)/hospital_medicalrecordassistant")
+	if MedicalRecordAssistantDSNNeedsRewrite() {
+		t.Fatal("explicit new DSN must not be reported as requiring rewrite")
 	}
 }

@@ -150,6 +150,14 @@ func mysqlDSNAliases(service string, keys ...string) string {
 	return service + ":hospital-" + service + "-local@tcp(127.0.0.1:3306)/hospital_" + service + "?parseTime=true&charset=utf8mb4"
 }
 
+// MedicalRecordAssistantDSNNeedsRewrite reports a legacy-only database
+// override. The service must not silently fall back to an unrelated database
+// after the rename migration moves its tables.
+func MedicalRecordAssistantDSNNeedsRewrite() bool {
+	return envAliases("MYSQL_DSN", "MEDICALRECORDASSISTANT_MYSQL_DSN") == "" &&
+		strings.TrimSpace(os.Getenv("CASEASSISTANT_MYSQL_DSN")) != ""
+}
+
 func envInt(key string, fallback int) int {
 	return envIntAlias(key, "", fallback)
 }
@@ -269,7 +277,6 @@ func LoadMedicalRecordAssistant() MedicalRecordAssistantConfig {
 		MySQLDSN: mysqlDSNAliases(
 			"medicalrecordassistant",
 			"MEDICALRECORDASSISTANT_MYSQL_DSN",
-			"CASEASSISTANT_MYSQL_DSN",
 		),
 		RecordAddr:   env("RECORD_ADDR", "127.0.0.1:8884"),
 		PharmacyAddr: env("PHARMACY_ADDR", "127.0.0.1:8882"),

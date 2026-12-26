@@ -28,8 +28,8 @@ fi
 
 sha256sum -c "$input.sha256"
 compose="${COMPOSE:-docker compose -f deploy/docker-compose.yml}"
-restore_user="${MEDICALRECORDASSISTANT_RESTORE_USER:-${CASEASSISTANT_RESTORE_USER:-medicalrecordassistant}}"
-restore_password="${MEDICALRECORDASSISTANT_RESTORE_PASSWORD:-${CASEASSISTANT_RESTORE_PASSWORD:-}}"
+restore_user="${MEDICALRECORDASSISTANT_RESTORE_USER:-medicalrecordassistant}"
+restore_password="${MEDICALRECORDASSISTANT_RESTORE_PASSWORD:-}"
 if [ -z "$restore_password" ]; then
   echo "MEDICALRECORDASSISTANT_RESTORE_PASSWORD is required" >&2
   exit 2

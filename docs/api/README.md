@@ -224,7 +224,7 @@ Content-Type: application/json
 
 该模块单独维护正式前端接入文档，不与问诊、排班、药房等业务模块混写：
 
-- [当前住院模块正式前端接入](medical-record-assistant-inpatient-api.md)
+- [当前住院模块交付与正式前端接入](../inpatient-system-delivery.md)
 - [住院相关 OpenAPI 操作](openapi.yaml)（机器契约的唯一来源）
 
-当前入口属于普通住院核心及既有文书 AI。病历助手首期执行层由独立 `medicalrecordagent` 服务实现，开放任务、持续授权、只读/草稿和普通护理任务分发，不承担分诊和门诊处方；完整边界见[病历助手智能体需求](../medical-record-assistant-agent-requirements.md)。住院核心工具、运维与数据保护要求见[当前住院核心运维、备份与数据保护](../modules/medical-record-assistant-operations.md)。
+当前入口属于普通住院核心及既有文书 AI。病历助手首期执行层由独立 `medicalrecordagent` 服务实现，开放任务、持续授权、只读/草稿和普通护理任务分发，不承担分诊和门诊处方；完整边界见[病历助手智能体需求](../medical-record-assistant-agent-requirements.md)。部署、升级、备份和恢复说明见[当前住院核心运维、备份与数据保护](../modules/medical-record-assistant-operations.md)。
