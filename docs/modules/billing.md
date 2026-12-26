@@ -47,7 +47,7 @@
 
 ### 3.2 统一订单结算（订单状态机与核心方法）
 
-`pay_orders.order_type` 当前支持 `MEDICATION`、`EXAMINATION` 与 `INPATIENT`：请求省略或空值按 `MEDICATION` 处理。药品订单沿用自动扣款与药房发码；检查费订单没有取药环节；住院订单由 `caseassistant` 完成本地计价、调整和结算后，仅以 `STL_...` 外部引用号把净应付额送入总账，不携带领域明细。
+`pay_orders.order_type` 当前支持 `MEDICATION`、`EXAMINATION` 与 `INPATIENT`：请求省略或空值按 `MEDICATION` 处理。药品订单沿用自动扣款与药房发码；检查费订单没有取药环节；住院订单由 `medicalrecordassistant` 完成本地计价、调整和结算后，仅以 `STL_...` 外部引用号把净应付额送入总账，不携带领域明细。
 
 ```mermaid
 stateDiagram-v2
@@ -66,7 +66,7 @@ stateDiagram-v2
 
 检查费订单复用同一状态机但省略发药/取药分支：`UNPAID -> PAYING -> PAID`，`PAID -> REFUNDING -> REFUNDED`（仅检验科受理前），`UNPAID/FAILED -> CANCELLED`。检查单无 `pickup_code`，调用 `PickupOrder` 返回 `40001`。
 
-住院订单同样复用支付与退款状态机：要求 `session_id=ENC_...`、`external_ref=STL_...`、`items` 为空且 `prescription_id/exam_id` 为空；以 `external_ref` 唯一约束保证跨服务建单幂等。`RefundOrder` 仅有 `caseassistant` 完成双人审批后写入内部 `inpatient_refund_authorized=true` 才允许执行，患者请求中的同名字段会在网关白名单绑定中被丢弃。
+住院订单同样复用支付与退款状态机：要求 `session_id=ENC_...`、`external_ref=STL_...`、`items` 为空且 `prescription_id/exam_id` 为空；以 `external_ref` 唯一约束保证跨服务建单幂等。`RefundOrder` 仅有 `medicalrecordassistant` 完成双人审批后写入内部 `inpatient_refund_authorized=true` 才允许执行，患者请求中的同名字段会在网关白名单绑定中被丢弃。
 
 1. **`CreateAndSettleOrder`（`consult` 开方或网关检查结算调用）**：
    - 请求 `order_type` 为 `MEDICATION` 或空值时保持既有药品语义；`EXAMINATION` 订单要求 `source=OUTPATIENT`、`prescription_id` 为空、`session_id=ENC_...`、`exam_id=EXAM_...`、`exam_name` 为真实检查项目名称、`total_amount_cents` 来自门诊服务、`items` 为空且 `item_details=nil`。每个检查一单（按 `exam_id` 唯一），可与同次就诊的多笔检查费及药费并存。检查费自动扣款沿用钱包设置，扣款成功直接为 `PAID`，不生成取药码。

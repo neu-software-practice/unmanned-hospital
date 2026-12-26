@@ -587,21 +587,21 @@ func startE2EStack(t *testing.T) *e2eStack {
 	pharmacyToken := "e2e-pharmacy-secret"
 
 	gwCfg := config.GatewayConfig{
-		DispenserToken:     dispenserToken,
-		PharmacyToken:      pharmacyToken,
-		HTTPAddr:           pubAddr,
-		AdminAddr:          admAddr,
-		JWTSecret:          "e2e-jwt-secret-key-for-testing",
-		AdminToken:         adminToken,
-		MediaDir:           mediaDir,
-		ConsultAddr:        consultAddr,
-		PharmacyAddr:       pharmacyAddr,
-		BillingAddr:        billingAddr,
-		RecordAddr:         recordAddr,
-		CaseAssistantAddr:  "127.0.0.1:1",
-		RateLimitRate:      1000,
-		RateLimitBurst:     1000,
-		ConsultMaxInFlight: 64,
+		DispenserToken:             dispenserToken,
+		PharmacyToken:              pharmacyToken,
+		HTTPAddr:                   pubAddr,
+		AdminAddr:                  admAddr,
+		JWTSecret:                  "e2e-jwt-secret-key-for-testing",
+		AdminToken:                 adminToken,
+		MediaDir:                   mediaDir,
+		ConsultAddr:                consultAddr,
+		PharmacyAddr:               pharmacyAddr,
+		BillingAddr:                billingAddr,
+		RecordAddr:                 recordAddr,
+		MedicalRecordAssistantAddr: "127.0.0.1:1",
+		RateLimitRate:              1000,
+		RateLimitBurst:             1000,
+		ConsultMaxInFlight:         64,
 	}
 	gw := gateway.New(gwCfg, gateway.NewClients(gwCfg))
 	pubSrv := gw.Public(pubAddr, hertzserver.WithListener(pubLn), hertzserver.WithTransport(standard.NewTransporter), hertzserver.WithExitWaitTime(200*time.Millisecond))

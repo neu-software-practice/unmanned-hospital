@@ -7,35 +7,35 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/common/ut"
 	"github.com/cloudwego/kitex/client/callopt"
-	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
-	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant/caseassistantservice"
+	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant/medicalrecordassistantservice"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
 type inpatientSelfcheckCalls struct {
-	caseassistantservice.Client
-	audit      *ca.ListInpatientAuditReq
-	impact     *ca.PreviewWardStandardImpactReq
-	migration  *ca.MigrateInpatientWardStandardReq
-	fluid      *ca.GetInpatientFluidBalanceReq
-	earlyScore *ca.CalculateInpatientEarlyWarningScoreReq
+	medicalrecordassistantservice.Client
+	audit      *mra.ListInpatientAuditReq
+	impact     *mra.PreviewWardStandardImpactReq
+	migration  *mra.MigrateInpatientWardStandardReq
+	fluid      *mra.GetInpatientFluidBalanceReq
+	earlyScore *mra.CalculateInpatientEarlyWarningScoreReq
 }
 
 type inpatientPriceBillingCalls struct {
-	caseassistantservice.Client
-	request   *ca.CreateInpatientPriceRuleReq
-	verifyReq *ca.VerifyDualControlApprovalReq
-	markReq   *ca.MarkDualControlApprovalAppliedReq
+	medicalrecordassistantservice.Client
+	request   *mra.CreateInpatientPriceRuleReq
+	verifyReq *mra.VerifyDualControlApprovalReq
+	markReq   *mra.MarkDualControlApprovalAppliedReq
 }
 
 func (c *inpatientPriceBillingCalls) CreateInpatientPriceRule(
-	_ context.Context, req *ca.CreateInpatientPriceRuleReq, _ ...callopt.Option,
-) (*ca.CreateInpatientPriceRuleResp, error) {
+	_ context.Context, req *mra.CreateInpatientPriceRuleReq, _ ...callopt.Option,
+) (*mra.CreateInpatientPriceRuleResp, error) {
 	c.request = req
-	return &ca.CreateInpatientPriceRuleResp{
+	return &mra.CreateInpatientPriceRuleResp{
 		Base: errno.OkBaseResp(),
-		Rule: &ca.InpatientPriceRuleDTO{
+		Rule: &mra.InpatientPriceRuleDTO{
 			PriceRecordId: "PRICE_1", ItemCode: req.ItemCode,
 			Version: 1, CreatedBy: req.OperatorId, ApprovedBy: req.ApprovedBy,
 		},
@@ -43,11 +43,11 @@ func (c *inpatientPriceBillingCalls) CreateInpatientPriceRule(
 }
 
 func (c *inpatientPriceBillingCalls) VerifyDualControlApproval(
-	_ context.Context, req *ca.VerifyDualControlApprovalReq, _ ...callopt.Option,
-) (*ca.VerifyDualControlApprovalResp, error) {
+	_ context.Context, req *mra.VerifyDualControlApprovalReq, _ ...callopt.Option,
+) (*mra.VerifyDualControlApprovalResp, error) {
 	c.verifyReq = req
-	return &ca.VerifyDualControlApprovalResp{
-		Base: errno.OkBaseResp(), Approval: &ca.DualControlApprovalDTO{
+	return &mra.VerifyDualControlApprovalResp{
+		Base: errno.OkBaseResp(), Approval: &mra.DualControlApprovalDTO{
 			ApprovalId: req.ApprovalId, Status: "APPROVED",
 			DecidedBy: "PRICE_APPROVER",
 		},
@@ -55,22 +55,22 @@ func (c *inpatientPriceBillingCalls) VerifyDualControlApproval(
 }
 
 func (c *inpatientPriceBillingCalls) MarkDualControlApprovalApplied(
-	_ context.Context, req *ca.MarkDualControlApprovalAppliedReq, _ ...callopt.Option,
-) (*ca.MarkDualControlApprovalAppliedResp, error) {
+	_ context.Context, req *mra.MarkDualControlApprovalAppliedReq, _ ...callopt.Option,
+) (*mra.MarkDualControlApprovalAppliedResp, error) {
 	c.markReq = req
-	return &ca.MarkDualControlApprovalAppliedResp{
-		Base: errno.OkBaseResp(), Approval: &ca.DualControlApprovalDTO{
+	return &mra.MarkDualControlApprovalAppliedResp{
+		Base: errno.OkBaseResp(), Approval: &mra.DualControlApprovalDTO{
 			ApprovalId: req.ApprovalId, Status: "APPLIED",
 		},
 	}, nil
 }
 
 func (c *inpatientSelfcheckCalls) ListInpatientAudit(
-	_ context.Context, req *ca.ListInpatientAuditReq, _ ...callopt.Option,
-) (*ca.ListInpatientAuditResp, error) {
+	_ context.Context, req *mra.ListInpatientAuditReq, _ ...callopt.Option,
+) (*mra.ListInpatientAuditResp, error) {
 	c.audit = req
-	return &ca.ListInpatientAuditResp{
-		Base: errno.OkBaseResp(), Events: []*ca.InpatientAuditEventDTO{{
+	return &mra.ListInpatientAuditResp{
+		Base: errno.OkBaseResp(), Events: []*mra.InpatientAuditEventDTO{{
 			AuditId: "AUD_1", ActorId: "TECH_ADMIN", Action: req.Action,
 			ResourceType: req.ResourceType, ResourceId: req.ResourceId,
 		}},
@@ -78,11 +78,11 @@ func (c *inpatientSelfcheckCalls) ListInpatientAudit(
 }
 
 func (c *inpatientSelfcheckCalls) PreviewWardStandardImpact(
-	_ context.Context, req *ca.PreviewWardStandardImpactReq, _ ...callopt.Option,
-) (*ca.PreviewWardStandardImpactResp, error) {
+	_ context.Context, req *mra.PreviewWardStandardImpactReq, _ ...callopt.Option,
+) (*mra.PreviewWardStandardImpactResp, error) {
 	c.impact = req
-	return &ca.PreviewWardStandardImpactResp{
-		Base: errno.OkBaseResp(), Impact: &ca.WardStandardImpactDTO{
+	return &mra.PreviewWardStandardImpactResp{
+		Base: errno.OkBaseResp(), Impact: &mra.WardStandardImpactDTO{
 			StandardId: req.StandardId, WardId: "WARD_1", ActiveEncounters: 3,
 			ActiveNursingTasks: 2, ActiveCharges: 4,
 			EstimatedImpactAmountCents: 12000, ImpactJson: `{"scope":"ward"}`,
@@ -91,31 +91,31 @@ func (c *inpatientSelfcheckCalls) PreviewWardStandardImpact(
 }
 
 func (c *inpatientSelfcheckCalls) MigrateInpatientWardStandard(
-	_ context.Context, req *ca.MigrateInpatientWardStandardReq, _ ...callopt.Option,
-) (*ca.MigrateInpatientWardStandardResp, error) {
+	_ context.Context, req *mra.MigrateInpatientWardStandardReq, _ ...callopt.Option,
+) (*mra.MigrateInpatientWardStandardResp, error) {
 	c.migration = req
-	return &ca.MigrateInpatientWardStandardResp{
-		Base: errno.OkBaseResp(), Encounter: &ca.EncounterDTO{
+	return &mra.MigrateInpatientWardStandardResp{
+		Base: errno.OkBaseResp(), Encounter: &mra.EncounterDTO{
 			EncounterNo: req.EncounterNo, WardId: "WARD_1", Version: 4,
 		},
 	}, nil
 }
 
 func (c *inpatientSelfcheckCalls) GetInpatientFluidBalance(
-	_ context.Context, req *ca.GetInpatientFluidBalanceReq, _ ...callopt.Option,
-) (*ca.GetInpatientFluidBalanceResp, error) {
+	_ context.Context, req *mra.GetInpatientFluidBalanceReq, _ ...callopt.Option,
+) (*mra.GetInpatientFluidBalanceResp, error) {
 	c.fluid = req
-	return &ca.GetInpatientFluidBalanceResp{
+	return &mra.GetInpatientFluidBalanceResp{
 		Base: errno.OkBaseResp(), IntakeMl: 2100, OutputMl: 1700, BalanceMl: 400,
 		EntryCount: 6, DailyJson: `[{"date":"2026-12-25","balance_ml":400}]`,
 	}, nil
 }
 
 func (c *inpatientSelfcheckCalls) CalculateInpatientEarlyWarningScore(
-	_ context.Context, req *ca.CalculateInpatientEarlyWarningScoreReq, _ ...callopt.Option,
-) (*ca.CalculateInpatientEarlyWarningScoreResp, error) {
+	_ context.Context, req *mra.CalculateInpatientEarlyWarningScoreReq, _ ...callopt.Option,
+) (*mra.CalculateInpatientEarlyWarningScoreResp, error) {
 	c.earlyScore = req
-	return &ca.CalculateInpatientEarlyWarningScoreResp{
+	return &mra.CalculateInpatientEarlyWarningScoreResp{
 		Base: errno.OkBaseResp(), TotalScore: 8, RiskLevel: "HIGH",
 		ComponentsJson: `{"heart_rate":3}`, TaskId: "TASK_1",
 	}, nil
@@ -129,7 +129,7 @@ func TestInpatientStandardMigrationAuditAndObservationHTTPRoutes(t *testing.T) {
 	}, Clients{
 		Consult: consultations{t: t}, ConsultSlow: consultations{t: t},
 		Billing: &bills{}, BillingPay: &bills{}, Record: records{},
-		Pharmacy: &drugs{}, PharmacyAdmin: &drugs{}, CaseAssistant: calls,
+		Pharmacy: &drugs{}, PharmacyAdmin: &drugs{}, MedicalRecordAssistant: calls,
 	})
 	router := gateway.Public(":8080")
 	admin := gateway.Admin(":8090")
@@ -216,7 +216,7 @@ func TestInpatientPriceHTTPRequiresDistinctApprover(t *testing.T) {
 	}, Clients{
 		Consult: consultations{t: t}, ConsultSlow: consultations{t: t},
 		Billing: &bills{}, BillingPay: &bills{}, Record: records{},
-		Pharmacy: &drugs{}, PharmacyAdmin: &drugs{}, CaseAssistant: priceCalls,
+		Pharmacy: &drugs{}, PharmacyAdmin: &drugs{}, MedicalRecordAssistant: priceCalls,
 	})
 	router := gateway.Admin(":8090")
 	base := `{"item_code":"BED_FEE","category":"BED","billing_mode":"PER_DAY",` +
@@ -248,7 +248,7 @@ func TestInpatientWriteRejectsMalformedBodyRequestID(t *testing.T) {
 	}, Clients{
 		Consult: consultations{t: t}, ConsultSlow: consultations{t: t},
 		Billing: &bills{}, BillingPay: &bills{}, Record: records{},
-		Pharmacy: &drugs{}, PharmacyAdmin: &drugs{}, CaseAssistant: priceCalls,
+		Pharmacy: &drugs{}, PharmacyAdmin: &drugs{}, MedicalRecordAssistant: priceCalls,
 	})
 	router := gateway.Admin(":8090")
 	body := `{"item_code":"BED_FEE","category":"BED","billing_mode":"PER_DAY",` +

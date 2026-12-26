@@ -15,7 +15,7 @@ func importContext(token string) context.Context {
 	if token == "" {
 		return ctx
 	}
-	return metainfo.WithPersistentValue(ctx, "x-caseassistant-token", token)
+	return metainfo.WithPersistentValue(ctx, "x-medicalrecordassistant-token", token)
 }
 
 func TestImportSourceRequiresTrustedServiceToken(t *testing.T) {

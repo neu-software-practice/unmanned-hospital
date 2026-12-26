@@ -15,7 +15,7 @@ test:
 
 lint:
 	golangci-lint run ./...
-	golangci-lint run --build-tags=integration ./test ./service/pharmacy/biz ./service/billing/handler ./service/record/handler ./service/caseassistant/dal
+	golangci-lint run --build-tags=integration ./test ./service/pharmacy/biz ./service/billing/handler ./service/record/handler ./service/medicalrecordassistant/dal ./service/medicalrecordagent/dal
 
 migrate:
 	@set -e; \
@@ -28,8 +28,12 @@ migrate:
 	for f in migrations/record/*.up.sql; do \
 		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-record-local mysql mysql -urecord hospital_record < "$$f"; \
 	done; \
-	for f in migrations/caseassistant/*.up.sql; do \
-		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-caseassistant-local mysql mysql --default-character-set=utf8mb4 -ucaseassistant hospital_caseassistant < "$$f"; \
+	bash deploy/migrate-medicalrecordassistant-db.sh; \
+	for f in migrations/medicalrecordassistant/*.up.sql; do \
+		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-medicalrecordassistant-local mysql mysql --default-character-set=utf8mb4 -umedicalrecordassistant hospital_medicalrecordassistant < "$$f"; \
+	done; \
+	for f in migrations/medicalrecordagent/*.up.sql; do \
+		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-medicalrecordagent-local mysql mysql --default-character-set=utf8mb4 -umedicalrecordagent hospital_medicalrecordagent < "$$f"; \
 	done
 
 seed: export GOOS := linux
@@ -37,7 +41,7 @@ seed: build
 	$(COMPOSE) run --rm -T --no-deps pharmacy /app/seed-drugs
 	$(COMPOSE) run --rm -T --no-deps billing /app/seed-billing
 	$(COMPOSE) run --rm -T --no-deps record /app/seed-records
-	$(COMPOSE) run --rm -T --no-deps caseassistant /app/seed-caseassistant
+	$(COMPOSE) run --rm -T --no-deps medicalrecordassistant /app/seed-medicalrecordassistant
 
 warmup:
 	$(COMPOSE) exec -T gateway sh -ec 'wget -qO- --post-data="" --header="Authorization: Bearer $$ADMIN_TOKEN" http://127.0.0.1:8090/admin/cache/warmup'
@@ -54,14 +58,16 @@ deploy/.env.local.triage:
 	printf 'LOCAL_TRIAGE_INTERNAL_TOKEN=%s\n' "$$token" > "$$tmp"; mv "$$tmp" "$@"
 
 up: deploy/.env.local deploy/.env.local.triage
-	$(COMPOSE) up -d --wait mysql redis kafka prometheus jaeger
+	$(COMPOSE) up -d --wait --remove-orphans mysql redis kafka prometheus jaeger
 	$(COMPOSE) exec -T mysql sh -ec 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot' < deploy/init.sql
 	$(COMPOSE) exec -T mysql sh -ec 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot' < deploy/init-ai-triage.sql
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events --partitions 3 --replication-factor 1
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events.dlq --partitions 3 --replication-factor 1
+	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic inpatient.events --partitions 3 --replication-factor 1
+	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic inpatient.events.dlq --partitions 3 --replication-factor 1
 	$(MAKE) migrate
 	$(MAKE) seed
-	$(COMPOSE) up -d --build --force-recreate --wait gateway consult pharmacy billing record caseassistant pay-mock ai-triage exam-scheduling
+	$(COMPOSE) up -d --build --force-recreate --wait --remove-orphans gateway consult pharmacy billing record medicalrecordassistant medicalrecordagent pay-mock ai-triage exam-scheduling
 	$(MAKE) warmup
 
 down:

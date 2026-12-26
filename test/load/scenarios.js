@@ -176,16 +176,16 @@ function runC05(data) {
   recordOp(start, ok);
 }
 
-// C06: Case-assistant authorized statistics/package lookup under load; gateway 429 is an expected limiter result.
+// C06: Medical record assistant authorized statistics/package lookup under load; gateway 429 is an expected limiter result.
 function runC06(data) {
   const start = Date.now();
   const stats = Math.random() < 0.7;
   const url = stats
-    ? `${GATEWAY_URL}/v1/case-assistant/statistics?from_ms=0&to_ms=0`
-    : `${GATEWAY_URL}/v1/case-assistant/standard-packages?package_kind=ICD10&limit=20`;
+    ? `${GATEWAY_URL}/v1/medical-record-assistant/statistics?from_ms=0&to_ms=0`
+    : `${GATEWAY_URL}/v1/medical-record-assistant/standard-packages?package_kind=ICD10&limit=20`;
   const res = http.get(url, {
     headers: { Authorization: `Bearer ${data.doctorToken}` },
-    tags: { name: stats ? 'GET /v1/case-assistant/statistics' : 'GET /v1/case-assistant/standard-packages' },
+    tags: { name: stats ? 'GET /v1/medical-record-assistant/statistics' : 'GET /v1/medical-record-assistant/standard-packages' },
   });
   const body = parseJson(res);
   const limited = res.status === 429;

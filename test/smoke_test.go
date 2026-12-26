@@ -21,10 +21,10 @@ import (
 	"github.com/cloudwego/kitex/transport"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing/billingservice"
-	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
-	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant/caseassistantservice"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult/consultservice"
+	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant/medicalrecordassistantservice"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy/pharmacyservice"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record"
@@ -98,9 +98,9 @@ func TestTTHeader(t *testing.T) {
 		}
 	})
 
-	t.Run("caseassistant", func(t *testing.T) {
-		c, err := caseassistantservice.NewClient(
-			"caseassistant",
+	t.Run("medicalrecordassistant", func(t *testing.T) {
+		c, err := medicalrecordassistantservice.NewClient(
+			"medicalrecordassistant",
 			client.WithHostPorts("127.0.0.1:8885"),
 			client.WithTransportProtocol(transport.TTHeader),
 			client.WithMetaHandler(transmeta.ClientTTHeaderHandler),
@@ -110,7 +110,7 @@ func TestTTHeader(t *testing.T) {
 			t.Fatal(err)
 		}
 		ctx := metainfo.WithPersistentValue(t.Context(), "x-doctor-id", "DOC_DEMO_01")
-		resp, err := c.ListCareSources(ctx, &ca.ListCareSourcesReq{
+		resp, err := c.ListCareSources(ctx, &mra.ListCareSourcesReq{
 			WardId:   "WARD_DEMO_01",
 			DoctorId: "DOC_DEMO_01",
 		})
@@ -118,14 +118,14 @@ func TestTTHeader(t *testing.T) {
 			t.Fatal(err)
 		}
 		if resp.GetBase().GetCode() != 0 || len(resp.Sources) != 4 {
-			t.Fatalf("unexpected caseassistant response: %v", resp)
+			t.Fatalf("unexpected medicalrecordassistant response: %v", resp)
 		}
-		deadlines, err := c.ListDocumentDeadlines(ctx, &ca.ListDocumentDeadlinesReq{
+		deadlines, err := c.ListDocumentDeadlines(ctx, &mra.ListDocumentDeadlinesReq{
 			EncounterNo: "ENC_DEMO_01",
 			DoctorId:    "DOC_DEMO_01",
 		})
 		if err != nil || deadlines.GetBase().GetCode() != 0 {
-			t.Fatalf("unexpected caseassistant deadlines: %v, %v", deadlines, err)
+			t.Fatalf("unexpected medicalrecordassistant deadlines: %v, %v", deadlines, err)
 		}
 		required := map[string]bool{
 			"ADMISSION_RECORD":    false,

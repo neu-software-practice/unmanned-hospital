@@ -12,7 +12,8 @@ type GatewayConfig struct {
 	HTTPAddr, AdminAddr, OpsAddr                       string
 	JWTSecret, AdminToken, MediaDir                    string
 	ConsultAddr, PharmacyAddr, BillingAddr, RecordAddr string
-	CaseAssistantAddr                                  string
+	MedicalRecordAssistantAddr                         string
+	MedicalRecordAgentAddr                             string
 	TriageHTTPURL, TriageInternalToken                 string
 	ScheduleAdminUsername, ScheduleAdminPasswordHash   string
 	RateLimitRate, RateLimitBurst, ConsultMaxInFlight  int
@@ -42,31 +43,62 @@ type BillingConfig struct {
 }
 
 type RecordConfig struct {
-	RPCAddr, OpsAddr         string
-	MySQLDSN                 string
-	KafkaBrokers             []string
-	KafkaGroupID             string
-	CaseAssistantImportToken string
+	RPCAddr, OpsAddr                  string
+	MySQLDSN                          string
+	KafkaBrokers                      []string
+	KafkaGroupID                      string
+	MedicalRecordAssistantImportToken string
 }
 
-type CaseAssistantConfig struct {
-	RPCAddr, OpsAddr  string
-	MySQLDSN          string
-	RecordAddr        string
-	PharmacyAddr      string
-	BillingAddr       string
-	RecordImportToken string
-	KafkaBrokers      []string
-	LLMEnabled        bool
-	LLMBaseURL        string
-	LLMAPIKey         string
-	LLMModel          string
-	LLMTimeoutMS      int
-	QCEnabled         bool
-	QCBaseURL         string
-	QCAPIKey          string
-	QCModel           string
-	QCTimeoutMS       int
+type MedicalRecordAssistantConfig struct {
+	RPCAddr, OpsAddr      string
+	MySQLDSN              string
+	RecordAddr            string
+	PharmacyAddr          string
+	BillingAddr           string
+	RecordImportToken     string
+	KafkaBrokers          []string
+	LLMEnabled            bool
+	LLMBaseURL            string
+	LLMAPIKey             string
+	LLMModel              string
+	LLMTimeoutMS          int
+	QCEnabled             bool
+	QCBaseURL             string
+	QCAPIKey              string
+	QCModel               string
+	QCTimeoutMS           int
+	AgentCredentialSecret string
+	ExternalAdaptersJSON  string
+}
+
+type MedicalRecordAgentConfig struct {
+	RPCAddr                               string
+	OpsAddr                               string
+	MySQLDSN                              string
+	MedicalRecordAssistantAddr            string
+	CredentialSecret                      string
+	AuthorityURL                          string
+	AuthorityToken                        string
+	AuthorityTimeoutMS                    int
+	KafkaBrokers                          []string
+	KafkaGroupID                          string
+	L3ComplianceURL                       string
+	L3ComplianceToken                     string
+	L3ComplianceTimeoutMS                 int
+	RunMode                               string
+	WorkerConcurrency                     int
+	MaxActiveTasksPerAuthorization        int
+	MaxTaskRetries                        int
+	MaxModelTokensPerTask                 int64
+	ModelInputCostMicrosPerMillionTokens  int64
+	ModelOutputCostMicrosPerMillionTokens int64
+	MaxModelCostMicrosPerTask             int64
+	ModelEnabled                          bool
+	ModelBaseURL                          string
+	ModelAPIKey                           string
+	ModelName                             string
+	ModelTimeoutMS                        int
 }
 
 type PayMockConfig struct {
@@ -78,6 +110,22 @@ func env(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func envAlias(primary, legacy, fallback string) string {
+	if value := os.Getenv(primary); value != "" {
+		return value
+	}
+	return env(legacy, fallback)
+}
+
+func envAliases(keys ...string) string {
+	for _, key := range keys {
+		if value := os.Getenv(key); value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func kafkaBrokers() []string {
@@ -95,8 +143,30 @@ func MySQLDSN(service string) string {
 	return env("MYSQL_DSN", service+":hospital-"+service+"-local@tcp(127.0.0.1:3306)/hospital_"+service+"?parseTime=true&charset=utf8mb4")
 }
 
+func mysqlDSNAliases(service string, keys ...string) string {
+	if value := envAliases(append([]string{"MYSQL_DSN"}, keys...)...); value != "" {
+		return value
+	}
+	return service + ":hospital-" + service + "-local@tcp(127.0.0.1:3306)/hospital_" + service + "?parseTime=true&charset=utf8mb4"
+}
+
+// MedicalRecordAssistantDSNNeedsRewrite reports a legacy-only database
+// override. The service must not silently fall back to an unrelated database
+// after the rename migration moves its tables.
+func MedicalRecordAssistantDSNNeedsRewrite() bool {
+	return envAliases("MYSQL_DSN", "MEDICALRECORDASSISTANT_MYSQL_DSN") == "" &&
+		strings.TrimSpace(os.Getenv("CASEASSISTANT_MYSQL_DSN")) != ""
+}
+
 func envInt(key string, fallback int) int {
-	raw := strings.TrimSpace(os.Getenv(key))
+	return envIntAlias(key, "", fallback)
+}
+
+func envIntAlias(primary, legacy string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(primary))
+	if raw == "" && legacy != "" {
+		raw = strings.TrimSpace(os.Getenv(legacy))
+	}
 	if raw == "" {
 		return fallback
 	}
@@ -108,26 +178,37 @@ func envInt(key string, fallback int) int {
 }
 
 func envBool(key string) bool {
-	value, err := strconv.ParseBool(strings.TrimSpace(os.Getenv(key)))
+	return envBoolAlias(key, "")
+}
+
+func envBoolAlias(primary, legacy string) bool {
+	raw := strings.TrimSpace(os.Getenv(primary))
+	if raw == "" && legacy != "" {
+		raw = strings.TrimSpace(os.Getenv(legacy))
+	}
+	value, err := strconv.ParseBool(raw)
 	return err == nil && value
 }
 
 func LoadGateway() GatewayConfig {
 	return GatewayConfig{
-		HTTPAddr:                  env("HTTP_ADDR", ":8080"),
-		AdminAddr:                 env("ADMIN_ADDR", ":8090"),
-		OpsAddr:                   env("OPS_ADDR", ":6060"),
-		JWTSecret:                 os.Getenv("JWT_SECRET"),
-		AdminToken:                os.Getenv("ADMIN_TOKEN"),
-		DispenserToken:            os.Getenv("DISPENSER_TOKEN"),
-		LabToken:                  os.Getenv("LAB_TOKEN"),
-		PharmacyToken:             os.Getenv("PHARMACY_TOKEN"),
-		MediaDir:                  env("MEDIA_DIR", "./data/hospital-media"),
-		ConsultAddr:               env("CONSULT_ADDR", "127.0.0.1:8881"),
-		PharmacyAddr:              env("PHARMACY_ADDR", "127.0.0.1:8882"),
-		BillingAddr:               env("BILLING_ADDR", "127.0.0.1:8883"),
-		RecordAddr:                env("RECORD_ADDR", "127.0.0.1:8884"),
-		CaseAssistantAddr:         env("CASEASSISTANT_ADDR", "127.0.0.1:8885"),
+		HTTPAddr:       env("HTTP_ADDR", ":8080"),
+		AdminAddr:      env("ADMIN_ADDR", ":8090"),
+		OpsAddr:        env("OPS_ADDR", ":6060"),
+		JWTSecret:      os.Getenv("JWT_SECRET"),
+		AdminToken:     os.Getenv("ADMIN_TOKEN"),
+		DispenserToken: os.Getenv("DISPENSER_TOKEN"),
+		LabToken:       os.Getenv("LAB_TOKEN"),
+		PharmacyToken:  os.Getenv("PHARMACY_TOKEN"),
+		MediaDir:       env("MEDIA_DIR", "./data/hospital-media"),
+		ConsultAddr:    env("CONSULT_ADDR", "127.0.0.1:8881"),
+		PharmacyAddr:   env("PHARMACY_ADDR", "127.0.0.1:8882"),
+		BillingAddr:    env("BILLING_ADDR", "127.0.0.1:8883"),
+		RecordAddr:     env("RECORD_ADDR", "127.0.0.1:8884"),
+		MedicalRecordAssistantAddr: envAlias(
+			"MEDICALRECORDASSISTANT_ADDR", "CASEASSISTANT_ADDR", "127.0.0.1:8885",
+		),
+		MedicalRecordAgentAddr:    env("MEDICALRECORDAGENT_ADDR", "127.0.0.1:8886"),
 		TriageHTTPURL:             os.Getenv("TRIAGE_HTTP_URL"),
 		TriageInternalToken:       os.Getenv("TRIAGE_INTERNAL_TOKEN"),
 		ScheduleAdminUsername:     os.Getenv("SCHEDULE_ADMIN_USERNAME"),
@@ -176,35 +257,115 @@ func LoadBilling() BillingConfig {
 
 func LoadRecord() RecordConfig {
 	return RecordConfig{
-		RPCAddr:                  env("RPC_ADDR", ":8884"),
-		OpsAddr:                  env("OPS_ADDR", ":6064"),
-		MySQLDSN:                 MySQLDSN("record"),
-		KafkaBrokers:             kafkaBrokers(),
-		KafkaGroupID:             env("KAFKA_GROUP_ID", "hospital-record"),
-		CaseAssistantImportToken: os.Getenv("CASEASSISTANT_IMPORT_TOKEN"),
+		RPCAddr:      env("RPC_ADDR", ":8884"),
+		OpsAddr:      env("OPS_ADDR", ":6064"),
+		MySQLDSN:     MySQLDSN("record"),
+		KafkaBrokers: kafkaBrokers(),
+		KafkaGroupID: env("KAFKA_GROUP_ID", "hospital-record"),
+		MedicalRecordAssistantImportToken: envAliases(
+			"MEDICALRECORDASSISTANT_IMPORT_TOKEN",
+			"CASEASSISTANT_IMPORT_TOKEN",
+			"CASEASSISTANT_INTERNAL_TOKEN",
+		),
 	}
 }
 
-func LoadCaseAssistant() CaseAssistantConfig {
-	return CaseAssistantConfig{
-		RPCAddr:           env("RPC_ADDR", ":8885"),
-		OpsAddr:           env("OPS_ADDR", ":6065"),
-		MySQLDSN:          MySQLDSN("caseassistant"),
-		RecordAddr:        env("RECORD_ADDR", "127.0.0.1:8884"),
-		PharmacyAddr:      env("PHARMACY_ADDR", "127.0.0.1:8882"),
-		BillingAddr:       env("BILLING_ADDR", "127.0.0.1:8883"),
-		RecordImportToken: os.Getenv("RECORD_IMPORT_TOKEN"),
-		KafkaBrokers:      kafkaBrokers(),
-		LLMEnabled:        envBool("CASEASSISTANT_LLM_ENABLED"),
-		LLMBaseURL:        os.Getenv("CASEASSISTANT_LLM_BASE_URL"),
-		LLMAPIKey:         os.Getenv("CASEASSISTANT_LLM_API_KEY"),
-		LLMModel:          os.Getenv("CASEASSISTANT_LLM_MODEL"),
-		LLMTimeoutMS:      envInt("CASEASSISTANT_LLM_TIMEOUT_MS", 30000),
-		QCEnabled:         envBool("CASEASSISTANT_QC_LLM_ENABLED"),
-		QCBaseURL:         os.Getenv("CASEASSISTANT_QC_LLM_BASE_URL"),
-		QCAPIKey:          os.Getenv("CASEASSISTANT_QC_LLM_API_KEY"),
-		QCModel:           os.Getenv("CASEASSISTANT_QC_LLM_MODEL"),
-		QCTimeoutMS:       envInt("CASEASSISTANT_QC_LLM_TIMEOUT_MS", 30000),
+func LoadMedicalRecordAssistant() MedicalRecordAssistantConfig {
+	return MedicalRecordAssistantConfig{
+		RPCAddr: env("RPC_ADDR", ":8885"),
+		OpsAddr: env("OPS_ADDR", ":6065"),
+		MySQLDSN: mysqlDSNAliases(
+			"medicalrecordassistant",
+			"MEDICALRECORDASSISTANT_MYSQL_DSN",
+		),
+		RecordAddr:   env("RECORD_ADDR", "127.0.0.1:8884"),
+		PharmacyAddr: env("PHARMACY_ADDR", "127.0.0.1:8882"),
+		BillingAddr:  env("BILLING_ADDR", "127.0.0.1:8883"),
+		RecordImportToken: envAliases(
+			"RECORD_IMPORT_TOKEN",
+			"MEDICALRECORDASSISTANT_INTERNAL_TOKEN",
+			"CASEASSISTANT_INTERNAL_TOKEN",
+		),
+		KafkaBrokers: kafkaBrokers(),
+		LLMEnabled: envBoolAlias(
+			"MEDICALRECORDASSISTANT_LLM_ENABLED", "CASEASSISTANT_LLM_ENABLED",
+		),
+		LLMBaseURL: envAlias(
+			"MEDICALRECORDASSISTANT_LLM_BASE_URL", "CASEASSISTANT_LLM_BASE_URL", "",
+		),
+		LLMAPIKey: envAlias(
+			"MEDICALRECORDASSISTANT_LLM_API_KEY", "CASEASSISTANT_LLM_API_KEY", "",
+		),
+		LLMModel: envAlias(
+			"MEDICALRECORDASSISTANT_LLM_MODEL", "CASEASSISTANT_LLM_MODEL", "",
+		),
+		LLMTimeoutMS: envIntAlias(
+			"MEDICALRECORDASSISTANT_LLM_TIMEOUT_MS",
+			"CASEASSISTANT_LLM_TIMEOUT_MS", 30000,
+		),
+		QCEnabled: envBoolAlias(
+			"MEDICALRECORDASSISTANT_QC_LLM_ENABLED", "CASEASSISTANT_QC_LLM_ENABLED",
+		),
+		QCBaseURL: envAlias(
+			"MEDICALRECORDASSISTANT_QC_LLM_BASE_URL", "CASEASSISTANT_QC_LLM_BASE_URL", "",
+		),
+		QCAPIKey: envAlias(
+			"MEDICALRECORDASSISTANT_QC_LLM_API_KEY", "CASEASSISTANT_QC_LLM_API_KEY", "",
+		),
+		QCModel: envAlias(
+			"MEDICALRECORDASSISTANT_QC_LLM_MODEL", "CASEASSISTANT_QC_LLM_MODEL", "",
+		),
+		QCTimeoutMS: envIntAlias(
+			"MEDICALRECORDASSISTANT_QC_LLM_TIMEOUT_MS",
+			"CASEASSISTANT_QC_LLM_TIMEOUT_MS", 30000,
+		),
+		AgentCredentialSecret: os.Getenv("MEDICALRECORDAGENT_CREDENTIAL_SECRET"),
+		ExternalAdaptersJSON:  os.Getenv("MEDICALRECORDASSISTANT_EXTERNAL_ADAPTERS_JSON"),
+	}
+}
+
+func LoadMedicalRecordAgent() MedicalRecordAgentConfig {
+	return MedicalRecordAgentConfig{
+		RPCAddr:  env("RPC_ADDR", ":8886"),
+		OpsAddr:  env("OPS_ADDR", ":6066"),
+		MySQLDSN: MySQLDSN("medicalrecordagent"),
+		MedicalRecordAssistantAddr: env(
+			"MEDICALRECORDASSISTANT_ADDR", "127.0.0.1:8885",
+		),
+		CredentialSecret:   os.Getenv("MEDICALRECORDAGENT_CREDENTIAL_SECRET"),
+		AuthorityURL:       os.Getenv("MEDICALRECORDAGENT_AUTHORITY_URL"),
+		AuthorityToken:     os.Getenv("MEDICALRECORDAGENT_AUTHORITY_TOKEN"),
+		AuthorityTimeoutMS: envInt("MEDICALRECORDAGENT_AUTHORITY_TIMEOUT_MS", 3000),
+		KafkaBrokers:       kafkaBrokers(),
+		KafkaGroupID:       env("MEDICALRECORDAGENT_KAFKA_GROUP_ID", "hospital-medicalrecordagent"),
+		L3ComplianceURL:    os.Getenv("MEDICALRECORDAGENT_L3_COMPLIANCE_URL"),
+		L3ComplianceToken:  os.Getenv("MEDICALRECORDAGENT_L3_COMPLIANCE_TOKEN"),
+		L3ComplianceTimeoutMS: envInt(
+			"MEDICALRECORDAGENT_L3_COMPLIANCE_TIMEOUT_MS", 5000,
+		),
+		RunMode:           env("MEDICALRECORDAGENT_RUN_MODE", "all"),
+		WorkerConcurrency: envInt("MEDICALRECORDAGENT_WORKER_CONCURRENCY", 1),
+		MaxActiveTasksPerAuthorization: envInt(
+			"MEDICALRECORDAGENT_MAX_ACTIVE_TASKS_PER_AUTHORIZATION", 20,
+		),
+		MaxTaskRetries: envInt("MEDICALRECORDAGENT_MAX_TASK_RETRIES", 3),
+		MaxModelTokensPerTask: int64(envInt(
+			"MEDICALRECORDAGENT_MAX_MODEL_TOKENS_PER_TASK", 16000,
+		)),
+		ModelInputCostMicrosPerMillionTokens: int64(envInt(
+			"MEDICALRECORDAGENT_MODEL_INPUT_COST_MICROS_PER_MILLION_TOKENS", 0,
+		)),
+		ModelOutputCostMicrosPerMillionTokens: int64(envInt(
+			"MEDICALRECORDAGENT_MODEL_OUTPUT_COST_MICROS_PER_MILLION_TOKENS", 0,
+		)),
+		MaxModelCostMicrosPerTask: int64(envInt(
+			"MEDICALRECORDAGENT_MAX_MODEL_COST_MICROS_PER_TASK", 1000000,
+		)),
+		ModelEnabled:   envBool("MEDICALRECORDAGENT_MODEL_ENABLED"),
+		ModelBaseURL:   os.Getenv("MEDICALRECORDAGENT_MODEL_BASE_URL"),
+		ModelAPIKey:    os.Getenv("MEDICALRECORDAGENT_MODEL_API_KEY"),
+		ModelName:      os.Getenv("MEDICALRECORDAGENT_MODEL_NAME"),
+		ModelTimeoutMS: envInt("MEDICALRECORDAGENT_MODEL_TIMEOUT_MS", 30000),
 	}
 }
 

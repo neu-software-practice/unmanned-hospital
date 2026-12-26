@@ -1,5 +1,5 @@
 -- The billing service owns only the master ledger for inpatient payments.
--- Pricing, charge details, adjustments, approvals and settlement snapshots live in caseassistant.
+-- Pricing, charge details, adjustments, approvals and settlement snapshots live in medicalrecordassistant.
 
 SET @ddl = IF(
   (SELECT COUNT(*) FROM information_schema.COLUMNS

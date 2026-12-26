@@ -1,10 +1,10 @@
 # 无人医院 AI 诊疗系统 — 跨业务接口规范（SSOT 契约 · v3.7）
 
 > **文档定位**：**服务间 RPC 与事件契约**（对外 HTTP 以 [OpenAPI](api/openapi.yaml) 为准），供各业务组及各自 Coding Agent 直接对照实现与 Mock 联调。
-> **适用范围**：`gateway`、`consult`、`pharmacy`、`billing`、`record`、`ai-triage`、`pay-mock` 以及 `caseassistant` 之间的同步 RPC、内部 HTTP、异步 Kafka 事件、Go 内部注入接口、双端独立 JWT 鉴权与对外 HTTP API。
+> **适用范围**：`gateway`、`consult`、`pharmacy`、`billing`、`record`、`ai-triage`、`pay-mock` 以及 `medicalrecordassistant` 之间的同步 RPC、内部 HTTP、异步 Kafka 事件、Go 内部注入接口、双端独立 JWT 鉴权与对外 HTTP API。
 > **关联总纲**：[全局架构与分工总纲](./architecture.md) · **双端交互动线**：[患者端与医生工作台全功能流程](./frontend-user-flow.md)
 > **架构底座分册**：[网关治理](./infra/gateway-and-resilience.md) / [药房 Redis 缓存一致性](./infra/pharmacy-redis-cache.md) / [压测混沌](./infra/loadtest-and-chaos.md)
-> **业务模块手册**：[1. consult](./modules/consult.md) · [2. pharmacy](./modules/pharmacy.md) · [3. billing](./modules/billing.md) · [4. record](./modules/record.md) · [5. client](./modules/client.md) · [6. caseassistant](./modules/case-assistant.md)
+> **业务模块手册**：[1. consult](./modules/consult.md) · [2. pharmacy](./modules/pharmacy.md) · [3. billing](./modules/billing.md) · [4. record](./modules/record.md) · [5. client](./modules/client.md) · [6. medicalrecordassistant](./inpatient-system-delivery.md)
 
 ---
 
@@ -32,19 +32,19 @@
 
 | 服务 | 监听地址 | 数据源及其他配置 | 下游地址 |
 |---|---|---|---|
-| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`DISPENSER_TOKEN`、`PHARMACY_TOKEN`、`LAB_TOKEN`、`INVENTORY_MANAGER_IDS`、`MEDIA_DIR`、`TRIAGE_INTERNAL_TOKEN`、`SCHEDULE_ADMIN_USERNAME`、`SCHEDULE_ADMIN_PASSWORD_HASH` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR`、`CASEASSISTANT_ADDR`、`TRIAGE_HTTP_URL`、`EXAM_SCHEDULING_HTTP_URL` |
+| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`DISPENSER_TOKEN`、`PHARMACY_TOKEN`、`LAB_TOKEN`、`INVENTORY_MANAGER_IDS`、`MEDIA_DIR`、`TRIAGE_INTERNAL_TOKEN`、`SCHEDULE_ADMIN_USERNAME`、`SCHEDULE_ADMIN_PASSWORD_HASH` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR`、`MEDICALRECORDASSISTANT_ADDR`、`TRIAGE_HTTP_URL`、`EXAM_SCHEDULING_HTTP_URL` |
 | consult | `RPC_ADDR`、`OPS_ADDR` | `REDIS_ADDR`、`KAFKA_BROKERS`、`MEDIA_DIR`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` | `PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR` |
 | pharmacy | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`REDIS_ADDR` | — |
 | billing | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS` | `PHARMACY_ADDR`、`PAY_MOCK_BASE_URL` |
-| record | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS`、`KAFKA_GROUP_ID`、`CASEASSISTANT_IMPORT_TOKEN` | — |
-| caseassistant | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`RECORD_IMPORT_TOKEN`、`CASEASSISTANT_LLM_*`（文书生成）、`CASEASSISTANT_QC_LLM_*`（独立 AI 质控） | `RECORD_ADDR` |
+| record | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS`、`KAFKA_GROUP_ID`、`MEDICALRECORDASSISTANT_IMPORT_TOKEN` | — |
+| medicalrecordassistant | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`RECORD_IMPORT_TOKEN`、`MEDICALRECORDASSISTANT_LLM_*`（文书生成）、`MEDICALRECORDASSISTANT_QC_LLM_*`（独立 AI 质控） | `RECORD_ADDR` |
 | pay-mock | `HTTP_ADDR` | — | — |
 | ai-triage（Spring Boot） | `TRIAGE_HTTP_PORT`，默认 `8890`（容器内） | `TRIAGE_DB_URL`、`TRIAGE_DB_USER`、`TRIAGE_DB_PASSWORD`、`TRIAGE_INTERNAL_TOKEN`、`EXAM_SCHEDULING_INTERNAL_TOKEN`、`TRIAGE_LLM_BASE_URL`、`TRIAGE_LLM_API_KEY`、`TRIAGE_LLM_MODEL`、`TRIAGE_VISION_URL`、`TRIAGE_VISION_API_KEY`、`TRIAGE_VISION_MODEL`、`TRIAGE_WECHAT_APP_ID`、`TRIAGE_WECHAT_APP_SECRET` | 外部模型与微信登录 HTTPS API、`EXAM_SCHEDULING_HTTP_URL` |
 
 - 监听端口遵循[架构端口表](architecture.md#22-服务端口规划)。下游 RPC 和 Redis 使用 `host:port`，HTTP 基址带协议。宿主机直跑默认连接回环地址，容器使用 Compose 服务名。媒体目录本地默认 `./data/hospital-media`，容器固定为 `/data/hospital-media`。
 - `EXAM_SCHEDULING_HTTP_URL` 与 `EXAM_SCHEDULING_INTERNAL_TOKEN` 同时配置在网关和门诊服务。网关用于患者检查行程与导航转发，门诊服务用于事务外 outbox 投递正式检查任务及队列；令牌只在服务之间使用，不得进入客户端。任一项缺失时对应链路不注册或保持待投递，不影响普通门诊流程。
-- Go 服务 `pharmacy`、`billing`、`record` 和 `caseassistant` 分别使用自己的 MySQL 驱动 DSN。Compose 在插值时使用 `PHARMACY_MYSQL_DSN`、`BILLING_MYSQL_DSN`、`RECORD_MYSQL_DSN`、`CASEASSISTANT_MYSQL_DSN` 分开覆盖，进程内统一映射到 `MYSQL_DSN`。`CASEASSISTANT_INTERNAL_TOKEN` 同时映射到 `record` 的 `CASEASSISTANT_IMPORT_TOKEN` 和病例助手的 `RECORD_IMPORT_TOKEN`，不得传递给正式前端。门诊服务通过 `TRIAGE_DB_URL` 等变量配置本服务的 JDBC 连接。
-- 病例助手 AI 文书模型和 AI 质控模型分别默认关闭，只读取各自独立的 `CASEASSISTANT_LLM_*`、`CASEASSISTANT_QC_LLM_*` 配置，不得互相回退。显式启用前必须确认患者数据出域策略；模型调用在数据库事务外执行，生成内容通过证据/引用校验后才创建 `GENERATED` 草稿，AI 质控只产生独立语义缺陷，不能关闭确定性规则或代替医生裁决。
+- Go 服务 `pharmacy`、`billing`、`record` 和 `medicalrecordassistant` 分别使用自己的 MySQL 驱动 DSN。Compose 在插值时使用 `PHARMACY_MYSQL_DSN`、`BILLING_MYSQL_DSN`、`RECORD_MYSQL_DSN`、`MEDICALRECORDASSISTANT_MYSQL_DSN` 分开覆盖，进程内统一映射到 `MYSQL_DSN`。`MEDICALRECORDASSISTANT_INTERNAL_TOKEN` 同时映射到 `record` 的 `MEDICALRECORDASSISTANT_IMPORT_TOKEN` 和病历助手的 `RECORD_IMPORT_TOKEN`，不得传递给正式前端。门诊服务通过 `TRIAGE_DB_URL` 等变量配置本服务的 JDBC 连接。
+- 病历助手 AI 文书模型和 AI 质控模型分别默认关闭，只读取各自独立的 `MEDICALRECORDASSISTANT_LLM_*`、`MEDICALRECORDASSISTANT_QC_LLM_*` 配置，不得互相回退。显式启用前必须确认患者数据出域策略；模型调用在数据库事务外执行，生成内容通过证据/引用校验后才创建 `GENERATED` 草稿，AI 质控只产生独立语义缺陷，不能关闭确定性规则或代替医生裁决。
 - `KAFKA_BROKERS` 为逗号分隔的地址列表，宿主机默认 `127.0.0.1:9092`，容器默认 `kafka:29092`。消费组默认 `hospital-record`，主题固定为 `contract.ConsultTopic`（`consult.events`）。
 - M0 允许鉴权和模型配置留空。M1 启用对应功能前应检查必需配置，禁止使用空密钥签发或验证令牌。配置含凭据，避免整对象写日志。
 
@@ -145,19 +145,19 @@
 | **`consult -> pharmacy`** | `QueryDrugSpecs` | `200ms` | **0 次** | 天然幂等 | **收到 `50301` 立刻返 `code=50301 + S_BUSY`，不覆写原快照，严禁编造药品** |
 | **`consult -> billing`** | `CreateAndSettleOrder` | `3s` | **0 次** | `session_id` + `prescription_id` | AI 与真人医生签发的药品订单**共用**：`auto_deduct && balance>=total` 时自动扣预存直出取药码；`40902` 刚售罄本地回滚预存返错供换药 |
 | **`billing -> pharmacy`** | `DispenseDrugs` / `CancelDispense` / `ConfirmPickup` | `1s` | 1 次（超时） | `order_no` | 正向扣库、未取药退单回库、模拟发药机取药核销（与坐诊模式无关，0 改动复用） |
-| **`caseassistant -> record`** | `GetInpatientCaseImportSource` | `1s` | 1 次 | `patient_id`（天然幂等） | 只读导入患者身份和健康资料；超时或不可用时住院端标记 `IMPORT_FAILED`，仍允许人工维护，不得清空已有病案资料 |
+| **`medicalrecordassistant -> record`** | `GetInpatientCaseImportSource` | `1s` | 1 次 | `patient_id`（天然幂等） | 只读导入患者身份和健康资料；超时或不可用时住院端标记 `IMPORT_FAILED`，仍允许人工维护，不得清空已有病案资料 |
 
-### 2.1 病例助手住院病案导入契约
+### 2.1 病历助手住院病案导入契约
 
-病例助手拥有导入后的独立住院病案副本。`record` 只提供可选读取，不成为住院业务运行时依赖；本期不实现从住院端向 `record` 回写。
+病历助手拥有导入后的独立住院病案副本。`record` 只提供可选读取，不成为住院业务运行时依赖；本期不实现从住院端向 `record` 回写。
 
 - 导入方法为 `record.GetInpatientCaseImportSource`，已以新增 Kitex 方法的方式登记到 `record.thrift`、本文和生成代码；不改变 `GetPatientMedicalRecord` 及其他既有字段语义。
-- 请求至少包含目标 `patient_id`。`record` 必须校验病例助手的受信服务凭据、调用者身份和追踪上下文后才返回敏感资料；操作者身份不能由客户端请求体自行声明，日志不记录完整健康资料。
+- 请求至少包含目标 `patient_id`。`record` 必须校验病历助手的受信服务凭据、调用者身份和追踪上下文后才返回敏感资料；操作者身份不能由客户端请求体自行声明，日志不记录完整健康资料。
 - 响应包含 `source_snapshot_id`、`source_version`、`fetched_at_ms`、可用身份字段、健康资料和历史就诊摘要。来源不具备某个字段时返回明确的 `NOT_PROVIDED`，不能用空值表示已知阴性。
-- 每个导入字段状态至少区分 `AVAILABLE`、`KNOWN_NONE`、`NOT_PROVIDED`；调用失败状态 `IMPORT_FAILED` 由病例助手记录，字段冲突 `CONFLICT` 在生成候选差异时计算。
-- 读取没有业务副作用，可安全重试。病例助手必须先把导入结果写成候选快照，再展示与当前住院版本的字段级差异；只有接受字段后才创建新的住院病案版本。
+- 每个导入字段状态至少区分 `AVAILABLE`、`KNOWN_NONE`、`NOT_PROVIDED`；调用失败状态 `IMPORT_FAILED` 由病历助手记录，字段冲突 `CONFLICT` 在生成候选差异时计算。
+- 读取没有业务副作用，可安全重试。病历助手必须先把导入结果写成候选快照，再展示与当前住院版本的字段级差异；只有接受字段后才创建新的住院病案版本。
 - 相同 `source_snapshot_id` 和源版本的重复导入按幂等处理，不产生重复候选或版本。人工修改后的字段不会因再次导入被静默覆盖。
-- 读取在病例助手的数据库事务外执行。网络失败、超时或来源未配置只记录本次导入状态，不阻止住院端读取、编辑、文书、任务、质控和归档。
+- 读取在病历助手的数据库事务外执行。网络失败、超时或来源未配置只记录本次导入状态，不阻止住院端读取、编辑、文书、任务、质控和归档。
 
 ---
 
@@ -845,7 +845,7 @@ struct GetPatientMedicalRecordResp {
     2: MedicalRecordSummary record
 }
 
-// --- 病例助手住院病案只读导入 ---
+// --- 病历助手住院病案只读导入 ---
 struct ImportTextField {
     1: string value
     2: string state                 // AVAILABLE / KNOWN_NONE / NOT_PROVIDED
@@ -1044,11 +1044,12 @@ service RecordService {
 
 ---
 
-### 3.6 `idl/caseassistant.thrift`
+### 3.6 `idl/medicalrecordassistant.thrift`
+
 ```thrift
 include "base.thrift"
 
-namespace go caseassistant
+namespace go medicalrecordassistant
 
 struct CaseProfile {
     1: string patient_id
@@ -4852,7 +4853,255 @@ struct ListInpatientEducationResp {
     2: list<InpatientEducationDTO> records
 }
 
-service CaseAssistantService {
+struct AgentCapabilityReq {
+    1: string grant_id
+    2: string task_id
+    3: string delegation_id
+    4: string authorization_id
+    5: string capability_id
+    6: i32 capability_version
+    7: string actor_id
+    8: string actor_role
+    9: string actor_hospital_id
+    10: string actor_department_id
+    11: string actor_ward_id
+    12: string object_type
+    13: string object_id
+    14: i64 expected_version
+    15: string plan_hash
+    16: string idempotency_key
+    17: i64 issued_at_ms
+    18: i64 expires_at_ms
+    19: string signature
+    20: string input_json
+    21: i64 authorization_version
+    22: string nurse_station_id
+    23: string assigned_staff_id
+    24: string responsible_department
+    25: string campus_id
+    26: string shift_id
+    27: string governance_id
+    28: i64 governance_version
+    29: string model_name
+    30: string prompt_version
+    31: string catalog_version
+    32: string policy_version
+}
+
+struct AgentCapabilityResp {
+    1: base.BaseResp base
+    2: string outcome
+    3: bool authoritative
+    4: bool retryable
+    5: string result_json
+    6: string evidence_json
+    7: string object_type
+    8: string object_id
+    9: i64 object_version
+}
+
+struct AgentCapabilityDefinitionDTO {
+    1: string capability_id
+    2: i32 capability_version
+    3: string display_name
+    4: string description
+    5: list<string> actor_roles
+    6: string risk_level
+    7: bool reversible
+    8: bool default_review_required
+    9: string idempotency_scope
+    10: bool enabled
+    11: string input_schema_json
+    12: string output_schema_json
+    13: string preconditions_json
+    14: string risk_rules_json
+    15: string unavailable_reason
+    16: string review_id
+    17: string reviewed_by
+    18: i64 reviewed_at_ms
+    19: string published_by
+    20: i64 published_at_ms
+    21: i64 effective_from_ms
+    22: i64 effective_until_ms
+    23: string change_reason
+    24: i64 row_version
+    25: string governance_id
+    26: i64 governance_version
+}
+
+struct ListAgentCapabilitiesReq {
+    1: string actor_role
+}
+
+struct ListAgentCapabilitiesResp {
+    1: base.BaseResp base
+    2: list<AgentCapabilityDefinitionDTO> capabilities
+}
+
+struct AgentGovernanceApprovalDTO {
+    1: string governance_id
+    2: string domain
+    3: string reviewer_id
+    4: string decision
+    5: string evidence_hash
+    6: string reason
+    7: string request_id
+    8: i64 reviewed_at_ms
+    9: i64 version
+}
+
+struct AgentCapabilityGovernanceDTO {
+    1: string governance_id
+    2: string capability_id
+    3: i64 capability_version
+    4: string hospital_id
+    5: string campus_id
+    6: string department_id
+    7: string ward_id
+    8: string nurse_station_id
+    9: string shift_scope
+    10: list<string> data_fields
+    11: string model_name
+    12: string prompt_version
+    13: string catalog_version
+    14: string policy_version
+    15: string risk_level
+    16: string state
+    17: string responsible_actor_id
+    18: string created_by
+    19: i64 effective_from_ms
+    20: i64 expires_at_ms
+    21: i64 review_at_ms
+    22: string metrics_json
+    23: string stop_thresholds_json
+    24: string request_id
+    25: i64 created_at_ms
+    26: i64 updated_at_ms
+    27: i64 version
+    28: list<AgentGovernanceApprovalDTO> approvals
+}
+
+struct CreateAgentGovernanceReq {
+    1: string actor_id
+    2: string governance_id
+    3: string capability_id
+    4: i64 capability_version
+    5: string hospital_id
+    6: string campus_id
+    7: string department_id
+    8: string ward_id
+    9: string nurse_station_id
+    10: string shift_scope
+    11: list<string> data_fields
+    12: string model_name
+    13: string prompt_version
+    14: string catalog_version
+    15: string policy_version
+    16: string risk_level
+    17: string responsible_actor_id
+    18: i64 effective_from_ms
+    19: i64 expires_at_ms
+    20: i64 review_at_ms
+    21: string metrics_json
+    22: string stop_thresholds_json
+    23: string request_id
+}
+
+struct CreateAgentGovernanceResp {
+    1: base.BaseResp base
+    2: AgentCapabilityGovernanceDTO governance
+}
+
+struct DecideAgentGovernanceApprovalReq {
+    1: string reviewer_id
+    2: string governance_id
+    3: string domain
+    4: string decision
+    5: string evidence_hash
+    6: string reason
+    7: string request_id
+}
+
+struct DecideAgentGovernanceApprovalResp {
+    1: base.BaseResp base
+    2: AgentCapabilityGovernanceDTO governance
+}
+
+struct SetAgentGovernanceStateReq {
+    1: string actor_id
+    2: string governance_id
+    3: i64 expected_version
+    4: string action
+    5: string reason
+    6: string request_id
+}
+
+struct SetAgentGovernanceStateResp {
+    1: base.BaseResp base
+    2: AgentCapabilityGovernanceDTO governance
+}
+
+struct GetAgentGovernanceReq {
+    1: string governance_id
+}
+
+struct GetAgentGovernanceResp {
+    1: base.BaseResp base
+    2: AgentCapabilityGovernanceDTO governance
+}
+
+struct ListAgentGovernanceReq {
+    1: string capability_id
+    2: string hospital_id
+    3: string state
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListAgentGovernanceResp {
+    1: base.BaseResp base
+    2: list<AgentCapabilityGovernanceDTO> records
+}
+
+struct ResolveAgentGovernedCapabilityReq {
+    1: string capability_id
+    2: i64 capability_version
+    3: string actor_role
+    4: string hospital_id
+    5: string campus_id
+    6: string department_id
+    7: string ward_id
+    8: string nurse_station_id
+    9: string shift_id
+    10: string model_name
+    11: string prompt_version
+    12: string catalog_version
+    13: string policy_version
+    14: i64 at_ms
+}
+
+struct ResolveAgentGovernedCapabilityResp {
+    1: base.BaseResp base
+    2: AgentCapabilityDefinitionDTO capability
+    3: AgentCapabilityGovernanceDTO governance
+}
+
+struct InpatientAdapterStatusDTO {
+    1: string domain
+    2: string state
+    3: string version
+    4: string evidence_boundary
+    5: string reason
+}
+
+struct ListInpatientAdapterStatusesReq {}
+
+struct ListInpatientAdapterStatusesResp {
+    1: base.BaseResp base
+    2: list<InpatientAdapterStatusDTO> adapters
+}
+
+service MedicalRecordAssistantService {
     CreateCaseResp CreateCase(1: CreateCaseReq req)
     GetCaseResp GetCase(1: GetCaseReq req)
     ListCasesResp ListCases(1: ListCasesReq req)
@@ -5053,6 +5302,338 @@ service CaseAssistantService {
     VerifyDualControlApprovalResp VerifyDualControlApproval(1: VerifyDualControlApprovalReq req)
     MarkDualControlApprovalAppliedResp MarkDualControlApprovalApplied(1: MarkDualControlApprovalAppliedReq req)
     CreateInpatientChargeAdjustmentResp CreateInpatientChargeAdjustment(1: CreateInpatientChargeAdjustmentReq req)
+    AgentCapabilityResp InvokeAgentCapability(1: AgentCapabilityReq req)
+    ListAgentCapabilitiesResp ListAgentCapabilities(1: ListAgentCapabilitiesReq req)
+    CreateAgentGovernanceResp CreateAgentGovernance(1: CreateAgentGovernanceReq req)
+    DecideAgentGovernanceApprovalResp DecideAgentGovernanceApproval(
+        1: DecideAgentGovernanceApprovalReq req
+    )
+    SetAgentGovernanceStateResp SetAgentGovernanceState(
+        1: SetAgentGovernanceStateReq req
+    )
+    GetAgentGovernanceResp GetAgentGovernance(1: GetAgentGovernanceReq req)
+    ListAgentGovernanceResp ListAgentGovernance(1: ListAgentGovernanceReq req)
+    ResolveAgentGovernedCapabilityResp ResolveAgentGovernedCapability(
+        1: ResolveAgentGovernedCapabilityReq req
+    )
+    ListInpatientAdapterStatusesResp ListInpatientAdapterStatuses(
+        1: ListInpatientAdapterStatusesReq req
+    )
+}
+```
+
+### 3.7 `idl/medicalrecordagent.thrift`（独立病历助手执行层）
+
+```thrift
+include "base.thrift"
+
+namespace go medicalrecordagent
+
+struct ActorContext {
+    1: string actor_id
+    2: string role
+    3: string hospital_id
+    4: string department_id
+    5: string ward_id
+    6: string shift_id
+    7: string request_id
+}
+
+struct CreateTaskReq {
+    1: ActorContext actor
+    2: string task_kind
+    3: string patient_id
+    4: string encounter_no
+    5: string goal
+    6: string idempotency_key
+    7: i64 expires_at_ms
+    8: string ward_id
+    9: string nurse_station_id
+    10: i64 from_ms
+    11: i64 to_ms
+    12: string input_json
+}
+
+struct TaskDTO {
+    1: string task_id
+    2: string task_kind
+    3: string state
+    4: string goal
+    5: string actor_id
+    6: string actor_role
+    7: string patient_id
+    8: string encounter_no
+    9: string authorization_id
+    10: i64 authorization_version
+    11: string plan_hash
+    12: string result_json
+    13: string result_status
+    14: string error_code
+    15: bool stop_requested
+    16: i64 created_at_ms
+    17: i64 updated_at_ms
+    18: i64 version
+    19: string steps_json
+}
+
+struct CreateTaskResp {
+    1: base.BaseResp base
+    2: TaskDTO task
+}
+
+struct GetTaskReq {
+    1: ActorContext actor
+    2: string task_id
+}
+
+struct GetTaskResp {
+    1: base.BaseResp base
+    2: TaskDTO task
+}
+
+struct ListTasksReq {
+    1: ActorContext actor
+    2: string state
+    3: i32 limit
+    4: i32 offset
+    5: string authorization_id
+    6: string patient_id
+    7: string ward_id
+    8: string responsible_actor_id
+}
+
+struct ListTasksResp {
+    1: base.BaseResp base
+    2: list<TaskDTO> tasks
+}
+
+struct ControlTaskReq {
+    1: ActorContext actor
+    2: string task_id
+    3: string action
+    4: string reason
+    5: string request_id
+}
+
+struct ControlTaskResp {
+    1: base.BaseResp base
+    2: TaskDTO task
+}
+
+struct ConfirmL3ActionReq {
+    1: ActorContext actor
+    2: string task_id
+    3: i64 expected_version
+    4: string plan_hash
+    5: string decision
+    6: string reason
+    7: string evidence_hash
+    8: string request_id
+}
+
+struct ConfirmL3ActionResp {
+    1: base.BaseResp base
+    2: TaskDTO task
+}
+
+struct EmergencyStopDTO {
+    1: string stop_id
+    2: string scope_type
+    3: string scope_id
+    4: string hospital_id
+    5: string capability_id
+    6: string authorization_id
+    7: string task_id
+    8: string state
+    9: string reason
+    10: string set_by
+    11: i64 set_at_ms
+    12: string cleared_by
+    13: i64 cleared_at_ms
+    14: string request_id
+    15: i64 version
+}
+
+struct SetEmergencyStopReq {
+    1: ActorContext actor
+    2: string scope_type
+    3: string scope_id
+    4: string hospital_id
+    5: string capability_id
+    6: string authorization_id
+    7: string task_id
+    8: string action
+    9: string reason
+    10: string request_id
+}
+
+struct SetEmergencyStopResp {
+    1: base.BaseResp base
+    2: list<EmergencyStopDTO> stops
+    3: list<TaskDTO> affected_tasks
+}
+
+struct ExportPilotAuditReq {
+    1: ActorContext actor
+    2: string governance_id
+    3: string hospital_id
+    4: string ward_id
+    5: string capability_id
+    6: i64 from_ms
+    7: i64 to_ms
+    8: i32 sample_size
+}
+
+struct ExportPilotAuditResp {
+    1: base.BaseResp base
+    2: string export_json
+}
+
+struct CompareAgentShadowReq {
+    1: ActorContext actor
+    2: string task_id
+    3: bool human_eligible
+    4: string human_fact_hash
+    5: string reason
+    6: string request_id
+}
+
+struct CompareAgentShadowResp {
+    1: base.BaseResp base
+    2: string task_id
+    3: string governance_id
+    4: bool shadow_eligible
+    5: bool human_eligible
+    6: bool matched
+    7: string human_fact_hash
+    8: i64 compared_at_ms
+}
+
+struct CreateAuthorizedActionReq {
+    1: ActorContext actor
+    2: string authorization_id
+    3: i64 expected_authorization_version
+    4: string capability_id
+    5: string target_type
+    6: string target_id
+    7: i64 expected_version
+    8: string input_json
+    9: string goal
+    10: string idempotency_key
+    11: string request_id
+    12: string model_name
+    13: string prompt_version
+    14: string policy_version
+}
+
+struct CreateAuthorizedActionResp {
+    1: base.BaseResp base
+    2: TaskDTO task
+}
+
+struct CreateContinuousAuthorizationReq {
+    1: ActorContext actor
+    2: string function_kind
+    3: string hospital_id
+    4: string department_id
+    5: string ward_id
+    6: string nurse_station_id
+    7: string assigned_staff_id
+    8: string responsible_department
+    9: i32 max_actions_per_batch
+    10: i64 valid_from_ms
+    11: i64 valid_until_ms
+    12: string request_id
+    13: list<string> allowed_nurse_station_ids
+}
+
+struct ContinuousAuthorizationDTO {
+    1: string authorization_id
+    2: string function_kind
+    3: string state
+    4: string hospital_id
+    5: string department_id
+    6: string ward_id
+    7: string nurse_station_id
+    8: string assigned_staff_id
+    9: string responsible_department
+    10: string responsible_actor_id
+    11: string created_by
+    12: i32 max_actions_per_batch
+    13: i64 valid_from_ms
+    14: i64 valid_until_ms
+    15: i64 last_run_at_ms
+    16: i64 created_at_ms
+    17: i64 updated_at_ms
+    18: i64 version
+    19: list<string> allowed_nurse_station_ids
+}
+
+struct CreateContinuousAuthorizationResp {
+    1: base.BaseResp base
+    2: ContinuousAuthorizationDTO authorization
+}
+
+struct GetContinuousAuthorizationReq {
+    1: ActorContext actor
+    2: string authorization_id
+}
+
+struct GetContinuousAuthorizationResp {
+    1: base.BaseResp base
+    2: ContinuousAuthorizationDTO authorization
+}
+
+struct ListContinuousAuthorizationsReq {
+    1: ActorContext actor
+    2: string state
+    3: i32 limit
+    4: i32 offset
+    5: string ward_id
+    6: string responsible_actor_id
+}
+
+struct ListContinuousAuthorizationsResp {
+    1: base.BaseResp base
+    2: list<ContinuousAuthorizationDTO> authorizations
+}
+
+struct SetContinuousAuthorizationStateReq {
+    1: ActorContext actor
+    2: string authorization_id
+    3: i64 expected_version
+    4: string action
+    5: string reason
+    6: string request_id
+}
+
+struct SetContinuousAuthorizationStateResp {
+    1: base.BaseResp base
+    2: ContinuousAuthorizationDTO authorization
+}
+
+service MedicalRecordAgentService {
+    CreateTaskResp CreateTask(1: CreateTaskReq req)
+    CreateAuthorizedActionResp CreateAuthorizedAction(1: CreateAuthorizedActionReq req)
+    GetTaskResp GetTask(1: GetTaskReq req)
+    ListTasksResp ListTasks(1: ListTasksReq req)
+    ControlTaskResp ControlTask(1: ControlTaskReq req)
+    ConfirmL3ActionResp ConfirmL3Action(1: ConfirmL3ActionReq req)
+    SetEmergencyStopResp SetEmergencyStop(1: SetEmergencyStopReq req)
+    ExportPilotAuditResp ExportPilotAudit(1: ExportPilotAuditReq req)
+    CompareAgentShadowResp CompareAgentShadow(1: CompareAgentShadowReq req)
+    CreateContinuousAuthorizationResp CreateContinuousAuthorization(
+        1: CreateContinuousAuthorizationReq req
+    )
+    GetContinuousAuthorizationResp GetContinuousAuthorization(
+        1: GetContinuousAuthorizationReq req
+    )
+    ListContinuousAuthorizationsResp ListContinuousAuthorizations(
+        1: ListContinuousAuthorizationsReq req
+    )
+    SetContinuousAuthorizationStateResp SetContinuousAuthorizationState(
+        1: SetContinuousAuthorizationStateReq req
+    )
 }
 ```
 
@@ -5175,7 +5756,7 @@ type InpatientEventEnvelope struct {
 - 事件键为 `aggregate_id`，消费者必须以 `event_id` 幂等并拒绝聚合状态倒退；
 - 当前登记事件包括 `CHARGE_CREATED`、`CHARGE_*`、`CLINICAL_RESULT_PUBLISHED`、`CRITICAL_VALUE_OPENED`；
 - Outbox 领取使用租约和 `SKIP LOCKED`，发布调用始终在数据库事务外；
-- 失败按 1、2、4、8、16、32 秒退避并记录错误；达到最大尝试次数进入 `DEAD`，同时写入 `work_dead_letters`、输出 `ALERT [CASEASSISTANT_DLQ]` 并增加死信指标；
+- 失败按 1、2、4、8、16、32 秒退避并记录错误；达到最大尝试次数进入 `DEAD`，同时写入 `work_dead_letters`、输出 `ALERT [MEDICALRECORDASSISTANT_DLQ]` 并增加死信指标；
 - 未配置或无法连接发布器时必须保持 `PENDING`，不得显示为已发布。
 
 ## 5. 架构组注入接口、同源药典与测试账号画像

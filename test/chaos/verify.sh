@@ -130,44 +130,44 @@ else
   pass_check "KAFKA_DLQ_TOTAL" "hospital_kafka_dlq_total=${dlq_val}"
 fi
 
-# 7. Case-assistant immutable archive hashes and post-archive formal-data invariants.
+# 7. Medical record assistant immutable archive hashes and post-archive formal-data invariants.
 archive_hash_mismatch=$(run_sql "
   SELECT COUNT(*)
-  FROM hospital_caseassistant.case_archives
+  FROM hospital_medicalrecordassistant.case_archives
   WHERE BINARY SHA2(snapshot_json, 256) <> BINARY snapshot_hash;
 ")
 if [ "${archive_hash_mismatch:-0}" -gt 0 ]; then
-  fail_check "CASEASSISTANT_ARCHIVE_HASH" "mismatched_archives=${archive_hash_mismatch}"
+  fail_check "MEDICALRECORDASSISTANT_ARCHIVE_HASH" "mismatched_archives=${archive_hash_mismatch}"
 else
-  pass_check "CASEASSISTANT_ARCHIVE_HASH" "all immutable snapshots match SHA-256"
+  pass_check "MEDICALRECORDASSISTANT_ARCHIVE_HASH" "all immutable snapshots match SHA-256"
 fi
 
 archived_open_blockers=$(run_sql "
   SELECT COUNT(*)
-  FROM hospital_caseassistant.quality_defects d
-  JOIN hospital_caseassistant.inpatient_encounters e ON e.encounter_no = d.encounter_no
+  FROM hospital_medicalrecordassistant.quality_defects d
+  JOIN hospital_medicalrecordassistant.inpatient_encounters e ON e.encounter_no = d.encounter_no
   WHERE e.status = 'ARCHIVED'
     AND d.blocking = 1
     AND d.status IN ('OPEN', 'NEEDS_DOCTOR_DECISION', 'REMEDIATION_SUBMITTED');
 ")
 if [ "${archived_open_blockers:-0}" -gt 0 ]; then
-  fail_check "CASEASSISTANT_ARCHIVED_BLOCKERS" "open_blocking_defects=${archived_open_blockers}"
+  fail_check "MEDICALRECORDASSISTANT_ARCHIVED_BLOCKERS" "open_blocking_defects=${archived_open_blockers}"
 else
-  pass_check "CASEASSISTANT_ARCHIVED_BLOCKERS" "count=0"
+  pass_check "MEDICALRECORDASSISTANT_ARCHIVED_BLOCKERS" "count=0"
 fi
 
 export_hash_mismatch=$(run_sql "
   SELECT COUNT(*)
-  FROM hospital_caseassistant.export_tasks t
-  JOIN hospital_caseassistant.export_blobs b ON b.task_id = t.task_id
+  FROM hospital_medicalrecordassistant.export_tasks t
+  JOIN hospital_medicalrecordassistant.export_blobs b ON b.task_id = t.task_id
   WHERE t.status = 'READY'
     AND (BINARY SHA2(b.content, 256) <> BINARY t.content_hash
       OR LENGTH(b.content) <> t.content_size);
 ")
 if [ "${export_hash_mismatch:-0}" -gt 0 ]; then
-  fail_check "CASEASSISTANT_EXPORT_HASH" "mismatched_exports=${export_hash_mismatch}"
+  fail_check "MEDICALRECORDASSISTANT_EXPORT_HASH" "mismatched_exports=${export_hash_mismatch}"
 else
-  pass_check "CASEASSISTANT_EXPORT_HASH" "all ready exports match hash and size"
+  pass_check "MEDICALRECORDASSISTANT_EXPORT_HASH" "all ready exports match hash and size"
 fi
 
 if [ "$FAILURES" -gt 0 ]; then
