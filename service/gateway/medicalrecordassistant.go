@@ -18,13 +18,25 @@ func (g *Gateway) registerMedicalRecordAssistant(
 	if g.clients.MedicalRecordAssistant == nil {
 		return
 	}
+	g.registerMedicalRecordAssistantRoutes(
+		h, doctorRole, patientRole, "medical-record-assistant",
+	)
+	// Keep the pre-rename HTTP surface available while clients migrate.
+	g.registerMedicalRecordAssistantRoutes(h, doctorRole, patientRole, "case-assistant")
+}
+
+func (g *Gateway) registerMedicalRecordAssistantRoutes(
+	h *server.Hertz, doctorRole, patientRole app.HandlerFunc, servicePath string,
+) {
 	jsonLimit := maxBody(jsonBodyLimit)
 	const read = 500 * time.Millisecond
 	const fast = 200 * time.Millisecond
 	const write = 2 * time.Second
 	clients := g.clients
-	assistant := h.Group("/v1/medical-record-assistant", doctorRole)
-	patientAssistant := h.Group("/v1/patient/medical-record-assistant", patientRole)
+	adminPrefix := "/admin/" + servicePath
+	apiPrefix := "/v1/" + servicePath
+	assistant := h.Group(apiPrefix, doctorRole)
+	patientAssistant := h.Group("/v1/patient/"+servicePath, patientRole)
 	patientAssistant.GET("/archives", route(g, read, 1, func(c *app.RequestContext, q *mra.ListPatientArchivesReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))
 		if err != nil {
@@ -42,7 +54,7 @@ func (g *Gateway) registerMedicalRecordAssistant(
 		c.Next(ctx)
 	}
 	h.POST(
-		"/admin/medical-record-assistant/doctor-ward-assignments",
+		adminPrefix+"/doctor-ward-assignments",
 		jsonLimit, g.requireAdmin, adminActor,
 		route(g, write, 0, func(c *app.RequestContext, q *mra.UpsertDoctorWardAssignmentReq) errno.Errno {
 			if err := bindJSON(c, q, "target_doctor_id", "ward_id", "assignment_role", "reason"); err.Code != 0 {
@@ -53,7 +65,7 @@ func (g *Gateway) registerMedicalRecordAssistant(
 		}, clients.MedicalRecordAssistant.UpsertDoctorWardAssignment),
 	)
 	h.POST(
-		"/admin/medical-record-assistant/doctor-patient-grants",
+		adminPrefix+"/doctor-patient-grants",
 		jsonLimit, g.requireAdmin, adminActor,
 		route(g, write, 0, func(c *app.RequestContext, q *mra.UpsertDoctorPatientGrantReq) errno.Errno {
 			if err := bindJSON(c, q, "target_doctor_id", "patient_id", "reason"); err.Code != 0 {
@@ -64,7 +76,7 @@ func (g *Gateway) registerMedicalRecordAssistant(
 		}, clients.MedicalRecordAssistant.UpsertDoctorPatientGrant),
 	)
 	h.POST(
-		"/admin/medical-record-assistant/archive-search-index/rebuild",
+		adminPrefix+"/archive-search-index/rebuild",
 		jsonLimit, g.requireAdmin, adminActor,
 		route(g, write, 0, func(c *app.RequestContext, q *mra.RebuildArchiveSearchIndexReq) errno.Errno {
 			q.DoctorId = "TECH_ADMIN"
@@ -79,7 +91,7 @@ func (g *Gateway) registerMedicalRecordAssistant(
 		return actorID, errno.OK
 	}
 	h.POST(
-		"/admin/medical-record-assistant/agent-governance",
+		adminPrefix+"/agent-governance",
 		jsonLimit, g.requireAdmin,
 		route(g, write, 0, func(c *app.RequestContext, q *mra.CreateAgentGovernanceReq) errno.Errno {
 			if err := bindJSON(
@@ -102,7 +114,7 @@ func (g *Gateway) registerMedicalRecordAssistant(
 		}, clients.MedicalRecordAssistant.CreateAgentGovernance),
 	)
 	h.POST(
-		"/admin/medical-record-assistant/agent-governance/:id/approval",
+		adminPrefix+"/agent-governance/:id/approval",
 		jsonLimit, g.requireAdmin,
 		route(g, write, 0, func(c *app.RequestContext, q *mra.DecideAgentGovernanceApprovalReq) errno.Errno {
 			if err := bindJSON(
@@ -119,7 +131,7 @@ func (g *Gateway) registerMedicalRecordAssistant(
 		}, clients.MedicalRecordAssistant.DecideAgentGovernanceApproval),
 	)
 	h.POST(
-		"/admin/medical-record-assistant/agent-governance/:id/state",
+		adminPrefix+"/agent-governance/:id/state",
 		jsonLimit, g.requireAdmin,
 		route(g, write, 0, func(c *app.RequestContext, q *mra.SetAgentGovernanceStateReq) errno.Errno {
 			if err := bindJSON(
@@ -136,7 +148,7 @@ func (g *Gateway) registerMedicalRecordAssistant(
 		}, clients.MedicalRecordAssistant.SetAgentGovernanceState),
 	)
 	h.GET(
-		"/admin/medical-record-assistant/agent-governance/:id",
+		adminPrefix+"/agent-governance/:id",
 		g.requireAdmin,
 		route(g, read, 1, func(c *app.RequestContext, q *mra.GetAgentGovernanceReq) errno.Errno {
 			q.GovernanceId = c.Param("id")
@@ -144,7 +156,7 @@ func (g *Gateway) registerMedicalRecordAssistant(
 		}, clients.MedicalRecordAssistant.GetAgentGovernance),
 	)
 	h.GET(
-		"/admin/medical-record-assistant/agent-governance",
+		adminPrefix+"/agent-governance",
 		g.requireAdmin,
 		route(g, read, 1, func(c *app.RequestContext, q *mra.ListAgentGovernanceReq) errno.Errno {
 			limit, err := parseQueryInt(c.Query("limit"))
@@ -161,14 +173,14 @@ func (g *Gateway) registerMedicalRecordAssistant(
 		}, clients.MedicalRecordAssistant.ListAgentGovernance),
 	)
 	h.GET(
-		"/admin/medical-record-assistant/inpatient-adapters",
+		adminPrefix+"/inpatient-adapters",
 		g.requireAdmin,
 		route(g, read, 1, func(_ *app.RequestContext, q *mra.ListInpatientAdapterStatusesReq) errno.Errno {
 			return errno.OK
 		}, clients.MedicalRecordAssistant.ListInpatientAdapterStatuses),
 	)
 	h.POST(
-		"/v1/medical-record-assistant/standard-packages",
+		apiPrefix+"/standard-packages",
 		jsonLimit,
 		g.requireAdmin,
 		adminActor,
@@ -493,7 +505,7 @@ func (g *Gateway) registerMedicalRecordAssistant(
 	}, clients.MedicalRecordAssistant.ListCareTasks))
 
 	h.POST(
-		"/v1/medical-record-assistant/document-templates",
+		apiPrefix+"/document-templates",
 		jsonLimit, g.requireAdmin, adminActor,
 		route(g, write, 0, func(c *app.RequestContext, q *mra.CreateDocumentTemplateReq) errno.Errno {
 			if err := bindJSON(c, q, "doc_type", "name", "sections", "due_minutes"); err.Code != 0 {
@@ -504,7 +516,7 @@ func (g *Gateway) registerMedicalRecordAssistant(
 		}, clients.MedicalRecordAssistant.CreateDocumentTemplate),
 	)
 	h.PATCH(
-		"/admin/medical-record-assistant/document-templates/:template_id/publish",
+		adminPrefix+"/document-templates/:template_id/publish",
 		jsonLimit, g.requireAdmin, adminActor,
 		route(g, write, 0, func(c *app.RequestContext, q *mra.SetDocumentTemplatePublishedReq) errno.Errno {
 			if err := bindJSON(c, q, "published", "reason"); err.Code != 0 {
@@ -515,7 +527,7 @@ func (g *Gateway) registerMedicalRecordAssistant(
 		}, clients.MedicalRecordAssistant.SetDocumentTemplatePublished),
 	)
 	h.POST(
-		"/admin/medical-record-assistant/document-templates/rollback",
+		adminPrefix+"/document-templates/rollback",
 		jsonLimit, g.requireAdmin, adminActor,
 		route(g, write, 0, func(c *app.RequestContext, q *mra.RollbackDocumentTemplateReq) errno.Errno {
 			if err := bindJSON(c, q, "doc_type", "target_version", "reason"); err.Code != 0 {

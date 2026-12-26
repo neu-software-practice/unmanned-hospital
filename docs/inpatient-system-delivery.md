@@ -480,6 +480,8 @@ migrations/billing
 
 后端契约测试、普通 Go 测试、竞态检查、lint 和构建是重新发布前的必跑项。正式环境验收还必须使用真实 MySQL、Kafka 和部署网络重新执行迁移、启动、备份恢复与端到端流程。
 
+从旧版 `caseassistant` 部署升级时，`make migrate` 会在目标库为空时把 `hospital_caseassistant` 的基础表迁移到 `hospital_medicalrecordassistant`；两个库都非空时会拒绝自动合并，要求先人工核对。服务继续读取旧的 `CASEASSISTANT_*` 环境变量，网关保留 `/v1/case-assistant`、`/v1/patient/case-assistant` 和 `/admin/case-assistant` 过渡别名，待所有客户端完成更名后再移除。
+
 ## 8. 前端自助接入索引
 
 ### 8.1 如何使用 OpenAPI

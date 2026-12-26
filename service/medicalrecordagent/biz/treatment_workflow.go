@@ -223,6 +223,12 @@ func validTreatmentDocumentType(docType string) bool {
 func (s *Service) runTreatmentWorkflow(
 	ctx context.Context, task *Task, nowMS int64,
 ) error {
+	if task.Plan != nil && task.Plan.Version == 2 {
+		if !validTreatmentWorkflowExecutionPlan(task.Plan) {
+			return s.failTask(ctx, task, "INVALID_WORKFLOW_PLAN", nowMS)
+		}
+		return s.executeTreatmentWorkflow(ctx, task, nowMS)
+	}
 	if task.Plan == nil || len(task.Plan.Steps) != 1 ||
 		task.Plan.Steps[0].CapabilityID != CapabilityDoctorTreatmentRead {
 		return s.failTask(ctx, task, "INVALID_WORKFLOW_PLAN", nowMS)
@@ -292,7 +298,7 @@ func (s *Service) runTreatmentWorkflow(
 	if estimatedCost > s.maxModelCost {
 		return s.failTask(ctx, task, "MODEL_COST_BUDGET_EXCEEDED", nowMS)
 	}
-	steps, outputs, err := treatmentWorkflowPlanSteps(
+	steps, _, err := treatmentWorkflowPlanSteps(
 		selected.Calls, config, documentType, templateSections,
 		treatmentContext.Encounter.Version, task.EncounterNo,
 		task.PatientID, task.Goal, result.Evidence, nowMS,
@@ -316,15 +322,81 @@ func (s *Service) runTreatmentWorkflow(
 	if err != nil {
 		return err
 	}
+	task.Result = Result{
+		Draft:               config.Mode != treatmentModeArchiveOnly,
+		Provider:            selected.Provider,
+		Model:               selected.Model,
+		PromptVersion:       selected.PromptVersion,
+		InputTokens:         selected.InputTokens,
+		OutputTokens:        selected.OutputTokens,
+		TotalTokens:         selected.TotalTokens,
+		EstimatedCostMicros: estimatedCost,
+	}
+	task.ResultStatus = "TOOL_PLAN_EXECUTING"
 	task.State = TaskStateRunning
 	task.UpdatedAtMS = nowMS
 	task, err = s.store.SaveTask(ctx, task, task.Version)
 	if err != nil {
 		return err
 	}
-	for _, step := range steps {
-		if task.StopRequested {
-			return s.finishStoppedTask(ctx, task, "STOP_REQUESTED")
+	return s.executeTreatmentWorkflow(ctx, task, nowMS)
+}
+
+func validTreatmentWorkflowExecutionPlan(plan *Plan) bool {
+	if plan == nil || plan.Version != 2 || len(plan.Steps) == 0 ||
+		len(plan.Steps) > 2 {
+		return false
+	}
+	seen := map[string]struct{}{}
+	generateIndex := -1
+	archiveIndex := -1
+	for index, step := range plan.Steps {
+		if _, duplicate := seen[step.CapabilityID]; duplicate {
+			return false
+		}
+		seen[step.CapabilityID] = struct{}{}
+		switch step.CapabilityID {
+		case CapabilityDoctorTreatmentRecord:
+			if step.ActionID != "generate-1" {
+				return false
+			}
+			generateIndex = index
+		case CapabilityDoctorInpatientArchive:
+			if step.ActionID != "archive-1" {
+				return false
+			}
+			archiveIndex = index
+		default:
+			return false
+		}
+	}
+	return archiveIndex < 0 || generateIndex < 0 || archiveIndex > generateIndex
+}
+
+func (s *Service) executeTreatmentWorkflow(
+	ctx context.Context, task *Task, nowMS int64,
+) error {
+	outputs := map[string]json.RawMessage{}
+	completed := map[string]TaskStep{}
+	for _, step := range task.Steps {
+		if step.State == "COMPLETED" {
+			completed[step.ActionID] = step
+		}
+	}
+	for _, step := range task.Plan.Steps {
+		if previous, ok := completed[step.ActionID]; ok && previous.ResultJSON != "" {
+			outputs[step.CapabilityID] = json.RawMessage(previous.ResultJSON)
+		}
+	}
+	for _, step := range task.Plan.Steps {
+		if _, done := completed[step.ActionID]; done {
+			continue
+		}
+		var ready bool
+		var err error
+		task, ready, err = s.refreshTreatmentWorkflowTask(ctx, task, s.now().UnixMilli())
+		if err != nil || !ready {
+			return err
 		}
 		invoked, actionGrant, invokeErr := s.invoke(
 			ctx, task, step, step.ActionID, nil,
@@ -335,28 +407,51 @@ func (s *Service) runTreatmentWorkflow(
 			)
 		}
 		if invoked.Outcome != CapabilitySucceeded {
-			blocked := TaskStep{
-				ActionID: step.ActionID, CapabilityID: step.CapabilityID,
-				State: "BLOCKED", ResultJSON: invoked.ResultJSON,
+			if step.CapabilityID == CapabilityDoctorInpatientArchive &&
+				invoked.Authoritative {
+				blocked := TaskStep{
+					ActionID: step.ActionID, CapabilityID: step.CapabilityID,
+					State: "BLOCKED", ResultJSON: invoked.ResultJSON,
+				}
+				task, err = s.saveWorkflowStep(
+					ctx, task, blocked, actionGrant.GrantID, s.now().UnixMilli(),
+				)
+				if err != nil {
+					return err
+				}
+				outputs[step.CapabilityID] = json.RawMessage(invoked.ResultJSON)
+				task.State = TaskStateWaitingHuman
+				task.ErrorCode = "ARCHIVE_GATE_BLOCKED"
+				task.ResultStatus = "DRAFT_GENERATED_REQUIRES_HUMAN_REVIEW"
+				task.Result = workflowTaskResult(
+					outputs, task.Result, task.Result.Draft,
+					"HUMAN_ACTION_REQUIRED",
+				)
+				task.LeaseOwner = ""
+				task.LeaseUntilMS = 0
+				task.UpdatedAtMS = s.now().UnixMilli()
+				_, saveErr := s.store.SaveTask(ctx, task, task.Version)
+				return saveErr
 			}
-			task, err = s.saveWorkflowStep(
-				ctx, task, blocked, actionGrant.GrantID, s.now().UnixMilli(),
-			)
-			if err != nil {
-				return err
+			if invokingTreatmentRecord(step.CapabilityID) {
+				if invoked.Retryable {
+					return s.retryOrFailTask(
+						ctx, task, "TREATMENT_RECORD_RETRYABLE", s.now().UnixMilli(), true,
+					)
+				}
+				return s.failTask(
+					ctx, task, "TREATMENT_RECORD_FAILED", s.now().UnixMilli(),
+				)
 			}
-			outputs[step.CapabilityID] = json.RawMessage(invoked.ResultJSON)
-			task.State = TaskStateWaitingHuman
-			task.ErrorCode = "ARCHIVE_GATE_BLOCKED"
-			task.ResultStatus = "DRAFT_GENERATED_REQUIRES_HUMAN_REVIEW"
-			task.Result = workflowTaskResult(
-				outputs, selected, estimatedCost, true, "HUMAN_ACTION_REQUIRED",
+			if invokingTreatmentArchive(step.CapabilityID) && !invoked.Authoritative {
+				return s.failTask(
+					ctx, task, "TREATMENT_ARCHIVE_NON_AUTHORITATIVE",
+					s.now().UnixMilli(),
+				)
+			}
+			return s.failTask(
+				ctx, task, "TREATMENT_TOOL_FAILED", s.now().UnixMilli(),
 			)
-			task.LeaseOwner = ""
-			task.LeaseUntilMS = 0
-			task.UpdatedAtMS = s.now().UnixMilli()
-			_, saveErr := s.store.SaveTask(ctx, task, task.Version)
-			return saveErr
 		}
 		if !invoked.Authoritative {
 			return s.failTask(
@@ -374,16 +469,22 @@ func (s *Service) runTreatmentWorkflow(
 			return err
 		}
 	}
+	var ready bool
+	var err error
+	task, ready, err = s.refreshTreatmentWorkflowTask(ctx, task, s.now().UnixMilli())
+	if err != nil || !ready {
+		return err
+	}
+	finishedAtMS := s.now().UnixMilli()
 	task.State = TaskStateCompleted
 	task.ErrorCode = ""
 	task.ResultStatus = "TOOL_WORKFLOW_COMPLETED"
 	task.Result = workflowTaskResult(
-		outputs, selected, estimatedCost,
-		config.Mode != treatmentModeArchiveOnly, "COMPLETED",
+		outputs, task.Result, task.Result.Draft, "COMPLETED",
 	)
 	task.LeaseOwner = ""
 	task.LeaseUntilMS = 0
-	task.UpdatedAtMS = s.now().UnixMilli()
+	task.UpdatedAtMS = finishedAtMS
 	_, err = s.store.SaveTask(ctx, task, task.Version)
 	if err != nil {
 		return err
@@ -394,11 +495,63 @@ func (s *Service) runTreatmentWorkflow(
 		Action: "TREATMENT_WORKFLOW_COMPLETED", ActorID: task.Actor.ID,
 		DelegationID: task.DelegationID,
 		PayloadJSON: mustJSON(map[string]any{
-			"rule_id": config.RuleID, "mode": config.Mode,
-			"plan_hash": task.PlanHash, "tools": len(steps),
-		}), CreatedAtMS: nowMS,
+			"plan_hash": task.PlanHash, "tools": len(task.Plan.Steps),
+		}), CreatedAtMS: finishedAtMS,
 	})
 	return nil
+}
+
+func (s *Service) refreshTreatmentWorkflowTask(
+	ctx context.Context, task *Task, nowMS int64,
+) (*Task, bool, error) {
+	latest, err := s.store.GetTask(ctx, task.TaskID)
+	if err != nil {
+		return task, false, err
+	}
+	task = latest
+	if task.StopRequested {
+		code := task.ErrorCode
+		if code == "" {
+			code = "STOP_REQUESTED"
+		}
+		return task, false, s.finishStoppedTask(ctx, task, code)
+	}
+	if task.State == TaskStateHumanTakeover {
+		return task, false, nil
+	}
+	stopped, stopErr := s.applyTaskEmergencyStop(ctx, task, nowMS)
+	if stopErr != nil {
+		return task, false, stopErr
+	}
+	if stopped {
+		latest, err = s.store.GetTask(ctx, task.TaskID)
+		if err != nil {
+			return task, false, err
+		}
+		code := latest.ErrorCode
+		if code == "" {
+			code = "EMERGENCY_STOPPED"
+		}
+		return latest, false, s.finishStoppedTask(ctx, latest, code)
+	}
+	if task.AuthorizationID == "" {
+		delegation, delegationErr := s.store.GetDelegation(ctx, task.DelegationID)
+		if delegationErr != nil || delegation.TaskID != task.TaskID ||
+			delegation.ExpiresAtMS <= nowMS {
+			return task, false, s.failTask(
+				ctx, task, "DELEGATION_EXPIRED", nowMS,
+			)
+		}
+	}
+	return task, true, nil
+}
+
+func invokingTreatmentRecord(capabilityID string) bool {
+	return capabilityID == CapabilityDoctorTreatmentRecord
+}
+
+func invokingTreatmentArchive(capabilityID string) bool {
+	return capabilityID == CapabilityDoctorInpatientArchive
 }
 
 func (s *Service) saveWorkflowStep(
@@ -662,8 +815,8 @@ func treatmentDocumentSections(
 }
 
 func workflowTaskResult(
-	outputs map[string]json.RawMessage, selected ToolCallingResult,
-	estimatedCost int64, draft bool, status string,
+	outputs map[string]json.RawMessage, result Result,
+	draft bool, status string,
 ) Result {
 	output, err := json.Marshal(map[string]any{
 		"workflow_status": status,
@@ -672,13 +825,9 @@ func workflowTaskResult(
 	if err != nil {
 		output = []byte(`{"workflow_status":"` + status + `"}`)
 	}
-	return Result{
-		Output: string(output), Draft: draft,
-		Provider: selected.Provider, Model: selected.Model,
-		PromptVersion: selected.PromptVersion,
-		InputTokens:   selected.InputTokens, OutputTokens: selected.OutputTokens,
-		TotalTokens: selected.TotalTokens, EstimatedCostMicros: estimatedCost,
-	}
+	result.Output = string(output)
+	result.Draft = draft
+	return result
 }
 
 func higherRisk(left, right string) string {

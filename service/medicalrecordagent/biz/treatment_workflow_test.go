@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -241,5 +242,182 @@ func TestDoctorTreatmentWorkflowWaitsForHumanWhenArchiveGateBlocks(t *testing.T)
 		!strings.Contains(got.Result.Output, "DOC-1") ||
 		!strings.Contains(got.Result.Output, "unsigned discharge summary") {
 		t.Fatalf("task=%+v", got)
+	}
+}
+
+type treatmentSaveHookStore struct {
+	Store
+	afterSave func(*Task)
+}
+
+func (s *treatmentSaveHookStore) SaveTask(
+	ctx context.Context, task *Task, expectedVersion int64,
+) (*Task, error) {
+	saved, err := s.Store.SaveTask(ctx, task, expectedVersion)
+	if err == nil && s.afterSave != nil {
+		s.afterSave(saved)
+	}
+	return saved, err
+}
+
+func treatmentWorkflowFakeCore(
+	t *testing.T, includeArchive bool,
+) *fakeCapabilityGateway {
+	t.Helper()
+	results := map[string]CapabilityResult{
+		CapabilityDoctorTreatmentRead: {
+			Outcome: CapabilitySucceeded, Authoritative: true,
+			ResultJSON: `{
+				"encounter":{"encounter_no":"ENC-1","patient_id":"P1","version":3},
+				"document_templates":[{"doc_type":"DAILY_PROGRESS_NOTE","sections":["病情变化"]}]
+			}`,
+			Evidence: []EvidenceRef{{
+				Type: "encounter", ID: "ENC-1", Version: 3, Field: "encounter",
+			}},
+		},
+		CapabilityDoctorTreatmentRecord: {
+			Outcome: CapabilitySucceeded, Authoritative: true,
+			ResultJSON: `{"document":{"document_id":"DOC-1","current_version":2,"status":"DRAFT"},"quality_run":{"run_id":"QC-1","blocker_count":0}}`,
+		},
+	}
+	if includeArchive {
+		results[CapabilityDoctorInpatientArchive] = CapabilityResult{
+			Outcome: CapabilitySucceeded, Authoritative: true,
+			ResultJSON: `{"archive":{"archive_id":"ARC-1","snapshot_version":1,"status":"ARCHIVED"}}`,
+		}
+	}
+	return &fakeCapabilityGateway{
+		t: t, secret: "agent-test-only-signing-secret", results: results,
+	}
+}
+
+func treatmentWorkflowFakeToolCaller(includeArchive bool) *fixedToolCaller {
+	calls := []ToolCall{{
+		ID: "generate-1", Name: "generate_treatment_record",
+		Arguments: map[string]any{
+			"doc_type": "DAILY_PROGRESS_NOTE", "title": "今日病程",
+			"sections":  map[string]any{"病情变化": "病情平稳"},
+			"narrative": "病情平稳",
+			"citations": []any{map[string]any{
+				"evidence_id": "encounter:ENC-1:3",
+				"field":       "encounter",
+				"quote":       "住院中",
+			}},
+			"reason": "生成病程",
+		},
+	}}
+	if includeArchive {
+		calls = append(calls, ToolCall{
+			ID: "archive-1", Name: "archive_inpatient_record",
+			Arguments: map[string]any{"reason": "医生要求归档"},
+		})
+	}
+	return &fixedToolCaller{result: ToolCallingResult{
+		Provider: "model-test", Model: "record-model", TotalTokens: 100, Calls: calls,
+	}}
+}
+
+func TestDoctorTreatmentWorkflowResumesAfterPlannedToolFailure(t *testing.T) {
+	core := treatmentWorkflowFakeCore(t, false)
+	attempts := 0
+	core.handlers = map[string]func(Invocation) (CapabilityResult, error){
+		CapabilityDoctorTreatmentRecord: func(Invocation) (CapabilityResult, error) {
+			attempts++
+			if attempts == 1 {
+				return CapabilityResult{}, errors.New("temporary downstream timeout")
+			}
+			return core.results[CapabilityDoctorTreatmentRecord], nil
+		},
+	}
+	deps := testDependencies(core, &fakeGenerator{}, ApprovingReviewer{})
+	deps.Catalog = treatmentWorkflowCatalog()
+	deps.ToolCaller = treatmentWorkflowFakeToolCaller(false)
+	svc := NewService(deps)
+	task, err := svc.CreateTask(t.Context(), CreateTaskInput{
+		Actor: Actor{ID: "DOC-1", Role: "DOCTOR"},
+		Kind:  TaskKindTreatmentWorkflow, PatientID: "P1", EncounterNo: "ENC-1",
+		Goal:           "生成今日病程",
+		InputJSON:      `{"mode":"GENERATE_ONLY","doc_type":"DAILY_PROGRESS_NOTE"}`,
+		IdempotencyKey: "treatment-workflow-resume", ExpiresAtMS: 70_000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worked, runErr := svc.RunOnce(t.Context(), "worker-1"); runErr != nil || !worked {
+		t.Fatalf("first run worked=%v err=%v", worked, runErr)
+	}
+	first, err := deps.Store.GetTask(t.Context(), task.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.State != TaskStateCreated {
+		t.Fatalf("first attempt state=%s error=%s", first.State, first.ErrorCode)
+	}
+	if worked, runErr := svc.RunOnce(t.Context(), "worker-2"); runErr != nil || !worked {
+		t.Fatalf("resume worked=%v err=%v", worked, runErr)
+	}
+	got, err := deps.Store.GetTask(t.Context(), task.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != TaskStateCompleted || got.ErrorCode != "" {
+		t.Fatalf("resumed task state=%s error=%s", got.State, got.ErrorCode)
+	}
+	if core.count(CapabilityDoctorTreatmentRecord) != 2 {
+		t.Fatalf("generate attempts=%d, want 2", core.count(CapabilityDoctorTreatmentRecord))
+	}
+}
+
+func TestDoctorTreatmentWorkflowChecksStopBeforeNextTool(t *testing.T) {
+	core := treatmentWorkflowFakeCore(t, true)
+	deps := testDependencies(core, &fakeGenerator{}, ApprovingReviewer{})
+	deps.Catalog = treatmentWorkflowCatalog()
+	deps.ToolCaller = treatmentWorkflowFakeToolCaller(true)
+	store := &treatmentSaveHookStore{Store: deps.Store}
+	deps.Store = store
+	svc := NewService(deps)
+	stopped := false
+	store.afterSave = func(saved *Task) {
+		if stopped || saved.StopRequested {
+			return
+		}
+		for _, step := range saved.Steps {
+			if step.CapabilityID != CapabilityDoctorTreatmentRecord ||
+				step.State != "COMPLETED" {
+				continue
+			}
+			stopped = true
+			if _, err := svc.ControlTask(t.Context(), TaskControlInput{
+				Actor:  Actor{ID: "DOC-1", Role: "DOCTOR"},
+				TaskID: saved.TaskID, Action: "STOP",
+				Reason: "医生停止后续归档", RequestID: "stop-between-tools",
+			}); err != nil {
+				t.Fatalf("stop task: %v", err)
+			}
+			return
+		}
+	}
+	task, err := svc.CreateTask(t.Context(), CreateTaskInput{
+		Actor: Actor{ID: "DOC-1", Role: "DOCTOR"},
+		Kind:  TaskKindTreatmentWorkflow, PatientID: "P1", EncounterNo: "ENC-1",
+		Goal:           "生成今日病程并归档",
+		InputJSON:      `{"mode":"GENERATE_AND_ARCHIVE","doc_type":"DAILY_PROGRESS_NOTE"}`,
+		IdempotencyKey: "treatment-workflow-stop", ExpiresAtMS: 70_000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worked, runErr := svc.RunOnce(t.Context(), "worker-1"); runErr != nil || !worked {
+		t.Fatalf("run worked=%v err=%v", worked, runErr)
+	}
+	got, err := deps.Store.GetTask(t.Context(), task.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != TaskStateCancelled || got.ErrorCode != "STOP_REQUESTED" {
+		t.Fatalf("task state=%s error=%s", got.State, got.ErrorCode)
+	}
+	if core.count(CapabilityDoctorInpatientArchive) != 0 {
+		t.Fatalf("archive calls=%d, want 0", core.count(CapabilityDoctorInpatientArchive))
 	}
 }

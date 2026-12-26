@@ -279,8 +279,7 @@ func (s *Store) ClaimTask(
 		}
 		var row taskRow
 		err = sqlx.GetContext(ctx, tx, &row, taskSelect+`
- WHERE ((state IN (?,?) AND stop_requested=0)
-    OR (state=? AND stop_requested=1)) AND lease_until_ms<=?
+ WHERE state IN (?,?,?) AND lease_until_ms<=?
  ORDER BY updated_at_ms ASC,task_id ASC LIMIT 1`,
 			biz.TaskStateCreated, biz.TaskStateWaitingReview,
 			biz.TaskStateRunning, nowMS)
@@ -294,7 +293,7 @@ func (s *Store) ClaimTask(
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE agent_tasks
  SET lease_owner=?,lease_until_ms=?,updated_at_ms=?,row_version=row_version+1
- WHERE task_id=? AND row_version=? AND stop_requested=0`, worker, leaseUntilMS,
+ WHERE task_id=? AND row_version=?`, worker, leaseUntilMS,
 			nowMS, row.TaskID, row.RowVersion)
 		if err != nil {
 			_ = tx.Rollback()

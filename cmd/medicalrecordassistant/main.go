@@ -36,6 +36,9 @@ import (
 func main() {
 	if len(os.Args) == 2 {
 		keyText := strings.TrimSpace(os.Getenv("MEDICALRECORDASSISTANT_BACKUP_KEY"))
+		if keyText == "" {
+			keyText = strings.TrimSpace(os.Getenv("CASEASSISTANT_BACKUP_KEY"))
+		}
 		key, decodeErr := base64.StdEncoding.DecodeString(keyText)
 		if decodeErr != nil || len(key) != 32 {
 			log.Fatal("MEDICALRECORDASSISTANT_BACKUP_KEY must be Base64-encoded 32-byte key")

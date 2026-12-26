@@ -132,3 +132,43 @@ func TestTypedServiceLoaders(t *testing.T) {
 		t.Fatal("MYSQL_DSN override ignored")
 	}
 }
+
+func TestMedicalRecordAssistantLoadsLegacyEnvironment(t *testing.T) {
+	t.Setenv("MYSQL_DSN", "")
+	t.Setenv("MEDICALRECORDASSISTANT_MYSQL_DSN", "")
+	t.Setenv("CASEASSISTANT_MYSQL_DSN", "legacy:secret@tcp(mysql:3306)/hospital_caseassistant")
+	t.Setenv("MEDICALRECORDASSISTANT_ADDR", "")
+	t.Setenv("CASEASSISTANT_ADDR", "caseassistant:8885")
+	t.Setenv("RECORD_IMPORT_TOKEN", "")
+	t.Setenv("CASEASSISTANT_INTERNAL_TOKEN", "legacy-import-token")
+	t.Setenv("MEDICALRECORDASSISTANT_IMPORT_TOKEN", "legacy-import-token")
+	t.Setenv("MEDICALRECORDASSISTANT_LLM_ENABLED", "")
+	t.Setenv("CASEASSISTANT_LLM_ENABLED", "true")
+	t.Setenv("MEDICALRECORDASSISTANT_LLM_BASE_URL", "")
+	t.Setenv("CASEASSISTANT_LLM_BASE_URL", "https://legacy-model.example/v1")
+	t.Setenv("MEDICALRECORDASSISTANT_LLM_API_KEY", "")
+	t.Setenv("CASEASSISTANT_LLM_API_KEY", "legacy-model-key")
+	t.Setenv("MEDICALRECORDASSISTANT_LLM_MODEL", "")
+	t.Setenv("CASEASSISTANT_LLM_MODEL", "legacy-model")
+	t.Setenv("MEDICALRECORDASSISTANT_LLM_TIMEOUT_MS", "")
+	t.Setenv("CASEASSISTANT_LLM_TIMEOUT_MS", "41000")
+
+	gateway := LoadGateway()
+	if gateway.MedicalRecordAssistantAddr != "caseassistant:8885" {
+		t.Fatalf("gateway assistant addr=%q", gateway.MedicalRecordAssistantAddr)
+	}
+	record := LoadRecord()
+	if record.MedicalRecordAssistantImportToken != "legacy-import-token" {
+		t.Fatalf("record import token=%q", record.MedicalRecordAssistantImportToken)
+	}
+	assistant := LoadMedicalRecordAssistant()
+	if assistant.MySQLDSN != "legacy:secret@tcp(mysql:3306)/hospital_caseassistant" ||
+		assistant.RecordImportToken != "legacy-import-token" ||
+		!assistant.LLMEnabled ||
+		assistant.LLMBaseURL != "https://legacy-model.example/v1" ||
+		assistant.LLMAPIKey != "legacy-model-key" ||
+		assistant.LLMModel != "legacy-model" ||
+		assistant.LLMTimeoutMS != 41000 {
+		t.Fatalf("legacy medicalrecordassistant config=%+v", assistant)
+	}
+}

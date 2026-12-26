@@ -104,6 +104,38 @@ func TestMedicalRecordHTTPRoutesMatchOpenAPI(t *testing.T) {
 	}
 }
 
+func TestLegacyCaseAssistantRoutesRemainRegistered(t *testing.T) {
+	g := New(config.GatewayConfig{
+		MediaDir: t.TempDir(), JWTSecret: "route-audit", AdminToken: "route-audit",
+	}, Clients{
+		Consult:                consultations{t: t},
+		ConsultSlow:            consultations{t: t},
+		Billing:                &bills{},
+		BillingPay:             &bills{},
+		Record:                 records{},
+		Pharmacy:               drugs{},
+		PharmacyAdmin:          drugs{},
+		MedicalRecordAssistant: routeAuditAssistantClient{},
+		MedicalRecordAgent:     routeAuditAgentClient{},
+	})
+	routes := map[string]struct{}{}
+	for _, current := range append(
+		g.Public(":8080").Routes(), g.Admin(":8090").Routes()...,
+	) {
+		routes[strings.ToUpper(current.Method)+" "+normalizeRoutePath(current.Path)] = struct{}{}
+	}
+	for _, operation := range []string{
+		"GET /v1/case-assistant/cases/{case_no}",
+		"POST /v1/case-assistant/cases",
+		"GET /v1/patient/case-assistant/archives",
+		"POST /admin/case-assistant/doctor-patient-grants",
+	} {
+		if _, ok := routes[operation]; !ok {
+			t.Errorf("legacy case-assistant route is not registered: %s", operation)
+		}
+	}
+}
+
 func medicalRecordDocumentedPath(path string) bool {
 	return strings.HasPrefix(path, "/v1/inpatient/") ||
 		strings.HasPrefix(path, "/v1/patient/inpatient/") ||

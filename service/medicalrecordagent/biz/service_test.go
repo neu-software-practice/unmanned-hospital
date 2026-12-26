@@ -2030,9 +2030,10 @@ func (s *memoryStore) ClaimTask(
 	defer s.mu.Unlock()
 	for _, task := range s.tasks {
 		claimable := !task.StopRequested &&
-			(task.State == TaskStateCreated || task.State == TaskStateWaitingReview)
-		stopRecovery := task.StopRequested && task.State == TaskStateRunning
-		if !claimable && !stopRecovery {
+			(task.State == TaskStateCreated ||
+				task.State == TaskStateWaitingReview ||
+				task.State == TaskStateRunning)
+		if !claimable && task.State != TaskStateRunning {
 			continue
 		}
 		if task.LeaseUntilMS > nowMS {

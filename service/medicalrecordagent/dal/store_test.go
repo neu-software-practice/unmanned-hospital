@@ -75,6 +75,81 @@ func TestSQLStoreLeaseCanBeTakenOverAfterExpiryButNotBefore(t *testing.T) {
 	}
 }
 
+func TestSQLStoreReclaimsExpiredRunningTaskAfterCrash(t *testing.T) {
+	db := openAgentTestDB(t)
+	store := New(db)
+	task := &biz.Task{
+		TaskID: "TASK-CRASH", Kind: biz.TaskKindPatientSummary,
+		State: biz.TaskStateCreated, Goal: "总结住院资料",
+		Actor: biz.Actor{ID: "P1", Role: "PATIENT"}, PatientID: "P1",
+		DelegationID: "DELEG-CRASH",
+		Plan: &biz.Plan{Version: 1, RiskLevel: biz.RiskL0}, PlanHash: "plan-hash",
+		IdempotencyKey: "idem-crash", CreatedAtMS: 1_000, UpdatedAtMS: 1_000, Version: 1,
+	}
+	if _, err := store.CreateTask(t.Context(), task, &biz.Delegation{
+		DelegationID: "DELEG-CRASH", TaskID: task.TaskID, Actor: task.Actor,
+		Capabilities: []string{biz.CapabilityPatientRecordsRead},
+		ScopeJSON: `{"patient_id":"P1"}`, ExpiresAtMS: 20_000, CreatedAtMS: 1_000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimTask(t.Context(), "worker-a", 2_000, 3_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed.State = biz.TaskStateRunning
+	if _, err := store.SaveTask(t.Context(), claimed, claimed.Version); err != nil {
+		t.Fatal(err)
+	}
+	reclaimed, err := store.ClaimTask(t.Context(), "worker-b", 3_000, 4_000)
+	if err != nil {
+		t.Fatalf("claim expired running task: %v", err)
+	}
+	if reclaimed.LeaseOwner != "worker-b" || reclaimed.State != biz.TaskStateRunning {
+		t.Fatalf("reclaimed task=%+v", reclaimed)
+	}
+}
+
+func TestSQLStoreClaimsStoppedRunningTaskForCancellation(t *testing.T) {
+	db := openAgentTestDB(t)
+	store := New(db)
+	task := &biz.Task{
+		TaskID: "TASK-STOP", Kind: biz.TaskKindPatientSummary,
+		State: biz.TaskStateCreated, Goal: "总结住院资料",
+		Actor: biz.Actor{ID: "P2", Role: "PATIENT"}, PatientID: "P2",
+		DelegationID: "DELEG-STOP",
+		Plan: &biz.Plan{Version: 1, RiskLevel: biz.RiskL0}, PlanHash: "plan-hash",
+		IdempotencyKey: "idem-stop", CreatedAtMS: 1_000, UpdatedAtMS: 1_000, Version: 1,
+	}
+	if _, err := store.CreateTask(t.Context(), task, &biz.Delegation{
+		DelegationID: "DELEG-STOP", TaskID: task.TaskID, Actor: task.Actor,
+		Capabilities: []string{biz.CapabilityPatientRecordsRead},
+		ScopeJSON: `{"patient_id":"P2"}`, ExpiresAtMS: 20_000, CreatedAtMS: 1_000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimTask(t.Context(), "worker-a", 2_000, 3_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed.State = biz.TaskStateRunning
+	saved, err := store.SaveTask(t.Context(), claimed, claimed.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved.StopRequested = true
+	if _, err := store.SaveTask(t.Context(), saved, saved.Version); err != nil {
+		t.Fatal(err)
+	}
+	reclaimed, err := store.ClaimTask(t.Context(), "worker-b", 3_000, 4_000)
+	if err != nil {
+		t.Fatalf("claim stopped running task: %v", err)
+	}
+	if reclaimed.LeaseOwner != "worker-b" || !reclaimed.StopRequested {
+		t.Fatalf("reclaimed stopped task=%+v", reclaimed)
+	}
+}
+
 func TestSQLStoreClaimsInpatientEventOnceAndAllowsCrashRetry(t *testing.T) {
 	db := openAgentTestDB(t)
 	store := New(db)
