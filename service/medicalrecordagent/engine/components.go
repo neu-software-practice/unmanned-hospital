@@ -52,6 +52,8 @@ func collectVisibleValues(value any, out *[]string) {
 		keys := []string{
 			"encounter_no", "document_id", "title", "doc_type", "status",
 			"task_name", "priority", "narrative",
+			"drug_name", "dose", "route", "frequency", "summary", "topic",
+			"understanding_level",
 		}
 		for _, key := range keys {
 			if text, ok := current[key].(string); ok {

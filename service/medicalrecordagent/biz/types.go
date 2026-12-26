@@ -18,69 +18,73 @@ const (
 	TaskKindPatientRecordResponse = "PATIENT_RECORD_RESPONSE"
 	TaskKindPatientRequestSubmit  = "PATIENT_SERVICE_REQUEST_SUBMIT"
 	TaskKindDoctorDraftSave       = "DOCTOR_DOCUMENT_DRAFT_SAVE"
+	TaskKindTreatmentWorkflow     = "DOCTOR_TREATMENT_RECORD_WORKFLOW"
 
-	TaskStateCreated                = "CREATED"
-	TaskStateRunning                = "RUNNING"
-	TaskStateWaitingReview          = "WAITING_REVIEW"
-	TaskStateWaitingHuman           = "WAITING_HUMAN"
-	TaskStateCompleted              = "COMPLETED"
-	TaskStateFailed                 = "FAILED"
-	TaskStateCancelled              = "CANCELLED"
-	TaskStateHumanTakeover          = "HUMAN_TAKEOVER"
-	AuthorizationDraft              = "DRAFT"
-	AuthorizationActive             = "ACTIVE"
-	AuthorizationPaused             = "PAUSED"
-	AuthorizationStopped            = "STOPPED"
-	AuthorizationRevoked            = "REVOKED"
-	AuthorizationFailed             = "FAILED"
-	ReviewPending                   = "PENDING"
-	ReviewApproved                  = "APPROVED"
-	ReviewRejected                  = "REJECTED"
-	ReviewInsufficient              = "EVIDENCE_INSUFFICIENT"
-	ReviewNeedsChanges              = "NEEDS_CHANGES"
-	RiskL0                          = "L0"
-	RiskL1                          = "L1"
-	RiskL2                          = "L2"
-	RiskL3                          = "L3"
-	CapabilitySucceeded             = "SUCCEEDED"
-	CapabilityPatientRecordsRead    = "patient.inpatient_records.read"
-	CapabilityDoctorClinicalRead    = "doctor.inpatient_clinical.read"
-	CapabilityCareOrderList         = "inpatient.care_order.list_eligible"
-	CapabilityCareTaskCreate        = "inpatient.care_task.create_from_order"
-	CapabilityCareTaskGet           = "inpatient.care_task.get"
-	CapabilityNursingTaskGet        = "inpatient.nursing_task.get"
-	CapabilityBedCandidatesRead     = "inpatient.bed.candidates.read"
-	CapabilityNurseAvailabilityRead = "inpatient.nursing_staff.availability.read"
-	CapabilityNursingTaskLoadRead   = "inpatient.nursing_task.load.read"
-	CapabilityWorkloadAggregateRead = "inpatient.workload.aggregate.read"
-	CapabilityCareTaskReassign      = "inpatient.care_task.reassign"
-	CapabilityCareTaskCancel        = "inpatient.care_task.cancel"
-	CapabilityCareTaskPriority      = "inpatient.care_task.priority.update"
-	CapabilityCareTaskReschedule    = "inpatient.care_task.station.reschedule"
-	CapabilityBedReserve            = "inpatient.bed.reserve"
-	CapabilityBedTransfer           = "inpatient.bed.transfer"
-	CapabilityBedRearrange          = "inpatient.bed.rearrange"
-	CapabilityPatientRecordResponse = "patient.record.response"
-	CapabilityPatientRequestSubmit  = "patient.service_request.submit"
-	CapabilityDoctorDraftSave       = "doctor.document.unconfirmed_draft.save"
-	FunctionNursingDispatch         = "NURSING_TASK_DISPATCH"
-	FunctionNursingCoordination     = "NURSING_TASK_COORDINATION"
-	FunctionBedCoordination         = "BED_COORDINATION"
-	FunctionHighRiskClinical        = "HIGH_RISK_CLINICAL"
-	ReconciliationRunning           = "RUNNING"
-	ReconciliationMatched           = "MATCHED"
-	ReconciliationDrift             = "DRIFT"
-	ReconciliationUpgraded          = "UPGRADED"
-	L3DimensionPermission           = "PERMISSION"
-	L3DimensionSafety               = "SAFETY"
-	L3DimensionResource             = "RESOURCE"
-	L3DimensionRecovery             = "RECOVERY"
-	EmergencyStopHospital           = "HOSPITAL"
-	EmergencyStopCapability         = "CAPABILITY"
-	EmergencyStopAuthorization      = "AUTHORIZATION"
-	EmergencyStopTask               = "TASK"
-	EmergencyStopActive             = "ACTIVE"
-	EmergencyStopCleared            = "CLEARED"
+	TaskStateCreated                 = "CREATED"
+	TaskStateRunning                 = "RUNNING"
+	TaskStateWaitingReview           = "WAITING_REVIEW"
+	TaskStateWaitingHuman            = "WAITING_HUMAN"
+	TaskStateCompleted               = "COMPLETED"
+	TaskStateFailed                  = "FAILED"
+	TaskStateCancelled               = "CANCELLED"
+	TaskStateHumanTakeover           = "HUMAN_TAKEOVER"
+	AuthorizationDraft               = "DRAFT"
+	AuthorizationActive              = "ACTIVE"
+	AuthorizationPaused              = "PAUSED"
+	AuthorizationStopped             = "STOPPED"
+	AuthorizationRevoked             = "REVOKED"
+	AuthorizationFailed              = "FAILED"
+	ReviewPending                    = "PENDING"
+	ReviewApproved                   = "APPROVED"
+	ReviewRejected                   = "REJECTED"
+	ReviewInsufficient               = "EVIDENCE_INSUFFICIENT"
+	ReviewNeedsChanges               = "NEEDS_CHANGES"
+	RiskL0                           = "L0"
+	RiskL1                           = "L1"
+	RiskL2                           = "L2"
+	RiskL3                           = "L3"
+	CapabilitySucceeded              = "SUCCEEDED"
+	CapabilityPatientRecordsRead     = "patient.inpatient_records.read"
+	CapabilityDoctorClinicalRead     = "doctor.inpatient_clinical.read"
+	CapabilityCareOrderList          = "inpatient.care_order.list_eligible"
+	CapabilityCareTaskCreate         = "inpatient.care_task.create_from_order"
+	CapabilityCareTaskGet            = "inpatient.care_task.get"
+	CapabilityNursingTaskGet         = "inpatient.nursing_task.get"
+	CapabilityBedCandidatesRead      = "inpatient.bed.candidates.read"
+	CapabilityNurseAvailabilityRead  = "inpatient.nursing_staff.availability.read"
+	CapabilityNursingTaskLoadRead    = "inpatient.nursing_task.load.read"
+	CapabilityWorkloadAggregateRead  = "inpatient.workload.aggregate.read"
+	CapabilityCareTaskReassign       = "inpatient.care_task.reassign"
+	CapabilityCareTaskCancel         = "inpatient.care_task.cancel"
+	CapabilityCareTaskPriority       = "inpatient.care_task.priority.update"
+	CapabilityCareTaskReschedule     = "inpatient.care_task.station.reschedule"
+	CapabilityBedReserve             = "inpatient.bed.reserve"
+	CapabilityBedTransfer            = "inpatient.bed.transfer"
+	CapabilityBedRearrange           = "inpatient.bed.rearrange"
+	CapabilityPatientRecordResponse  = "patient.record.response"
+	CapabilityPatientRequestSubmit   = "patient.service_request.submit"
+	CapabilityDoctorDraftSave        = "doctor.document.unconfirmed_draft.save"
+	CapabilityDoctorTreatmentRead    = "doctor.treatment_context.read"
+	CapabilityDoctorTreatmentRecord  = "doctor.treatment_record.generate"
+	CapabilityDoctorInpatientArchive = "doctor.inpatient.archive"
+	FunctionNursingDispatch          = "NURSING_TASK_DISPATCH"
+	FunctionNursingCoordination      = "NURSING_TASK_COORDINATION"
+	FunctionBedCoordination          = "BED_COORDINATION"
+	FunctionHighRiskClinical         = "HIGH_RISK_CLINICAL"
+	ReconciliationRunning            = "RUNNING"
+	ReconciliationMatched            = "MATCHED"
+	ReconciliationDrift              = "DRIFT"
+	ReconciliationUpgraded           = "UPGRADED"
+	L3DimensionPermission            = "PERMISSION"
+	L3DimensionSafety                = "SAFETY"
+	L3DimensionResource              = "RESOURCE"
+	L3DimensionRecovery              = "RECOVERY"
+	EmergencyStopHospital            = "HOSPITAL"
+	EmergencyStopCapability          = "CAPABILITY"
+	EmergencyStopAuthorization       = "AUTHORIZATION"
+	EmergencyStopTask                = "TASK"
+	EmergencyStopActive              = "ACTIVE"
+	EmergencyStopCleared             = "CLEARED"
 )
 
 var (
@@ -505,6 +509,40 @@ type GenerationResult struct {
 	TotalTokens   int64
 }
 
+type ToolDefinition struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Parameters  map[string]any `json:"parameters,omitempty"`
+}
+
+type ToolCallRequest struct {
+	TaskID           string
+	Goal             string
+	RuleID           string
+	DataJSON         string
+	Evidence         []EvidenceRef
+	Tools            []ToolDefinition
+	DocumentType     string
+	DocumentTitle    string
+	TemplateSections []string
+}
+
+type ToolCall struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Arguments map[string]any `json:"arguments"`
+}
+
+type ToolCallingResult struct {
+	Calls         []ToolCall `json:"calls"`
+	Provider      string     `json:"provider,omitempty"`
+	Model         string     `json:"model,omitempty"`
+	PromptVersion string     `json:"prompt_version,omitempty"`
+	InputTokens   int64      `json:"input_tokens,omitempty"`
+	OutputTokens  int64      `json:"output_tokens,omitempty"`
+	TotalTokens   int64      `json:"total_tokens,omitempty"`
+}
+
 type ReviewRequest struct {
 	TaskID        string
 	PlanHash      string
@@ -560,6 +598,10 @@ type CapabilityCatalog interface {
 
 type Generator interface {
 	Generate(context.Context, GenerationInput) (GenerationResult, error)
+}
+
+type ToolCaller interface {
+	SelectTools(context.Context, ToolCallRequest) (ToolCallingResult, error)
 }
 
 type Reviewer interface {
@@ -665,6 +707,7 @@ type Dependencies struct {
 	Store           Store
 	Core            CapabilityGateway
 	Generator       Generator
+	ToolCaller      ToolCaller
 	Reviewer        Reviewer
 	Authority       Authority
 	ScopedAuthority ScopedAuthority

@@ -19,6 +19,7 @@ type Service struct {
 	store             Store
 	core              CapabilityGateway
 	generator         Generator
+	toolCaller        ToolCaller
 	reviewer          Reviewer
 	authority         Authority
 	scopedAuthority   ScopedAuthority
@@ -68,6 +69,7 @@ func NewService(deps Dependencies) *Service {
 		store:             deps.Store,
 		core:              deps.Core,
 		generator:         deps.Generator,
+		toolCaller:        deps.ToolCaller,
 		reviewer:          deps.Reviewer,
 		authority:         deps.Authority,
 		scopedAuthority:   deps.ScopedAuthority,
@@ -92,6 +94,9 @@ func (s *Service) CreateTask(
 	if s.store == nil || s.core == nil || strings.TrimSpace(input.IdempotencyKey) == "" ||
 		strings.TrimSpace(input.Goal) == "" {
 		return nil, ErrForbidden
+	}
+	if input.Kind == TaskKindTreatmentWorkflow {
+		return s.createTreatmentWorkflowTask(ctx, input)
 	}
 	if input.Kind == TaskKindAdminRuntimeBrief {
 		return s.createAdminRuntimeBriefTask(ctx, input)
@@ -613,6 +618,8 @@ func (s *Service) RunOnce(ctx context.Context, workerID string) (bool, error) {
 	case TaskKindPatientRecordResponse, TaskKindPatientRequestSubmit,
 		TaskKindDoctorDraftSave:
 		return true, s.runSingleAuthorizedCapability(ctx, task, nowMS)
+	case TaskKindTreatmentWorkflow:
+		return true, s.runTreatmentWorkflow(ctx, task, nowMS)
 	default:
 		task.State = TaskStateFailed
 		task.ErrorCode = "TASK_KIND_NOT_AVAILABLE"

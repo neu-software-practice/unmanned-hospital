@@ -155,6 +155,7 @@ Content-Type: application/json
 | `PATIENT_RECORD_RESPONSE` | 患者 | 确认或拒绝本人待确认记录 | `record_id`、`expected_version`、`action`、`reason` |
 | `PATIENT_SERVICE_REQUEST_SUBMIT` | 患者 | 提交补充资料或白名单服务请求 | `request_type`、`content` |
 | `DOCTOR_DOCUMENT_DRAFT_SAVE` | 医生 | 保存带明确来源的未确认草稿 | `encounter_no`、`doc_type`、`content`、`source_evidence` |
+| `DOCTOR_TREATMENT_RECORD_WORKFLOW` | 医生 | 按医生意图或预置规则读取患者、处方和临床资料，通过 Tool Calling 生成、质控并按门禁归档 | `mode`、`rule_id`、`doc_type`、`title`、`reason` |
 
 医生文书草稿示例：
 
@@ -263,6 +264,53 @@ POST /v1/medical-record-assistant/tasks/{task_id}/l3-confirmation
 
 `decision` 只允许 `CONFIRMED` 或 `REJECTED`。确认只对当前 `task_id`、`plan_hash` 和版本有效；方案或证据变化后必须重新审核和确认。
 
+### 4.7 自动诊疗记录工作流
+
+医生调用现有任务接口创建：
+
+```json
+{
+  "task_kind": "DOCTOR_TREATMENT_RECORD_WORKFLOW",
+  "patient_id": "P0001",
+  "encounter_no": "ENC_20261226_0001",
+  "goal": "根据今日病情和当前处方生成病程记录，门禁满足时完成归档",
+  "input_json": "{\"rule_id\":\"INPATIENT_PROGRESS_ARCHIVE_V1\",\"mode\":\"GENERATE_AND_ARCHIVE\"}"
+}
+```
+
+当前 `input_json` 支持：
+
+| 字段 | 说明 |
+| --- | --- |
+| `mode` | `GENERATE_ONLY`、`GENERATE_AND_ARCHIVE`、`ARCHIVE_ONLY` |
+| `rule_id` | 可选预置规则；未提供时由模型根据医生意图选择记录类型和工具顺序 |
+| `doc_type` | 可选，限定 7 类住院文书之一 |
+| `title` | 可选文书标题 |
+| `reason` | 可选生成或归档原因 |
+
+预置规则：
+
+| `rule_id` | 默认模式 | 默认文书 |
+| --- | --- | --- |
+| `INPATIENT_PROGRESS_V1` | `GENERATE_ONLY` | `DAILY_PROGRESS_NOTE` |
+| `INPATIENT_PROGRESS_ARCHIVE_V1` | `GENERATE_AND_ARCHIVE` | `DAILY_PROGRESS_NOTE` |
+| `DISCHARGE_SUMMARY_V1` | `GENERATE_ONLY` | `DISCHARGE_SUMMARY` |
+| `DISCHARGE_SUMMARY_ARCHIVE_V1` | `GENERATE_AND_ARCHIVE` | `DISCHARGE_SUMMARY` |
+| `ARCHIVE_SIGNED_RECORD_V1` | `ARCHIVE_ONLY` | 不生成新文书 |
+
+工作流步骤：
+
+1. 智能体读取当前医生授权住院周期内的病案、住院周期、文书、文书模板、当前处方/药品医嘱、其他临床记录、观察和临床检验结果。
+2. 配置真实模型时，模型通过 OpenAI-compatible `tools` 和 `tool_calls` 选择并调用工具；模型默认关闭时使用确定性规则生成同样的工具调用结构。
+3. `generate_treatment_record` 只创建 `DRAFT` 未确认文书版本，并立即运行确定性质控。模型必须提交来源证据编号，未出现在授权上下文中的引用会被拒绝。
+4. `archive_inpatient_record` 只能调用普通住院系统的正式归档接口。归档仍会重新检查出院状态、必需文书签署、病案首页、质控、费用结算和安全门禁。
+5. 新建草稿尚未签署时，归档工具必然被门禁阻断，任务进入 `WAITING_HUMAN` 和 `ARCHIVE_GATE_BLOCKED`，不会自动签署或伪造成功。医生签署并通过全部门禁后，可创建 `ARCHIVE_SIGNED_RECORD_V1` / `ARCHIVE_ONLY` 任务完成 Tool Calling 归档。
+6. `mode=GENERATE_ONLY` 时模型即使返回归档工具调用也会被拒绝，任务失败并记录 `TOOL_PLAN_REJECTED`，不会调用归档能力。
+
+最终 `result_json` 的 `tool_results` 包含各工具返回的文书、质控运行或归档快照；`steps_json` 记录每次工具调用的能力、状态和权威回读结果。
+
+新增的 `DOCTOR_TREATMENT_RECORD_WORKFLOW` 已由 Gateway 和智能体接受，但现有 OpenAPI 的任务类型枚举由其他维护范围管理，尚未同步该枚举。前端调用时需要暂时保留 `task_kind` 的字符串类型，不能直接从尚未更新的生成枚举中取值。
+
 ## 5. 持续授权与受权动作
 
 持续授权只供管理员调用，不代表前端可以任意触发智能体执行。
@@ -356,6 +404,9 @@ X-Request-ID: <uuid>
 ```text
 patient.inpatient_records.read
 doctor.inpatient_clinical.read
+doctor.treatment_context.read
+doctor.treatment_record.generate
+doctor.inpatient.archive
 patient.record.response
 patient.service_request.submit
 doctor.document.unconfirmed_draft.save
@@ -703,3 +754,17 @@ ENC_DEMO_01
 ```
 
 当前 `ENC_DEMO_01` 的接诊医生字段是种子数据中的 `DOC_DEMO_01`，与可通过登录创建的 `DOC_DEMO_001` 不是同一个编号。演示前应由管理员把准备登录演示的医生授权到目标病区和患者，并优先使用该医生重新办理一条演示住院，不要依赖不存在的 `DOC_DEMO_01` 登录账号。
+
+管理员授权时必须显式设置 `active=true`，否则接口可能成功创建一条停用授权，医生仍无法读取演示住院：
+
+```json
+{
+  "target_doctor_id": "DOC_001",
+  "ward_id": "WARD_DEMO_01",
+  "assignment_role": "ATTENDING",
+  "active": true,
+  "valid_from_ms": 0,
+  "valid_until_ms": 0,
+  "reason": "演示授权"
+}
+```

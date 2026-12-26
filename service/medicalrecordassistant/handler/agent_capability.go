@@ -138,6 +138,12 @@ func (h *Handler) InvokeAgentCapability(
 		return h.invokeAgentPatientRequestSubmit(ctx, req, grant), nil
 	case "doctor.document.unconfirmed_draft.save":
 		return h.invokeAgentDoctorDraftSave(ctx, req, grant), nil
+	case "doctor.treatment_context.read":
+		return h.invokeAgentTreatmentContext(ctx, req, grant), nil
+	case "doctor.treatment_record.generate":
+		return h.invokeAgentTreatmentRecord(ctx, req, grant), nil
+	case "doctor.inpatient.archive":
+		return h.invokeAgentTreatmentArchive(ctx, req, grant), nil
 	case "shadow.inpatient.cpoe.precheck",
 		"shadow.inpatient.medication.dispense.precheck",
 		"shadow.inpatient.medication.administration.precheck",

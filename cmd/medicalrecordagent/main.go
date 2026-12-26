@@ -92,6 +92,7 @@ func main() {
 		complianceChecker = complianceClient
 	}
 	var generator biz.Generator = engine.TemplateGenerator{}
+	var toolCaller biz.ToolCaller = engine.NewRuleToolCaller(generator)
 	if cfg.ModelEnabled {
 		modelGenerator, modelErr := engine.NewModelGenerator(engine.ModelConfig{
 			Enabled: true, BaseURL: cfg.ModelBaseURL, APIKey: cfg.ModelAPIKey,
@@ -102,6 +103,15 @@ func main() {
 			log.Fatal(modelErr)
 		}
 		generator = modelGenerator
+		modelToolCaller, toolErr := engine.NewModelToolCaller(engine.ModelConfig{
+			Enabled: true, BaseURL: cfg.ModelBaseURL, APIKey: cfg.ModelAPIKey,
+			Model: cfg.ModelName, Provider: "openai-compatible",
+			Timeout: time.Duration(cfg.ModelTimeoutMS) * time.Millisecond,
+		})
+		if toolErr != nil {
+			log.Fatal(toolErr)
+		}
+		toolCaller = modelToolCaller
 	}
 	coreGateway := coreclient.New(coreRPC)
 	var l3Reviewer biz.L3Reviewer
@@ -110,7 +120,8 @@ func main() {
 	}
 	service := biz.NewService(biz.Dependencies{
 		Store: store, Core: coreGateway, Catalog: coreGateway,
-		Generator: generator, Reviewer: engine.PolicyReviewer{},
+		Generator: generator, ToolCaller: toolCaller,
+		Reviewer:        engine.PolicyReviewer{},
 		ScopedAuthority: institutionalAuthority,
 		L3Reviewer:      l3Reviewer, Compliance: complianceChecker,
 		Options: biz.Options{

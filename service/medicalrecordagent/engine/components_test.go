@@ -42,6 +42,28 @@ func TestTemplateGeneratorUsesOnlySuppliedEvidenceAndStatesEmptyData(t *testing.
 	}
 }
 
+func TestTemplateGeneratorIncludesAuthorizedPrescriptionContent(t *testing.T) {
+	result, err := TemplateGenerator{}.Generate(t.Context(), biz.GenerationInput{
+		Goal: "生成今日病程",
+		DataJSON: `{
+			"encounter":{"encounter_no":"ENC-1"},
+			"prescriptions":[{"drug_name":"阿莫西林","dose":"0.5g","frequency":"每日三次"}]
+		}`,
+		Evidence: []biz.EvidenceRef{{
+			Type: "inpatient_record", ID: "MED-1", Version: 2, Field: "prescription",
+		}},
+		Draft: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"阿莫西林", "0.5g", "每日三次"} {
+		if !strings.Contains(result.Content, expected) {
+			t.Fatalf("generated content %q is missing prescription value %q", result.Content, expected)
+		}
+	}
+}
+
 func TestPolicyReviewerRejectsDuplicateObjectsAndUnknownCapabilities(t *testing.T) {
 	reviewer := PolicyReviewer{}
 	plan := biz.Plan{
