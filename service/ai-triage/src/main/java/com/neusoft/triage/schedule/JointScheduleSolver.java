@@ -40,7 +40,13 @@ public final class JointScheduleSolver {
                                     ScheduleRules rules) {}
 
     public record GlobalConstraints(Integer maxShiftsPerDoctor, Integer maxConsecutiveDays,
-                                    Integer minRestDaysPerWeek, List<Preference> preferences) {}
+                                    Integer minRestDaysPerWeek, List<Preference> preferences,
+                                    Map<String, Integer> historicalDoctorLoads) {
+        public GlobalConstraints(Integer maxShiftsPerDoctor, Integer maxConsecutiveDays,
+                                 Integer minRestDaysPerWeek, List<Preference> preferences) {
+            this(maxShiftsPerDoctor, maxConsecutiveDays, minRestDaysPerWeek, preferences, Map.of());
+        }
+    }
 
     public record DepartmentAssignment(String department, Assignment assignment) {}
 
@@ -111,7 +117,8 @@ public final class JointScheduleSolver {
         addDoctorLimits(model, variables, departmentData, allDoctors, global);
         addGlobalNoOverlap(model, variables);
         addRotation(model, variables, allDoctors, weekStart, global, departmentData);
-        addWorkloadObjective(model, variables, allDoctors, weekStart, preferences);
+        addWorkloadObjective(model, variables, allDoctors, weekStart, preferences,
+                global.historicalDoctorLoads());
 
         CpSolver solver = new CpSolver();
         solver.getParameters().setMaxTimeInSeconds(10.0);
@@ -515,14 +522,23 @@ public final class JointScheduleSolver {
     }
 
     private static void addWorkloadObjective(CpModel model, Map<Slot, BoolVar> variables, Set<String> doctors,
-                                             LocalDate weekStart, Map<String, Integer> preferences) {
-        if (preferences.isEmpty()) {
+                                             LocalDate weekStart, Map<String, Integer> preferences,
+                                             Map<String, Integer> historicalDoctorLoads) {
+        Map<String, Integer> history = historicalDoctorLoads == null ? Map.of() : historicalDoctorLoads;
+        if (preferences.isEmpty() && history.isEmpty()) {
             return;
         }
         var objective = LinearExpr.newBuilder();
         for (String doctor : doctors) {
             var shifts = variables.entrySet().stream().filter(entry -> entry.getKey().doctorId().equals(doctor))
                     .map(Map.Entry::getValue).toList();
+            int priorLoad = Math.max(0, history.getOrDefault(doctor, 0));
+            if (priorLoad > 0) {
+                // Prefer assigning new shifts to doctors with fewer recent attended visits.
+                for (BoolVar shift : shifts) {
+                    objective.addTerm(shift, Math.min(10_000, priorLoad));
+                }
+            }
             if (preferences.containsKey(ScheduleRules.BALANCE_WORKLOAD)) {
                 IntVar load = model.newIntVar(0, PERIODS_PER_WEEK, "load_" + safe(doctor));
                 model.addEquality(load, LinearExpr.sum(shifts.toArray(BoolVar[]::new)));

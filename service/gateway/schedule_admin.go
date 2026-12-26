@@ -57,6 +57,7 @@ func (g *Gateway) registerScheduleAdmin(h *server.Hertz) {
 	admin := h.Group("/v1/admin", g.requireRoles(roleScheduleAdmin), g.requireScheduleAdminSubject)
 	admin.GET("/doctors", route(g, 500*time.Millisecond, 1, nil, g.clients.Record.ListDoctors))
 	admin.GET("/schedules", g.triage.forward(2*time.Second))
+	admin.GET("/schedules/analytics", g.triage.forward(5*time.Second))
 	admin.GET("/knowledge", g.triage.forward(2*time.Second))
 	admin.GET("/knowledge/:id/feedback", g.triage.forward(2*time.Second))
 	admin.POST("/knowledge", jsonLimit, g.triage.forward(5*time.Second))
@@ -170,6 +171,8 @@ type combinedScheduleDraftInput struct {
 	LockedAssignments []combinedScheduleLock       `json:"locked_assignments,omitempty"`
 	RestConstraints   combinedScheduleRest         `json:"rest_constraints"`
 	Preferences       []combinedSchedulePreference `json:"preferences"`
+	HistoryAware      bool                         `json:"history_aware"`
+	HistoryWeeks      *int32                       `json:"history_weeks,omitempty"`
 }
 
 type combinedSchedulePublishInput struct {
@@ -243,6 +246,11 @@ func (g *Gateway) prepareCombinedScheduleDraft(ctx context.Context, c *app.Reque
 		(input.RestConstraints.MinRestDaysPerWeek != nil && (*input.RestConstraints.MinRestDaysPerWeek < 0 || *input.RestConstraints.MinRestDaysPerWeek > 7)) {
 		c.Abort()
 		reply(c, errno.ErrInvalidParam.WithMsg("provide valid week, departments, rule, plan revision, and rest constraints"), nil)
+		return
+	}
+	if input.HistoryWeeks != nil && (*input.HistoryWeeks < 1 || *input.HistoryWeeks > 12) {
+		c.Abort()
+		reply(c, errno.ErrInvalidParam.WithMsg("history_weeks must be from 1 to 12"), nil)
 		return
 	}
 	if len(input.LockedAssignments) > 14*maxCombinedScheduleDoctors || !validSchedulePreferences(input.Preferences) {

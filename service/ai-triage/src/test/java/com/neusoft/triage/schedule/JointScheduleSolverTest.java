@@ -34,6 +34,18 @@ class JointScheduleSolverTest {
     }
 
     @Test
+    void prefersTheDoctorWithLowerHistoricalAttendance() {
+        var rules = rules(List.of(), List.of(new Coverage(MONDAY, "AM", 1)), 2, 10, List.of());
+
+        var plan = solve(List.of(department("皮肤科", List.of(FIRST, SECOND), rules)),
+                new GlobalConstraints(2, null, null, List.of(), Map.of(FIRST, 30, SECOND, 2)), List.of());
+
+        assertThat(plan.issues()).isEmpty();
+        assertThat(plan.slots()).singleElement()
+                .extracting(item -> item.assignment().doctorId()).isEqualTo(SECOND);
+    }
+
+    @Test
     void appliesPerDoctorCapacityOverridesAndPreservesLockedCapacities() {
         var rules = new ScheduleRules(List.of(), List.of(), List.of(new Coverage(MONDAY, "AM", 2)),
                 2, 12, List.of(), null, null, Map.of(FIRST, 8));

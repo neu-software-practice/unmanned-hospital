@@ -181,6 +181,11 @@ func TestScheduleAdminModelLimitOnlyAppliesToDraftGeneration(t *testing.T) {
 			if r.URL.Query().Get("week_start") != "2026-12-21" {
 				t.Error("missing week query")
 			}
+		case "GET /v1/admin/schedules/analytics":
+			if r.URL.Query().Get("week_start") != "2026-12-21" || r.URL.Query().Get("history_weeks") != "4" ||
+				r.Header.Get("X-Schedule-Admin-ID") != "scheduler" {
+				t.Error("missing analytics period or trusted administrator identity")
+			}
 		case "GET /v1/admin/qa-quality/overview":
 			if r.URL.Query().Get("from") != "2026-12-14" || r.URL.Query().Get("to") != "2026-12-21" ||
 				r.Header.Get("X-Schedule-Admin-ID") != "scheduler" {
@@ -224,6 +229,7 @@ func TestScheduleAdminModelLimitOnlyAppliesToDraftGeneration(t *testing.T) {
 	}
 	for _, request := range []struct{ method, path, body string }{
 		{"GET", "/v1/admin/schedules?week_start=2026-12-21", ""},
+		{"GET", "/v1/admin/schedules/analytics?week_start=2026-12-21&history_weeks=4", ""},
 		{"GET", "/v1/admin/qa-quality/overview?from=2026-12-14&to=2026-12-21", ""},
 		{"GET", "/v1/admin/schedules/revisions?week_start=2026-12-21&department=%E5%85%A8%E7%A7%91", ""},
 		{"GET", "/v1/admin/schedules/revisions/2?week_start=2026-12-21&department=%E5%85%A8%E7%A7%91", ""},

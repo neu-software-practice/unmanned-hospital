@@ -1019,6 +1019,17 @@ paths:
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WeeklyScheduleGenerate"}}}}
       responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/analytics:
+    get:
+      summary: "分析历史门诊需求与医生负载"
+      description: "读取目标周之前 1 至 12 周的已发布号源、有效预约、取消及报到/接诊记录，返回科室与星期时段利用率、医生实际到诊负载和增配或调减建议。不会修改或发布排班。"
+      operationId: "getScheduleHistoryAnalysis"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters:
+        - {"name": "week_start", "in": "query", "required": true, "schema": {"$ref": "#/components/schemas/ScheduleWeekStart"}}
+        - {"name": "history_weeks", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 12, "default": 4}
+      responses: {"200": {"$ref": "#/components/responses/ScheduleHistoryAnalysisResp"}, "default": {"$ref": "#/components/responses/Failure"}}
     put:
       summary: "保存人工调整后的排班草稿"
       description: "传完整的班次数组和当前 revision。服务重新检查固定班次、不可用时段、最低出诊人数和每周班次上限。成功后 revision 增加 1。"
@@ -1087,7 +1098,7 @@ paths:
   /v1/admin/schedules/combined/draft:
     post:
       summary: "联合多个科室生成周排班草稿"
-      description: "在多个科室和共享医生池范围内统一求解。rule_text 可指定各科室默认号源数，并用医生姓名为候选医生设置号源覆盖。固定班次、最低出诊人数、班次上限、连续出诊上限和最少休息天数为硬约束。工作量均衡与避免连续出诊为软目标。重生成传 plan_revision，locked_assignments 中的班次必须原样保留。草稿不会自动发布。"
+      description: "在多个科室和共享医生池范围内统一求解。rule_text 可指定各科室默认号源数，并用医生姓名为候选医生设置号源覆盖。固定班次、最低出诊人数、班次上限、连续出诊上限和最少休息天数为硬约束。工作量均衡与避免连续出诊为软目标。history_aware 为 true 时读取前 history_weeks 周真实记录，只补强规则已有覆盖的高峰时段，并优先安排近期实际接诊负载较轻的医生；自然语言硬约束优先。重生成传 plan_revision，locked_assignments 中的班次必须原样保留。草稿不会自动发布。"
       operationId: "generateCombinedWeeklyScheduleDraft"
       tags: ["weekly-scheduling"]
       security: [{"ScheduleAdmin": []}]
@@ -2422,6 +2433,17 @@ components:
                 properties:
                   data: {"$ref": "#/components/schemas/CombinedScheduleReply"}
                 required: ["data"]
+    ScheduleHistoryAnalysisResp:
+      description: "历史需求与医生负载分析"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref": "#/components/schemas/Success"}
+              - type: object
+                properties:
+                  data: {"$ref": "#/components/schemas/ScheduleHistoryAnalysis"}
+                required: ["data"]
   schemas:
     ExamCatalog:
       type: object
@@ -2751,8 +2773,76 @@ components:
         locked_assignments: {"type": "array", "maxItems": 2240, "items": {"$ref": "#/components/schemas/CombinedScheduleLockedAssignment"}}
         rest_constraints: {"$ref": "#/components/schemas/CombinedScheduleRestConstraints"}
         preferences: {"type": "array", "maxItems": 2, "items": {"$ref": "#/components/schemas/SchedulePreference"}}
+        history_aware: {"type": "boolean", "default": false, "description": "是否使用历史需求与实际接诊负载优化"}
+        history_weeks: {"type": "integer", "minimum": 1, "maximum": 12, "default": 4}
       required: ["week_start", "departments", "rule_text", "rest_constraints", "preferences"]
       additionalProperties: false
+    ScheduleHistoryDoctorLoad:
+      type: object
+      properties:
+        doctor_id: {"$ref": "#/components/schemas/ScheduleDoctorId"}
+        doctor_name: {"type": "string"}
+        scheduled_capacity: {"type": "integer"}
+        booked: {"type": "integer"}
+        attended: {"type": "integer"}
+        utilization: {"type": "number", "minimum": 0}
+      required: ["doctor_id", "doctor_name", "scheduled_capacity", "booked", "attended", "utilization"]
+    ScheduleHistoryPeriodDemand:
+      type: object
+      properties:
+        weekday: {"type": "integer", "minimum": 1, "maximum": 7}
+        weekday_label: {"type": "string"}
+        time_slot: {"type": "string", "enum": ["AM", "PM"]}
+        scheduled_capacity: {"type": "integer"}
+        booked: {"type": "integer"}
+        attended: {"type": "integer"}
+        cancelled: {"type": "integer"}
+        utilization: {"type": "number", "minimum": 0}
+        average_doctors: {"type": "number", "minimum": 0}
+        recommended_doctors: {"type": "integer", "minimum": 1}
+      required: ["weekday", "weekday_label", "time_slot", "scheduled_capacity", "booked", "attended", "cancelled", "utilization", "average_doctors", "recommended_doctors"]
+    ScheduleHistoryDepartmentDemand:
+      type: object
+      properties:
+        department: {"$ref": "#/components/schemas/ScheduleDepartment"}
+        scheduled_capacity: {"type": "integer"}
+        booked: {"type": "integer"}
+        attended: {"type": "integer"}
+        cancelled: {"type": "integer"}
+        utilization: {"type": "number", "minimum": 0}
+        periods: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleHistoryPeriodDemand"}}
+        doctors: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleHistoryDoctorLoad"}}
+        recommendation: {"type": "string"}
+      required: ["department", "scheduled_capacity", "booked", "attended", "cancelled", "utilization", "periods", "doctors", "recommendation"]
+    ScheduleHistoryRecommendation:
+      type: object
+      properties:
+        level: {"type": "string", "enum": ["HIGH", "LOW"]}
+        department: {"$ref": "#/components/schemas/ScheduleDepartment"}
+        weekday: {"type": "integer", "minimum": 1, "maximum": 7}
+        weekday_label: {"type": "string"}
+        time_slot: {"type": "string", "enum": ["AM", "PM"]}
+        current_doctors: {"type": "integer", "minimum": 1}
+        recommended_doctors: {"type": "integer", "minimum": 1}
+        title: {"type": "string"}
+        reason: {"type": "string"}
+      required: ["level", "department", "weekday", "weekday_label", "time_slot", "current_doctors", "recommended_doctors", "title", "reason"]
+    ScheduleHistoryAnalysis:
+      type: object
+      properties:
+        from: {"type": "string", "format": "date"}
+        to: {"type": "string", "format": "date"}
+        history_weeks: {"type": "integer", "minimum": 1, "maximum": 12}
+        scheduled_capacity: {"type": "integer"}
+        booked: {"type": "integer"}
+        attended: {"type": "integer"}
+        cancelled: {"type": "integer"}
+        utilization: {"type": "number", "minimum": 0}
+        attendance_rate: {"type": "number", "minimum": 0}
+        departments: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleHistoryDepartmentDemand"}}
+        recommendations: {"type": "array", "items": {"$ref": "#/components/schemas/ScheduleHistoryRecommendation"}}
+        generated_at_ms: {"type": "integer", "format": "int64"}
+      required: ["from", "to", "history_weeks", "scheduled_capacity", "booked", "attended", "cancelled", "utilization", "attendance_rate", "departments", "recommendations", "generated_at_ms"]
     CombinedSchedulePublish:
       type: object
       properties:

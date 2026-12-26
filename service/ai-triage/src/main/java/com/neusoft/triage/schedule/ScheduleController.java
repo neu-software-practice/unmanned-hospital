@@ -18,16 +18,25 @@ class ScheduleController {
     private static final String ADMIN_ID = "X-Schedule-Admin-ID";
     private final ScheduleService schedules;
     private final CombinedScheduleService combined;
+    private final ScheduleHistoryService history;
 
-    ScheduleController(ScheduleService schedules, CombinedScheduleService combined) {
+    ScheduleController(ScheduleService schedules, CombinedScheduleService combined, ScheduleHistoryService history) {
         this.schedules = schedules;
         this.combined = combined;
+        this.history = history;
     }
 
     @GetMapping
     Object query(@RequestParam("week_start") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate weekStart,
                  @RequestParam(required = false) String department) {
         return schedules.query(weekStart, department);
+    }
+
+    @GetMapping("/analytics")
+    ScheduleHistoryService.Analysis analytics(
+            @RequestParam("week_start") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate weekStart,
+            @RequestParam(name = "history_weeks", required = false) Integer historyWeeks) {
+        return history.analyze(weekStart, historyWeeks);
     }
 
     @GetMapping("/revisions")
