@@ -3,14 +3,17 @@ name: Inpatient MySQL Integration
 on:
   pull_request:
     paths:
-      - 'cmd/caseassistant/**'
+      - 'cmd/medicalrecordassistant/**'
+      - 'cmd/medicalrecordagent/**'
       - 'cmd/gateway/**'
       - 'idl/**'
       - 'kitex_gen/**'
-      - 'migrations/caseassistant/**'
+      - 'migrations/medicalrecordassistant/**'
+      - 'migrations/medicalrecordagent/**'
       - 'migrations/billing/**'
       - 'pkg/**'
-      - 'service/caseassistant/**'
+      - 'service/medicalrecordassistant/**'
+      - 'service/medicalrecordagent/**'
       - 'service/gateway/**'
       - 'service/billing/handler/**'
       - 'test/inpatient_mysql_e2e_test.go'
@@ -44,10 +47,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y default-mysql-client
-          for db in hospital_billing hospital_caseassistant hospital_pharmacy hospital_record; do
+          for db in hospital_billing hospital_medicalrecordassistant hospital_pharmacy hospital_record; do
             mysql -h127.0.0.1 -uroot -proot -e "CREATE DATABASE ${db} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"
           done
-          for service in billing caseassistant pharmacy record; do
+          for service in billing medicalrecordassistant pharmacy record; do
             for file in migrations/${service}/*.up.sql; do
               mysql -h127.0.0.1 -uroot -proot "hospital_${service}" < "$file"
             done
@@ -55,9 +58,9 @@ jobs:
 
       - name: Run inpatient MySQL integration tests
         env:
-          MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/hospital_caseassistant?parseTime=true&charset=utf8mb4
-          CASEASSISTANT_TEST_DSN: root:root@tcp(127.0.0.1:3306)/hospital_caseassistant?parseTime=true&charset=utf8mb4
+          MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/hospital_medicalrecordassistant?parseTime=true&charset=utf8mb4
+          MEDICALRECORDASSISTANT_TEST_DSN: root:root@tcp(127.0.0.1:3306)/hospital_medicalrecordassistant?parseTime=true&charset=utf8mb4
           BILLING_TEST_DSN: root:root@tcp(127.0.0.1:3306)/hospital_billing?parseTime=true&charset=utf8mb4
         run: |
-          go test -race -tags=integration -count=1 ./service/caseassistant/dal
+          go test -race -tags=integration -count=1 ./service/medicalrecordassistant/dal
           go test -race -tags=integration -count=1 ./test -run '^TestInpatientGatewayBillingMySQL$'

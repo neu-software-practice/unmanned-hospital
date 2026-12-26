@@ -15,7 +15,8 @@ on:
       - 'service/pharmacy/**'
       - 'service/billing/**'
       - 'service/record/**'
-      - 'service/caseassistant/**'
+      - 'service/medicalrecordassistant/**'
+      - 'service/medicalrecordagent/**'
       - 'test/**'
       - 'deploy/docker-compose*.yml'
       - 'deploy/Dockerfile'
@@ -36,7 +37,8 @@ on:
       - 'service/pharmacy/**'
       - 'service/billing/**'
       - 'service/record/**'
-      - 'service/caseassistant/**'
+      - 'service/medicalrecordassistant/**'
+      - 'service/medicalrecordagent/**'
       - 'test/**'
       - 'deploy/docker-compose*.yml'
       - 'deploy/Dockerfile'
@@ -63,7 +65,7 @@ jobs:
           args: --timeout=3m ./...
 
       - name: Lint integration test packages
-        run: golangci-lint run --build-tags=integration ./test ./service/pharmacy/biz ./service/billing/handler ./service/record/handler ./service/caseassistant/dal
+        run: golangci-lint run --build-tags=integration ./test ./service/pharmacy/biz ./service/billing/handler ./service/record/handler ./service/medicalrecordassistant/dal
 
       - name: Run unit tests, frozen IDL & short-tx AST gates
         run: go test -race -count=1 ./...
@@ -79,6 +81,7 @@ jobs:
           go test -tags=integration -c -o /dev/null ./service/pharmacy/biz
           go test -tags=integration -c -o /dev/null ./service/billing/handler
           go test -tags=integration -c -o /dev/null ./service/record/handler
-          go test -tags=integration -c -o /dev/null ./service/caseassistant/dal
+          go test -tags=integration -c -o /dev/null ./service/medicalrecordassistant/dal
+          go test -tags=integration -c -o /dev/null ./service/medicalrecordagent/dal
           docker compose -f deploy/docker-compose.yml config >/dev/null
           docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.chaos.yml config >/dev/null

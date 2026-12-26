@@ -7,18 +7,18 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "Kafka consult.events 发生死信投递 (consult.events.dlq)"
-          description: "服务 {{ $labels.instance }} 在过去 5 分钟内向 consult.events.dlq 投递了 {{ $value }} 条死信消息，请检查 record 日志中的 ALERT [KAFKA_DLQ] 并排查异常事件。"
-  - name: hospital-caseassistant
+          summary: "Kafka 领域事件发生死信投递"
+          description: "服务 {{ $labels.instance }} 在过去 5 分钟内向 consult.events.dlq 或 inpatient.events.dlq 投递了 {{ $value }} 条死信消息，请检查日志中的 ALERT [KAFKA_DLQ] 并排查异常事件。"
+  - name: hospital-medicalrecordassistant
     rules:
-      - alert: CaseAssistantBackgroundJobFailures
-        expr: increase(hospital_caseassistant_jobs_total{outcome=~"error|model_failed"}[15m]) > 0
+      - alert: MedicalRecordAssistantBackgroundJobFailures
+        expr: increase(hospital_medicalrecordassistant_jobs_total{outcome=~"error|model_failed"}[15m]) > 0
         for: 0m
         labels:
           severity: warning
         annotations:
-          summary: "病例助手后台任务失败"
-          description: "病例助手的 {{ $labels.kind }} 任务在 15 分钟内出现 {{ $value }} 次失败；确定性规则仍可用，模型任务不会自动通过。"
+          summary: "病历助手后台任务失败"
+          description: "病历助手的 {{ $labels.kind }} 任务在 15 分钟内出现 {{ $value }} 次失败；确定性规则仍可用，模型任务不会自动通过。"
       - alert: InpatientOutboxDeadLetters
         expr: increase(hospital_inpatient_outbox_delivery_total{outcome="dead"}[5m]) > 0
         for: 0m
@@ -26,7 +26,7 @@ groups:
           severity: critical
         annotations:
           summary: "住院 Outbox 事件进入死信"
-          description: "住院事件发布在 5 分钟内有 {{ $value }} 次达到重试上限，请检查 work_dead_letters 和 ALERT [CASEASSISTANT_DLQ]。"
+          description: "住院事件发布在 5 分钟内有 {{ $value }} 次达到重试上限，请检查 work_dead_letters 和 ALERT [MEDICALRECORDASSISTANT_DLQ]。"
       - alert: InpatientOutboxBacklog
         expr: max(hospital_inpatient_outbox_events{status="PENDING"}) > 100
         for: 15m
@@ -35,3 +35,29 @@ groups:
         annotations:
           summary: "住院 Outbox 持续积压"
           description: "待发布住院事件持续 15 分钟超过 100 条，请检查 kafka 发布器、租约和消费配置。"
+  - name: hospital-medicalrecordagent
+    rules:
+      - alert: MedicalRecordAgentDeadLetters
+        expr: increase(hospital_medicalrecordagent_dead_letters_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "病历助手出现死信任务"
+          description: "独立病历助手在 5 分钟内出现 {{ $value }} 次终态死信，请检查 agent_tasks、agent_actions 和 agent_dead_letters。"
+      - alert: MedicalRecordAgentAuthorityUnavailable
+        expr: increase(hospital_medicalrecordagent_operations_total{operation="authority",outcome="UNAVAILABLE"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "机构责任人权威接口不可用"
+          description: "病历助手已失败关闭并要求停止产生新动作；请恢复机构账号权威接口，不得以缓存或静态名单降级启动。"
+      - alert: MedicalRecordAgentFactReconciliationDrift
+        expr: increase(hospital_medicalrecordagent_operations_total{operation="reconciliation",outcome="DRIFT"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "病历助手历史动作与权威事实不一致"
+          description: "对账发现 {{ $value }} 条已记录动作与住院核心当前事实不一致；相关持续授权已暂停并升级人工，请勿自动写回。"

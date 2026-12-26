@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hospital high-concurrency load-test runner (C01 pharmacy, C04 wallet, C05 mixed, C06 caseassistant).
+# Hospital high-concurrency load-test runner (C01 pharmacy, C04 wallet, C05 mixed, C06 medicalrecordassistant).
 set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)

@@ -21,8 +21,8 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/neu-software-practice/unmanned-hospital/internal/bootstrap"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing/billingservice"
-	ca "github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant"
-	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/caseassistant/caseassistantservice"
+	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant/medicalrecordassistantservice"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
@@ -30,11 +30,11 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
 	billinghandler "github.com/neu-software-practice/unmanned-hospital/service/billing/handler"
 	"github.com/neu-software-practice/unmanned-hospital/service/billing/payment"
-	casebiz "github.com/neu-software-practice/unmanned-hospital/service/caseassistant/biz"
-	casedal "github.com/neu-software-practice/unmanned-hospital/service/caseassistant/dal"
-	casehandler "github.com/neu-software-practice/unmanned-hospital/service/caseassistant/handler"
-	"github.com/neu-software-practice/unmanned-hospital/service/caseassistant/inpatientbilling"
 	"github.com/neu-software-practice/unmanned-hospital/service/gateway"
+	casebiz "github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/biz"
+	casedal "github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/dal"
+	casehandler "github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/handler"
+	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/inpatientbilling"
 )
 
 type inpatientE2EPharmacy struct{}
@@ -52,10 +52,10 @@ func (inpatientE2EEvents) PublishConsultEvent(context.Context, contract.ConsultE
 }
 
 func TestInpatientGatewayBillingMySQL(t *testing.T) {
-	caseDSN := os.Getenv("CASEASSISTANT_TEST_DSN")
+	caseDSN := os.Getenv("MEDICALRECORDASSISTANT_TEST_DSN")
 	billingDSN := os.Getenv("BILLING_TEST_DSN")
 	if caseDSN == "" || billingDSN == "" {
-		t.Skip("requires CASEASSISTANT_TEST_DSN and BILLING_TEST_DSN")
+		t.Skip("requires MEDICALRECORDASSISTANT_TEST_DSN and BILLING_TEST_DSN")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
@@ -117,9 +117,9 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 			WHERE request_id LIKE ? OR resource_id LIKE ?`, "%"+suffix+"%", "%"+suffix+"%")
 	})
 
-	if _, err = caseStore.CreateCase(ctx, &ca.InpatientCaseDTO{
+	if _, err = caseStore.CreateCase(ctx, &mra.InpatientCaseDTO{
 		CaseNo: caseNo, PatientId: patientID,
-		Profile: &ca.CaseProfile{
+		Profile: &mra.CaseProfile{
 			PatientId: patientID, DisplayName: "住院闭环患者", Gender: "MALE", Age: 52,
 		},
 		FieldStates: map[string]string{
@@ -129,26 +129,26 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 	}, "DOC_INP_E2E", "创建住院收费闭环病案", "E2E_CASE_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = caseStore.CreateWard(ctx, &ca.WardDTO{
+	if _, err = caseStore.CreateWard(ctx, &mra.WardDTO{
 		WardId: wardID, Name: "收费闭环病区", Department: "内科",
 		Enabled: true, CreatedAtMs: now,
 	}, "TECH_ADMIN", "E2E_WARD_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = caseStore.CreateBed(ctx, &ca.BedDTO{
+	if _, err = caseStore.CreateBed(ctx, &mra.BedDTO{
 		BedId: bedID, WardId: wardID, RoomNo: "1", BedNo: "1",
 		Status: "AVAILABLE", AllowedGender: "ANY", Version: 1, UpdatedAtMs: now,
 	}, "TECH_ADMIN", "E2E_BED_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = caseStore.UpsertStaffCredential(ctx, &ca.StaffCredentialDTO{
+	if _, err = caseStore.UpsertStaffCredential(ctx, &mra.StaffCredentialDTO{
 		CredentialId: "CRED_" + suffix, StaffId: staffID, StaffKind: "CASHIER",
 		JobRole: "CASHIER", Status: "ACTIVE", Permissions: []string{"BILLING_MANAGE"},
 		ValidFromMs: now - 1000, ValidUntilMs: now + 3_600_000, Reason: "收费闭环授权",
 	}, "TECH_ADMIN", "E2E_CRED_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = caseStore.CreateCoverageAssignment(ctx, &ca.CoverageAssignmentDTO{
+	if _, err = caseStore.CreateCoverageAssignment(ctx, &mra.CoverageAssignmentDTO{
 		CoverageId: "COVER_" + suffix, StaffId: staffID, StaffKind: "OTHER",
 		WardId: wardID, CoverageRole: "BILLING", Scopes: []string{"BILLING_MANAGE"},
 		ValidFromMs: now - 1000, ValidUntilMs: now + 3_600_000,
@@ -157,7 +157,7 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, priceStaffID := range []string{priceStaffOne, priceStaffTwo} {
-		if _, err = caseStore.UpsertStaffCredential(ctx, &ca.StaffCredentialDTO{
+		if _, err = caseStore.UpsertStaffCredential(ctx, &mra.StaffCredentialDTO{
 			CredentialId: "PRICE_CRED_" + priceStaffID, StaffId: priceStaffID,
 			StaffKind: "CASHIER", JobRole: "CASHIER", Status: "ACTIVE",
 			Permissions: []string{"PRICE_MANAGE"},
@@ -166,7 +166,7 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 		}, "TECH_ADMIN", "E2E_PRICE_CRED_"+priceStaffID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = caseStore.CreateCoverageAssignment(ctx, &ca.CoverageAssignmentDTO{
+		if _, err = caseStore.CreateCoverageAssignment(ctx, &mra.CoverageAssignmentDTO{
 			CoverageId: "PRICE_COVER_" + priceStaffID, StaffId: priceStaffID,
 			StaffKind: "OTHER", WardId: wardID, CoverageRole: "PRICE",
 			Scopes: []string{"PRICE_MANAGE"}, ValidFromMs: now - 1000,
@@ -175,7 +175,7 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err = caseStore.AdmitPatient(ctx, &ca.EncounterDTO{
+	if _, err = caseStore.AdmitPatient(ctx, &mra.EncounterDTO{
 		EncounterNo: encounterNo, CaseNo: caseNo, WardId: wardID, BedId: bedID,
 		AttendingDoctorId: "DOC_INP_E2E", NursingLevel: "LEVEL_2", ConditionLevel: "STABLE",
 		ChiefComplaint: "收费闭环", AdmissionDiagnosis: "待查", Status: "IN_HOSPITAL",
@@ -235,9 +235,9 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 		DualControl: caseStore, AutomaticBilling: caseStore,
 	})
 	caseH := casehandler.New(service)
-	caseAddr := startRPC("caseassistant", func(ln net.Listener) kitexserver.Server {
-		return caseassistantservice.NewServer(caseH,
-			bootstrap.RPCServerOptionsWithService("caseassistant", ln)...)
+	caseAddr := startRPC("medicalrecordassistant", func(ln net.Listener) kitexserver.Server {
+		return medicalrecordassistantservice.NewServer(caseH,
+			bootstrap.RPCServerOptionsWithService("medicalrecordassistant", ln)...)
 	})
 
 	secret := "inpatient-e2e-jwt-secret"
@@ -245,7 +245,7 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 	gwCfg := config.GatewayConfig{
 		HTTPAddr: "127.0.0.1:0", AdminAddr: "127.0.0.1:0",
 		JWTSecret: secret, AdminToken: adminToken,
-		CaseAssistantAddr: caseAddr, BillingAddr: billingAddr,
+		MedicalRecordAssistantAddr: caseAddr, BillingAddr: billingAddr,
 		ConsultAddr: "127.0.0.1:1", PharmacyAddr: "127.0.0.1:1",
 		RecordAddr: "127.0.0.1:1", TriageHTTPURL: "http://127.0.0.1:1",
 		TriageInternalToken: "inpatient-e2e-triage-token",

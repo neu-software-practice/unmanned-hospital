@@ -120,6 +120,7 @@ const (
 	ConsultTopic            = "consult.events"
 	ConsultDLQTopic         = "consult.events.dlq"
 	InpatientEventsTopic    = "inpatient.events"
+	InpatientDLQTopic       = "inpatient.events.dlq"
 	EventSessionTurn        = "SESSION_TURN"
 	EventExamUploaded       = "EXAM_UPLOADED"
 	EventExamAdvised        = "EXAM_ADVISED"

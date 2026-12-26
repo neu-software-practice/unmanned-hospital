@@ -80,15 +80,24 @@ linters:
           deny:
             - pkg: github.com/neu-software-practice/unmanned-hospital/service/
               desc: gateway 只能通过 kitex_gen 调用业务服务
-        service_caseassistant:
+        service_medicalrecordassistant:
           list-mode: lax
           files:
-            - "**/service/caseassistant/**/*.go"
+            - "**/service/medicalrecordassistant/**/*.go"
           allow:
-            - github.com/neu-software-practice/unmanned-hospital/service/caseassistant
+            - github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant
           deny:
             - pkg: github.com/neu-software-practice/unmanned-hospital/service/
-              desc: 病例助手服务之间和与其他服务之间必须通过 kitex_gen 或事件契约交互
+              desc: 病历助手服务之间和与其他服务之间必须通过 kitex_gen 或事件契约交互
+        service_medicalrecordagent:
+          list-mode: lax
+          files:
+            - "**/service/medicalrecordagent/**/*.go"
+          allow:
+            - github.com/neu-software-practice/unmanned-hospital/service/medicalrecordagent
+          deny:
+            - pkg: github.com/neu-software-practice/unmanned-hospital/service/
+              desc: 智能体服务必须通过 Kitex 契约调用权威住院服务
         pkg_isolation:
           list-mode: lax
           files:

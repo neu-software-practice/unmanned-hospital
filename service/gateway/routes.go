@@ -123,7 +123,8 @@ func (g *Gateway) Public(addr string, extra ...hertzconfig.Option) *server.Hertz
 	examJourneyEnabled := g.registerExamJourney(h)
 	g.registerPatientTriage(h, examJourneyEnabled)
 	g.registerScheduleAdmin(h)
-	g.registerCaseAssistant(h, doctorRole, patientRole)
+	g.registerMedicalRecordAssistant(h, doctorRole, patientRole)
+	g.registerMedicalRecordAgentPublic(h, doctorRole, patientRole)
 	g.registerInpatientOrganization(h, false, true, doctorRole, staffRole)
 	g.registerInpatientClinical(h, doctorRole, staffRole, patientRole)
 
@@ -221,6 +222,7 @@ func (g *Gateway) Admin(addr string, extra ...hertzconfig.Option) *server.Hertz 
 	doctorRole := g.requireRoles(roleDoctor)
 	staffRole := g.requireRoles(roleDoctor, roleStaff)
 	g.registerInpatientOrganization(h, true, false, doctorRole, staffRole)
+	g.registerMedicalRecordAgentAdmin(h)
 	h.GET("/admin/drugs", g.requireAdmin, route(g, time.Second, 1, func(c *app.RequestContext, q *pharmacy.ListDrugsReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))
 		if err != nil {

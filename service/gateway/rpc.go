@@ -123,7 +123,7 @@ func fillRequestID(c *app.RequestContext, current *string) errno.Errno {
 	return errno.OK
 }
 
-// requireRequestIDHeader enforces the contract used by case-assistant and
+// requireRequestIDHeader enforces the contract used by medical-record-assistant and
 // inpatient write APIs. A request body may repeat the same ID, but cannot
 // replace the required X-Request-ID header.
 func requireRequestIDHeader(c *app.RequestContext, current *string) errno.Errno {

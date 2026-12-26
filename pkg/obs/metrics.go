@@ -59,9 +59,9 @@ var (
 		Name: "hospital_kafka_dlq_total",
 		Help: "Total Kafka messages routed to consult.events.dlq.",
 	})
-	caseAssistantJobsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "hospital_caseassistant_jobs_total",
-		Help: "Case-assistant background jobs processed by kind and outcome.",
+	medicalRecordAssistantJobsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "hospital_medicalrecordassistant_jobs_total",
+		Help: "Medical record assistant background jobs processed by kind and outcome.",
 	}, []string{"kind", "outcome"})
 	inpatientOutboxBacklog = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "hospital_inpatient_outbox_events",
@@ -71,6 +71,22 @@ var (
 		Name: "hospital_inpatient_outbox_delivery_total",
 		Help: "Inpatient outbox delivery attempts by outcome.",
 	}, []string{"outcome"})
+	medicalRecordAgentTasksTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "hospital_medicalrecordagent_tasks_total",
+		Help: "Medical record agent task transitions by kind and state.",
+	}, []string{"kind", "state"})
+	medicalRecordAgentReviewsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "hospital_medicalrecordagent_reviews_total",
+		Help: "Medical record agent independent reviews by risk and decision.",
+	}, []string{"risk", "decision"})
+	medicalRecordAgentDeadLettersTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "hospital_medicalrecordagent_dead_letters_total",
+		Help: "Medical record agent terminal failures by error code.",
+	}, []string{"error_code"})
+	medicalRecordAgentOperationsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "hospital_medicalrecordagent_operations_total",
+		Help: "Medical record agent control, escalation, retry, and reconciliation outcomes.",
+	}, []string{"operation", "outcome"})
 )
 
 func init() {
@@ -85,15 +101,19 @@ func init() {
 		pharmacyCacheQueries,
 		pharmacyWarmupTotal,
 		kafkaDLQTotal,
-		caseAssistantJobsTotal,
+		medicalRecordAssistantJobsTotal,
 		inpatientOutboxBacklog,
 		inpatientOutboxDeliveries,
+		medicalRecordAgentTasksTotal,
+		medicalRecordAgentReviewsTotal,
+		medicalRecordAgentDeadLettersTotal,
+		medicalRecordAgentOperationsTotal,
 	)
 	for _, kind := range []string{"document_generation", "quality_ai", "export"} {
 		for _, outcome := range []string{
 			"ready", "error", "model_disabled", "model_failed", "self_qc_forbidden",
 		} {
-			caseAssistantJobsTotal.WithLabelValues(kind, outcome)
+			medicalRecordAssistantJobsTotal.WithLabelValues(kind, outcome)
 		}
 	}
 }
@@ -168,9 +188,27 @@ func AddKafkaDLQ() {
 	kafkaDLQTotal.Inc()
 }
 
-// AddCaseAssistantJob records a case-assistant background worker outcome.
-func AddCaseAssistantJob(kind, outcome string) {
-	caseAssistantJobsTotal.WithLabelValues(label(kind), label(outcome)).Inc()
+// AddMedicalRecordAssistantJob records a medical-record-assistant background worker outcome.
+func AddMedicalRecordAssistantJob(kind, outcome string) {
+	medicalRecordAssistantJobsTotal.WithLabelValues(label(kind), label(outcome)).Inc()
+}
+
+func AddMedicalRecordAgentTask(kind, state string) {
+	medicalRecordAgentTasksTotal.WithLabelValues(label(kind), label(state)).Inc()
+}
+
+func AddMedicalRecordAgentReview(risk, decision string) {
+	medicalRecordAgentReviewsTotal.WithLabelValues(label(risk), label(decision)).Inc()
+}
+
+func AddMedicalRecordAgentDeadLetter(errorCode string) {
+	medicalRecordAgentDeadLettersTotal.WithLabelValues(label(errorCode)).Inc()
+}
+
+func AddMedicalRecordAgentOperation(operation, outcome string) {
+	medicalRecordAgentOperationsTotal.WithLabelValues(
+		label(operation), label(outcome),
+	).Inc()
 }
 
 func label(v string) string {
