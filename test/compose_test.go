@@ -170,7 +170,7 @@ func TestComposeEnvironment(t *testing.T) {
 		"navigation-db-init":      strings.Fields("SPRING_DATASOURCE_URL SPRING_DATASOURCE_USERNAME SPRING_DATASOURCE_PASSWORD SPRING_SQL_INIT_MODE EXAM_INIT_NAVIGATION_DEMO"),
 		"navigation-demo-seed":    strings.Fields("MYSQL_PWD SEED_MODE"),
 		"exam-scheduling-db-init": strings.Fields("SPRING_DATASOURCE_URL SPRING_DATASOURCE_USERNAME SPRING_DATASOURCE_PASSWORD SPRING_SQL_INIT_MODE"),
-		"exam-scheduling":         strings.Fields("SPRING_DATASOURCE_URL SPRING_DATASOURCE_USERNAME SPRING_DATASOURCE_PASSWORD TRIAGE_INTERNAL_TOKEN"),
+		"exam-scheduling":         strings.Fields("APP_DEMO_ENABLED SPRING_DATASOURCE_URL SPRING_DATASOURCE_USERNAME SPRING_DATASOURCE_PASSWORD TRIAGE_INTERNAL_TOKEN"),
 	} {
 		requireEnvironmentKeys(t, name, overlay.Services[name], keys...)
 	}

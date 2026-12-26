@@ -90,7 +90,9 @@ func setup(t *testing.T, balance int64) (*Handler, *mock) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema := regexp.MustCompile(",\n INDEX [^\n,]+ \\([^)]+\\)").ReplaceAllString(string(sqlBytes), "")
+	// Git may check out the MySQL migration with Windows line endings.
+	schema := strings.ReplaceAll(string(sqlBytes), "\r\n", "\n")
+	schema = regexp.MustCompile(",\n INDEX [^\n,]+ \\([^)]+\\)").ReplaceAllString(schema, "")
 	schema = strings.ReplaceAll(schema, " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin", "")
 	if _, err = db.Exec(schema); err != nil {
 		t.Fatalf("apply 000001_billing.up.sql: %v", err)

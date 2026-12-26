@@ -6,7 +6,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.neusoft.triage.ApiException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
@@ -41,8 +44,12 @@ class BookingServiceTest {
     @Autowired
     private JdbcClient jdbc;
 
+    @Autowired
+    private MutableClock clock;
+
     @BeforeEach
     void reset() {
+        clock.set(LocalTime.of(9, 0));
         jdbc.sql("DELETE FROM ai_triage_encounters").update();
         jdbc.sql("DELETE FROM ai_triage_appointment_summaries").update();
         jdbc.sql("DELETE FROM ai_triage_appointment_visits").update();
@@ -53,6 +60,42 @@ class BookingServiceTest {
         LocalDate date = LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(1);
         insertSlot(MORNING_SLOT, date, "AM", true);
         insertSlot(AFTERNOON_SLOT, date, "PM", false);
+    }
+
+    @Test
+    void outpatientCheckInWindowMatchesThePatientAppBoundaries() {
+        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(7, 59))).isNotNull();
+        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(8, 0))).isNull();
+        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(11, 59))).isNull();
+        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(12, 0))).isNotNull();
+        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(13, 29))).isNotNull();
+        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(13, 30))).isNull();
+        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(16, 59))).isNull();
+        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(17, 0))).isNotNull();
+        assertThat(BookingService.checkInWindowError("unknown", LocalTime.of(10, 0))).isNotNull();
+    }
+
+    @Test
+    void checkInRejectsEarlyRequestsAndAcceptsTheOpeningMinute() {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        insertSlot("SLOT_CHECKIN_AM", today, "AM", true);
+        insertSlot("SLOT_CHECKIN_PM", today, "PM", true);
+        var morning = booking.book(FIRST_PATIENT, "SLOT_CHECKIN_AM", "checkin-am");
+        var afternoon = booking.book(SECOND_PATIENT, "SLOT_CHECKIN_PM", "checkin-pm");
+
+        clock.set(LocalTime.of(7, 59));
+        assertThatThrownBy(() -> booking.checkIn(FIRST_PATIENT, morning.appointmentId()))
+                .isInstanceOf(ApiException.class).hasMessageContaining("08:00—12:00");
+        clock.set(LocalTime.of(8, 0));
+        assertThat(booking.checkIn(FIRST_PATIENT, morning.appointmentId()).checkedInAtMs())
+                .isEqualTo(clock.millis());
+
+        clock.set(LocalTime.of(13, 29));
+        assertThatThrownBy(() -> booking.checkIn(SECOND_PATIENT, afternoon.appointmentId()))
+                .isInstanceOf(ApiException.class).hasMessageContaining("13:30 起可报到");
+        clock.set(LocalTime.of(13, 30));
+        assertThat(booking.checkIn(SECOND_PATIENT, afternoon.appointmentId()).checkedInAtMs())
+                .isEqualTo(clock.millis());
     }
 
     @Test
@@ -143,6 +186,7 @@ class BookingServiceTest {
         var first = booking.book(FIRST_PATIENT, "TODAY_AM", "first");
         var afternoon = booking.book(FIRST_PATIENT, "TODAY_PM", "afternoon");
         for (var row : List.of(afternoon, first, second)) {
+            clock.set("PM".equals(row.timeSlot()) ? LocalTime.of(14, 0) : LocalTime.of(9, 0));
             booking.checkIn(row.patientId(), row.appointmentId());
         }
         jdbc.sql("UPDATE ai_triage_appointment_visits SET checked_in_at_ms = 1 WHERE appointment_id = ?")
@@ -169,8 +213,10 @@ class BookingServiceTest {
         var cancelled = booking.book("P10004", "SLOT_QUEUE_AM", "queue-fourth");
         booking.cancel(cancelled.patientId(), cancelled.appointmentId());
         var afternoon = booking.book(FIRST_PATIENT, "SLOT_QUEUE_PM", "queue-pm");
+        clock.set(LocalTime.of(14, 0));
         booking.checkIn(afternoon.patientId(), afternoon.appointmentId());
 
+        clock.set(LocalTime.of(9, 0));
         var firstArrival = booking.checkIn(SECOND_PATIENT, secondBooked.appointmentId());
         var secondArrival = booking.checkIn(FIRST_PATIENT, firstBooked.appointmentId());
         jdbc.sql("UPDATE ai_triage_appointment_visits SET checked_in_at_ms = :when WHERE appointment_id = :id")
@@ -290,8 +336,37 @@ class BookingServiceTest {
         }
 
         @Bean
-        BookingService bookingService(JdbcClient jdbc) {
-            return new BookingService(jdbc);
+        MutableClock bookingClock() {
+            return new MutableClock();
+        }
+
+        @Bean
+        BookingService bookingService(JdbcClient jdbc, MutableClock clock) {
+            return new BookingService(jdbc, clock);
+        }
+    }
+
+    static class MutableClock extends Clock {
+        private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+        private Instant instant = LocalDate.now(ZONE).atTime(9, 0).atZone(ZONE).toInstant();
+
+        void set(LocalTime time) {
+            instant = LocalDate.now(ZONE).atTime(time).atZone(ZONE).toInstant();
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZONE;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(instant, zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
         }
     }
 }

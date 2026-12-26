@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.neusoft.triage.booking.BookingService;
+import com.neusoft.triage.booking.BookingTestClockConfiguration;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -31,7 +32,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 @WebMvcTest(controllers = TriageFeedbackController.class, properties = "triage.internal-token=feedback-fixture")
-@Import({TriageFeedback.class, BookingService.class, TriageFeedbackHttpTest.Database.class})
+@Import({TriageFeedback.class, BookingService.class, TriageFeedbackHttpTest.Database.class,
+        BookingTestClockConfiguration.class})
 class TriageFeedbackHttpTest {
     private static final String ROOT = "/v1/ai-triage";
     private static final String PATIENT = "P10001";

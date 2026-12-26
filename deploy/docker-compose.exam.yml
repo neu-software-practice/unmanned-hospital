@@ -91,6 +91,7 @@ services:
       SPRING_DATASOURCE_USERNAME: triage
       SPRING_DATASOURCE_PASSWORD: "${TRIAGE_DB_PASSWORD:-hospital-triage-local}"
       TRIAGE_INTERNAL_TOKEN: "${EXAM_SCHEDULING_INTERNAL_TOKEN:-${TRIAGE_INTERNAL_TOKEN:-${LOCAL_TRIAGE_INTERNAL_TOKEN:-}}}"
+      APP_DEMO_ENABLED: "${EXAM_DEMO_ENABLED:-false}"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8891/actuator/health"]
       interval: 5s

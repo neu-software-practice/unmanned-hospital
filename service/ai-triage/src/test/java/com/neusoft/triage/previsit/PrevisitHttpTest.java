@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.neusoft.triage.agent.TriageChatModel;
 import com.neusoft.triage.booking.BookingService;
+import com.neusoft.triage.booking.BookingTestClockConfiguration;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -40,6 +42,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
         "spring.sql.init.mode=never", "triage.internal-token=fixture"
 })
 @AutoConfigureMockMvc
+@Import(BookingTestClockConfiguration.class)
 class PrevisitHttpTest {
     @Autowired private MockMvc http;
     @Autowired private BookingService booking;

@@ -3,11 +3,12 @@ package com.neusoft.triage.booking;
 import com.neusoft.triage.ApiException;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneId;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -16,7 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class BookingService {
     private static final Pattern REQUEST_ID = Pattern.compile("[A-Za-z0-9_.:-]{1,128}");
-    private static final Clock CLOCK = Clock.system(ZoneId.of("Asia/Shanghai"));
     private static final Set<String> STATUSES = Set.of("BOOKED", "IN_PROGRESS", "COMPLETED", "CANCELLED");
     private static final String APPOINTMENT_FIELDS = """
             SELECT a.appointment_id, a.patient_id, a.slot_id, s.doctor_id, s.doctor_name, s.department,
@@ -33,9 +33,12 @@ public class BookingService {
     private static final String PATIENT_APPOINTMENTS = APPOINTMENTS + " WHERE a.patient_id = :patientId";
 
     private final JdbcClient jdbc;
+    private final Clock clock;
 
-    public BookingService(JdbcClient jdbc) {
+    @Autowired
+    public BookingService(JdbcClient jdbc, Clock clock) {
         this.jdbc = jdbc;
+        this.clock = clock;
     }
 
     public record Slot(String slotId, String doctorId, String doctorName, String department,
@@ -50,7 +53,7 @@ public class BookingService {
     private record BookingRequest(String slotId, String appointmentId) {}
 
     public List<Slot> availableSlots(String doctorId, String department, LocalDate date) {
-        LocalDate today = LocalDate.now(CLOCK);
+        LocalDate today = LocalDate.now(clock);
         if (date != null && (date.isBefore(today) || date.isAfter(today.plusDays(60)))) {
             throw new ApiException(40001, "请选择未来 60 天内的就诊日期");
         }
@@ -89,7 +92,7 @@ public class BookingService {
                  WHERE published = TRUE AND visit_date >= :today
                  ORDER BY department
                 """)
-                .param("today", LocalDate.now(CLOCK))
+                .param("today", LocalDate.now(clock))
                 .query(String.class)
                 .list();
     }
@@ -177,7 +180,7 @@ public class BookingService {
         }
 
         LockedSlot slot = lockSlot(slotId);
-        if (!slot.published() || slot.date().isBefore(LocalDate.now(CLOCK))) {
+        if (!slot.published() || slot.date().isBefore(LocalDate.now(clock))) {
             throw new ApiException(40401, "号源已停诊或过期，请重新选择");
         }
         if (bookedCount(slotId) >= slot.capacity()) {
@@ -203,7 +206,7 @@ public class BookingService {
                 .param("appointmentId", appointmentId)
                 .param("patientId", patientId)
                 .param("slotId", slotId)
-                .param("createdAt", CLOCK.millis())
+                .param("createdAt", clock.millis())
                 .update();
         return detail(patientId, appointmentId);
     }
@@ -243,7 +246,7 @@ public class BookingService {
                  LIMIT :limit OFFSET :offset
                 """)
                 .param("doctorId", doctorId)
-                .param("date", date == null ? LocalDate.now(CLOCK) : date)
+                .param("date", date == null ? LocalDate.now(clock) : date)
                 .param("timeSlot", timeSlot)
                 .param("waitingOnly", waitingOnly)
                 .param("limit", limit)
@@ -288,14 +291,40 @@ public class BookingService {
         if (appointment.checkedInAtMs() != null) {
             return appointment;
         }
-        if (!"BOOKED".equals(appointment.status()) || !appointment.date().equals(LocalDate.now(CLOCK))) {
+        if (!"BOOKED".equals(appointment.status()) || !appointment.date().equals(LocalDate.now(clock))) {
             throw new ApiException(40901, "仅可在就诊当天为待就诊预约报到");
+        }
+        String windowError = checkInWindowError(appointment.timeSlot(), LocalTime.now(clock));
+        if (windowError != null) {
+            throw new ApiException(40901, windowError);
         }
         jdbc.sql("INSERT INTO ai_triage_appointment_visits (appointment_id, checked_in_at_ms) VALUES (:id, :now)")
                 .param("id", id)
-                .param("now", CLOCK.millis())
+                .param("now", clock.millis())
                 .update();
         return detail(patientId, id);
+    }
+
+    static String checkInWindowError(String timeSlot, LocalTime now) {
+        if ("AM".equals(timeSlot)) {
+            if (now.isBefore(LocalTime.of(8, 0))) {
+                return "医院尚未开放，开放时间为 08:00—17:00。本次报到窗口为 08:00—12:00。";
+            }
+            if (!now.isBefore(LocalTime.of(12, 0))) {
+                return "已过上午报到窗口，请联系分诊台，不会自动改报下午。";
+            }
+            return null;
+        }
+        if ("PM".equals(timeSlot)) {
+            if (now.isBefore(LocalTime.of(13, 30))) {
+                return "本次预约为下午就诊，13:30 起可报到。";
+            }
+            if (!now.isBefore(LocalTime.of(17, 0))) {
+                return "已结束新增自助报到，请联系分诊台确认能否接诊。";
+            }
+            return null;
+        }
+        return "预约时段无效，暂无法办理报到。";
     }
 
     public record DoctorQueue(List<Appointment> appointments, long total) {}
@@ -327,7 +356,7 @@ public class BookingService {
         var params = new java.util.HashMap<String, Object>();
         params.put("doctor", doctorId);
         if ("today".equals(normalizedScope)) {
-            params.put("today", date == null ? LocalDate.now(CLOCK) : date);
+            params.put("today", date == null ? LocalDate.now(clock) : date);
         } else if (date != null) {
             condition += " AND s.visit_date = :date";
             params.put("date", date);
@@ -363,7 +392,7 @@ public class BookingService {
         }
         boolean resume = "IN_PROGRESS".equals(appointment.status());
         if (appointment.checkedInAtMs() == null || (!resume && (!"BOOKED".equals(appointment.status())
-                || !appointment.date().equals(LocalDate.now(CLOCK))))) {
+                || !appointment.date().equals(LocalDate.now(clock))))) {
             throw new ApiException(40901, "当前预约不能切换到该就诊状态");
         }
         if (appointment.encounterId() != null) {
@@ -378,7 +407,7 @@ public class BookingService {
                 """)
                 .param("encounter", "ENC_" + UUID.randomUUID()).param("appointment", id)
                 .param("doctor", doctorId).param("name", appointment.doctorName())
-                .param("department", appointment.department()).param("started", CLOCK.millis()).update();
+                .param("department", appointment.department()).param("started", clock.millis()).update();
         if (!resume) {
             jdbc.sql("UPDATE ai_triage_appointment_visits SET status = 'IN_PROGRESS' WHERE appointment_id = :id")
                     .param("id", id).update();

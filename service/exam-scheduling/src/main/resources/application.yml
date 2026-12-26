@@ -37,6 +37,9 @@ logging:
 # Formal sources must configure their own item IDs and names here.
 exam-display:
   items:
+    - source-system: triage-demo
+      exam-item-id: CT_DEMO
+      name: CT检查（演示）
     - source-system: demo
       exam-item-id: ITEM_BLOOD
       name: 血液检验

@@ -18,7 +18,7 @@ func TestNavigationTranscriptionKeepsItsOwnUpstreamAndMultipart(t *testing.T) {
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		if r.URL.Path != "/v1/ai-triage/navigation/transcriptions" || r.Header.Get("X-Patient-Id") != "P10001" ||
+		if r.URL.Path != "/v1/ai-triage/navigation/transcriptions" || r.URL.RawQuery != "" || r.Header.Get("X-Patient-Id") != "P10001" ||
 			r.Header.Get("X-Internal-Token") != "navigation-only" || r.Header.Get("Authorization") != "" {
 			t.Error("navigation speech used an incorrect route or identity")
 		}
@@ -57,7 +57,7 @@ func TestNavigationTranscriptionKeepsItsOwnUpstreamAndMultipart(t *testing.T) {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	response := ut.PerformRequest(h.Engine, http.MethodPost, "/v1/ai-triage/navigation/transcriptions",
+	response := ut.PerformRequest(h.Engine, http.MethodPost, "/v1/ai-triage/navigation/transcriptions?url=http%3A%2F%2Funtrusted.invalid",
 		&ut.Body{Body: bytes.NewReader(body.Bytes()), Len: body.Len()},
 		ut.Header{Key: "Authorization", Value: "Bearer " + patient},
 		ut.Header{Key: "Content-Type", Value: writer.FormDataContentType()},

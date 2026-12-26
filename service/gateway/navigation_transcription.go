@@ -20,11 +20,9 @@ func (t *triageUpstream) forwardNavigationAudio() app.HandlerFunc {
 			reply(c, errno.ErrInvalidParam, nil)
 			return
 		}
-		target := *t.base
-		target.Path = "/v1/ai-triage/navigation/transcriptions"
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(c.Request.Body()))
+		req, err := t.newUpstreamRequest(ctx, http.MethodPost, "/v1/ai-triage/navigation/transcriptions", "", bytes.NewReader(c.Request.Body()))
 		if err != nil {
 			reply(c, errno.ErrInternal, nil)
 			return
