@@ -34,6 +34,14 @@ func (h *Handler) ConfirmPickup(ctx context.Context, req *pharmacy.ConfirmPickup
 	return h.Writer.ConfirmPickup(ctx, req)
 }
 
+func (h *Handler) RedeemPickup(ctx context.Context, req *pharmacy.RedeemPickupReq) (*pharmacy.RedeemPickupResp, error) {
+	return h.Writer.RedeemPickup(ctx, req)
+}
+
+func (h *Handler) ListPickupQueue(ctx context.Context, req *pharmacy.ListPickupQueueReq) (*pharmacy.ListPickupQueueResp, error) {
+	return h.Writer.ListPickupQueue(ctx, req)
+}
+
 func (h *Handler) UpdateDrugStock(ctx context.Context, req *pharmacy.UpdateDrugStockReq) (*pharmacy.UpdateDrugStockResp, error) {
 	return h.Writer.UpdateDrugStock(ctx, req)
 }

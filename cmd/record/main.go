@@ -44,7 +44,7 @@ func main() {
 	defer db.Close()
 	obs.RegisterDBStats("record", db)
 
-	h := handler.NewWithImportToken(db, cfg.CaseAssistantImportToken)
+	h := handler.NewWithImportToken(db, cfg.MedicalRecordAssistantImportToken)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

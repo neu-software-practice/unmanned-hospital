@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS inpatient_workload_snapshots (
+    snapshot_id VARCHAR(64) PRIMARY KEY,
+    from_ms BIGINT NOT NULL,
+    to_ms BIGINT NOT NULL,
+    dataset VARCHAR(16) NOT NULL,
+    ward_id VARCHAR(64) NOT NULL DEFAULT '',
+    staff_id VARCHAR(64) NOT NULL DEFAULT '',
+    rule_version VARCHAR(64) NOT NULL,
+    rows_json JSON NOT NULL,
+    source_event_count BIGINT NOT NULL,
+    snapshot_hash CHAR(64) NOT NULL,
+    request_id VARCHAR(128) NOT NULL,
+    generated_by VARCHAR(64) NOT NULL,
+    generated_at_ms BIGINT NOT NULL,
+    UNIQUE KEY uk_workload_snapshot_request (request_id),
+    INDEX idx_workload_snapshot_period (from_ms, to_ms, generated_at_ms DESC),
+    CHECK (dataset IN ('REAL','DEMO')),
+    CHECK (to_ms > from_ms),
+    CHECK (source_event_count >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

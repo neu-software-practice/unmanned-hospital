@@ -12,9 +12,9 @@ import (
 )
 
 func (h *Handler) publish(ctx context.Context, o *order) {
-	// The online record consumer only understands consult sessions. Outpatient
-	// clients read their order directly from billing.
-	if o.Source == outpatient {
+	// The online record consumer only understands online consult sessions.
+	// Outpatient and inpatient domains read their master-ledger orders directly.
+	if o.Source != online {
 		return
 	}
 	trace, _ := metainfo.GetPersistentValue(ctx, "traceparent")

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jmoiron/sqlx"
@@ -115,15 +116,60 @@ func changeStock(ctx context.Context, tx *sqlx.Tx, items []*pharmacy.DispenseIte
 	return ids, nil
 }
 
+const (
+	sourceOnline     = "ONLINE"
+	sourceOutpatient = "OUTPATIENT"
+)
+
+func normalizeDispenseMeta(req *pharmacy.DispenseDrugsReq) (string, int64, []byte, error) {
+	source := sourceOnline
+	if req.Source != nil && *req.Source != "" {
+		switch *req.Source {
+		case sourceOnline, sourceOutpatient:
+			source = *req.Source
+		default:
+			return "", 0, nil, errno.ErrInvalidParam
+		}
+	}
+	paidAtMs := time.Now().UnixMilli()
+	if req.PaidAtMs != nil && *req.PaidAtMs > 0 {
+		paidAtMs = *req.PaidAtMs
+	}
+	if len(req.ItemDetails) == 0 {
+		return source, paidAtMs, nil, nil
+	}
+	if len(req.ItemDetails) != len(req.Items) {
+		return "", 0, nil, errno.ErrInvalidParam
+	}
+	for i, detail := range req.ItemDetails {
+		if detail == nil || detail.DrugId != req.Items[i].DrugId || detail.Boxes != req.Items[i].Boxes {
+			return "", 0, nil, errno.ErrInvalidParam
+		}
+	}
+	raw, err := json.Marshal(req.ItemDetails)
+	if err != nil {
+		return "", 0, nil, err
+	}
+	return source, paidAtMs, raw, nil
+}
+
 func (w *DrugWriter) DispenseDrugs(ctx context.Context, req *pharmacy.DispenseDrugsReq) (*pharmacy.DispenseDrugsResp, error) {
 	if req == nil || !validID(req.OrderNo) || !validID(req.PrescriptionId) || !validItems(req.Items) {
 		return &pharmacy.DispenseDrugsResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
+	}
+	source, paidAtMs, details, err := normalizeDispenseMeta(req)
+	if err != nil {
+		b, wrapErr := writeResult(err)
+		if wrapErr != nil {
+			return nil, wrapErr
+		}
+		return &pharmacy.DispenseDrugsResp{Base: b}, nil
 	}
 	items, err := json.Marshal(req.Items)
 	if err != nil {
 		return nil, err
 	}
-	code, err := w.dispense(ctx, req, items)
+	code, err := w.dispense(ctx, req, items, details, source, paidAtMs)
 	b, err := writeResult(err)
 	if err != nil {
 		return nil, err
@@ -131,11 +177,11 @@ func (w *DrugWriter) DispenseDrugs(ctx context.Context, req *pharmacy.DispenseDr
 	return &pharmacy.DispenseDrugsResp{Base: b, PickupCode: code}, nil
 }
 
-func (w *DrugWriter) dispense(ctx context.Context, req *pharmacy.DispenseDrugsReq, items []byte) (string, error) {
+func (w *DrugWriter) dispense(ctx context.Context, req *pharmacy.DispenseDrugsReq, items, details []byte, source string, paidAtMs int64) (string, error) {
 	for range 3 {
 		code := idgen.NewPickupCode()
 		_, err := w.writeTx(ctx, func(tx *sqlx.Tx) ([]int64, bool, error) {
-			if err := dal.InsertOrder(ctx, tx, req.OrderNo, req.PrescriptionId, items, code); err != nil {
+			if err := dal.InsertOrder(ctx, tx, req.OrderNo, req.PrescriptionId, items, details, code, source, paidAtMs); err != nil {
 				return nil, false, err
 			}
 			ids, err := changeStock(ctx, tx, req.Items, dal.Deduct)

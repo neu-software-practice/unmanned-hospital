@@ -24,10 +24,24 @@ struct DispenseItem {
     2: i32 boxes                    // 购买盒数 >= 1
 }
 
+struct DispenseOrderItem {
+    1: i64 drug_id
+    2: string drug_name
+    3: string spec
+    4: i32 boxes
+    5: i64 unit_price_cents
+    6: string dosage
+    7: string frequency
+    8: string duration
+}
+
 struct DispenseDrugsReq {
     1: string order_no              // 必填非空，幂等键（事务首句先 INSERT dispense_orders 抢唯一键锁）
     2: string prescription_id       // 必填非空
     3: list<DispenseItem> items     // 非空无重复 drug_id；按 drug_id ASC 排序扣减防死锁
+    4: optional string source       // ONLINE / OUTPATIENT；省略按 ONLINE 处理
+    5: optional i64 paid_at_ms      // 付款时间戳（毫秒）；省略或 <=0 按发药时间处理
+    6: optional list<DispenseOrderItem> item_details // 可选处方快照，省略时由药房在发药事务内回填药名与规格
 }
 
 struct DispenseDrugsResp {
@@ -115,6 +129,45 @@ struct UpdateDrugResp {
     2: AdminDrugInfo drug
 }
 
+struct RedeemPickupReq {
+    1: string pickup_code
+    2: bool confirm                  // false 仅预览，true 确认取药
+    3: optional string order_no      // 药房人工核销须同时核对订单号与取药码，重复核销返 40901
+}
+
+struct PickupItem {
+    1: i64 drug_id
+    2: string drug_name
+    3: string spec
+    4: i32 boxes
+}
+
+struct RedeemPickupResp {
+    1: base.BaseResp base
+    2: string status                 // READY / PICKED_UP
+    3: list<PickupItem> items        // 仅含分发所需药品信息
+    4: string order_no               // 对应总账订单号，供网关异步同步 billing 总账状态
+    5: bool newly_picked             // true=本次请求完成了 READY->PICKED_UP 转换
+}
+
+struct ListPickupQueueReq {
+    1: i32 limit                     // 0 默认 20，最多 100
+    2: i32 offset                    // 从 0 开始
+}
+
+struct PickupQueueEntry {
+    1: string order_no
+    2: string source                 // ONLINE / OUTPATIENT
+    3: i64 paid_at_ms
+    4: list<DispenseOrderItem> items
+}
+
+struct ListPickupQueueResp {
+    1: base.BaseResp base
+    2: list<PickupQueueEntry> items  // 仅 READY，按付款时间、单号升序，禁止含取药码及患者标识
+    3: i64 total
+}
+
 struct TriggerWarmupReq {}
 
 struct TriggerWarmupResp {
@@ -127,6 +180,8 @@ service PharmacyService {
     DispenseDrugsResp DispenseDrugs(1: DispenseDrugsReq req)
     CancelDispenseResp CancelDispense(1: CancelDispenseReq req)
     ConfirmPickupResp ConfirmPickup(1: ConfirmPickupReq req)
+    RedeemPickupResp RedeemPickup(1: RedeemPickupReq req)
+    ListPickupQueueResp ListPickupQueue(1: ListPickupQueueReq req)
     UpdateDrugStockResp UpdateDrugStock(1: UpdateDrugStockReq req)
     TriggerWarmupResp TriggerWarmup(1: TriggerWarmupReq req)
     ListDrugsResp ListDrugs(1: ListDrugsReq req)

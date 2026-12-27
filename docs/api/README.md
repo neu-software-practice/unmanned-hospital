@@ -46,6 +46,14 @@ Content-Type: application/json
 | 新增医生档案 | `POST /admin/doctors` | 必填 `username`、`password`、`name`、`department`、`title`，可传 `specialties`、`bio`、`max_concurrent`（默认 5）、`online_status`（默认 1）。`username` 重复返 `40001`；密码只以 bcrypt 哈希保存，响应不会回传账号或密码哈希。 |
 | 编辑医生档案 | `PUT /admin/doctors/{doctor_id}` | 请求体只传要修改的 `name`、`department`、`title`、`specialties`、`bio`、`max_concurrent`、`online_status` 中至少一个字段；传空 `specialties` 会清空主攻标签。`doctor_id` 只以路径为准，医生不存在返 `40401`；账号和密码不由此接口修改。 |
 
+## 病历助手首期任务接口
+
+患者或医生通过 `/v1/medical-record-assistant/tasks` 创建一次性任务并轮询详情。患者身份和患者范围由网关从 JWT 强制写入，客户端请求体不能冒用其他患者；操作必须提供 `X-Request-ID`，重试时复用同一值。任务返回 `steps_json`、结果来源状态和最终错误码，生成内容始终是带来源的摘要或未确认草稿。
+
+当前首期只开放患者本人已发布资料读取、医生当前授权住院资料读取，以及管理员持续授权下的普通护理任务创建与分派。正式前端可通过 `/v1/medical-record-assistant/capabilities` 查看自己角色可见的能力和风险等级。
+
+管理口 `:8090` 的 `/admin/medical-record-assistant/continuous-authorizations` 用于创建和查看持续授权草稿；必须同时提供管理令牌和显式的 `X-Admin-ID`。授权创建后保持 `DRAFT`，由 `/state` 显式激活。`STOP` 和 `REVOKE` 会取消尚未开始的等待任务，但不会删除住院核心已经提交的护理任务。
+
 ## 最短真人问诊流程（无需 LLM）
 
 1. 患者 `POST /v1/consult/sessions`，发送 `{"consult_mode":"HUMAN","doctor_id":"DOC_002","chief_complaint":"演示主诉"}`。AI 问诊、智能分诊和未指定医生的自动分配需要配置模型。
@@ -114,7 +122,7 @@ Content-Type: application/json
 | `ORDERED` | 取 `prescription.order_no`，由患者查询实时订单。此状态仅表示已有订单。 |
 | `FAILED` | 展示 `prescription.error_message`，提示联系接诊医生核实。不要自行替换药品。 |
 
-在线问诊仍从 `prescription.pay_order_no` 进入订单。新签署的门诊处方随门诊病历返回，不能依赖演示处方列表查找。以下接口均使用患者令牌，路径相对于 `/v1/billing`。药品与检查费共用同一套订单接口，`order_type` 为 `MEDICATION` 或 `EXAMINATION`（省略或空串按药品处理）。检查费订单 `session_id` 为 `ENC_...`，`items` 为空，无 `prescription_id` 和 `pickup_code`，每个检查一单，可与同次就诊的药费并存。仅药品和检查费两种类型已实装，挂号、问诊、住院等为未来扩展方向。
+在线问诊仍从 `prescription.pay_order_no` 进入订单。新签署的门诊处方随门诊病历返回，不能依赖演示处方列表查找。以下接口均使用患者令牌，路径相对于 `/v1/billing`。药品、检查费和住院结算共用同一套订单接口，`order_type` 为 `MEDICATION`、`EXAMINATION` 或 `INPATIENT`（省略或空串按药品处理）。检查费与住院订单的 `session_id` 为 `ENC_...`，`items` 为空且无 `prescription_id`/`pickup_code`；检查订单按 `exam_id` 防重，住院订单以 `medicalrecordassistant` 生成的 `external_ref=STL_...` 防重。住院价格、费用明细、调整和结算快照由 `medicalrecordassistant` 持有，`billing` 只处理总账支付与退款。
 
 1. **查单。** `GET /orders?limit=20&offset=0` 分页查询本人全部药费与检查费订单，按 `order_type` 区分。按单次就诊筛选可附加 `session_id`，线上传会话编号，门诊传就诊编号（同时返回药费与检查费）。历史订单可能缺药品名称和单价，展示时以订单总额为准。
 2. **核对钱包。** `GET /account` 读取余额及流水，`PUT /account/settings` 设置自动扣款。已开启且金额充足时，建单可能直接扣款并生成取药码。充值用 `POST /account/recharge`，提现用 `POST /account/withdraw`，提现金额 0 表示退清。金额以分为单位，同一笔重试复用请求编号。
@@ -212,11 +220,11 @@ Content-Type: application/json
 
 成功写入会返回最新 `data.schedule`。遇到规则冲突、过期班次或不符合要求的修改时，响应可为 `code: 0` 且 `data.schedule: null`，具体原因见 `data.issues`。`40901` 表示版本冲突、已发布限制或有预约的时段受影响，刷新数据后再核对。报错字段、鉴权与完整结构见 [OpenAPI](openapi.yaml)。启动配置、演示路径及联合评审事项见[门诊周排班](../modules/weekly-scheduling.md)。
 
-## 病例助手与住院模块
+## 病历助手与住院模块
 
 该模块单独维护正式前端接入文档，不与问诊、排班、药房等业务模块混写：
 
-- [病例助手与住院模块正式前端接入](case-assistant-inpatient-api.md)
-- [病例助手 OpenAPI 操作](openapi.yaml)（机器契约的唯一来源）
+- [当前住院模块交付与正式前端接入](../inpatient-system-delivery.md)
+- [住院相关 OpenAPI 操作](openapi.yaml)（机器契约的唯一来源）
 
-工具、运维与数据保护要求见[病例助手运维、备份与数据保护](../modules/case-assistant-operations.md)。
+当前入口属于普通住院核心及既有文书 AI。病历助手首期执行层由独立 `medicalrecordagent` 服务实现，开放任务、持续授权、只读/草稿和普通护理任务分发，不承担分诊和门诊处方；完整边界见[病历助手智能体需求](../medical-record-assistant-agent-requirements.md)。部署、升级、备份和恢复说明见[当前住院核心运维、备份与数据保护](../modules/medical-record-assistant-operations.md)。

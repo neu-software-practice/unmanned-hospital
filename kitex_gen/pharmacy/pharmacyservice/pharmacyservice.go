@@ -41,6 +41,20 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"RedeemPickup": kitex.NewMethodInfo(
+		redeemPickupHandler,
+		newPharmacyServiceRedeemPickupArgs,
+		newPharmacyServiceRedeemPickupResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListPickupQueue": kitex.NewMethodInfo(
+		listPickupQueueHandler,
+		newPharmacyServiceListPickupQueueArgs,
+		newPharmacyServiceListPickupQueueResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 	"UpdateDrugStock": kitex.NewMethodInfo(
 		updateDrugStockHandler,
 		newPharmacyServiceUpdateDrugStockArgs,
@@ -214,6 +228,42 @@ func newPharmacyServiceConfirmPickupResult() interface{} {
 	return pharmacy.NewPharmacyServiceConfirmPickupResult()
 }
 
+func redeemPickupHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*pharmacy.PharmacyServiceRedeemPickupArgs)
+	realResult := result.(*pharmacy.PharmacyServiceRedeemPickupResult)
+	success, err := handler.(pharmacy.PharmacyService).RedeemPickup(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newPharmacyServiceRedeemPickupArgs() interface{} {
+	return pharmacy.NewPharmacyServiceRedeemPickupArgs()
+}
+
+func newPharmacyServiceRedeemPickupResult() interface{} {
+	return pharmacy.NewPharmacyServiceRedeemPickupResult()
+}
+
+func listPickupQueueHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*pharmacy.PharmacyServiceListPickupQueueArgs)
+	realResult := result.(*pharmacy.PharmacyServiceListPickupQueueResult)
+	success, err := handler.(pharmacy.PharmacyService).ListPickupQueue(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newPharmacyServiceListPickupQueueArgs() interface{} {
+	return pharmacy.NewPharmacyServiceListPickupQueueArgs()
+}
+
+func newPharmacyServiceListPickupQueueResult() interface{} {
+	return pharmacy.NewPharmacyServiceListPickupQueueResult()
+}
+
 func updateDrugStockHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*pharmacy.PharmacyServiceUpdateDrugStockArgs)
 	realResult := result.(*pharmacy.PharmacyServiceUpdateDrugStockResult)
@@ -349,6 +399,26 @@ func (p *kClient) ConfirmPickup(ctx context.Context, req *pharmacy.ConfirmPickup
 	_args.Req = req
 	var _result pharmacy.PharmacyServiceConfirmPickupResult
 	if err = p.c.Call(ctx, "ConfirmPickup", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RedeemPickup(ctx context.Context, req *pharmacy.RedeemPickupReq) (r *pharmacy.RedeemPickupResp, err error) {
+	var _args pharmacy.PharmacyServiceRedeemPickupArgs
+	_args.Req = req
+	var _result pharmacy.PharmacyServiceRedeemPickupResult
+	if err = p.c.Call(ctx, "RedeemPickup", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListPickupQueue(ctx context.Context, req *pharmacy.ListPickupQueueReq) (r *pharmacy.ListPickupQueueResp, err error) {
+	var _args pharmacy.PharmacyServiceListPickupQueueArgs
+	_args.Req = req
+	var _result pharmacy.PharmacyServiceListPickupQueueResult
+	if err = p.c.Call(ctx, "ListPickupQueue", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

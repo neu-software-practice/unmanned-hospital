@@ -213,8 +213,15 @@ var (
 	ErrPickupCodeCollision = errors.New("pickup code already in use")
 )
 
-func InsertOrder(ctx context.Context, tx *sqlx.Tx, no, rx string, items []byte, code string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO dispense_orders (order_no,prescription_id,items_json,pickup_code,status) VALUES (?,?,?,?,'READY')`, no, rx, items, code)
+func InsertOrder(ctx context.Context, tx *sqlx.Tx, no, rx string, items, itemDetails []byte, code, source string, paidAtMs int64) error {
+	var details any
+	if len(itemDetails) > 0 {
+		details = string(itemDetails)
+	}
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO dispense_orders (order_no,prescription_id,items_json,item_details_json,pickup_code,status,source,paid_at_ms) VALUES (?,?,?,?,?,'READY',?,?)`,
+		no, rx, string(items), details, code, source, paidAtMs,
+	)
 	if e, ok := errors.AsType[*mysql.MySQLError](err); ok && e.Number == 1062 {
 		return ErrDuplicateOrderKey
 	}
@@ -229,6 +236,17 @@ type Order struct {
 	Items        []byte
 }
 
+// PickupOrder holds the pharmacy-owned dispense record used by pickup kiosks and pharmacy desks.
+type PickupOrder struct {
+	OrderNo     string
+	Code        string
+	Status      string
+	Source      string
+	PaidAtMs    int64
+	Items       []byte
+	ItemDetails []byte
+}
+
 func LockOrder(ctx context.Context, tx *sqlx.Tx, no string) (Order, error) {
 	var o Order
 	query := `SELECT pickup_code,status,items_json FROM dispense_orders WHERE order_no=? FOR UPDATE`
@@ -240,6 +258,92 @@ func LockOrder(ctx context.Context, tx *sqlx.Tx, no string) (Order, error) {
 		return o, errno.ErrNotFound
 	}
 	return o, err
+}
+
+func LoadOrderByCode(ctx context.Context, db *sqlx.DB, code string) (PickupOrder, error) {
+	var o PickupOrder
+	var details sql.NullString
+	err := db.QueryRowContext(ctx,
+		`SELECT order_no,pickup_code,status,source,paid_at_ms,items_json,item_details_json FROM dispense_orders WHERE pickup_code=?`,
+		code,
+	).Scan(&o.OrderNo, &o.Code, &o.Status, &o.Source, &o.PaidAtMs, &o.Items, &details)
+	if errors.Is(err, sql.ErrNoRows) {
+		return o, errno.ErrNotFound
+	}
+	if err != nil {
+		return o, err
+	}
+	if details.Valid {
+		o.ItemDetails = []byte(details.String)
+	}
+	return o, nil
+}
+
+func LockOrderByCode(ctx context.Context, tx *sqlx.Tx, code string) (PickupOrder, error) {
+	var o PickupOrder
+	var details sql.NullString
+	query := "SELECT order_no,pickup_code,status,source,paid_at_ms,items_json,item_details_json FROM dispense_orders WHERE pickup_code=?" + forUpdate(tx) //nolint:gosec // G202: static SQL lock suffix.
+	err := tx.QueryRowContext(ctx, query, code).Scan(&o.OrderNo, &o.Code, &o.Status, &o.Source, &o.PaidAtMs, &o.Items, &details)
+	if errors.Is(err, sql.ErrNoRows) {
+		return o, errno.ErrNotFound
+	}
+	if err != nil {
+		return o, err
+	}
+	if details.Valid {
+		o.ItemDetails = []byte(details.String)
+	}
+	return o, nil
+}
+
+func ListReadyOrders(ctx context.Context, tx *sqlx.Tx, limit, offset int32) ([]PickupOrder, int64, error) {
+	var total int64
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM dispense_orders WHERE status='READY'").Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT order_no,source,paid_at_ms,items_json,item_details_json
+		FROM dispense_orders WHERE status='READY'
+		ORDER BY paid_at_ms, order_no LIMIT ? OFFSET ?`, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := make([]PickupOrder, 0)
+	for rows.Next() {
+		var o PickupOrder
+		var details sql.NullString
+		if err := rows.Scan(&o.OrderNo, &o.Source, &o.PaidAtMs, &o.Items, &details); err != nil {
+			return nil, 0, err
+		}
+		if details.Valid {
+			o.ItemDetails = []byte(details.String)
+		}
+		out = append(out, o)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}
+
+func LookupDrugMeta(ctx context.Context, q sqlx.QueryerContext, ids []int64) (map[int64]DrugRow, error) {
+	out := make(map[int64]DrugRow, len(ids))
+	for _, id := range ids {
+		if _, ok := out[id]; ok {
+			continue
+		}
+		var d DrugRow
+		err := q.QueryRowxContext(ctx, `SELECT drug_id,name,spec,unit_price_cents,stock,status,data_version FROM drugs WHERE drug_id=?`, id).
+			Scan(&d.DrugID, &d.Name, &d.Spec, &d.UnitPriceCents, &d.Stock, &d.Status, &d.DataVersion)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[id] = d
+	}
+	return out, nil
 }
 
 // ResolveDuplicate runs after rollback. A missing order and prescription

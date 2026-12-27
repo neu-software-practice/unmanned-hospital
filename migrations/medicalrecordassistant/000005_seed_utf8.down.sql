@@ -1,0 +1,3 @@
+-- Irreversible data repair.
+-- The original double-encoded seed bytes are intentionally not restored because
+-- doing so would corrupt the known built-in Chinese values again.

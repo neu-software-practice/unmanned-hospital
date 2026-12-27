@@ -92,7 +92,7 @@ struct GetPatientMedicalRecordResp {
     2: MedicalRecordSummary record
 }
 
-// --- 病例助手住院病案只读导入 ---
+// --- 病历助手住院病案只读导入 ---
 struct ImportTextField {
     1: string value
     2: string state                 // AVAILABLE / KNOWN_NONE / NOT_PROVIDED

@@ -39,7 +39,9 @@ func main() {
 	go g.RunExamSettlements(ctx)
 	pubSrv := g.Public(public)
 	admSrv := g.Admin(admin)
+	shutDone := make(chan struct{})
 	go func() {
+		defer close(shutDone)
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -54,4 +56,8 @@ func main() {
 	if err := pubSrv.Run(); err != nil && ctx.Err() == nil {
 		log.Fatal(err)
 	}
+	if ctx.Err() != nil {
+		<-shutDone
+	}
+	g.WaitAsync()
 }

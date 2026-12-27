@@ -31,6 +31,7 @@ import (
 const (
 	rolePatient       = "PATIENT"
 	roleDoctor        = "DOCTOR"
+	roleStaff         = "STAFF"
 	roleScheduleAdmin = "SCHEDULE_ADMIN"
 )
 
@@ -52,6 +53,9 @@ type Gateway struct {
 	rateLimit                               rate.Limit
 	rateBurst                               int
 	slow                                    chan struct{}
+	asyncOnce                               sync.Once
+	asyncSem                                chan struct{}
+	asyncWG                                 sync.WaitGroup
 	limits                                  sync.Map
 	sweep                                   atomic.Int64
 }
@@ -89,6 +93,7 @@ func New(cfg config.GatewayConfig, clients Clients) *Gateway {
 		rateLimit:      rate.Limit(perSec),
 		rateBurst:      burst,
 		slow:           make(chan struct{}, slots),
+		asyncSem:       make(chan struct{}, defaultAsyncSlots),
 	}
 }
 

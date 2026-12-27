@@ -60,6 +60,7 @@ func (h *Handler) ListOrders(ctx context.Context, r *billing.ListOrdersReq) (*bi
 			Status: o.Status, Channel: o.Channel, ChannelTradeNo: o.ChannelTradeNo,
 			PickupCode: o.PickupCode, PaidAtMs: o.PaidAtMs, CreatedAtMs: o.CreatedAtMs,
 			Source: o.Source, Items: o.Items, OrderType: o.OrderType, ExamId: o.ExamId, ExamName: o.ExamName,
+			ExternalRef: o.ExternalRef,
 		})
 	}
 	if err = rows.Err(); err != nil {

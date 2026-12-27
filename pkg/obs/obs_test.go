@@ -89,6 +89,7 @@ func TestMetricsHandlerExportsHospitalMetrics(t *testing.T) {
 	AddPharmacyCacheQuery("hit")
 	AddPharmacyWarmup("ok")
 	AddKafkaDLQ()
+	AddMedicalRecordAgentOperation("reconciliation", "drift")
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
@@ -104,6 +105,7 @@ func TestMetricsHandlerExportsHospitalMetrics(t *testing.T) {
 		"hospital_pharmacy_cache_queries_total",
 		"hospital_pharmacy_warmup_total",
 		"hospital_kafka_dlq_total",
+		"hospital_medicalrecordagent_operations_total",
 	} {
 		if !strings.Contains(body, metric) {
 			t.Fatalf("missing metric %q in /metrics output", metric)

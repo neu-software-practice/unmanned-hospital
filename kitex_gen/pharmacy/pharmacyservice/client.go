@@ -15,6 +15,8 @@ type Client interface {
 	DispenseDrugs(ctx context.Context, req *pharmacy.DispenseDrugsReq, callOptions ...callopt.Option) (r *pharmacy.DispenseDrugsResp, err error)
 	CancelDispense(ctx context.Context, req *pharmacy.CancelDispenseReq, callOptions ...callopt.Option) (r *pharmacy.CancelDispenseResp, err error)
 	ConfirmPickup(ctx context.Context, req *pharmacy.ConfirmPickupReq, callOptions ...callopt.Option) (r *pharmacy.ConfirmPickupResp, err error)
+	RedeemPickup(ctx context.Context, req *pharmacy.RedeemPickupReq, callOptions ...callopt.Option) (r *pharmacy.RedeemPickupResp, err error)
+	ListPickupQueue(ctx context.Context, req *pharmacy.ListPickupQueueReq, callOptions ...callopt.Option) (r *pharmacy.ListPickupQueueResp, err error)
 	UpdateDrugStock(ctx context.Context, req *pharmacy.UpdateDrugStockReq, callOptions ...callopt.Option) (r *pharmacy.UpdateDrugStockResp, err error)
 	TriggerWarmup(ctx context.Context, req *pharmacy.TriggerWarmupReq, callOptions ...callopt.Option) (r *pharmacy.TriggerWarmupResp, err error)
 	ListDrugs(ctx context.Context, req *pharmacy.ListDrugsReq, callOptions ...callopt.Option) (r *pharmacy.ListDrugsResp, err error)
@@ -69,6 +71,16 @@ func (p *kPharmacyServiceClient) CancelDispense(ctx context.Context, req *pharma
 func (p *kPharmacyServiceClient) ConfirmPickup(ctx context.Context, req *pharmacy.ConfirmPickupReq, callOptions ...callopt.Option) (r *pharmacy.ConfirmPickupResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.ConfirmPickup(ctx, req)
+}
+
+func (p *kPharmacyServiceClient) RedeemPickup(ctx context.Context, req *pharmacy.RedeemPickupReq, callOptions ...callopt.Option) (r *pharmacy.RedeemPickupResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RedeemPickup(ctx, req)
+}
+
+func (p *kPharmacyServiceClient) ListPickupQueue(ctx context.Context, req *pharmacy.ListPickupQueueReq, callOptions ...callopt.Option) (r *pharmacy.ListPickupQueueResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListPickupQueue(ctx, req)
 }
 
 func (p *kPharmacyServiceClient) UpdateDrugStock(ctx context.Context, req *pharmacy.UpdateDrugStockReq, callOptions ...callopt.Option) (r *pharmacy.UpdateDrugStockResp, err error) {

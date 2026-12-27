@@ -5,4 +5,4 @@ rule_files:
 scrape_configs:
   - job_name: hospital
     static_configs:
-      - targets: ['gateway:6060', 'consult:6061', 'pharmacy:6062', 'billing:6063', 'record:6064', 'caseassistant:6065', 'ai-triage:8890']
+      - targets: ['gateway:6060', 'consult:6061', 'pharmacy:6062', 'billing:6063', 'record:6064', 'medicalrecordassistant:6065', 'medicalrecordagent:6066', 'ai-triage:8890']

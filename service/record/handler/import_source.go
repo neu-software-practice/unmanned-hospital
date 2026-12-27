@@ -21,9 +21,9 @@ func (h *Handler) GetInpatientCaseImportSource(
 	out := &record.GetInpatientCaseImportSourceResp{
 		Base: errno.ToBaseResp(errno.ErrUnauthorized),
 	}
-	token, _ := metainfo.GetPersistentValue(ctx, "x-caseassistant-token")
+	token, _ := metainfo.GetPersistentValue(ctx, "x-medicalrecordassistant-token")
 	if token == "" {
-		token, _ = metainfo.GetValue(ctx, "x-caseassistant-token")
+		token, _ = metainfo.GetValue(ctx, "x-medicalrecordassistant-token")
 	}
 	if req == nil || !valid(req.PatientId, 64) || h.importToken == "" ||
 		subtle.ConstantTimeCompare([]byte(token), []byte(h.importToken)) != 1 {

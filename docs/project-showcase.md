@@ -1,6 +1,8 @@
 # 无人医院 AI 诊疗与智能协同系统 — 项目结构与核心流程展示简报
 
 > **项目定位**：基于 Go 微服务生态（Hertz + Kitex + MySQL + Redis + Kafka）构建的**“AI 极速无人诊疗 + AI 智能分诊真人并发坐诊”双擎高并发医疗系统**。
+>
+> **当前状态（2026-12-25）**：本简报前五节重点展示既有门诊双擎；仓库同时已完成普通住院 P0 功能基线和病历助手首期执行层并通过自动化门禁。统一文书扩展、部分创作辅助和临床质量自动统计列为后续增强项。完整当前状态见[普通住院系统需求](./inpatient-system-requirements.md)。
 
 ---
 
@@ -17,7 +19,7 @@
 
 ## 二、系统整体结构与模块划分
 
-系统采用 **“同前端双独立路由 + 1 个统一网关 + 4 个核心业务微服务 + 1 个模拟三方支付”** 架构，服务间严格遵循**单服务单数据库、零跨库直连**：
+系统以 **1 个统一网关**接入门诊诊疗、药房、billing、record、ai-triage、普通住院核心和模拟支付，服务间严格遵循**单服务单数据库、零跨库直连**。下图标出门诊双擎主链路；截至 2026-12-25，实际还包含 `ai-triage`、检查调度/导航，以及承载普通住院 P0 与既有文书 AI 的 `medicalrecordassistant`：
 
 ```mermaid
 flowchart TB
@@ -47,6 +49,14 @@ flowchart TB
     BIL -->|"扣库存出码 / 退单回库 / 取药核销"| PHA
     BIL -->|"实时扣款与退款"| MOCK["pay-mock 模拟三方支付渠道 (:9080)"]
     CON & BIL -.->|"Kafka 异步归档诊疗与订单状态"| REC
+
+    GW -->|"住院与既有文书 AI"| CASE["medicalrecordassistant · 普通住院核心 + 既有文书 AI"]
+    GW -->|"门诊导诊与检查"| TRIAGE["ai-triage / 检查调度与导航"]
+    CASE --> REC
+    CASE --> PHA
+    CASE --> BIL
+    CASE --> DB_CASE[("hospital_medicalrecordassistant")]
+    TRIAGE --> DB_TRIAGE[("hospital_triage")]
 ```
 
 ### 模块职责与工程目录速览
@@ -58,6 +68,9 @@ flowchart TB
 | `service/pharmacy` | **无人药房与发药机** | 读侧纯查 Redis 规格库存；写侧防超卖扣库存发取药码、模拟刷码核销、未取药退单回库 | MySQL `hospital_pharmacy` + Redis |
 | `service/billing` | **预存钱包与收费处** | 预存充值、自动扣款开关、开方无感扣费、余额抵扣补差价/直付、退钱包余额与退单退钱 | MySQL `hospital_billing` |
 | `service/record` | **认证、医生与档案室** | 患者与医生独立账号认证、医生主攻领域库、过敏/慢病手动保存、历次图文病历归档预读 | MySQL `hospital_record` |
+| `service/medicalrecordassistant` | **住院权威核心与既有文书 AI** | 普通住院 P0 全流程及受控文书生成/质控 | MySQL `hospital_medicalrecordassistant` |
+| `service/medicalrecordagent` | **病历助手首期执行层** | 任务、委托、持续授权、权限代理、L0/L1/L2、停止接管、恢复与死信 | MySQL `hospital_medicalrecordagent` |
+| `service/ai-triage` 与检查服务 | **门诊协同** | 导诊、预约、填报到、门诊接诊、排班、检查任务、叫号与导航 | MySQL `hospital_triage` |
 | 前端 `/patient` & `/doctor` | **医患双端界面** | 患者自助图文看诊、钱包与取药操作；真人医生 1 对 N 多病人切换聊天与一键开方工作台 | 浏览器双隔离 Token |
 
 ---
@@ -134,7 +147,7 @@ flowchart LR
 
 ---
 
-## 六、现场展示 3 分钟黄金演示路线
+## 六、既有门诊双擎 3 分钟黄金演示路线
 
 1. **【新客建档与智能分诊】**：左屏打开 `/patient` 注册登录新患者 → 首次自动弹 1 次过敏/慢病提示框（勾选“青霉素过敏”并点**手动保存**）→ 输入“手背起红疹瘙痒”并上传红疹照片 → 点击 **`[智能匹配真人医生]`**，展示 AI 结合皮肤科主攻领域与空闲度自动推荐空闲的皮肤科医生。
 2. **【左右分屏：真人多会话并发接诊 + 过敏硬拦截】**：右屏打开 `/doctor` 独立登录皮肤科医生工作台 → 左栏秒亮红点，点开直接看到患者**红底青霉素过敏警示**、过往记录与高清红疹图 → 右栏点选药品签发处方（演示误选阿莫西林被系统防线当场拦下，改开合规药签发）。

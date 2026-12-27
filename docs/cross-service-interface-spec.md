@@ -1,10 +1,10 @@
 # 无人医院 AI 诊疗系统 — 跨业务接口规范（SSOT 契约 · v3.7）
 
 > **文档定位**：**服务间 RPC 与事件契约**（对外 HTTP 以 [OpenAPI](api/openapi.yaml) 为准），供各业务组及各自 Coding Agent 直接对照实现与 Mock 联调。
-> **适用范围**：`gateway`、`consult`、`pharmacy`、`billing`、`record`、`ai-triage`、`pay-mock` 以及 `caseassistant` 之间的同步 RPC、内部 HTTP、异步 Kafka 事件、Go 内部注入接口、双端独立 JWT 鉴权与对外 HTTP API。
+> **适用范围**：`gateway`、`consult`、`pharmacy`、`billing`、`record`、`ai-triage`、`pay-mock` 以及 `medicalrecordassistant` 之间的同步 RPC、内部 HTTP、异步 Kafka 事件、Go 内部注入接口、双端独立 JWT 鉴权与对外 HTTP API。
 > **关联总纲**：[全局架构与分工总纲](./architecture.md) · **双端交互动线**：[患者端与医生工作台全功能流程](./frontend-user-flow.md)
 > **架构底座分册**：[网关治理](./infra/gateway-and-resilience.md) / [药房 Redis 缓存一致性](./infra/pharmacy-redis-cache.md) / [压测混沌](./infra/loadtest-and-chaos.md)
-> **业务模块手册**：[1. consult](./modules/consult.md) · [2. pharmacy](./modules/pharmacy.md) · [3. billing](./modules/billing.md) · [4. record](./modules/record.md) · [5. client](./modules/client.md) · [6. caseassistant](./modules/case-assistant.md)
+> **业务模块手册**：[1. consult](./modules/consult.md) · [2. pharmacy](./modules/pharmacy.md) · [3. billing](./modules/billing.md) · [4. record](./modules/record.md) · [5. client](./modules/client.md) · [6. medicalrecordassistant](./inpatient-system-delivery.md)
 
 ---
 
@@ -32,19 +32,19 @@
 
 | 服务 | 监听地址 | 数据源及其他配置 | 下游地址 |
 |---|---|---|---|
-| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`DISPENSER_TOKEN`、`PHARMACY_TOKEN`、`LAB_TOKEN`、`INVENTORY_MANAGER_IDS`、`MEDIA_DIR`、`TRIAGE_INTERNAL_TOKEN`、`SCHEDULE_ADMIN_USERNAME`、`SCHEDULE_ADMIN_PASSWORD_HASH` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR`、`CASEASSISTANT_ADDR`、`TRIAGE_HTTP_URL`、`EXAM_SCHEDULING_HTTP_URL` |
+| gateway | `HTTP_ADDR`、`ADMIN_ADDR`、`OPS_ADDR` | `JWT_SECRET`、`ADMIN_TOKEN`、`DISPENSER_TOKEN`、`PHARMACY_TOKEN`、`LAB_TOKEN`、`INVENTORY_MANAGER_IDS`、`MEDIA_DIR`、`TRIAGE_INTERNAL_TOKEN`、`SCHEDULE_ADMIN_USERNAME`、`SCHEDULE_ADMIN_PASSWORD_HASH` | `CONSULT_ADDR`、`PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR`、`MEDICALRECORDASSISTANT_ADDR`、`TRIAGE_HTTP_URL`、`EXAM_SCHEDULING_HTTP_URL` |
 | consult | `RPC_ADDR`、`OPS_ADDR` | `REDIS_ADDR`、`KAFKA_BROKERS`、`MEDIA_DIR`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` | `PHARMACY_ADDR`、`BILLING_ADDR`、`RECORD_ADDR` |
 | pharmacy | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`REDIS_ADDR` | — |
 | billing | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS` | `PHARMACY_ADDR`、`PAY_MOCK_BASE_URL` |
-| record | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS`、`KAFKA_GROUP_ID`、`CASEASSISTANT_IMPORT_TOKEN` | — |
-| caseassistant | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`RECORD_IMPORT_TOKEN`、`CASEASSISTANT_LLM_*`（文书生成）、`CASEASSISTANT_QC_LLM_*`（独立 AI 质控） | `RECORD_ADDR` |
+| record | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`KAFKA_BROKERS`、`KAFKA_GROUP_ID`、`MEDICALRECORDASSISTANT_IMPORT_TOKEN` | — |
+| medicalrecordassistant | `RPC_ADDR`、`OPS_ADDR` | `MYSQL_DSN`、`RECORD_IMPORT_TOKEN`、`MEDICALRECORDASSISTANT_LLM_*`（文书生成）、`MEDICALRECORDASSISTANT_QC_LLM_*`（独立 AI 质控） | `RECORD_ADDR` |
 | pay-mock | `HTTP_ADDR` | — | — |
 | ai-triage（Spring Boot） | `TRIAGE_HTTP_PORT`，默认 `8890`（容器内） | `TRIAGE_DB_URL`、`TRIAGE_DB_USER`、`TRIAGE_DB_PASSWORD`、`TRIAGE_INTERNAL_TOKEN`、`EXAM_SCHEDULING_INTERNAL_TOKEN`、`TRIAGE_LLM_BASE_URL`、`TRIAGE_LLM_API_KEY`、`TRIAGE_LLM_MODEL`、`TRIAGE_VISION_URL`、`TRIAGE_VISION_API_KEY`、`TRIAGE_VISION_MODEL`、`TRIAGE_WECHAT_APP_ID`、`TRIAGE_WECHAT_APP_SECRET` | 外部模型与微信登录 HTTPS API、`EXAM_SCHEDULING_HTTP_URL` |
 
 - 监听端口遵循[架构端口表](architecture.md#22-服务端口规划)。下游 RPC 和 Redis 使用 `host:port`，HTTP 基址带协议。宿主机直跑默认连接回环地址，容器使用 Compose 服务名。媒体目录本地默认 `./data/hospital-media`，容器固定为 `/data/hospital-media`。
 - `EXAM_SCHEDULING_HTTP_URL` 与 `EXAM_SCHEDULING_INTERNAL_TOKEN` 同时配置在网关和门诊服务。网关用于患者检查行程与导航转发，门诊服务用于事务外 outbox 投递正式检查任务及队列；令牌只在服务之间使用，不得进入客户端。任一项缺失时对应链路不注册或保持待投递，不影响普通门诊流程。
-- Go 服务 `pharmacy`、`billing`、`record` 和 `caseassistant` 分别使用自己的 MySQL 驱动 DSN。Compose 在插值时使用 `PHARMACY_MYSQL_DSN`、`BILLING_MYSQL_DSN`、`RECORD_MYSQL_DSN`、`CASEASSISTANT_MYSQL_DSN` 分开覆盖，进程内统一映射到 `MYSQL_DSN`。`CASEASSISTANT_INTERNAL_TOKEN` 同时映射到 `record` 的 `CASEASSISTANT_IMPORT_TOKEN` 和病例助手的 `RECORD_IMPORT_TOKEN`，不得传递给正式前端。门诊服务通过 `TRIAGE_DB_URL` 等变量配置本服务的 JDBC 连接。
-- 病例助手 AI 文书模型和 AI 质控模型分别默认关闭，只读取各自独立的 `CASEASSISTANT_LLM_*`、`CASEASSISTANT_QC_LLM_*` 配置，不得互相回退。显式启用前必须确认患者数据出域策略；模型调用在数据库事务外执行，生成内容通过证据/引用校验后才创建 `GENERATED` 草稿，AI 质控只产生独立语义缺陷，不能关闭确定性规则或代替医生裁决。
+- Go 服务 `pharmacy`、`billing`、`record` 和 `medicalrecordassistant` 分别使用自己的 MySQL 驱动 DSN。Compose 在插值时使用 `PHARMACY_MYSQL_DSN`、`BILLING_MYSQL_DSN`、`RECORD_MYSQL_DSN`、`MEDICALRECORDASSISTANT_MYSQL_DSN` 分开覆盖，进程内统一映射到 `MYSQL_DSN`。`MEDICALRECORDASSISTANT_INTERNAL_TOKEN` 同时映射到 `record` 的 `MEDICALRECORDASSISTANT_IMPORT_TOKEN` 和病历助手的 `RECORD_IMPORT_TOKEN`，不得传递给正式前端。门诊服务通过 `TRIAGE_DB_URL` 等变量配置本服务的 JDBC 连接。
+- 病历助手 AI 文书模型和 AI 质控模型分别默认关闭，只读取各自独立的 `MEDICALRECORDASSISTANT_LLM_*`、`MEDICALRECORDASSISTANT_QC_LLM_*` 配置，不得互相回退。显式启用前必须确认患者数据出域策略；模型调用在数据库事务外执行，生成内容通过证据/引用校验后才创建 `GENERATED` 草稿，AI 质控只产生独立语义缺陷，不能关闭确定性规则或代替医生裁决。
 - `KAFKA_BROKERS` 为逗号分隔的地址列表，宿主机默认 `127.0.0.1:9092`，容器默认 `kafka:29092`。消费组默认 `hospital-record`，主题固定为 `contract.ConsultTopic`（`consult.events`）。
 - M0 允许鉴权和模型配置留空。M1 启用对应功能前应检查必需配置，禁止使用空密钥签发或验证令牌。配置含凭据，避免整对象写日志。
 
@@ -88,7 +88,7 @@
 #### 工作站授权与检查回诊
 
 - 取药端、检验科、药房分别使用独立的 `DISPENSER_TOKEN`、`LAB_TOKEN`、`PHARMACY_TOKEN`。缺省关闭对应入口。网关对工作站的 Bearer 凭据做等时比较，按角色和客户端地址限流，禁止将工作站密钥写入页面包。当前检验工作站身份固定为 `LAB_001`，网关注入 `X-Lab-ID`。患者和医生继续使用各自的 JWT。
-- 药房队列仅展示已付款待取药订单及药品。自助端通过 `RedeemPickup` 预览或确认，药房人工确认还要求订单编号匹配。两端与患者模拟取药复用同一发药状态。二维码只编码取药码。重复扫码不可再次发药，核销后不可普通退款。
+- 药房服务原生持有待取药队列与发药核销状态（`hospital_pharmacy.dispense_orders`）：药房端 `pharmacy.ListPickupQueue` 仅展示 `READY` 待取药发药单及药品明细（按 `paid_at_ms, order_no` 升序，禁止含取药码及患者标识）；自助发药机与药房人工核销均直调 `pharmacy.RedeemPickup` 预览或确认（药房人工确认还要求订单编号匹配；自助端对外将 `READY` 映射为 `PAID`）。物理核销完成后网关立即返回，并异步调用 `billing.MarkOrderPickedUp` 将总账订单状态收敛为 `PICKED_UP`（计费服务不再承担待取药队列扫描）。两端与患者模拟取药复用同一发药状态；二维码只编码取药码，重复扫码不可再次发药，核销后不可普通退款。
 - 医生的库存写入权限由 `INVENTORY_MANAGER_IDS` 逗号分隔名单控制。库存更新要求提供最新 `data_version`，冲突时刷新重试。保留运维管理端的原接口。
 - 门诊检查按申请编号独立流转。创建时使用请求编号去重。检查费以 `EXAMINATION` 订单进入计费，请求约束与退款授权见 3.3 节。检验科叫号、受理、采样和发布均使用 `LAB_TOKEN` 并返回同一 Exam DTO；接诊医生用医生令牌确认已阅。未撤销且未阅的申请阻止签署。
 - 候诊摘要只在患者确认后入库。门诊医生辅助仅读取本人当前接诊的资料，医生决定是否使用建议。AI 超时不阻止手填。签署时可选七天随访，与病历同事务写入。
@@ -132,8 +132,9 @@
 | `gateway -> consult`（医生） | `ListDoctorSessions` / `GetDoctorSessionView` | `500ms` | 1 次 | 天然幂等 | 纯读 Redis 活跃池与会话快照，支持 1 对 N 多病人并发切换 |
 | `gateway -> consult`（医生） | `DoctorDecide` | `5s` | **0 次** | `session_id` | 医生点 4 大功能按钮驱动同一 `ApplyDecision()` 内核（含过敏/库存 Guard 与自动扣预存出码） |
 | `gateway(/v1/doctor) -> pharmacy` | `QueryDrugSpecs` | `200ms` | **0 次** | 天然幂等 | 医生开方选药直查纯 Redis 缓存（0 MySQL QPS）；`50301` 提示缓存维护中 |
+| `gateway(/v1/dispenser,/v1/pharmacy) -> pharmacy` | `RedeemPickup` / `ListPickupQueue` | `3s` / `2s` | **0 次** | `pickup_code` / 只读 | 药房原生持有 `dispense_orders` 待取药队列与核销；核销完成后由网关异步调 `billing.MarkOrderPickedUp` 同步总账状态 |
 | `gateway -> billing` | `PayOrder` / `RechargeAccount` / `WithdrawAccount` / `RefundOrder` | `8s` | **0 次** | `order_no` / `request_id` | `40902` 缺货自动退款；`50401` 提示重新点击确认（幂等不重扣）。患者退款请求不得传入 `exam_refund_authorized` |
-| `gateway -> billing` | `PickupOrder` / `UpdateAccountSettings` / `GetOrder` / `GetAccount` | `2s` / `500ms` | 0~1 次 | `order_no` / `patient_id` | 模拟取药后置 `PICKED_UP` 锁死退单 |
+| `gateway -> billing` | `PickupOrder` / `MarkOrderPickedUp` / `UpdateAccountSettings` / `GetOrder` / `GetAccount` | `2s` / `500ms` | 0~1 次 | `order_no` / `patient_id` | `PickupOrder` 为患者模拟取药；`MarkOrderPickedUp` 仅供网关在药房核销后异步收敛总账单至 `PICKED_UP` 并锁死退单 |
 | `gateway -> billing`（患者） | `ListOrders` | `500ms` | 1 次 | `patient_id`（来自 JWT，只读） | 可按订单分类、状态等条件取交集筛选，按下单时间倒序分页；默认 20、最大 100，只返回本人订单及当前余额 |
 | `gateway -> record` | `GetSessionDetail` / `ListPatientRecords` / `GetPatientProfile` / `UpsertPatientProfile` / `ListDoctors` / `UpdateDoctorStatus` | `500ms~1s` | 1 次 | `patient_id` / `doctor_id` | 医生浏览接诊患者历史会话详情时由网关置 `by_doctor=true` |
 | `gateway(:8090) -> pharmacy` | `ListDrugs` / `CreateDrug` / `UpdateDrug` / `UpdateDrugStock` / `TriggerWarmup` | `1s` / `2s` / `2s` / `2s` / `30s` | `ListDrugs` 可重试 1 次，写操作 0 次 | `drug_id` + `name` 唯一 / `data_version` | 管理口校验 `Authorization: Bearer <ADMIN_TOKEN>`；`ListDrugs` 直查 MySQL 仅供后台展示；`CreateDrug` / `UpdateDrug` 写库递增 `data_version` + 同事务 Outbox + 提交后 Lua CAS 原子维护 `name_idx` |
@@ -144,19 +145,19 @@
 | **`consult -> pharmacy`** | `QueryDrugSpecs` | `200ms` | **0 次** | 天然幂等 | **收到 `50301` 立刻返 `code=50301 + S_BUSY`，不覆写原快照，严禁编造药品** |
 | **`consult -> billing`** | `CreateAndSettleOrder` | `3s` | **0 次** | `session_id` + `prescription_id` | AI 与真人医生签发的药品订单**共用**：`auto_deduct && balance>=total` 时自动扣预存直出取药码；`40902` 刚售罄本地回滚预存返错供换药 |
 | **`billing -> pharmacy`** | `DispenseDrugs` / `CancelDispense` / `ConfirmPickup` | `1s` | 1 次（超时） | `order_no` | 正向扣库、未取药退单回库、模拟发药机取药核销（与坐诊模式无关，0 改动复用） |
-| **`caseassistant -> record`** | `GetInpatientCaseImportSource` | `1s` | 1 次 | `patient_id`（天然幂等） | 只读导入患者身份和健康资料；超时或不可用时住院端标记 `IMPORT_FAILED`，仍允许人工维护，不得清空已有病案资料 |
+| **`medicalrecordassistant -> record`** | `GetInpatientCaseImportSource` | `1s` | 1 次 | `patient_id`（天然幂等） | 只读导入患者身份和健康资料；超时或不可用时住院端标记 `IMPORT_FAILED`，仍允许人工维护，不得清空已有病案资料 |
 
-### 2.1 病例助手住院病案导入契约
+### 2.1 病历助手住院病案导入契约
 
-病例助手拥有导入后的独立住院病案副本。`record` 只提供可选读取，不成为住院业务运行时依赖；本期不实现从住院端向 `record` 回写。
+病历助手拥有导入后的独立住院病案副本。`record` 只提供可选读取，不成为住院业务运行时依赖；本期不实现从住院端向 `record` 回写。
 
 - 导入方法为 `record.GetInpatientCaseImportSource`，已以新增 Kitex 方法的方式登记到 `record.thrift`、本文和生成代码；不改变 `GetPatientMedicalRecord` 及其他既有字段语义。
-- 请求至少包含目标 `patient_id`。`record` 必须校验病例助手的受信服务凭据、调用者身份和追踪上下文后才返回敏感资料；操作者身份不能由客户端请求体自行声明，日志不记录完整健康资料。
+- 请求至少包含目标 `patient_id`。`record` 必须校验病历助手的受信服务凭据、调用者身份和追踪上下文后才返回敏感资料；操作者身份不能由客户端请求体自行声明，日志不记录完整健康资料。
 - 响应包含 `source_snapshot_id`、`source_version`、`fetched_at_ms`、可用身份字段、健康资料和历史就诊摘要。来源不具备某个字段时返回明确的 `NOT_PROVIDED`，不能用空值表示已知阴性。
-- 每个导入字段状态至少区分 `AVAILABLE`、`KNOWN_NONE`、`NOT_PROVIDED`；调用失败状态 `IMPORT_FAILED` 由病例助手记录，字段冲突 `CONFLICT` 在生成候选差异时计算。
-- 读取没有业务副作用，可安全重试。病例助手必须先把导入结果写成候选快照，再展示与当前住院版本的字段级差异；只有接受字段后才创建新的住院病案版本。
+- 每个导入字段状态至少区分 `AVAILABLE`、`KNOWN_NONE`、`NOT_PROVIDED`；调用失败状态 `IMPORT_FAILED` 由病历助手记录，字段冲突 `CONFLICT` 在生成候选差异时计算。
+- 读取没有业务副作用，可安全重试。病历助手必须先把导入结果写成候选快照，再展示与当前住院版本的字段级差异；只有接受字段后才创建新的住院病案版本。
 - 相同 `source_snapshot_id` 和源版本的重复导入按幂等处理，不产生重复候选或版本。人工修改后的字段不会因再次导入被静默覆盖。
-- 读取在病例助手的数据库事务外执行。网络失败、超时或来源未配置只记录本次导入状态，不阻止住院端读取、编辑、文书、任务、质控和归档。
+- 读取在病历助手的数据库事务外执行。网络失败、超时或来源未配置只记录本次导入状态，不阻止住院端读取、编辑、文书、任务、质控和归档。
 
 ---
 
@@ -202,10 +203,24 @@ struct DispenseItem {
     2: i32 boxes                    // 购买盒数 >= 1
 }
 
+struct DispenseOrderItem {
+    1: i64 drug_id
+    2: string drug_name
+    3: string spec
+    4: i32 boxes
+    5: i64 unit_price_cents
+    6: string dosage
+    7: string frequency
+    8: string duration
+}
+
 struct DispenseDrugsReq {
     1: string order_no              // 必填非空，幂等键（事务首句先 INSERT dispense_orders 抢唯一键锁）
     2: string prescription_id       // 必填非空
     3: list<DispenseItem> items     // 非空无重复 drug_id；按 drug_id ASC 排序扣减防死锁
+    4: optional string source       // ONLINE / OUTPATIENT；省略按 ONLINE 处理
+    5: optional i64 paid_at_ms      // 付款时间戳（毫秒）；省略或 <=0 按发药时间处理
+    6: optional list<DispenseOrderItem> item_details // 可选处方快照，省略时由药房在发药事务内回填药名与规格
 }
 
 struct DispenseDrugsResp {
@@ -293,6 +308,45 @@ struct UpdateDrugResp {
     2: AdminDrugInfo drug
 }
 
+struct RedeemPickupReq {
+    1: string pickup_code
+    2: bool confirm                  // false 仅预览，true 确认取药
+    3: optional string order_no      // 药房人工核销须同时核对订单号与取药码，重复核销返 40901
+}
+
+struct PickupItem {
+    1: i64 drug_id
+    2: string drug_name
+    3: string spec
+    4: i32 boxes
+}
+
+struct RedeemPickupResp {
+    1: base.BaseResp base
+    2: string status                 // READY / PICKED_UP
+    3: list<PickupItem> items        // 仅含分发所需药品信息
+    4: string order_no               // 对应总账订单号，供网关异步同步 billing 总账状态
+    5: bool newly_picked             // true=本次请求完成了 READY->PICKED_UP 转换
+}
+
+struct ListPickupQueueReq {
+    1: i32 limit                     // 0 默认 20，最多 100
+    2: i32 offset                    // 从 0 开始
+}
+
+struct PickupQueueEntry {
+    1: string order_no
+    2: string source                 // ONLINE / OUTPATIENT
+    3: i64 paid_at_ms
+    4: list<DispenseOrderItem> items
+}
+
+struct ListPickupQueueResp {
+    1: base.BaseResp base
+    2: list<PickupQueueEntry> items  // 仅 READY，按付款时间、单号升序，禁止含取药码及患者标识
+    3: i64 total
+}
+
 struct TriggerWarmupReq {}
 
 struct TriggerWarmupResp {
@@ -305,6 +359,8 @@ service PharmacyService {
     DispenseDrugsResp DispenseDrugs(1: DispenseDrugsReq req)
     CancelDispenseResp CancelDispense(1: CancelDispenseReq req)
     ConfirmPickupResp ConfirmPickup(1: ConfirmPickupReq req)
+    RedeemPickupResp RedeemPickup(1: RedeemPickupReq req)
+    ListPickupQueueResp ListPickupQueue(1: ListPickupQueueReq req)
     UpdateDrugStockResp UpdateDrugStock(1: UpdateDrugStockReq req)
     TriggerWarmupResp TriggerWarmup(1: TriggerWarmupReq req)
     ListDrugsResp ListDrugs(1: ListDrugsReq req)
@@ -337,10 +393,11 @@ struct CreateAndSettleOrderReq {
     4: list<pharmacy.DispenseItem> items
     5: i64 total_amount_cents
     6: optional list<OrderItem> item_details // 与 items 顺序、药品和盒数一致的签发快照
-    7: string order_type = ""        // MEDICATION / EXAMINATION；空按 MEDICATION 处理
+    7: string order_type = ""        // MEDICATION / EXAMINATION / INPATIENT；空按 MEDICATION 处理
     8: string exam_id = ""           // EXAM_xxx
     9: string exam_name = ""         // 检查项目真实名称
     10: bool disable_auto_deduct = false // true=检查单不自动扣预存，留待患者主动支付
+    11: string external_ref = ""     // 跨服务总账幂等引用；住院为 STL_xxx
 }
 
 struct PayOrderReq {
@@ -367,9 +424,10 @@ struct OrderResp {
     14: string source                // ONLINE / OUTPATIENT
     15: i64 created_at_ms
     16: list<OrderItem> items        // 历史无快照订单只有 drug_id 和 boxes，其他字段为空串或 0
-    17: string order_type = ""        // MEDICATION / EXAMINATION；空按 MEDICATION 处理
+    17: string order_type = ""        // MEDICATION / EXAMINATION / INPATIENT；空按 MEDICATION 处理
     18: string exam_id = ""           // EXAM_xxx
     19: string exam_name = ""         // 检查项目真实名称
+    20: string external_ref = ""      // 跨服务总账幂等引用
 }
 
 struct OrderSummary {
@@ -388,9 +446,10 @@ struct OrderSummary {
     13: string source
     14: list<OrderItem> items
     15: i64 current_balance_cents
-    16: string order_type = ""        // MEDICATION / EXAMINATION；空按 MEDICATION 处理
+    16: string order_type = ""        // MEDICATION / EXAMINATION / INPATIENT；空按 MEDICATION 处理
     17: string exam_id = ""           // EXAM_xxx
     18: string exam_name = ""         // 检查项目真实名称
+    19: string external_ref = ""      // 跨服务总账幂等引用
 }
 
 struct ListOrdersReq {
@@ -416,41 +475,8 @@ struct CancelOrderReq {
     2: string patient_id
 }
 
-struct RedeemPickupReq {
-    1: string pickup_code
-    2: bool confirm                  // false 仅预览，true 确认取药
-    3: optional string order_no      // 药房人工核销须同时核对订单号与取药码，重复核销返 40901
-}
-
-struct PickupItem {
-    1: i64 drug_id
-    2: string drug_name
-    3: string spec
-    4: i32 boxes
-}
-
-struct RedeemPickupResp {
-    1: base.BaseResp base
-    2: string status                 // PAID / PICKED_UP
-    3: list<PickupItem> items         // 仅含分发所需药品信息
-}
-
-struct ListPickupQueueReq {
-    1: i32 limit                    // 0 默认 20，最多 100
-    2: i32 offset                   // 从 0 开始
-}
-
-struct PickupQueueEntry {
-    1: string order_no
-    2: string source                // ONLINE / OUTPATIENT
-    3: i64 paid_at_ms
-    4: list<OrderItem> items
-}
-
-struct ListPickupQueueResp {
-    1: base.BaseResp base
-    2: list<PickupQueueEntry> items  // 仅 PAID，按付款时间、单号升序，禁止含取药码及患者标识
-    3: i64 total
+struct MarkOrderPickedUpReq {
+    1: string order_no              // 内部异步同步：药房完成物理发药核销后将总账单置为 PICKED_UP
 }
 
 struct GetOrderReq {
@@ -463,6 +489,7 @@ struct RefundOrderReq {
     2: string patient_id
     3: string reason
     4: bool exam_refund_authorized = false // 仅网关内部填写，患者不能传入
+    5: bool inpatient_refund_authorized = false // 仅住院审批流程内部填写，患者不能传入
 }
 
 struct PickupOrderReq {
@@ -524,8 +551,7 @@ service BillingService {
     AccountResp WithdrawAccount(1: WithdrawAccountReq req)
     AccountResp UpdateAccountSettings(1: UpdateAccountSettingsReq req)
     OrderResp CancelOrder(1: CancelOrderReq req)
-    RedeemPickupResp RedeemPickup(1: RedeemPickupReq req)
-    ListPickupQueueResp ListPickupQueue(1: ListPickupQueueReq req)
+    OrderResp MarkOrderPickedUp(1: MarkOrderPickedUpReq req)
 }
 ```
 
@@ -819,7 +845,7 @@ struct GetPatientMedicalRecordResp {
     2: MedicalRecordSummary record
 }
 
-// --- 病例助手住院病案只读导入 ---
+// --- 病历助手住院病案只读导入 ---
 struct ImportTextField {
     1: string value
     2: string state                 // AVAILABLE / KNOWN_NONE / NOT_PROVIDED
@@ -1018,11 +1044,12 @@ service RecordService {
 
 ---
 
-### 3.6 `idl/caseassistant.thrift`
+### 3.6 `idl/medicalrecordassistant.thrift`
+
 ```thrift
 include "base.thrift"
 
-namespace go caseassistant
+namespace go medicalrecordassistant
 
 struct CaseProfile {
     1: string patient_id
@@ -1182,6 +1209,63 @@ struct DiscardImportCandidateResp {
     3: string status
 }
 
+struct PatientMergeCandidateDTO {
+    1: string candidate_id
+    2: string source_patient_id
+    3: string target_patient_id
+    4: string reason
+    5: string evidence_json
+    6: string status
+    7: i64 version
+    8: string decision_reason
+    9: string secondary_actor_id
+    10: string decided_by
+    11: i64 decided_at_ms
+    12: string created_by
+    13: i64 created_at_ms
+}
+
+struct CreatePatientMergeCandidateReq {
+    1: string source_patient_id
+    2: string target_patient_id
+    3: string reason
+    4: string evidence_json
+    5: string request_id
+    6: string operator_id
+}
+
+struct CreatePatientMergeCandidateResp {
+    1: base.BaseResp base
+    2: PatientMergeCandidateDTO candidate
+}
+
+struct DecidePatientMergeCandidateReq {
+    1: string candidate_id
+    2: string action
+    3: i64 expected_version
+    4: string reason
+    5: string secondary_actor_id
+    6: string request_id
+    7: string operator_id
+}
+
+struct DecidePatientMergeCandidateResp {
+    1: base.BaseResp base
+    2: PatientMergeCandidateDTO candidate
+}
+
+struct ListPatientMergeCandidatesReq {
+    1: string status
+    2: string operator_id
+    3: i32 limit
+    4: i32 offset
+}
+
+struct ListPatientMergeCandidatesResp {
+    1: base.BaseResp base
+    2: list<PatientMergeCandidateDTO> candidates
+}
+
 struct WardDTO {
     1: string ward_id
     2: string name
@@ -1189,6 +1273,8 @@ struct WardDTO {
     4: bool enabled
     5: bool demo
     6: i64 created_at_ms
+    7: string campus_id
+    8: string department_id
 }
 
 struct CreateWardReq {
@@ -1197,6 +1283,8 @@ struct CreateWardReq {
     3: bool demo
     4: string request_id
     5: string doctor_id
+    6: string campus_id
+    7: string department_id
 }
 
 struct CreateWardResp {
@@ -1216,6 +1304,87 @@ struct ListWardsResp {
     2: list<WardDTO> wards
 }
 
+struct CampusDTO {
+    1: string campus_id
+    2: string name
+    3: string status
+    4: i64 version
+    5: i64 created_at_ms
+    6: i64 updated_at_ms
+}
+
+struct CreateCampusReq {
+    1: string name
+    2: string request_id
+    3: string operator_id
+}
+
+struct CreateCampusResp {
+    1: base.BaseResp base
+    2: CampusDTO campus
+}
+
+struct ListCampusesReq {
+    1: bool include_disabled
+    2: string operator_id
+    3: i32 limit
+    4: i32 offset
+}
+
+struct ListCampusesResp {
+    1: base.BaseResp base
+    2: list<CampusDTO> campuses
+}
+
+struct DepartmentDTO {
+    1: string department_id
+    2: string campus_id
+    3: string name
+    4: string status
+    5: i64 version
+    6: i64 created_at_ms
+    7: i64 updated_at_ms
+}
+
+struct CreateDepartmentReq {
+    1: string campus_id
+    2: string name
+    3: string request_id
+    4: string operator_id
+}
+
+struct CreateDepartmentResp {
+    1: base.BaseResp base
+    2: DepartmentDTO department
+}
+
+struct SetDepartmentDisabledReq {
+    1: string department_id
+    2: bool disabled
+    3: i64 expected_version
+    4: string reason
+    5: string request_id
+    6: string operator_id
+}
+
+struct SetDepartmentDisabledResp {
+    1: base.BaseResp base
+    2: DepartmentDTO department
+}
+
+struct ListDepartmentsReq {
+    1: string campus_id
+    2: bool include_disabled
+    3: string operator_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListDepartmentsResp {
+    1: base.BaseResp base
+    2: list<DepartmentDTO> departments
+}
+
 struct BedDTO {
     1: string bed_id
     2: string ward_id
@@ -1227,6 +1396,8 @@ struct BedDTO {
     8: i64 version
     9: bool demo
     10: i64 updated_at_ms
+    11: string nurse_station_id
+    12: string bed_class
 }
 
 struct CreateBedReq {
@@ -1238,6 +1409,7 @@ struct CreateBedReq {
     6: bool demo
     7: string request_id
     8: string doctor_id
+    9: string bed_class
 }
 
 struct CreateBedResp {
@@ -1292,6 +1464,7 @@ struct EncounterDTO {
     17: i64 version
     18: bool demo
     19: i64 updated_at_ms
+    20: string standard_id
 }
 
 struct AdmitPatientReq {
@@ -2313,7 +2486,2622 @@ struct RebuildArchiveSearchIndexResp {
     2: i32 rebuilt_count
 }
 
-service CaseAssistantService {
+struct PreAdmissionDTO {
+    1: string pre_admission_no
+    2: string case_no
+    3: string patient_id
+    4: string source
+    5: string department
+    6: string preferred_ward_id
+    7: string preferred_bed_id
+    8: string reservation_no
+    9: string reserved_bed_id
+    10: i64 reservation_expires_at_ms
+    11: string admission_reason
+    12: string preliminary_diagnosis
+    13: i64 expected_admitted_at_ms
+    14: string priority
+    15: string attention
+    16: string status
+    17: string encounter_no
+    18: string cancellation_reason
+    19: i64 cancelled_at_ms
+    20: i64 version
+    21: bool demo
+    22: i64 created_at_ms
+    23: i64 updated_at_ms
+}
+
+struct CreatePreAdmissionReq {
+    1: string case_no
+    2: string source
+    3: string department
+    4: string ward_id
+    5: string bed_id
+    6: string admission_reason
+    7: string preliminary_diagnosis
+    8: i64 expected_admitted_at_ms
+    9: string priority
+    10: string attention
+    11: i64 reservation_expires_at_ms
+    12: string request_id
+    13: string doctor_id
+}
+
+struct CreatePreAdmissionResp {
+    1: base.BaseResp base
+    2: PreAdmissionDTO pre_admission
+}
+
+struct GetPreAdmissionReq {
+    1: string pre_admission_no
+    2: string doctor_id
+}
+
+struct GetPreAdmissionResp {
+    1: base.BaseResp base
+    2: PreAdmissionDTO pre_admission
+}
+
+struct ListPreAdmissionsReq {
+    1: string patient_id
+    2: string ward_id
+    3: string status
+    4: string doctor_id
+    5: i32 limit
+    6: i32 offset
+}
+
+struct ListPreAdmissionsResp {
+    1: base.BaseResp base
+    2: list<PreAdmissionDTO> pre_admissions
+}
+
+struct ReservePreAdmissionBedReq {
+    1: string pre_admission_no
+    2: string bed_id
+    3: i64 expires_at_ms
+    4: i64 expected_version
+    5: string reason
+    6: string request_id
+    7: string doctor_id
+}
+
+struct ReservePreAdmissionBedResp {
+    1: base.BaseResp base
+    2: PreAdmissionDTO pre_admission
+}
+
+struct CancelPreAdmissionReq {
+    1: string pre_admission_no
+    2: i64 expected_version
+    3: string reason
+    4: string request_id
+    5: string doctor_id
+}
+
+struct CancelPreAdmissionResp {
+    1: base.BaseResp base
+    2: PreAdmissionDTO pre_admission
+}
+
+struct AdmitPreAdmissionReq {
+    1: string pre_admission_no
+    2: string attending_doctor_id
+    3: string responsible_nursing_resource
+    4: string nursing_level
+    5: string condition_level
+    6: string chief_complaint
+    7: string admission_diagnosis
+    8: i64 effective_admitted_at_ms
+    9: string reason
+    10: i64 expected_version
+    11: string request_id
+    12: string doctor_id
+}
+
+struct AdmitPreAdmissionResp {
+    1: base.BaseResp base
+    2: EncounterDTO encounter
+    3: PreAdmissionDTO pre_admission
+}
+
+struct BedWaitlistDTO {
+    1: string waitlist_id
+    2: string pre_admission_no
+    3: string patient_id
+    4: string ward_id
+    5: string priority
+    6: string status
+    7: i64 enqueued_at_ms
+    8: i64 expires_at_ms
+    9: i64 ended_at_ms
+}
+
+struct ListBedWaitlistReq {
+    1: string ward_id
+    2: string status
+    3: string doctor_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListBedWaitlistResp {
+    1: base.BaseResp base
+    2: list<BedWaitlistDTO> entries
+}
+
+struct BedCleaningTaskDTO {
+    1: string task_id
+    2: string bed_id
+    3: string ward_id
+    4: string encounter_no
+    5: string status
+    6: string priority
+    7: string reason
+    8: i64 requested_at_ms
+    9: i64 due_at_ms
+    10: string started_by
+    11: i64 started_at_ms
+    12: string completed_by
+    13: i64 completed_at_ms
+    14: i64 version
+}
+
+struct ListBedCleaningTasksReq {
+    1: string ward_id
+    2: string status
+    3: string doctor_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListBedCleaningTasksResp {
+    1: base.BaseResp base
+    2: list<BedCleaningTaskDTO> tasks
+}
+
+struct CompleteBedCleaningReq {
+    1: string task_id
+    2: i64 expected_version
+    3: string reason
+    4: string request_id
+    5: string doctor_id
+}
+
+struct CompleteBedCleaningResp {
+    1: base.BaseResp base
+    2: BedCleaningTaskDTO task
+    3: BedDTO bed
+}
+
+struct BedOccupancyDTO {
+    1: string occupancy_id
+    2: string encounter_no
+    3: string bed_id
+    4: i64 started_at_ms
+    5: i64 ended_at_ms
+    6: string reason
+    7: string actor_id
+    8: string request_id
+}
+
+struct ListBedOccupancyHistoryReq {
+    1: string bed_id
+    2: string encounter_no
+    3: string doctor_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListBedOccupancyHistoryResp {
+    1: base.BaseResp base
+    2: list<BedOccupancyDTO> occupancies
+}
+
+struct NurseStationDTO {
+    1: string nurse_station_id
+    2: string ward_id
+    3: string name
+    4: bool enabled
+    5: bool demo
+    6: i64 created_at_ms
+    7: i64 updated_at_ms
+}
+
+struct CreateNurseStationReq {
+    1: string ward_id
+    2: string name
+    3: bool demo
+    4: string request_id
+    5: string operator_id
+}
+
+struct CreateNurseStationResp {
+    1: base.BaseResp base
+    2: NurseStationDTO nurse_station
+}
+
+struct ListNurseStationsReq {
+    1: string ward_id
+    2: bool include_disabled
+    3: string operator_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListNurseStationsResp {
+    1: base.BaseResp base
+    2: list<NurseStationDTO> nurse_stations
+}
+
+struct AssignBedNurseStationReq {
+    1: string bed_id
+    2: string nurse_station_id
+    3: i64 expected_version
+    4: string reason
+    5: string request_id
+    6: string operator_id
+}
+
+struct AssignBedNurseStationResp {
+    1: base.BaseResp base
+    2: BedDTO bed
+}
+
+struct StaffCredentialDTO {
+    1: string credential_id
+    2: string staff_id
+    3: string staff_kind
+    4: string job_role
+    5: string professional_title
+    6: string nursing_level
+    7: string status
+    8: list<string> permissions
+    9: i64 valid_from_ms
+    10: i64 valid_until_ms
+    11: i64 version
+    12: string reason
+    13: i64 updated_at_ms
+}
+
+struct UpsertStaffCredentialReq {
+    1: string target_staff_id
+    2: string staff_kind
+    3: string job_role
+    4: string professional_title
+    5: string nursing_level
+    6: string status
+    7: list<string> permissions
+    8: i64 valid_from_ms
+    9: i64 valid_until_ms
+    10: string reason
+    11: string request_id
+    12: string operator_id
+}
+
+struct UpsertStaffCredentialResp {
+    1: base.BaseResp base
+    2: StaffCredentialDTO credential
+}
+
+struct GetStaffAuthorizationReq {
+    1: string target_staff_id
+    2: string staff_kind
+    3: string ward_id
+    4: string action
+    5: i64 at_ms
+    6: string operator_id
+}
+
+struct GetStaffAuthorizationResp {
+    1: base.BaseResp base
+    2: bool allowed
+    3: list<string> reasons
+    4: StaffCredentialDTO credential
+}
+
+struct CoverageAssignmentDTO {
+    1: string coverage_id
+    2: string staff_id
+    3: string staff_kind
+    4: string ward_id
+    5: string nurse_station_id
+    6: string coverage_role
+    7: list<string> scopes
+    8: i64 valid_from_ms
+    9: i64 valid_until_ms
+    10: string status
+    11: string reason
+    12: i64 version
+    13: i64 updated_at_ms
+}
+
+struct CreateCoverageAssignmentReq {
+    1: string staff_id
+    2: string staff_kind
+    3: string ward_id
+    4: string nurse_station_id
+    5: string coverage_role
+    6: list<string> scopes
+    7: i64 valid_from_ms
+    8: i64 valid_until_ms
+    9: string reason
+    10: string request_id
+    11: string operator_id
+}
+
+struct CreateCoverageAssignmentResp {
+    1: base.BaseResp base
+    2: CoverageAssignmentDTO coverage
+}
+
+struct CancelCoverageAssignmentReq {
+    1: string coverage_id
+    2: i64 expected_version
+    3: string reason
+    4: string request_id
+    5: string operator_id
+}
+
+struct CancelCoverageAssignmentResp {
+    1: base.BaseResp base
+    2: CoverageAssignmentDTO coverage
+}
+
+struct ListCoverageAssignmentsReq {
+    1: string staff_id
+    2: string ward_id
+    3: string status
+    4: string operator_id
+    5: i32 limit
+    6: i32 offset
+}
+
+struct ListCoverageAssignmentsResp {
+    1: base.BaseResp base
+    2: list<CoverageAssignmentDTO> assignments
+}
+
+struct WardStandardDTO {
+    1: string standard_id
+    2: string ward_id
+    3: i64 standard_version
+    4: string ward_type
+    5: string status
+    6: list<string> supported_care_levels
+    7: string config_json
+    8: i64 effective_from_ms
+    9: i64 effective_until_ms
+    10: string published_by
+    11: i64 published_at_ms
+    12: i64 version
+    13: string reason
+    14: i64 updated_at_ms
+}
+
+struct CreateWardStandardReq {
+    1: string ward_id
+    2: string ward_type
+    3: list<string> supported_care_levels
+    4: string config_json
+    5: i64 effective_from_ms
+    6: string reason
+    7: string request_id
+    8: string operator_id
+}
+
+struct CreateWardStandardResp {
+    1: base.BaseResp base
+    2: WardStandardDTO standard
+}
+
+struct PublishWardStandardReq {
+    1: string standard_id
+    2: i64 expected_version
+    3: string reason
+    4: string request_id
+    5: string operator_id
+}
+
+struct PublishWardStandardResp {
+    1: base.BaseResp base
+    2: WardStandardDTO standard
+}
+
+struct ListWardStandardsReq {
+    1: string ward_id
+    2: string status
+    3: string operator_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListWardStandardsResp {
+    1: base.BaseResp base
+    2: list<WardStandardDTO> standards
+}
+
+struct WardStandardImpactDTO {
+    1: string standard_id
+    2: string ward_id
+    3: i32 active_encounters
+    4: i32 active_nursing_tasks
+    5: i32 active_charges
+    6: i64 estimated_impact_amount_cents
+    7: string impact_json
+}
+
+struct PreviewWardStandardImpactReq {
+    1: string standard_id
+    2: string operator_id
+}
+
+struct PreviewWardStandardImpactResp {
+    1: base.BaseResp base
+    2: WardStandardImpactDTO impact
+}
+
+struct MigrateInpatientWardStandardReq {
+    1: string encounter_no
+    2: string standard_id
+    3: i64 expected_version
+    4: string reason
+    5: string request_id
+    6: string operator_id
+}
+
+struct MigrateInpatientWardStandardResp {
+    1: base.BaseResp base
+    2: EncounterDTO encounter
+}
+
+struct NursingLevelDTO {
+    1: string level_order_id
+    2: string encounter_no
+    3: string patient_id
+    4: string ward_id
+    5: string nursing_level
+    6: string basis
+    7: i64 effective_from_ms
+    8: i64 effective_until_ms
+    9: string standard_id
+    10: string ordered_by
+    11: i64 version
+    12: i64 created_at_ms
+}
+
+struct SetPatientNursingLevelReq {
+    1: string encounter_no
+    2: string nursing_level
+    3: string basis
+    4: i64 effective_from_ms
+    5: i64 expected_version
+    6: string reason
+    7: string request_id
+    8: string doctor_id
+}
+
+struct SetPatientNursingLevelResp {
+    1: base.BaseResp base
+    2: NursingLevelDTO level
+}
+
+struct ListPatientNursingLevelsReq {
+    1: string encounter_no
+    2: bool include_history
+    3: string doctor_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListPatientNursingLevelsResp {
+    1: base.BaseResp base
+    2: list<NursingLevelDTO> levels
+}
+
+struct NursingTaskDTO {
+    1: string task_id
+    2: string encounter_no
+    3: string patient_id
+    4: string ward_id
+    5: string nurse_station_id
+    6: string task_type
+    7: string title
+    8: string requirements
+    9: string priority
+    10: i64 planned_at_ms
+    11: i64 due_at_ms
+    12: string assigned_staff_id
+    13: string status
+    14: string result_json
+    15: bool abnormal
+    16: bool double_check_required
+    17: string primary_staff_id
+    18: string checker_staff_id
+    19: i64 completed_at_ms
+    20: i64 version
+    21: bool demo
+    22: string source_type
+    23: string source_id
+    24: i64 source_version
+}
+
+struct CreateNursingTaskReq {
+    1: string encounter_no
+    2: string nurse_station_id
+    3: string task_type
+    4: string title
+    5: string requirements
+    6: string priority
+    7: i64 planned_at_ms
+    8: i64 due_at_ms
+    9: string assigned_staff_id
+    10: bool double_check_required
+    11: bool demo
+    12: string request_id
+    13: string doctor_id
+}
+
+struct CreateNursingTaskResp {
+    1: base.BaseResp base
+    2: NursingTaskDTO task
+}
+
+struct AssignNursingTaskReq {
+    1: string task_id
+    2: string assigned_staff_id
+    3: i64 expected_version
+    4: string reason
+    5: string request_id
+    6: string doctor_id
+}
+
+struct AssignNursingTaskResp {
+    1: base.BaseResp base
+    2: NursingTaskDTO task
+}
+
+struct CompleteNursingTaskReq {
+    1: string task_id
+    2: string outcome
+    3: string result_json
+    4: bool abnormal
+    5: bool double_check_required
+    6: string checker_staff_id
+    7: i64 expected_version
+    8: string reason
+    9: string request_id
+    10: string doctor_id
+}
+
+struct CompleteNursingTaskResp {
+    1: base.BaseResp base
+    2: NursingTaskDTO task
+}
+
+struct ListNursingTasksReq {
+    1: string encounter_no
+    2: string ward_id
+    3: string nurse_station_id
+    4: string assigned_staff_id
+    5: string status
+    6: string task_type
+    7: string doctor_id
+    8: i32 limit
+    9: i32 offset
+}
+
+struct ListNursingTasksResp {
+    1: base.BaseResp base
+    2: list<NursingTaskDTO> tasks
+}
+
+struct ClinicalHandoverDTO {
+    1: string handover_id
+    2: string encounter_no
+    3: string patient_id
+    4: string ward_id
+    5: string nurse_station_id
+    6: string shift_code
+    7: string from_staff_id
+    8: string to_staff_id
+    9: string status
+    10: string snapshot_json
+    11: string handover_note
+    12: i64 acknowledged_at_ms
+    13: i64 version
+    14: i64 created_at_ms
+}
+
+struct CreateClinicalHandoverReq {
+    1: string encounter_no
+    2: string nurse_station_id
+    3: string shift_code
+    4: string to_staff_id
+    5: string handover_note
+    6: string request_id
+    7: string doctor_id
+}
+
+struct CreateClinicalHandoverResp {
+    1: base.BaseResp base
+    2: ClinicalHandoverDTO handover
+}
+
+struct AcknowledgeClinicalHandoverReq {
+    1: string handover_id
+    2: i64 expected_version
+    3: string reason
+    4: string request_id
+    5: string operator_id
+}
+
+struct AcknowledgeClinicalHandoverResp {
+    1: base.BaseResp base
+    2: ClinicalHandoverDTO handover
+}
+
+struct ListClinicalHandoversReq {
+    1: string encounter_no
+    2: string ward_id
+    3: string nurse_station_id
+    4: string to_staff_id
+    5: string status
+    6: string operator_id
+    7: i32 limit
+    8: i32 offset
+}
+
+struct ListClinicalHandoversResp {
+    1: base.BaseResp base
+    2: list<ClinicalHandoverDTO> handovers
+}
+
+struct WardShiftDTO {
+    1: string shift_id
+    2: string ward_id
+    3: string shift_type
+    4: string coverage_scope
+    5: string primary_staff_id
+    6: string backup_staff_id
+    7: string escalation_staff_id
+    8: i64 starts_at_ms
+    9: i64 ends_at_ms
+    10: string status
+    11: i64 version
+    12: string reason
+    13: i64 created_at_ms
+}
+
+struct CreateWardShiftReq {
+    1: string ward_id
+    2: string shift_type
+    3: string coverage_scope
+    4: string primary_staff_id
+    5: string backup_staff_id
+    6: string escalation_staff_id
+    7: i64 starts_at_ms
+    8: i64 ends_at_ms
+    9: string reason
+    10: string request_id
+    11: string operator_id
+}
+
+struct CreateWardShiftResp {
+    1: base.BaseResp base
+    2: WardShiftDTO shift
+}
+
+struct SetWardShiftPublishedReq {
+    1: string shift_id
+    2: bool published
+    3: i64 expected_version
+    4: string reason
+    5: string request_id
+    6: string operator_id
+}
+
+struct SetWardShiftPublishedResp {
+    1: base.BaseResp base
+    2: WardShiftDTO shift
+}
+
+struct ListWardShiftsReq {
+    1: string ward_id
+    2: string status
+    3: i64 from_ms
+    4: i64 to_ms
+    5: string operator_id
+    6: i32 limit
+    7: i32 offset
+}
+
+struct ListWardShiftsResp {
+    1: base.BaseResp base
+    2: list<WardShiftDTO> shifts
+}
+
+struct AttendingDoctorChangeDTO {
+    1: string change_id
+    2: string encounter_no
+    3: string patient_id
+    4: string ward_id
+    5: string from_doctor_id
+    6: string to_doctor_id
+    7: i64 effective_at_ms
+    8: string reason
+    9: string pending_items_json
+    10: string status
+    11: i64 accepted_at_ms
+    12: i64 version
+}
+
+struct ChangeAttendingDoctorReq {
+    1: string encounter_no
+    2: string to_doctor_id
+    3: i64 effective_at_ms
+    4: string pending_items_json
+    5: string reason
+    6: i64 expected_version
+    7: string request_id
+    8: string doctor_id
+}
+
+struct ChangeAttendingDoctorResp {
+    1: base.BaseResp base
+    2: AttendingDoctorChangeDTO change
+    3: EncounterDTO encounter
+}
+
+struct AcceptAttendingDoctorChangeReq {
+    1: string change_id
+    2: i64 expected_version
+    3: string request_id
+    4: string doctor_id
+}
+
+struct AcceptAttendingDoctorChangeResp {
+    1: base.BaseResp base
+    2: AttendingDoctorChangeDTO change
+}
+
+struct NurseStationPatientDTO {
+    1: string encounter_no
+    2: string patient_id
+    3: string display_name
+    4: string gender
+    5: i32 age
+    6: string ward_id
+    7: string bed_id
+    8: string nurse_station_id
+    9: string attending_doctor_id
+    10: string nursing_level
+    11: i64 admitted_at_ms
+    12: string isolation_kind
+    13: list<string> risk_summary
+}
+
+struct NurseStationBoardDTO {
+    1: string nurse_station_id
+    2: string ward_id
+    3: i64 generated_at_ms
+    4: list<NurseStationPatientDTO> patients
+    5: list<BedDTO> beds
+    6: list<NursingTaskDTO> tasks
+    7: list<ClinicalHandoverDTO> handovers
+    8: list<string> alerts
+}
+
+struct GetNurseStationBoardReq {
+    1: string nurse_station_id
+    2: string operator_id
+    3: i32 task_limit
+}
+
+struct GetNurseStationBoardResp {
+    1: base.BaseResp base
+    2: NurseStationBoardDTO board
+}
+
+struct InpatientRecordDTO {
+    1: string record_id
+    2: string resource_type
+    3: string business_no
+    4: string encounter_no
+    5: string patient_id
+    6: string ward_id
+    7: string status
+    8: i64 version
+    9: string priority
+    10: string source_type
+    11: string source_id
+    12: i64 effective_at_ms
+    13: i64 amount_cents
+    14: string data_json
+    15: i64 created_at_ms
+    16: i64 updated_at_ms
+}
+
+struct CreateInpatientRecordReq {
+    1: string resource_type
+    2: string business_no
+    3: string encounter_no
+    4: string priority
+    5: string source_type
+    6: string source_id
+    7: i64 effective_at_ms
+    8: i64 amount_cents
+    9: string data_json
+    10: string request_id
+    11: string doctor_id
+}
+
+struct CreateInpatientRecordResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO record
+}
+
+struct TransitionInpatientRecordReq {
+    1: string record_id
+    2: string action
+    3: i64 expected_version
+    4: string reason
+    5: string data_json
+    6: string secondary_actor_id
+    7: i64 effective_at_ms
+    8: string request_id
+    9: string doctor_id
+}
+
+struct TransitionInpatientRecordResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO record
+}
+
+struct ListInpatientRecordsReq {
+    1: string encounter_no
+    2: string patient_id
+    3: string ward_id
+    4: string resource_type
+    5: string status
+    6: string doctor_id
+    7: i32 limit
+    8: i32 offset
+}
+
+struct ListInpatientRecordsResp {
+    1: base.BaseResp base
+    2: list<InpatientRecordDTO> records
+}
+
+struct InpatientObservationDTO {
+    1: string observation_id
+    2: string encounter_no
+    3: string patient_id
+    4: string ward_id
+    5: string nurse_station_id
+    6: string category
+    7: string code
+    8: double numeric_value
+    9: bool has_numeric_value
+    10: string unit
+    11: i64 measured_at_ms
+    12: i64 recorded_at_ms
+    13: bool abnormal
+    14: string risk_level
+    15: string data_json
+    16: string recorded_by
+}
+
+struct RecordInpatientObservationReq {
+    1: string encounter_no
+    2: string nurse_station_id
+    3: string category
+    4: string code
+    5: double numeric_value
+    6: bool has_numeric_value
+    7: string unit
+    8: i64 measured_at_ms
+    9: bool abnormal
+    10: string risk_level
+    11: string data_json
+    12: string request_id
+    13: string doctor_id
+}
+
+struct RecordInpatientObservationResp {
+    1: base.BaseResp base
+    2: InpatientObservationDTO observation
+}
+
+struct InpatientObservationInput {
+    1: string category
+    2: string code
+    3: double numeric_value
+    4: bool has_numeric_value
+    5: string unit
+    6: i64 measured_at_ms
+    7: bool abnormal
+    8: string risk_level
+    9: string data_json
+}
+
+struct RecordInpatientObservationBatchReq {
+    1: string encounter_no
+    2: string nurse_station_id
+    3: list<InpatientObservationInput> observations
+    4: string request_id
+    5: string doctor_id
+}
+
+struct RecordInpatientObservationBatchResp {
+    1: base.BaseResp base
+    2: list<InpatientObservationDTO> observations
+}
+
+struct ListInpatientObservationsReq {
+    1: string encounter_no
+    2: string category
+    3: string code
+    4: string doctor_id
+    5: i32 limit
+    6: i32 offset
+}
+
+struct ListInpatientObservationsResp {
+    1: base.BaseResp base
+    2: list<InpatientObservationDTO> observations
+}
+
+struct GetInpatientFluidBalanceReq {
+    1: string encounter_no
+    2: i64 from_ms
+    3: i64 to_ms
+    4: string doctor_id
+}
+
+struct GetInpatientFluidBalanceResp {
+    1: base.BaseResp base
+    2: i64 intake_ml
+    3: i64 output_ml
+    4: i64 balance_ml
+    5: i32 entry_count
+    6: bool truncated
+    7: string daily_json
+}
+
+struct CalculateInpatientEarlyWarningScoreReq {
+    1: string encounter_no
+    2: i64 at_ms
+    3: string request_id
+    4: string doctor_id
+}
+
+struct CalculateInpatientEarlyWarningScoreResp {
+    1: base.BaseResp base
+    2: i32 total_score
+    3: string risk_level
+    4: string components_json
+    5: string task_id
+}
+
+struct PatientInpatientPortalDTO {
+    1: string patient_id
+    2: EncounterDTO active_encounter
+    3: list<EncounterDTO> encounters
+    4: list<PreAdmissionDTO> pre_admissions
+    5: list<NursingLevelDTO> nursing_levels
+    6: list<InpatientRecordDTO> records
+    7: list<InpatientObservationDTO> observations
+    8: i64 generated_at_ms
+    9: list<ClinicalResultDTO> clinical_results
+}
+
+struct GetPatientInpatientPortalReq {
+    1: string patient_id
+}
+
+struct GetPatientInpatientPortalResp {
+    1: base.BaseResp base
+    2: PatientInpatientPortalDTO portal
+}
+
+struct ListPatientInpatientRecordsReq {
+    1: string patient_id
+    2: string encounter_no
+    3: string resource_type
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListPatientInpatientRecordsResp {
+    1: base.BaseResp base
+    2: list<InpatientRecordDTO> records
+}
+
+struct RespondPatientRecordReq {
+    1: string patient_id
+    2: string record_id
+    3: string action
+    4: string reason
+    5: string request_id
+}
+
+struct RespondPatientRecordResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO record
+}
+
+struct SubmitPatientRequestReq {
+    1: string patient_id
+    2: string encounter_no
+    3: string request_type
+    4: string title
+    5: string data_json
+    6: string request_id
+}
+
+struct SubmitPatientRequestResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO record
+}
+
+struct DualControlApprovalDTO {
+    1: string approval_id
+    2: string action
+    3: string resource_type
+    4: string resource_id
+    5: string payload_hash
+    6: string status
+    7: string requested_by
+    8: string decided_by
+    9: string request_reason
+    10: string decision_reason
+    11: i64 version
+    12: i64 created_at_ms
+    13: i64 decided_at_ms
+    14: i64 applied_at_ms
+    15: i64 expires_at_ms
+    16: string application_request_id
+    17: string ward_id
+}
+
+struct CreateDualControlApprovalReq {
+    1: string action
+    2: string resource_type
+    3: string resource_id
+    4: string payload_json
+    5: string reason
+    6: string request_id
+    7: string operator_id
+    8: string ward_id
+}
+
+struct CreateDualControlApprovalResp {
+    1: base.BaseResp base
+    2: DualControlApprovalDTO approval
+}
+
+struct DecideDualControlApprovalReq {
+    1: string approval_id
+    2: i64 expected_version
+    3: string decision
+    4: string reason
+    5: string request_id
+    6: string operator_id
+}
+
+struct DecideDualControlApprovalResp {
+    1: base.BaseResp base
+    2: DualControlApprovalDTO approval
+}
+
+struct VerifyDualControlApprovalReq {
+    1: string approval_id
+    2: string action
+    3: string resource_type
+    4: string resource_id
+    5: string payload_json
+    6: string operator_id
+    7: string request_id
+}
+
+struct VerifyDualControlApprovalResp {
+    1: base.BaseResp base
+    2: DualControlApprovalDTO approval
+}
+
+struct MarkDualControlApprovalAppliedReq {
+    1: string approval_id
+    2: string request_id
+    3: string operator_id
+}
+
+struct MarkDualControlApprovalAppliedResp {
+    1: base.BaseResp base
+    2: DualControlApprovalDTO approval
+}
+
+struct InpatientPriceRuleDTO {
+    1: string price_record_id
+    2: string item_code
+    3: string category
+    4: string billing_mode
+    5: i64 unit_price_cents
+    6: string charge_trigger
+    7: string department
+    8: string ward_id
+    9: string bed_class
+    10: string nursing_level
+    11: string doctor_title
+    12: i64 effective_from_ms
+    13: i64 effective_until_ms
+    14: string status
+    15: i64 version
+    16: string created_by
+    17: i64 created_at_ms
+    18: string approved_by
+    19: list<string> included_item_codes
+    20: bool admission_day_charge
+    21: bool discharge_day_charge
+    22: bool transfer_day_charge
+    23: string partial_day_mode
+    24: bool auto_bill
+}
+
+struct CreateInpatientPriceRuleReq {
+    1: string item_code
+    2: string category
+    3: string billing_mode
+    4: i64 unit_price_cents
+    5: string charge_trigger
+    6: string department
+    7: string ward_id
+    8: string bed_class
+    9: string nursing_level
+    10: string doctor_title
+    11: i64 effective_from_ms
+    12: i64 effective_until_ms
+    13: string request_id
+    14: string operator_id
+    15: string approved_by
+    16: list<string> included_item_codes
+    17: string approval_id
+    18: bool admission_day_charge
+    19: bool discharge_day_charge
+    20: bool transfer_day_charge
+    21: string partial_day_mode
+    22: bool auto_bill
+}
+
+struct CreateInpatientPriceRuleResp {
+    1: base.BaseResp base
+    2: InpatientPriceRuleDTO rule
+}
+
+struct InpatientChargeDTO {
+    1: string charge_id
+    2: string encounter_no
+    3: string patient_id
+    4: string source_type
+    5: string source_id
+    6: string item_code
+    7: string category
+    8: string billing_mode
+    9: i64 quantity
+    10: i64 unit_price_cents
+    11: i64 amount_cents
+    12: string price_record_id
+    13: i64 price_version
+    14: string charge_trigger
+    15: string status
+    16: i64 effective_at_ms
+    17: string created_by
+    18: i64 created_at_ms
+}
+
+struct CreateInpatientChargeReq {
+    1: string encounter_no
+    2: string source_type
+    3: string source_id
+    4: string item_code
+    5: string charge_trigger
+    6: i32 quantity
+    7: i64 effective_at_ms
+    8: string request_id
+    9: string operator_id
+}
+
+struct CreateInpatientChargeResp {
+    1: base.BaseResp base
+    2: InpatientChargeDTO charge
+}
+
+struct InpatientSettlementDTO {
+    1: string settlement_id
+    2: string encounter_no
+    3: string patient_id
+    4: i64 version
+    5: i64 total_charge_cents
+    6: i64 paid_cents
+    7: i64 refunded_cents
+    8: i64 net_due_cents
+    9: string status
+    10: string billing_order_no
+    11: string snapshot_json
+    12: i64 created_at_ms
+    13: i64 updated_at_ms
+}
+
+struct InpatientBillingOrderDTO {
+    1: string order_no
+    2: string session_id
+    3: i64 total_amount_cents
+    4: i64 balance_paid_cents
+    5: i64 channel_paid_cents
+    6: string status
+    7: i64 paid_at_ms
+    8: i64 created_at_ms
+    9: string order_type
+    10: string external_ref
+}
+
+struct ListInpatientBillingReq {
+    1: string patient_id
+    2: string encounter_no
+    3: i32 limit
+    4: i32 offset
+}
+
+struct InpatientChargeAdjustmentDTO {
+    1: string adjustment_id
+    2: string encounter_no
+    3: string patient_id
+    4: string charge_id
+    5: string adjustment_type
+    6: i64 adjustment_value
+    7: i64 original_amount_cents
+    8: i64 adjustment_cents
+    9: i64 final_amount_cents
+    10: string status
+    11: string reason
+    12: string evidence_json
+    13: string approval_id
+    14: string requested_by
+    15: string approved_by
+    16: i64 created_at_ms
+}
+
+struct CreateInpatientChargeAdjustmentReq {
+    1: string encounter_no
+    2: string charge_id
+    3: string adjustment_type
+    4: i64 adjustment_value
+    5: string reason
+    6: string evidence_json
+    7: string approval_id
+    8: string request_id
+    9: string operator_id
+}
+
+struct CreateInpatientChargeAdjustmentResp {
+    1: base.BaseResp base
+    2: InpatientChargeAdjustmentDTO adjustment
+}
+
+struct ListInpatientBillingResp {
+    1: base.BaseResp base
+    2: list<InpatientChargeDTO> charges
+    3: list<InpatientSettlementDTO> settlements
+    4: list<InpatientBillingOrderDTO> orders
+    5: list<InpatientChargeAdjustmentDTO> adjustments
+}
+
+struct ClinicalResultDTO {
+    1: string result_id
+    2: string result_no
+    3: i32 report_version
+    4: string encounter_no
+    5: string patient_id
+    6: string request_record_id
+    7: string request_business_no
+    8: string result_kind
+    9: string status
+    10: string source_system
+    11: string source_result_id
+    12: string source_version
+    13: string summary
+    14: string content_json
+    15: bool critical
+    16: string critical_record_id
+    17: i64 published_at_ms
+    18: i64 created_at_ms
+}
+
+struct PublishClinicalResultReq {
+    1: string result_no
+    2: string request_record_id
+    3: string result_kind
+    4: string source_system
+    5: string source_result_id
+    6: string source_version
+    7: string summary
+    8: string content_json
+    9: bool critical
+    10: i64 published_at_ms
+    11: string request_id
+    12: string operator_id
+}
+
+struct PublishClinicalResultResp {
+    1: base.BaseResp base
+    2: ClinicalResultDTO clinical_result
+}
+
+struct ListClinicalResultsReq {
+    1: string encounter_no
+    2: string request_record_id
+    3: bool include_superseded
+    4: string doctor_id
+    5: i32 limit
+    6: i32 offset
+}
+
+struct ListClinicalResultsResp {
+    1: base.BaseResp base
+    2: list<ClinicalResultDTO> results
+}
+
+struct DispenseInpatientMedicationReq {
+    1: string order_record_id
+    2: string request_id
+    3: string operator_id
+}
+
+struct DispenseInpatientMedicationResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO dispense
+}
+
+struct ResolveInpatientPriceReq {
+    1: string encounter_no
+    2: string item_code
+    3: string charge_trigger
+    4: i32 quantity
+    5: i64 at_ms
+    6: string operator_id
+}
+
+struct ResolveInpatientPriceResp {
+    1: base.BaseResp base
+    2: string price_record_id
+    3: string item_code
+    4: string category
+    5: string billing_mode
+    6: i64 unit_price_cents
+    7: i64 total_price_cents
+    8: string explanation_json
+}
+
+struct CreateAutomaticInpatientChargeReq {
+    1: string encounter_no
+    2: string source_type
+    3: string source_id
+    4: string item_code
+    5: string charge_trigger
+    6: i32 quantity
+    7: i64 effective_at_ms
+    8: string request_id
+    9: string operator_id
+}
+
+struct CreateAutomaticInpatientChargeResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO charge
+}
+
+struct CreateInpatientSettlementReq {
+    1: string encounter_no
+    2: string request_id
+    3: string operator_id
+    4: bool disable_auto_deduct = false
+}
+
+struct CreateInpatientSettlementResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO settlement
+    3: InpatientSettlementDTO detail
+}
+
+struct CreateInpatientFinancialTransactionReq {
+    1: string source_record_id
+    2: string transaction_type
+    3: i64 amount_cents
+    4: string channel
+    5: string reason
+    6: string external_transaction_id
+    7: string secondary_actor_id
+    8: string request_id
+    9: string operator_id
+}
+
+struct CreateInpatientFinancialTransactionResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO transaction
+}
+
+struct CompleteInpatientFinancialTransactionReq {
+    1: string transaction_record_id
+    2: string action
+    3: string external_transaction_id
+    4: string reason
+    5: string request_id
+    6: string operator_id
+}
+
+struct CompleteInpatientFinancialTransactionResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO transaction
+}
+
+struct RefundInpatientBillingOrderReq {
+    1: string billing_order_no
+    2: string patient_id
+    3: string encounter_no
+    4: string reason
+    5: string secondary_actor_id
+    6: string request_id
+    7: string operator_id
+    8: string approval_id
+}
+
+struct RefundInpatientBillingOrderResp {
+    1: base.BaseResp base
+    2: string billing_order_no
+    3: string status
+    4: i64 refunded_cents
+    5: i64 current_balance_cents
+}
+
+struct CreateInpatientVerbalOrderReq {
+    1: string encounter_no
+    2: string ordered_doctor_id
+    3: string urgency
+    4: string reason
+    5: i64 confirmation_due_at_ms
+    6: string data_json
+    7: string request_id
+    8: string doctor_id
+}
+
+struct CreateInpatientVerbalOrderResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO order
+}
+
+struct ConfirmInpatientVerbalOrderReq {
+    1: string record_id
+    2: i64 expected_version
+    3: string reason
+    4: string request_id
+    5: string doctor_id
+}
+
+struct ConfirmInpatientVerbalOrderResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO order
+}
+
+struct CreateInpatientMedicationReconciliationReq {
+    1: string encounter_no
+    2: string items_json
+    3: string reason
+    4: string request_id
+    5: string doctor_id
+}
+
+struct CreateInpatientMedicationReconciliationResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO reconciliation
+}
+
+struct ConfirmInpatientMedicationReconciliationReq {
+    1: string record_id
+    2: i64 expected_version
+    3: string reason
+    4: string request_id
+    5: string doctor_id
+}
+
+struct ConfirmInpatientMedicationReconciliationResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO reconciliation
+}
+
+struct ReviewInpatientMedicationOrderReq {
+    1: string order_record_id
+    2: string decision
+    3: string opinion
+    4: string reason
+    5: string request_id
+    6: string operator_id
+}
+
+struct ReviewInpatientMedicationOrderResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO review
+    3: InpatientRecordDTO order
+}
+
+struct ReturnInpatientMedicationReq {
+    1: string dispense_record_id
+    2: i32 quantity
+    3: string reason
+    4: string data_json
+    5: string request_id
+    6: string operator_id
+}
+
+struct ReturnInpatientMedicationResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO return_record
+}
+
+struct CreateInpatientOrderSetTemplateReq {
+    1: string name
+    2: string items_json
+    3: string request_id
+    4: string doctor_id
+}
+
+struct CreateInpatientOrderSetTemplateResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO template
+}
+
+struct ApplyInpatientOrderSetReq {
+    1: string encounter_no
+    2: string template_record_id
+    3: string request_id
+    4: string doctor_id
+}
+
+struct ApplyInpatientOrderSetResp {
+    1: base.BaseResp base
+    2: list<InpatientRecordDTO> records
+}
+
+struct ListConsumableUsageReq {
+    1: string patient_id
+    2: string batch_no
+    3: string serial_no
+    4: string doctor_id
+    5: i32 limit
+    6: i32 offset
+}
+
+struct ListConsumableUsageResp {
+    1: base.BaseResp base
+    2: list<InpatientRecordDTO> usages
+}
+
+struct RecallConsumableBatchReq {
+    1: string batch_no
+    2: string reason
+    3: string request_id
+    4: string operator_id
+}
+
+struct RecallConsumableBatchResp {
+    1: base.BaseResp base
+    2: i32 affected_count
+    3: list<string> follow_up_record_ids
+}
+
+struct InpatientWorkloadRowDTO {
+    1: string staff_id
+    2: string role
+    3: string ward_id
+    4: string nurse_station_id
+    5: string shift_type
+    6: string metric
+    7: string dataset
+    8: i64 event_count
+    9: i64 total_minutes
+    10: list<string> source_ids
+}
+
+struct QueryInpatientWorkloadReq {
+    1: i64 from_ms
+    2: i64 to_ms
+    3: string ward_id
+    4: string staff_id
+    5: string dataset
+    6: string operator_id
+    7: i32 limit
+    8: i32 offset
+}
+
+struct QueryInpatientWorkloadResp {
+    1: base.BaseResp base
+    2: list<InpatientWorkloadRowDTO> rows
+    3: i64 generated_at_ms
+}
+
+struct CreateInpatientWorkloadSnapshotReq {
+    1: i64 from_ms
+    2: i64 to_ms
+    3: string ward_id
+    4: string staff_id
+    5: string dataset
+    6: string request_id
+    7: string operator_id
+}
+
+struct InpatientWorkloadSnapshotDTO {
+    1: string snapshot_id
+    2: i64 from_ms
+    3: i64 to_ms
+    4: string dataset
+    5: string ward_id
+    6: string staff_id
+    7: string rule_version
+    8: string rows_json
+    9: i64 source_event_count
+    10: string snapshot_hash
+    11: i64 generated_at_ms
+}
+
+struct CreateInpatientWorkloadSnapshotResp {
+    1: base.BaseResp base
+    2: InpatientWorkloadSnapshotDTO snapshot
+}
+
+struct ListInpatientWorkloadSnapshotsReq {
+    1: i64 from_ms
+    2: i64 to_ms
+    3: string ward_id
+    4: string dataset
+    5: string operator_id
+    6: i32 limit
+    7: i32 offset
+}
+
+struct ListInpatientWorkloadSnapshotsResp {
+    1: base.BaseResp base
+    2: list<InpatientWorkloadSnapshotDTO> snapshots
+}
+
+struct ExportInpatientWorkloadCsvReq {
+    1: i64 from_ms
+    2: i64 to_ms
+    3: string ward_id
+    4: string staff_id
+    5: string dataset
+    6: string operator_id
+}
+
+struct ExportInpatientWorkloadCsvResp {
+    1: base.BaseResp base
+    2: string file_name
+    3: string content_type
+    4: string content
+}
+
+struct ReportInpatientSafetyIncidentReq {
+    1: string incident_type
+    2: string encounter_no
+    3: string category
+    4: string severity
+    5: i64 occurred_at_ms
+    6: i64 discovered_at_ms
+    7: string reporter_id
+    8: string description
+    9: string immediate_action
+    10: string related_record_id
+    11: string request_id
+    12: string operator_id
+}
+
+struct ReportInpatientSafetyIncidentResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO incident
+}
+
+struct InvestigateInpatientSafetyIncidentReq {
+    1: string record_id
+    2: string investigation
+    3: string root_cause
+    4: list<string> corrective_actions
+    5: i64 due_at_ms
+    6: string secondary_actor_id
+    7: string request_id
+    8: string operator_id
+}
+
+struct InvestigateInpatientSafetyIncidentResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO incident
+    3: list<string> follow_up_record_ids
+}
+
+struct InpatientNotificationDTO {
+    1: string notification_id
+    2: string recipient_id
+    3: string recipient_role
+    4: string ward_id
+    5: string encounter_no
+    6: string patient_id
+    7: string source_type
+    8: string source_id
+    9: string title
+    10: string severity
+    11: string status
+    12: i64 due_at_ms
+    13: string data_json
+    14: i64 version
+    15: i64 created_at_ms
+    16: i64 acknowledged_at_ms
+}
+
+struct ListInpatientNotificationsReq {
+    1: string ward_id
+    2: string status
+    3: string actor_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListInpatientNotificationsResp {
+    1: base.BaseResp base
+    2: list<InpatientNotificationDTO> notifications
+}
+
+struct AcknowledgeInpatientNotificationReq {
+    1: string notification_id
+    2: i64 expected_version
+    3: string reason
+    4: string request_id
+    5: string actor_id
+}
+
+struct AcknowledgeInpatientNotificationResp {
+    1: base.BaseResp base
+    2: InpatientNotificationDTO notification
+}
+
+struct CreateInpatientConsultationReq {
+    1: string encounter_no
+    2: string target_department
+    3: string target_doctor_id
+    4: string purpose
+    5: string urgency
+    6: string patient_summary
+    7: string key_results_json
+    8: i64 expected_due_at_ms
+    9: string request_id
+    10: string doctor_id
+}
+
+struct CreateInpatientConsultationResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO consultation
+}
+
+struct TransitionInpatientConsultationReq {
+    1: string record_id
+    2: string action
+    3: string assigned_doctor_id
+    4: string opinion
+    5: string reason
+    6: i64 expected_version
+    7: string request_id
+    8: string doctor_id
+}
+
+struct TransitionInpatientConsultationResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO consultation
+}
+
+struct CreateInpatientMDTReq {
+    1: string encounter_no
+    2: string team_name
+    3: list<string> member_ids
+    4: string purpose
+    5: string patient_summary
+    6: i64 planned_at_ms
+    7: string request_id
+    8: string doctor_id
+}
+
+struct CreateInpatientMDTResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO mdt
+}
+
+struct AppendInpatientMDTOpinionReq {
+    1: string record_id
+    2: string opinion
+    3: string recommendation
+    4: i64 expected_version
+    5: string request_id
+    6: string doctor_id
+}
+
+struct AppendInpatientMDTOpinionResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO mdt
+}
+
+struct CloseInpatientMDTReq {
+    1: string record_id
+    2: string common_opinion
+    3: list<string> followup_items
+    4: string reason
+    5: i64 expected_version
+    6: string request_id
+    7: string doctor_id
+}
+
+struct CloseInpatientMDTResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO mdt
+}
+
+struct CreateInpatientSurgeryReq {
+    1: string encounter_no
+    2: string procedure_name
+    3: string site
+    4: string side
+    5: string lead_surgeon_id
+    6: list<string> assistant_ids
+    7: string anesthesia_method
+    8: string urgency
+    9: i64 planned_at_ms
+    10: string preparation_json
+    11: string reason
+    12: string request_id
+    13: string doctor_id
+}
+
+struct CreateInpatientSurgeryResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO surgery
+}
+
+struct TransitionInpatientSurgeryReq {
+    1: string record_id
+    2: string action
+    3: i64 planned_at_ms
+    4: string reason
+    5: string data_json
+    6: i64 expected_version
+    7: string request_id
+    8: string doctor_id
+    9: string secondary_actor_id
+}
+
+struct TransitionInpatientSurgeryResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO surgery
+}
+
+struct CreateInpatientTransfusionReq {
+    1: string encounter_no
+    2: string blood_type
+    3: string product_type
+    4: i32 quantity
+    5: bool crossmatch_required
+    6: string urgency
+    7: string indication
+    8: i64 expected_due_at_ms
+    9: string request_id
+    10: string doctor_id
+}
+
+struct CreateInpatientTransfusionResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO transfusion
+}
+
+struct TransitionInpatientTransfusionReq {
+    1: string record_id
+    2: string action
+    3: string blood_bag_no
+    4: i32 quantity
+    5: string data_json
+    6: string reason
+    7: i64 expected_version
+    8: string request_id
+    9: string doctor_id
+    10: string secondary_actor_id
+}
+
+struct TransitionInpatientTransfusionResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO transfusion
+}
+
+struct AppendInpatientTransfusionProcessReq {
+    1: string record_id
+    2: i64 observed_at_ms
+    3: double infusion_rate_ml_min
+    4: string vital_signs_json
+    5: double remaining_volume_ml
+    6: string content
+    7: i64 expected_version
+    8: string request_id
+    9: string doctor_id
+}
+
+struct AppendInpatientTransfusionProcessResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO transfusion
+}
+
+struct EmitInpatientDemoAdapterEventReq {
+    1: string event_kind
+    2: string record_id
+    3: string source_delivery_id
+    4: i64 occurred_at_ms
+    5: i64 expected_version
+    6: string payload_json
+    7: string request_id
+    8: string operator_id
+}
+
+struct EmitInpatientDemoAdapterEventResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO record
+    3: ClinicalResultDTO clinical_result
+    4: bool demo
+    5: string evidence_boundary
+}
+
+struct InpatientScaleRuleDTO {
+    1: string rule_id
+    2: string scale_type
+    3: string version
+    4: string status
+    5: string config_json
+    6: string config_hash
+    7: string created_by
+    8: i64 created_at_ms
+    9: string retired_by
+    10: i64 retired_at_ms
+}
+
+struct CreateInpatientScaleRuleReq {
+    1: string scale_type
+    2: string version
+    3: string config_json
+    4: string request_id
+    5: string operator_id
+}
+
+struct CreateInpatientScaleRuleResp {
+    1: base.BaseResp base
+    2: InpatientScaleRuleDTO rule
+}
+
+struct RetireInpatientScaleRuleReq {
+    1: string rule_id
+    2: string reason
+    3: string request_id
+    4: string operator_id
+}
+
+struct RetireInpatientScaleRuleResp {
+    1: base.BaseResp base
+    2: InpatientScaleRuleDTO rule
+}
+
+struct ListInpatientScaleRulesReq {
+    1: string scale_type
+    2: bool include_retired
+    3: string operator_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListInpatientScaleRulesResp {
+    1: base.BaseResp base
+    2: list<InpatientScaleRuleDTO> rules
+}
+
+struct InpatientAuditEventDTO {
+    1: string audit_id
+    2: string actor_id
+    3: string action
+    4: string resource_type
+    5: string resource_id
+    6: string request_id
+    7: string details_json
+    8: i64 created_at_ms
+}
+
+struct ListInpatientAuditReq {
+    1: i64 from_ms
+    2: i64 to_ms
+    3: string action
+    4: string resource_type
+    5: string resource_id
+    6: string operator_id
+    7: i32 limit
+    8: i32 offset
+}
+
+struct ListInpatientAuditResp {
+    1: base.BaseResp base
+    2: list<InpatientAuditEventDTO> events
+}
+
+struct CaseRevisionDTO {
+    1: string revision_id
+    2: string case_no
+    3: i64 version
+    4: string source_type
+    5: string actor_id
+    6: string reason
+    7: list<string> changed_fields
+    8: string before_json
+    9: string after_json
+    10: string request_id
+    11: i64 created_at_ms
+}
+
+struct ListCaseRevisionsReq {
+    1: string case_no
+    2: string operator_id
+    3: i32 limit
+    4: i32 offset
+}
+
+struct ListCaseRevisionsResp {
+    1: base.BaseResp base
+    2: list<CaseRevisionDTO> revisions
+}
+
+struct CalculateInpatientRiskScaleReq {
+    1: string encounter_no
+    2: string scale_type
+    3: string scale_version
+    4: string answers_json
+    5: i64 measured_at_ms
+    6: string request_id
+    7: string doctor_id
+}
+
+struct CalculateInpatientRiskScaleResp {
+    1: base.BaseResp base
+    2: InpatientObservationDTO observation
+    3: string total_score
+    4: string risk_level
+    5: list<string> task_ids
+}
+
+struct InpatientCareDeviceDTO {
+    1: string device_id
+    2: string encounter_no
+    3: string patient_id
+    4: string ward_id
+    5: string nurse_station_id
+    6: string device_type
+    7: string device_identifier
+    8: string status
+    9: i64 placed_at_ms
+    10: string placed_by
+    11: i64 last_reviewed_at_ms
+    12: string last_reviewed_by
+    13: i64 review_due_at_ms
+    14: i64 removed_at_ms
+    15: string removed_by
+    16: string removal_reason
+    17: i64 version
+    18: string data_json
+    19: i64 created_at_ms
+    20: i64 updated_at_ms
+}
+
+struct PlaceInpatientCareDeviceReq {
+    1: string encounter_no
+    2: string device_type
+    3: string device_identifier
+    4: i64 placed_at_ms
+    5: i64 review_due_at_ms
+    6: string data_json
+    7: string request_id
+    8: string doctor_id
+}
+
+struct PlaceInpatientCareDeviceResp {
+    1: base.BaseResp base
+    2: InpatientCareDeviceDTO device
+    3: string task_id
+}
+
+struct ReviewInpatientCareDeviceReq {
+    1: string device_id
+    2: i64 expected_version
+    3: i64 next_review_due_at_ms
+    4: string data_json
+    5: string reason
+    6: string request_id
+    7: string doctor_id
+}
+
+struct ReviewInpatientCareDeviceResp {
+    1: base.BaseResp base
+    2: InpatientCareDeviceDTO device
+    3: string task_id
+}
+
+struct RemoveInpatientCareDeviceReq {
+    1: string device_id
+    2: i64 expected_version
+    3: string reason
+    4: string data_json
+    5: string request_id
+    6: string doctor_id
+}
+
+struct RemoveInpatientCareDeviceResp {
+    1: base.BaseResp base
+    2: InpatientCareDeviceDTO device
+}
+
+struct ListInpatientCareDevicesReq {
+    1: string encounter_no
+    2: string status
+    3: string device_type
+    4: string doctor_id
+    5: i32 limit
+    6: i32 offset
+}
+
+struct ListInpatientCareDevicesResp {
+    1: base.BaseResp base
+    2: list<InpatientCareDeviceDTO> devices
+}
+
+struct TerminateInpatientStayReq {
+    1: string encounter_no
+    2: string termination_type
+    3: i64 occurred_at_ms
+    4: string reason
+    5: string summary_json
+    6: string notification_evidence_json
+    7: string receiver_confirmation
+    8: string secondary_actor_id
+    9: string request_id
+    10: string doctor_id
+}
+
+struct TerminateInpatientStayResp {
+    1: base.BaseResp base
+    2: EncounterDTO encounter
+    3: InpatientRecordDTO record
+}
+
+struct CreateInpatientCorrectionReq {
+    1: string encounter_no
+    2: string correction_type
+    3: string target_record_id
+    4: string reason
+    5: string before_json
+    6: string after_json
+    7: string evidence_json
+    8: string secondary_actor_id
+    9: string request_id
+    10: string operator_id
+}
+
+struct CreateInpatientCorrectionResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO correction
+    3: EncounterDTO encounter
+}
+
+struct CreateInpatientRescueReq {
+    1: string encounter_no
+    2: string reason
+    3: list<string> team_ids
+    4: i64 started_at_ms
+    5: string initial_json
+    6: string request_id
+    7: string doctor_id
+}
+
+struct CreateInpatientRescueResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO rescue
+}
+
+struct AppendInpatientRescueReq {
+    1: string record_id
+    2: i64 occurred_at_ms
+    3: list<string> participant_ids
+    4: string content_json
+    5: i64 expected_version
+    6: string request_id
+    7: string doctor_id
+}
+
+struct AppendInpatientRescueResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO rescue
+}
+
+struct CompleteInpatientRescueReq {
+    1: string record_id
+    2: i64 ended_at_ms
+    3: string outcome
+    4: string summary
+    5: list<string> reviewer_ids
+    6: i64 expected_version
+    7: string request_id
+    8: string doctor_id
+}
+
+struct CompleteInpatientRescueResp {
+    1: base.BaseResp base
+    2: InpatientRecordDTO rescue
+}
+
+struct InpatientCarePlanDTO {
+    1: string care_plan_id
+    2: string encounter_no
+    3: string patient_id
+    4: string ward_id
+    5: string nursing_diagnosis
+    6: string goals_json
+    7: string interventions_json
+    8: string status
+    9: i64 effective_from_ms
+    10: i64 effective_until_ms
+    11: i64 version
+    12: string created_by
+    13: i64 created_at_ms
+    14: i64 updated_at_ms
+}
+
+struct CreateInpatientCarePlanReq {
+    1: string encounter_no
+    2: string nursing_diagnosis
+    3: string goals_json
+    4: string interventions_json
+    5: i64 effective_from_ms
+    6: string request_id
+    7: string doctor_id
+}
+
+struct CreateInpatientCarePlanResp {
+    1: base.BaseResp base
+    2: InpatientCarePlanDTO plan
+}
+
+struct CompleteInpatientCarePlanReq {
+    1: string care_plan_id
+    2: string status
+    3: i64 expected_version
+    4: string reason
+    5: string request_id
+    6: string doctor_id
+}
+
+struct CompleteInpatientCarePlanResp {
+    1: base.BaseResp base
+    2: InpatientCarePlanDTO plan
+}
+
+struct ListInpatientCarePlansReq {
+    1: string encounter_no
+    2: bool include_ended
+    3: string doctor_id
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListInpatientCarePlansResp {
+    1: base.BaseResp base
+    2: list<InpatientCarePlanDTO> plans
+}
+
+struct InpatientEducationDTO {
+    1: string education_id
+    2: string encounter_no
+    3: string patient_id
+    4: string ward_id
+    5: string topic
+    6: string content_json
+    7: string delivered_by
+    8: i64 delivered_at_ms
+    9: string understanding_level
+    10: string patient_response_json
+    11: i64 next_review_at_ms
+    12: i64 created_at_ms
+}
+
+struct RecordInpatientEducationReq {
+    1: string encounter_no
+    2: string topic
+    3: string content_json
+    4: i64 delivered_at_ms
+    5: string understanding_level
+    6: string patient_response_json
+    7: i64 next_review_at_ms
+    8: string request_id
+    9: string doctor_id
+}
+
+struct RecordInpatientEducationResp {
+    1: base.BaseResp base
+    2: InpatientEducationDTO education
+}
+
+struct ListInpatientEducationReq {
+    1: string encounter_no
+    2: string doctor_id
+    3: i32 limit
+    4: i32 offset
+}
+
+struct ListInpatientEducationResp {
+    1: base.BaseResp base
+    2: list<InpatientEducationDTO> records
+}
+
+struct AgentCapabilityReq {
+    1: string grant_id
+    2: string task_id
+    3: string delegation_id
+    4: string authorization_id
+    5: string capability_id
+    6: i32 capability_version
+    7: string actor_id
+    8: string actor_role
+    9: string actor_hospital_id
+    10: string actor_department_id
+    11: string actor_ward_id
+    12: string object_type
+    13: string object_id
+    14: i64 expected_version
+    15: string plan_hash
+    16: string idempotency_key
+    17: i64 issued_at_ms
+    18: i64 expires_at_ms
+    19: string signature
+    20: string input_json
+    21: i64 authorization_version
+    22: string nurse_station_id
+    23: string assigned_staff_id
+    24: string responsible_department
+    25: string campus_id
+    26: string shift_id
+    27: string governance_id
+    28: i64 governance_version
+    29: string model_name
+    30: string prompt_version
+    31: string catalog_version
+    32: string policy_version
+}
+
+struct AgentCapabilityResp {
+    1: base.BaseResp base
+    2: string outcome
+    3: bool authoritative
+    4: bool retryable
+    5: string result_json
+    6: string evidence_json
+    7: string object_type
+    8: string object_id
+    9: i64 object_version
+}
+
+struct AgentCapabilityDefinitionDTO {
+    1: string capability_id
+    2: i32 capability_version
+    3: string display_name
+    4: string description
+    5: list<string> actor_roles
+    6: string risk_level
+    7: bool reversible
+    8: bool default_review_required
+    9: string idempotency_scope
+    10: bool enabled
+    11: string input_schema_json
+    12: string output_schema_json
+    13: string preconditions_json
+    14: string risk_rules_json
+    15: string unavailable_reason
+    16: string review_id
+    17: string reviewed_by
+    18: i64 reviewed_at_ms
+    19: string published_by
+    20: i64 published_at_ms
+    21: i64 effective_from_ms
+    22: i64 effective_until_ms
+    23: string change_reason
+    24: i64 row_version
+    25: string governance_id
+    26: i64 governance_version
+}
+
+struct ListAgentCapabilitiesReq {
+    1: string actor_role
+}
+
+struct ListAgentCapabilitiesResp {
+    1: base.BaseResp base
+    2: list<AgentCapabilityDefinitionDTO> capabilities
+}
+
+struct AgentGovernanceApprovalDTO {
+    1: string governance_id
+    2: string domain
+    3: string reviewer_id
+    4: string decision
+    5: string evidence_hash
+    6: string reason
+    7: string request_id
+    8: i64 reviewed_at_ms
+    9: i64 version
+}
+
+struct AgentCapabilityGovernanceDTO {
+    1: string governance_id
+    2: string capability_id
+    3: i64 capability_version
+    4: string hospital_id
+    5: string campus_id
+    6: string department_id
+    7: string ward_id
+    8: string nurse_station_id
+    9: string shift_scope
+    10: list<string> data_fields
+    11: string model_name
+    12: string prompt_version
+    13: string catalog_version
+    14: string policy_version
+    15: string risk_level
+    16: string state
+    17: string responsible_actor_id
+    18: string created_by
+    19: i64 effective_from_ms
+    20: i64 expires_at_ms
+    21: i64 review_at_ms
+    22: string metrics_json
+    23: string stop_thresholds_json
+    24: string request_id
+    25: i64 created_at_ms
+    26: i64 updated_at_ms
+    27: i64 version
+    28: list<AgentGovernanceApprovalDTO> approvals
+}
+
+struct CreateAgentGovernanceReq {
+    1: string actor_id
+    2: string governance_id
+    3: string capability_id
+    4: i64 capability_version
+    5: string hospital_id
+    6: string campus_id
+    7: string department_id
+    8: string ward_id
+    9: string nurse_station_id
+    10: string shift_scope
+    11: list<string> data_fields
+    12: string model_name
+    13: string prompt_version
+    14: string catalog_version
+    15: string policy_version
+    16: string risk_level
+    17: string responsible_actor_id
+    18: i64 effective_from_ms
+    19: i64 expires_at_ms
+    20: i64 review_at_ms
+    21: string metrics_json
+    22: string stop_thresholds_json
+    23: string request_id
+}
+
+struct CreateAgentGovernanceResp {
+    1: base.BaseResp base
+    2: AgentCapabilityGovernanceDTO governance
+}
+
+struct DecideAgentGovernanceApprovalReq {
+    1: string reviewer_id
+    2: string governance_id
+    3: string domain
+    4: string decision
+    5: string evidence_hash
+    6: string reason
+    7: string request_id
+}
+
+struct DecideAgentGovernanceApprovalResp {
+    1: base.BaseResp base
+    2: AgentCapabilityGovernanceDTO governance
+}
+
+struct SetAgentGovernanceStateReq {
+    1: string actor_id
+    2: string governance_id
+    3: i64 expected_version
+    4: string action
+    5: string reason
+    6: string request_id
+}
+
+struct SetAgentGovernanceStateResp {
+    1: base.BaseResp base
+    2: AgentCapabilityGovernanceDTO governance
+}
+
+struct GetAgentGovernanceReq {
+    1: string governance_id
+}
+
+struct GetAgentGovernanceResp {
+    1: base.BaseResp base
+    2: AgentCapabilityGovernanceDTO governance
+}
+
+struct ListAgentGovernanceReq {
+    1: string capability_id
+    2: string hospital_id
+    3: string state
+    4: i32 limit
+    5: i32 offset
+}
+
+struct ListAgentGovernanceResp {
+    1: base.BaseResp base
+    2: list<AgentCapabilityGovernanceDTO> records
+}
+
+struct ResolveAgentGovernedCapabilityReq {
+    1: string capability_id
+    2: i64 capability_version
+    3: string actor_role
+    4: string hospital_id
+    5: string campus_id
+    6: string department_id
+    7: string ward_id
+    8: string nurse_station_id
+    9: string shift_id
+    10: string model_name
+    11: string prompt_version
+    12: string catalog_version
+    13: string policy_version
+    14: i64 at_ms
+}
+
+struct ResolveAgentGovernedCapabilityResp {
+    1: base.BaseResp base
+    2: AgentCapabilityDefinitionDTO capability
+    3: AgentCapabilityGovernanceDTO governance
+}
+
+struct InpatientAdapterStatusDTO {
+    1: string domain
+    2: string state
+    3: string version
+    4: string evidence_boundary
+    5: string reason
+}
+
+struct ListInpatientAdapterStatusesReq {}
+
+struct ListInpatientAdapterStatusesResp {
+    1: base.BaseResp base
+    2: list<InpatientAdapterStatusDTO> adapters
+}
+
+service MedicalRecordAssistantService {
     CreateCaseResp CreateCase(1: CreateCaseReq req)
     GetCaseResp GetCase(1: GetCaseReq req)
     ListCasesResp ListCases(1: ListCasesReq req)
@@ -2322,9 +5110,17 @@ service CaseAssistantService {
     GetImportCandidateResp GetImportCandidate(1: GetImportCandidateReq req)
     AcceptImportCandidateResp AcceptImportCandidate(1: AcceptImportCandidateReq req)
     DiscardImportCandidateResp DiscardImportCandidate(1: DiscardImportCandidateReq req)
+    CreatePatientMergeCandidateResp CreatePatientMergeCandidate(1: CreatePatientMergeCandidateReq req)
+    DecidePatientMergeCandidateResp DecidePatientMergeCandidate(1: DecidePatientMergeCandidateReq req)
+    ListPatientMergeCandidatesResp ListPatientMergeCandidates(1: ListPatientMergeCandidatesReq req)
 
     CreateWardResp CreateWard(1: CreateWardReq req)
     ListWardsResp ListWards(1: ListWardsReq req)
+    CreateCampusResp CreateCampus(1: CreateCampusReq req)
+    ListCampusesResp ListCampuses(1: ListCampusesReq req)
+    CreateDepartmentResp CreateDepartment(1: CreateDepartmentReq req)
+    SetDepartmentDisabledResp SetDepartmentDisabled(1: SetDepartmentDisabledReq req)
+    ListDepartmentsResp ListDepartments(1: ListDepartmentsReq req)
     CreateBedResp CreateBed(1: CreateBedReq req)
     ListBedsResp ListBeds(1: ListBedsReq req)
     UpdateBedStatusResp UpdateBedStatus(1: UpdateBedStatusReq req)
@@ -2335,6 +5131,117 @@ service CaseAssistantService {
     TransferBedResp TransferBed(1: TransferBedReq req)
     DischargeEncounterResp DischargeEncounter(1: DischargeEncounterReq req)
     ListEncounterEventsResp ListEncounterEvents(1: ListEncounterEventsReq req)
+    CreatePreAdmissionResp CreatePreAdmission(1: CreatePreAdmissionReq req)
+    GetPreAdmissionResp GetPreAdmission(1: GetPreAdmissionReq req)
+    ListPreAdmissionsResp ListPreAdmissions(1: ListPreAdmissionsReq req)
+    ReservePreAdmissionBedResp ReservePreAdmissionBed(1: ReservePreAdmissionBedReq req)
+    CancelPreAdmissionResp CancelPreAdmission(1: CancelPreAdmissionReq req)
+    AdmitPreAdmissionResp AdmitPreAdmission(1: AdmitPreAdmissionReq req)
+    ListBedWaitlistResp ListBedWaitlist(1: ListBedWaitlistReq req)
+    ListBedCleaningTasksResp ListBedCleaningTasks(1: ListBedCleaningTasksReq req)
+    CompleteBedCleaningResp CompleteBedCleaning(1: CompleteBedCleaningReq req)
+    ListBedOccupancyHistoryResp ListBedOccupancyHistory(1: ListBedOccupancyHistoryReq req)
+    CreateNurseStationResp CreateNurseStation(1: CreateNurseStationReq req)
+    ListNurseStationsResp ListNurseStations(1: ListNurseStationsReq req)
+    AssignBedNurseStationResp AssignBedNurseStation(1: AssignBedNurseStationReq req)
+    UpsertStaffCredentialResp UpsertStaffCredential(1: UpsertStaffCredentialReq req)
+    GetStaffAuthorizationResp GetStaffAuthorization(1: GetStaffAuthorizationReq req)
+    CreateCoverageAssignmentResp CreateCoverageAssignment(1: CreateCoverageAssignmentReq req)
+    CancelCoverageAssignmentResp CancelCoverageAssignment(1: CancelCoverageAssignmentReq req)
+    ListCoverageAssignmentsResp ListCoverageAssignments(1: ListCoverageAssignmentsReq req)
+    CreateWardStandardResp CreateWardStandard(1: CreateWardStandardReq req)
+    PublishWardStandardResp PublishWardStandard(1: PublishWardStandardReq req)
+    ListWardStandardsResp ListWardStandards(1: ListWardStandardsReq req)
+    PreviewWardStandardImpactResp PreviewWardStandardImpact(1: PreviewWardStandardImpactReq req)
+    MigrateInpatientWardStandardResp MigrateInpatientWardStandard(1: MigrateInpatientWardStandardReq req)
+    SetPatientNursingLevelResp SetPatientNursingLevel(1: SetPatientNursingLevelReq req)
+    ListPatientNursingLevelsResp ListPatientNursingLevels(1: ListPatientNursingLevelsReq req)
+    CreateNursingTaskResp CreateNursingTask(1: CreateNursingTaskReq req)
+    AssignNursingTaskResp AssignNursingTask(1: AssignNursingTaskReq req)
+    CompleteNursingTaskResp CompleteNursingTask(1: CompleteNursingTaskReq req)
+    ListNursingTasksResp ListNursingTasks(1: ListNursingTasksReq req)
+    CreateClinicalHandoverResp CreateClinicalHandover(1: CreateClinicalHandoverReq req)
+    AcknowledgeClinicalHandoverResp AcknowledgeClinicalHandover(1: AcknowledgeClinicalHandoverReq req)
+    ListClinicalHandoversResp ListClinicalHandovers(1: ListClinicalHandoversReq req)
+    CreateWardShiftResp CreateWardShift(1: CreateWardShiftReq req)
+    SetWardShiftPublishedResp SetWardShiftPublished(1: SetWardShiftPublishedReq req)
+    ListWardShiftsResp ListWardShifts(1: ListWardShiftsReq req)
+    ChangeAttendingDoctorResp ChangeAttendingDoctor(1: ChangeAttendingDoctorReq req)
+    AcceptAttendingDoctorChangeResp AcceptAttendingDoctorChange(1: AcceptAttendingDoctorChangeReq req)
+    GetNurseStationBoardResp GetNurseStationBoard(1: GetNurseStationBoardReq req)
+    CreateInpatientRecordResp CreateInpatientRecord(1: CreateInpatientRecordReq req)
+    TransitionInpatientRecordResp TransitionInpatientRecord(1: TransitionInpatientRecordReq req)
+    ListInpatientRecordsResp ListInpatientRecords(1: ListInpatientRecordsReq req)
+    RecordInpatientObservationResp RecordInpatientObservation(1: RecordInpatientObservationReq req)
+    RecordInpatientObservationBatchResp RecordInpatientObservationBatch(1: RecordInpatientObservationBatchReq req)
+    ListInpatientObservationsResp ListInpatientObservations(1: ListInpatientObservationsReq req)
+    GetInpatientFluidBalanceResp GetInpatientFluidBalance(1: GetInpatientFluidBalanceReq req)
+    CalculateInpatientEarlyWarningScoreResp CalculateInpatientEarlyWarningScore(1: CalculateInpatientEarlyWarningScoreReq req)
+    GetPatientInpatientPortalResp GetPatientInpatientPortal(1: GetPatientInpatientPortalReq req)
+    ListPatientInpatientRecordsResp ListPatientInpatientRecords(1: ListPatientInpatientRecordsReq req)
+    RespondPatientRecordResp RespondPatientRecord(1: RespondPatientRecordReq req)
+    SubmitPatientRequestResp SubmitPatientRequest(1: SubmitPatientRequestReq req)
+    PublishClinicalResultResp PublishClinicalResultVersion(1: PublishClinicalResultReq req)
+    ListClinicalResultsResp ListClinicalResults(1: ListClinicalResultsReq req)
+    DispenseInpatientMedicationResp DispenseInpatientMedication(1: DispenseInpatientMedicationReq req)
+    CreateInpatientPriceRuleResp CreateInpatientPriceRule(1: CreateInpatientPriceRuleReq req)
+    ResolveInpatientPriceResp ResolveInpatientPrice(1: ResolveInpatientPriceReq req)
+    CreateInpatientChargeResp CreateInpatientCharge(1: CreateInpatientChargeReq req)
+    CreateAutomaticInpatientChargeResp CreateAutomaticInpatientCharge(1: CreateAutomaticInpatientChargeReq req)
+    CreateInpatientSettlementResp CreateInpatientSettlement(1: CreateInpatientSettlementReq req)
+    ListInpatientBillingResp ListInpatientBilling(1: ListInpatientBillingReq req)
+    CreateInpatientFinancialTransactionResp CreateInpatientFinancialTransaction(1: CreateInpatientFinancialTransactionReq req)
+    CompleteInpatientFinancialTransactionResp CompleteInpatientFinancialTransaction(1: CompleteInpatientFinancialTransactionReq req)
+    RefundInpatientBillingOrderResp RefundInpatientBillingOrder(1: RefundInpatientBillingOrderReq req)
+    CreateInpatientVerbalOrderResp CreateInpatientVerbalOrder(1: CreateInpatientVerbalOrderReq req)
+    ConfirmInpatientVerbalOrderResp ConfirmInpatientVerbalOrder(1: ConfirmInpatientVerbalOrderReq req)
+    CreateInpatientMedicationReconciliationResp CreateInpatientMedicationReconciliation(1: CreateInpatientMedicationReconciliationReq req)
+    ConfirmInpatientMedicationReconciliationResp ConfirmInpatientMedicationReconciliation(1: ConfirmInpatientMedicationReconciliationReq req)
+    ReviewInpatientMedicationOrderResp ReviewInpatientMedicationOrder(1: ReviewInpatientMedicationOrderReq req)
+    ReturnInpatientMedicationResp ReturnInpatientMedication(1: ReturnInpatientMedicationReq req)
+    CreateInpatientOrderSetTemplateResp CreateInpatientOrderSetTemplate(1: CreateInpatientOrderSetTemplateReq req)
+    ApplyInpatientOrderSetResp ApplyInpatientOrderSet(1: ApplyInpatientOrderSetReq req)
+    ListConsumableUsageResp ListConsumableUsage(1: ListConsumableUsageReq req)
+    RecallConsumableBatchResp RecallConsumableBatch(1: RecallConsumableBatchReq req)
+    QueryInpatientWorkloadResp QueryInpatientWorkload(1: QueryInpatientWorkloadReq req)
+    CreateInpatientWorkloadSnapshotResp CreateInpatientWorkloadSnapshot(1: CreateInpatientWorkloadSnapshotReq req)
+    ListInpatientWorkloadSnapshotsResp ListInpatientWorkloadSnapshots(1: ListInpatientWorkloadSnapshotsReq req)
+    ExportInpatientWorkloadCsvResp ExportInpatientWorkloadCsv(1: ExportInpatientWorkloadCsvReq req)
+    ReportInpatientSafetyIncidentResp ReportInpatientSafetyIncident(1: ReportInpatientSafetyIncidentReq req)
+    InvestigateInpatientSafetyIncidentResp InvestigateInpatientSafetyIncident(1: InvestigateInpatientSafetyIncidentReq req)
+    ListInpatientNotificationsResp ListInpatientNotifications(1: ListInpatientNotificationsReq req)
+    AcknowledgeInpatientNotificationResp AcknowledgeInpatientNotification(1: AcknowledgeInpatientNotificationReq req)
+    CreateInpatientConsultationResp CreateInpatientConsultation(1: CreateInpatientConsultationReq req)
+    TransitionInpatientConsultationResp TransitionInpatientConsultation(1: TransitionInpatientConsultationReq req)
+    CreateInpatientMDTResp CreateInpatientMDT(1: CreateInpatientMDTReq req)
+    AppendInpatientMDTOpinionResp AppendInpatientMDTOpinion(1: AppendInpatientMDTOpinionReq req)
+    CloseInpatientMDTResp CloseInpatientMDT(1: CloseInpatientMDTReq req)
+    CreateInpatientSurgeryResp CreateInpatientSurgery(1: CreateInpatientSurgeryReq req)
+    TransitionInpatientSurgeryResp TransitionInpatientSurgery(1: TransitionInpatientSurgeryReq req)
+    CreateInpatientTransfusionResp CreateInpatientTransfusion(1: CreateInpatientTransfusionReq req)
+    TransitionInpatientTransfusionResp TransitionInpatientTransfusion(1: TransitionInpatientTransfusionReq req)
+    AppendInpatientTransfusionProcessResp AppendInpatientTransfusionProcess(1: AppendInpatientTransfusionProcessReq req)
+    EmitInpatientDemoAdapterEventResp EmitInpatientDemoAdapterEvent(1: EmitInpatientDemoAdapterEventReq req)
+    CreateInpatientScaleRuleResp CreateInpatientScaleRule(1: CreateInpatientScaleRuleReq req)
+    RetireInpatientScaleRuleResp RetireInpatientScaleRule(1: RetireInpatientScaleRuleReq req)
+    ListInpatientScaleRulesResp ListInpatientScaleRules(1: ListInpatientScaleRulesReq req)
+    ListInpatientAuditResp ListInpatientAudit(1: ListInpatientAuditReq req)
+    ListCaseRevisionsResp ListCaseRevisions(1: ListCaseRevisionsReq req)
+    CalculateInpatientRiskScaleResp CalculateInpatientRiskScale(1: CalculateInpatientRiskScaleReq req)
+    PlaceInpatientCareDeviceResp PlaceInpatientCareDevice(1: PlaceInpatientCareDeviceReq req)
+    ReviewInpatientCareDeviceResp ReviewInpatientCareDevice(1: ReviewInpatientCareDeviceReq req)
+    RemoveInpatientCareDeviceResp RemoveInpatientCareDevice(1: RemoveInpatientCareDeviceReq req)
+    ListInpatientCareDevicesResp ListInpatientCareDevices(1: ListInpatientCareDevicesReq req)
+    TerminateInpatientStayResp TerminateInpatientStay(1: TerminateInpatientStayReq req)
+    CreateInpatientCorrectionResp CreateInpatientCorrection(1: CreateInpatientCorrectionReq req)
+    CreateInpatientRescueResp CreateInpatientRescue(1: CreateInpatientRescueReq req)
+    AppendInpatientRescueResp AppendInpatientRescue(1: AppendInpatientRescueReq req)
+    CompleteInpatientRescueResp CompleteInpatientRescue(1: CompleteInpatientRescueReq req)
+    CreateInpatientCarePlanResp CreateInpatientCarePlan(1: CreateInpatientCarePlanReq req)
+    CompleteInpatientCarePlanResp CompleteInpatientCarePlan(1: CompleteInpatientCarePlanReq req)
+    ListInpatientCarePlansResp ListInpatientCarePlans(1: ListInpatientCarePlansReq req)
+    RecordInpatientEducationResp RecordInpatientEducation(1: RecordInpatientEducationReq req)
+    ListInpatientEducationResp ListInpatientEducation(1: ListInpatientEducationReq req)
 
     CreateCareSourceResp CreateCareSource(1: CreateCareSourceReq req)
     UpdateCareSourceResp UpdateCareSource(1: UpdateCareSourceReq req)
@@ -2389,6 +5296,344 @@ service CaseAssistantService {
     UpsertDoctorPatientGrantResp UpsertDoctorPatientGrant(1: UpsertDoctorPatientGrantReq req)
     ListPatientArchivesResp ListPatientArchives(1: ListPatientArchivesReq req)
     RebuildArchiveSearchIndexResp RebuildArchiveSearchIndex(1: RebuildArchiveSearchIndexReq req)
+
+    CreateDualControlApprovalResp CreateDualControlApproval(1: CreateDualControlApprovalReq req)
+    DecideDualControlApprovalResp DecideDualControlApproval(1: DecideDualControlApprovalReq req)
+    VerifyDualControlApprovalResp VerifyDualControlApproval(1: VerifyDualControlApprovalReq req)
+    MarkDualControlApprovalAppliedResp MarkDualControlApprovalApplied(1: MarkDualControlApprovalAppliedReq req)
+    CreateInpatientChargeAdjustmentResp CreateInpatientChargeAdjustment(1: CreateInpatientChargeAdjustmentReq req)
+    AgentCapabilityResp InvokeAgentCapability(1: AgentCapabilityReq req)
+    ListAgentCapabilitiesResp ListAgentCapabilities(1: ListAgentCapabilitiesReq req)
+    CreateAgentGovernanceResp CreateAgentGovernance(1: CreateAgentGovernanceReq req)
+    DecideAgentGovernanceApprovalResp DecideAgentGovernanceApproval(
+        1: DecideAgentGovernanceApprovalReq req
+    )
+    SetAgentGovernanceStateResp SetAgentGovernanceState(
+        1: SetAgentGovernanceStateReq req
+    )
+    GetAgentGovernanceResp GetAgentGovernance(1: GetAgentGovernanceReq req)
+    ListAgentGovernanceResp ListAgentGovernance(1: ListAgentGovernanceReq req)
+    ResolveAgentGovernedCapabilityResp ResolveAgentGovernedCapability(
+        1: ResolveAgentGovernedCapabilityReq req
+    )
+    ListInpatientAdapterStatusesResp ListInpatientAdapterStatuses(
+        1: ListInpatientAdapterStatusesReq req
+    )
+}
+```
+
+### 3.7 `idl/medicalrecordagent.thrift`（独立病历助手执行层）
+
+```thrift
+include "base.thrift"
+
+namespace go medicalrecordagent
+
+struct ActorContext {
+    1: string actor_id
+    2: string role
+    3: string hospital_id
+    4: string department_id
+    5: string ward_id
+    6: string shift_id
+    7: string request_id
+}
+
+struct CreateTaskReq {
+    1: ActorContext actor
+    2: string task_kind
+    3: string patient_id
+    4: string encounter_no
+    5: string goal
+    6: string idempotency_key
+    7: i64 expires_at_ms
+    8: string ward_id
+    9: string nurse_station_id
+    10: i64 from_ms
+    11: i64 to_ms
+    12: string input_json
+}
+
+struct TaskDTO {
+    1: string task_id
+    2: string task_kind
+    3: string state
+    4: string goal
+    5: string actor_id
+    6: string actor_role
+    7: string patient_id
+    8: string encounter_no
+    9: string authorization_id
+    10: i64 authorization_version
+    11: string plan_hash
+    12: string result_json
+    13: string result_status
+    14: string error_code
+    15: bool stop_requested
+    16: i64 created_at_ms
+    17: i64 updated_at_ms
+    18: i64 version
+    19: string steps_json
+}
+
+struct CreateTaskResp {
+    1: base.BaseResp base
+    2: TaskDTO task
+}
+
+struct GetTaskReq {
+    1: ActorContext actor
+    2: string task_id
+}
+
+struct GetTaskResp {
+    1: base.BaseResp base
+    2: TaskDTO task
+}
+
+struct ListTasksReq {
+    1: ActorContext actor
+    2: string state
+    3: i32 limit
+    4: i32 offset
+    5: string authorization_id
+    6: string patient_id
+    7: string ward_id
+    8: string responsible_actor_id
+}
+
+struct ListTasksResp {
+    1: base.BaseResp base
+    2: list<TaskDTO> tasks
+}
+
+struct ControlTaskReq {
+    1: ActorContext actor
+    2: string task_id
+    3: string action
+    4: string reason
+    5: string request_id
+}
+
+struct ControlTaskResp {
+    1: base.BaseResp base
+    2: TaskDTO task
+}
+
+struct ConfirmL3ActionReq {
+    1: ActorContext actor
+    2: string task_id
+    3: i64 expected_version
+    4: string plan_hash
+    5: string decision
+    6: string reason
+    7: string evidence_hash
+    8: string request_id
+}
+
+struct ConfirmL3ActionResp {
+    1: base.BaseResp base
+    2: TaskDTO task
+}
+
+struct EmergencyStopDTO {
+    1: string stop_id
+    2: string scope_type
+    3: string scope_id
+    4: string hospital_id
+    5: string capability_id
+    6: string authorization_id
+    7: string task_id
+    8: string state
+    9: string reason
+    10: string set_by
+    11: i64 set_at_ms
+    12: string cleared_by
+    13: i64 cleared_at_ms
+    14: string request_id
+    15: i64 version
+}
+
+struct SetEmergencyStopReq {
+    1: ActorContext actor
+    2: string scope_type
+    3: string scope_id
+    4: string hospital_id
+    5: string capability_id
+    6: string authorization_id
+    7: string task_id
+    8: string action
+    9: string reason
+    10: string request_id
+}
+
+struct SetEmergencyStopResp {
+    1: base.BaseResp base
+    2: list<EmergencyStopDTO> stops
+    3: list<TaskDTO> affected_tasks
+}
+
+struct ExportPilotAuditReq {
+    1: ActorContext actor
+    2: string governance_id
+    3: string hospital_id
+    4: string ward_id
+    5: string capability_id
+    6: i64 from_ms
+    7: i64 to_ms
+    8: i32 sample_size
+}
+
+struct ExportPilotAuditResp {
+    1: base.BaseResp base
+    2: string export_json
+}
+
+struct CompareAgentShadowReq {
+    1: ActorContext actor
+    2: string task_id
+    3: bool human_eligible
+    4: string human_fact_hash
+    5: string reason
+    6: string request_id
+}
+
+struct CompareAgentShadowResp {
+    1: base.BaseResp base
+    2: string task_id
+    3: string governance_id
+    4: bool shadow_eligible
+    5: bool human_eligible
+    6: bool matched
+    7: string human_fact_hash
+    8: i64 compared_at_ms
+}
+
+struct CreateAuthorizedActionReq {
+    1: ActorContext actor
+    2: string authorization_id
+    3: i64 expected_authorization_version
+    4: string capability_id
+    5: string target_type
+    6: string target_id
+    7: i64 expected_version
+    8: string input_json
+    9: string goal
+    10: string idempotency_key
+    11: string request_id
+    12: string model_name
+    13: string prompt_version
+    14: string policy_version
+}
+
+struct CreateAuthorizedActionResp {
+    1: base.BaseResp base
+    2: TaskDTO task
+}
+
+struct CreateContinuousAuthorizationReq {
+    1: ActorContext actor
+    2: string function_kind
+    3: string hospital_id
+    4: string department_id
+    5: string ward_id
+    6: string nurse_station_id
+    7: string assigned_staff_id
+    8: string responsible_department
+    9: i32 max_actions_per_batch
+    10: i64 valid_from_ms
+    11: i64 valid_until_ms
+    12: string request_id
+    13: list<string> allowed_nurse_station_ids
+}
+
+struct ContinuousAuthorizationDTO {
+    1: string authorization_id
+    2: string function_kind
+    3: string state
+    4: string hospital_id
+    5: string department_id
+    6: string ward_id
+    7: string nurse_station_id
+    8: string assigned_staff_id
+    9: string responsible_department
+    10: string responsible_actor_id
+    11: string created_by
+    12: i32 max_actions_per_batch
+    13: i64 valid_from_ms
+    14: i64 valid_until_ms
+    15: i64 last_run_at_ms
+    16: i64 created_at_ms
+    17: i64 updated_at_ms
+    18: i64 version
+    19: list<string> allowed_nurse_station_ids
+}
+
+struct CreateContinuousAuthorizationResp {
+    1: base.BaseResp base
+    2: ContinuousAuthorizationDTO authorization
+}
+
+struct GetContinuousAuthorizationReq {
+    1: ActorContext actor
+    2: string authorization_id
+}
+
+struct GetContinuousAuthorizationResp {
+    1: base.BaseResp base
+    2: ContinuousAuthorizationDTO authorization
+}
+
+struct ListContinuousAuthorizationsReq {
+    1: ActorContext actor
+    2: string state
+    3: i32 limit
+    4: i32 offset
+    5: string ward_id
+    6: string responsible_actor_id
+}
+
+struct ListContinuousAuthorizationsResp {
+    1: base.BaseResp base
+    2: list<ContinuousAuthorizationDTO> authorizations
+}
+
+struct SetContinuousAuthorizationStateReq {
+    1: ActorContext actor
+    2: string authorization_id
+    3: i64 expected_version
+    4: string action
+    5: string reason
+    6: string request_id
+}
+
+struct SetContinuousAuthorizationStateResp {
+    1: base.BaseResp base
+    2: ContinuousAuthorizationDTO authorization
+}
+
+service MedicalRecordAgentService {
+    CreateTaskResp CreateTask(1: CreateTaskReq req)
+    CreateAuthorizedActionResp CreateAuthorizedAction(1: CreateAuthorizedActionReq req)
+    GetTaskResp GetTask(1: GetTaskReq req)
+    ListTasksResp ListTasks(1: ListTasksReq req)
+    ControlTaskResp ControlTask(1: ControlTaskReq req)
+    ConfirmL3ActionResp ConfirmL3Action(1: ConfirmL3ActionReq req)
+    SetEmergencyStopResp SetEmergencyStop(1: SetEmergencyStopReq req)
+    ExportPilotAuditResp ExportPilotAudit(1: ExportPilotAuditReq req)
+    CompareAgentShadowResp CompareAgentShadow(1: CompareAgentShadowReq req)
+    CreateContinuousAuthorizationResp CreateContinuousAuthorization(
+        1: CreateContinuousAuthorizationReq req
+    )
+    GetContinuousAuthorizationResp GetContinuousAuthorization(
+        1: GetContinuousAuthorizationReq req
+    )
+    ListContinuousAuthorizationsResp ListContinuousAuthorizations(
+        1: ListContinuousAuthorizationsReq req
+    )
+    SetContinuousAuthorizationStateResp SetContinuousAuthorizationState(
+        1: SetContinuousAuthorizationStateReq req
+    )
 }
 ```
 
@@ -2489,6 +5734,30 @@ type OrderStatusChangedPayload struct {
 ```
 
 ---
+
+### 4.4 基础住院事件（`inpatient.events`）
+
+住院域在本地短事务中写入 `inpatient_outbox_events`，事务提交后由独立 worker 发布到 `inpatient.events`。主题登记如下：
+
+```go
+const InpatientEventsTopic = "inpatient.events"
+
+type InpatientEventEnvelope struct {
+    EventID       string          `json:"event_id"`
+    AggregateType string          `json:"aggregate_type"`
+    AggregateID   string          `json:"aggregate_id"`
+    EventType     string          `json:"event_type"`
+    OccurredAtMs  int64           `json:"occurred_at_ms"`
+    PublishedAtMs int64           `json:"published_at_ms"`
+    Payload       json.RawMessage `json:"payload"`
+}
+```
+
+- 事件键为 `aggregate_id`，消费者必须以 `event_id` 幂等并拒绝聚合状态倒退；
+- 当前登记事件包括 `CHARGE_CREATED`、`CHARGE_*`、`CLINICAL_RESULT_PUBLISHED`、`CRITICAL_VALUE_OPENED`；
+- Outbox 领取使用租约和 `SKIP LOCKED`，发布调用始终在数据库事务外；
+- 失败按 1、2、4、8、16、32 秒退避并记录错误；达到最大尝试次数进入 `DEAD`，同时写入 `work_dead_letters`、输出 `ALERT [MEDICALRECORDASSISTANT_DLQ]` 并增加死信指标；
+- 未配置或无法连接发布器时必须保持 `PENDING`，不得显示为已发布。
 
 ## 5. 架构组注入接口、同源药典与测试账号画像
 
@@ -2636,6 +5905,8 @@ type EventPublisher interface {
 | **医生工作台** | `GET /v1/doctor/drugs/specs` | `?names=阿莫西林胶囊,布洛芬缓释胶囊` | `pharmacy.QueryDrugSpecs`（纯读 Redis，0 DB QPS） |
 | **医生工作台** | `POST /v1/doctor/sessions/:id/assist` | 医生确认后获取参考建议，不保存、不发送给患者 | 网关调用 `consult.GetDoctorSessionView` 核对归属、待回复状态和档案，向门诊服务 `POST /internal/online/assist` 发送主诉、最近至多 6 条文字对话（合计至多 2000 字）、过敏史、慢病和待开药品。服务凭据及请求编号同其他门诊调用，`X-Patient-ID` 仅用于身份信息遮蔽。网关返回前复查会话，无图片及历史病历传给模型 |
 | **医生工作台** | `POST /v1/doctor/sessions/:id/decide` | 医生点击 4 大按钮提交 `ASK / ADVISE_EXAM / PRESCRIBE / ADVICE_ONLY` | `consult.DoctorDecide`（走同一 Guard + 自动扣预存出码） |
+| **取药端（`DISPENSER_TOKEN`）** | `POST /v1/dispenser/preview` / `POST /v1/dispenser/confirm` | `{"pickup_code":"PICK-xxxxxx"}` | `pharmacy.RedeemPickup`（预览将 `READY` 映射为 `PAID`，不含 `pickup_code`）；确认核销后立即返回并异步调 `billing.MarkOrderPickedUp` 收敛总账状态 |
+| **药房工作台（`PHARMACY_TOKEN`）** | `GET /v1/pharmacy/queue` / `POST /v1/pharmacy/confirm` | `?limit=&offset=` / `{"order_no":"...","pickup_code":"..."}` | `pharmacy.ListPickupQueue`（直读药房 `dispense_orders` 待取队列）/ `pharmacy.RedeemPickup` + 异步 `billing.MarkOrderPickedUp` |
 | **运维管理口（`:8090`）** | `GET /admin/drugs` | `?limit=&offset=`，省略 `limit` 默认 20、最大 100，按 `drug_id` 升序 | `pharmacy.ListDrugs`：直接读 `hospital_pharmacy.drugs` 库存、价格、状态、版本与更新时间，仅供管理端展示；不改变公共读链路的纯 Redis 路径 |
 | **运维管理口（`:8090`）** | `POST /admin/drugs` | 必填 `name`、`spec`、`unit_price_cents`、`stock`、`status`；可选 `drug_id`（`0` 或省略自动分配 `MAX(drug_id)+1`） | `pharmacy.CreateDrug`：新建药品（初始 `data_version=1`）并经 Outbox + Lua CAS 同步至 Redis 镜像；名称或编号冲突返 `40901`，参数非法返 `40001` |
 | **运维管理口（`:8090`）** | `PUT /admin/drugs/:drug_id` | JSON 至少含 `name`、`spec`、`unit_price_cents`、`stock`、`status` 中一个；可选 `data_version` 乐观锁；`drug_id` 只取路径 | `pharmacy.UpdateDrug`：按需更新并递增 `data_version`，改名时经 Lua CAS 原子清理旧 `name_idx` 并写入新映射；不存在返 `40401`，重名或版本冲突返 `40901` |

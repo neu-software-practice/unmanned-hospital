@@ -7,7 +7,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
-	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/billing"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
@@ -45,7 +45,7 @@ func (g *Gateway) redeemPickup(confirm bool) app.HandlerFunc {
 			reply(c, errno.ErrInvalidParam.WithMsg("取药码格式错误"), nil)
 			return
 		}
-		result, err := invoke(ctx, 3*time.Second, 0, g.clients.Billing.RedeemPickup, &billing.RedeemPickupReq{
+		result, err := invoke(ctx, 3*time.Second, 0, g.clients.Pharmacy.RedeemPickup, &pharmacy.RedeemPickupReq{
 			PickupCode: input["pickup_code"], Confirm: confirm,
 		})
 		if status := rpcStatus(result, err); status.Code != 0 {
@@ -60,11 +60,15 @@ func (g *Gateway) redeemPickup(confirm bool) app.HandlerFunc {
 			reply(c, status, nil)
 			return
 		}
-		if len(result.Items) == 0 || (result.Status != "PICKED_UP" && (confirm || result.Status != "PAID")) {
+		if len(result.Items) == 0 || (result.Status != "PICKED_UP" && (confirm || result.Status != "READY")) {
 			reply(c, errno.ErrInternal, nil)
 			return
 		}
-		out := dispenserReceipt{Status: result.Status, Items: make([]dispenserItem, 0, len(result.Items))}
+		externalStatus := result.Status
+		if externalStatus == "READY" {
+			externalStatus = "PAID"
+		}
+		out := dispenserReceipt{Status: externalStatus, Items: make([]dispenserItem, 0, len(result.Items))}
 		for _, item := range result.Items {
 			if item == nil || item.Boxes < 1 {
 				reply(c, errno.ErrInternal, nil)
@@ -73,5 +77,8 @@ func (g *Gateway) redeemPickup(confirm bool) app.HandlerFunc {
 			out.Items = append(out.Items, dispenserItem{DrugName: item.DrugName, Spec: item.Spec, Boxes: item.Boxes})
 		}
 		reply(c, errno.OK, out)
+		if confirm && result.Status == "PICKED_UP" && result.OrderNo != "" {
+			g.syncBillingPickedUp(result.OrderNo)
+		}
 	}
 }

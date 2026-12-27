@@ -1,6 +1,6 @@
 # 业务模块 2：无人药房写侧、防超卖扣库存、退药回库与核销（`service/pharmacy` 写侧）
 
-> **一句话职责**：管好药房 MySQL 药品库存底表，负责管理端补货/上下架、缴费后**单事务防超卖原子扣库存发取药码（`READY`）**、模拟发药机刷取药码核销（`PICKED_UP`），以及**未取药订单手动退单时的原子库存回加（`CANCELLED`）**。
+> **一句话职责**：管好药房 MySQL 药品库存底表与 `dispense_orders` 发药单底表，负责管理端补货/上下架、缴费后**单事务防超卖原子扣库存发取药码（`READY`）**、**原生持有待取药队列（`ListPickupQueue`）与自助发药机/药房工作台刷码核销（`RedeemPickup` / `ConfirmPickup` -> `PICKED_UP`）**，以及**未取药订单手动退单时的原子库存回加（`CANCELLED`）**。
 > **必读唯一接口契约（SSOT）**：[cross-service-interface-spec.md](../cross-service-interface-spec.md)（重点阅读 `§1~§2`、`§3.2 pharmacy.thrift`、`§5~§7`）
 
 ---
@@ -11,7 +11,7 @@
 
 | 模块子域 | 归属方 | 具体内容 |
 |---|---|---|
-| **写路径 6 方法 + 业务表 + 药品 Seed** | **你（业务模块 2）** | `service/pharmacy/{dal/write.go,biz/writer.go}`、`migrations/pharmacy/000002_pharmacy.{up,down}.sql`、`cmd/seed-drugs/` |
+| **写路径 + 发药核销与队列 + 业务表 + 药品 Seed** | **你（业务模块 2）** | `service/pharmacy/{dal/,biz/}`（`DispenseDrugs`、`CancelDispense`、`ConfirmPickup`、`RedeemPickup`、`ListPickupQueue`、`UpdateDrugStock`、`CreateDrug`、`UpdateDrug`）、`migrations/pharmacy/000002_pharmacy.{up,down}.sql`、`migrations/pharmacy/000003_pickup_queue.{up,down}.sql`、`cmd/seed-drugs/` |
 | **读路径 + Redis 缓存 + Handler 组装** | **架构组（队长）** | `QueryDrugSpecs`、`TriggerWarmup`、`service/pharmacy/cache/`（Lua/熔断/预热）、`service/pharmacy/handler/`、`migrations/pharmacy/000001_outbox.{up,down}.sql` |
 
 - **外部服务依赖**：**0 个**（仅操作 `hospital_pharmacy` 库并调用架构组注入的 `contract.DrugCacheSyncer` 钩子）。
@@ -44,14 +44,14 @@ func (w *DrugWriter) UpdateDrug(ctx context.Context, req *pharmacy.UpdateDrugReq
 ```mermaid
 stateDiagram-v2
     [*] --> READY: DispenseDrugs (原子扣库存 + 生成取药码 PICK-xxxxxx)
-    READY --> PICKED_UP: ConfirmPickup (前端模拟发药机刷取药码核销, 终态不可再退)
+    READY --> PICKED_UP: ConfirmPickup / RedeemPickup (自助发药机或药房工作台刷码核销, 终态不可再退)
     READY --> CANCELLED: CancelDispense (前端未取药手动退单, 原子回加库存 + Lua 刷 Redis, 终态)
 ```
 
 ### 3.1 `DispenseDrugs`（结算后幂等扣库存 + 出取药码）
 1. 校验 `order_no`、`prescription_id`、`items` 非空，每项 `boxes >= 1` 且**无重复 `drug_id`**（违者返 `40001`）。
 2. 开启 MySQL 事务（**严格 3 步顺序**）：
-   - **第 1 步（先抢唯一键锁防重试误判 `40902`）**：先 `INSERT INTO dispense_orders (order_no, prescription_id, items_json, pickup_code, status='READY', ...)`（取药码用 `idgen.NewPickupCode()`）。若捕获 MySQL `1062`（`order_no` 冲突），回滚并在事务外查出该单：若原单为 `READY`/`PICKED_UP` 直接幂等返回原 `pickup_code`（`code=0`）；
+   - **第 1 步（先抢唯一键锁防重试误判 `40902`）**：先 `INSERT INTO dispense_orders (order_no, prescription_id, items_json, item_details_json, pickup_code, status='READY', source, paid_at_ms, ...)`（取药码用 `idgen.NewPickupCode()`；`source` 省略默认 `ONLINE`，`paid_at_ms` 省略或 `<=0` 按发药时间写入；`item_details` 省略时在同一发药事务内按 `drugs` 表回填药名与规格快照）。若捕获 MySQL `1062`（`order_no` 冲突），回滚并在事务外查出该单：若原单为 `READY`/`PICKED_UP` 直接幂等返回原 `pickup_code`（`code=0`）；
    - **第 2 步（按 `drug_id ASC` 升序扣库存防死锁）**：将 `items` 按 `DrugId` 从小到大排序，逐项执行 `UPDATE drugs SET stock = stock - ?, data_version = data_version + 1 WHERE drug_id = ? AND stock >= ? AND status = 1`。任一项 `RowsAffected == 0` 立即查原因并整事务回滚：不存在或 `status == 0` 返 `40001`，`stock < boxes` 返 **`40902`**；
    - **第 3 步（同事务写缓存 Outbox）**：在同事务内查出所有变更药品的**完整 7 字段**构造 `[]contract.DrugSnapshot`，逐药调 `syncer.RecordOutboxInTx(ctx, tx, snap)`。
 3. `tx.Commit()` 成功后逐药调 `syncer.SyncAfterCommit(ctx, snap)`，返回 `pickup_code`。
@@ -68,13 +68,23 @@ stateDiagram-v2
    - 同事务查出变更药品完整 7 字段构造 `[]contract.DrugSnapshot`，逐项调 `syncer.RecordOutboxInTx(ctx, tx, snap)`。
 3. `tx.Commit()` 成功后逐项调 `syncer.SyncAfterCommit(ctx, snap)`，返回 `code = 0`。
 
-### 3.3 `ConfirmPickup`（前端模拟发药机刷码取药核销）
+### 3.3 `ConfirmPickup`（患者端模拟发药机刷码取药核销）
 1. 校验 `order_no` 与 `pickup_code` 非空。
 2. 开启事务 `SELECT pickup_code, status, items_json FROM dispense_orders WHERE order_no = ? FOR UPDATE`：
    - 不存在返 `40401`；`pickup_code` 不一致返 `40001`；
    - 已是 `PICKED_UP` → 直接幂等返 `code = 0` + `items`；
    - 已是 `CANCELLED` → 返 `40001`（“该取药码已退单作废”）；
    - `status == "READY"` → `UPDATE dispense_orders SET status = 'PICKED_UP' WHERE order_no = ?`，提交事务返回 `code = 0` + `items`（无需改 `drugs` 库存，已于发码时扣减）。
+
+### 3.3.1 `ListPickupQueue`（药房原生待取药队列查询）
+- 完全由 `pharmacy` 基于 `dispense_orders` 原生提供，不依赖 `billing` 扫描 `pay_orders`。
+- 校验 `limit`（`0` 默认 `20`，最大 `100`）与 `offset >= 0`；走复合索引 `idx_dispense_pickup_queue(status, paid_at_ms, order_no)` 仅查询 `status = 'READY'` 的记录，按 `paid_at_ms ASC, order_no ASC` 稳定分页返回 `PickupQueueEntry{order_no, source, paid_at_ms, items}` 与 `total`，禁止返回 `pickup_code` 及患者标识。
+
+### 3.3.2 `RedeemPickup`（自助发药机预览/确认与药房工作台人工核销）
+- 基于 `dispense_orders.pickup_code` 唯一索引直接定位发药单（不回查 `billing`），支持 `confirm=false`（自助端预览）与 `confirm=true`（确认发药核销），可选 `order_no`（药房人工核销必填）：
+  - 不存在返 `40401`；已 `CANCELLED` 返 `40001`；提供 `order_no` 且不匹配返 `40401`/`40001`；
+  - `confirm == false`：只读返回 `status`（`READY` 或 `PICKED_UP`）、`items`（`PickupItem` 仅含分发所需药品名称/规格/盒数）、`order_no` 与 `newly_picked=false`（网关面向自助端将 `READY` 映射为 `PAID` 且隐藏 `pickup_code`）；
+  - `confirm == true`：事务内 `FOR UPDATE` 锁行；若为 `READY` 则原子置为 `PICKED_UP` 并返回 `newly_picked=true`；若已 `PICKED_UP`，携带 `order_no` 的药房人工核销返 `40901` 防重复发放，自助端幂等返 `status="PICKED_UP", newly_picked=false`。核销返回 `order_no` 供网关异步调用 `billing.MarkOrderPickedUp` 收敛总账单状态。
 
 ### 3.4 `UpdateDrugStock`（管理端补货 / 上下架）
 - 校验 `stock >= 0`、`status` 为 `0` 或 `1`（不允许改 `name`）；事务内更新并 `data_version + 1`（不存在返 `40401`）→ 查完整 7 字段调 `RecordOutboxInTx` → 提交后调 `SyncAfterCommit`。
@@ -104,9 +114,10 @@ stateDiagram-v2
 
 ## 4. 数据库表与药品 Seed（`hospital_pharmacy` 库）
 
-- **`000002_pharmacy.up.sql`**（`000001_outbox.up.sql` 由架构组预置）：
+- **`000002_pharmacy.up.sql` & `000003_pickup_queue.up.sql`**（`000001_outbox.up.sql` 由架构组预置）：
   - `drugs (drug_id BIGINT PK, name VARCHAR(128) UNIQUE, spec VARCHAR(128), unit_price_cents BIGINT, stock INT, status TINYINT DEFAULT 1, data_version BIGINT DEFAULT 1, updated_at TIMESTAMP)`
-  - `dispense_orders (id BIGINT AUTO_INCREMENT PK, order_no VARCHAR(64) UNIQUE, prescription_id VARCHAR(64) UNIQUE, items_json JSON, pickup_code VARCHAR(32) UNIQUE, status VARCHAR(32) NOT NULL DEFAULT 'READY', created_at TIMESTAMP, updated_at TIMESTAMP)`
+  - `dispense_orders (id BIGINT AUTO_INCREMENT PK, order_no VARCHAR(64) UNIQUE, prescription_id VARCHAR(64) UNIQUE, items_json JSON, item_details_json JSON NULL, pickup_code VARCHAR(32) UNIQUE, status VARCHAR(32) NOT NULL DEFAULT 'READY', source VARCHAR(16) NOT NULL DEFAULT 'ONLINE', paid_at_ms BIGINT NOT NULL DEFAULT 0, created_at TIMESTAMP, updated_at TIMESTAMP)`
+  - 关键索引：`pickup_code` 唯一索引支撑 `RedeemPickup` O(log N) 核销定位；`idx_dispense_pickup_queue (status, paid_at_ms, order_no)` 支撑 `ListPickupQueue` 零 filesort 队列扫描。
 - **`cmd/seed-drugs`**：直接从同源 `pkg/drugcatalog` 幂等刷入 30~50 种标准药品。
 
 ---
