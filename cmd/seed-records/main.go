@@ -65,6 +65,9 @@ func seed(ctx context.Context, db *sql.DB) error {
 	if demoPatientID != "P10001" {
 		return fmt.Errorf("demo username %q already belongs to another patient", "patient")
 	}
+	if err := resetDemoPatientPassword(ctx, tx); err != nil {
+		return err
+	}
 	for _, d := range []struct{ id, user, name, department, title, tags string }{
 		{"DOC_001", "doc_zhang", "张文远", "全科/呼吸内科", "主任医师", `["发热","咳嗽","咽痛","上呼吸道感染","常见病综合诊疗","慢病管理"]`},
 		{"DOC_002", "doc_li", "李舒雅", "皮肤科", "副主任医师", `["皮疹","湿疹","荨麻疹","皮肤瘙痒","过敏性皮炎"]`},
@@ -93,6 +96,19 @@ func seed(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+func resetDemoPatientPassword(ctx context.Context, tx *sql.Tx) error {
+	hash, err := bcrypt.GenerateFromPassword([]byte("123456"), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE patient_profiles SET password_hash=?
+ WHERE patient_id='P10001' AND username='patient'`, hash)
+	if err != nil {
+		return fmt.Errorf("reset demo patient password: %w", err)
+	}
+	return nil
 }
 
 func seedDemoDoctors(ctx context.Context, tx *sql.Tx, now int64) error {
