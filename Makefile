@@ -67,7 +67,7 @@ up: deploy/.env.local deploy/.env.local.triage
 down:
 	$(COMPOSE) down
 
-smoke:
+smoke: warmup
 	@set -e; address=$$($(COMPOSE) port gateway 8080); \
 	GATEWAY_PORT=$${address##*:} go test -tags=integration -count=1 -v ./test
 
