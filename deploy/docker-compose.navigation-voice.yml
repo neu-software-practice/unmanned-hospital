@@ -1,0 +1,7 @@
+# Navigation-only speech configuration; no changes to the AI triage service.
+services:
+  exam-scheduling:
+    environment:
+      NAVIGATION_STT_URL: "${NAVIGATION_STT_URL:-${TRIAGE_STT_URL:-}}"
+      NAVIGATION_STT_API_KEY: "${NAVIGATION_STT_API_KEY:-${TRIAGE_STT_API_KEY:-}}"
+      NAVIGATION_STT_MODEL: "${NAVIGATION_STT_MODEL:-${TRIAGE_STT_MODEL:-whisper-1}}"

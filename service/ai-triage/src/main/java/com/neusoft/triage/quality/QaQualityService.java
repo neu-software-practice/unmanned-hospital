@@ -26,8 +26,7 @@ class QaQualityService {
     record AssistanceTrendItem(LocalDate date, long count) {}
     record DepartmentRecommendation(String department, long recommendationCount, long bookingCount,
                                     long completedVisitCount, long patientFeedbackCount,
-                                    Double patientSuitableRate, long doctorFeedbackCount,
-                                    Double doctorSuitableRate) {}
+                                    Double patientSuitableRate) {}
     record Overview(Period period, Summary summary, List<QuestionItem> commonQuestions,
                     List<QuestionItem> unresolvedQuestions, List<AssistanceTrendItem> assistanceTrend,
                     List<DepartmentRecommendation> departmentRecommendations) {}
@@ -129,33 +128,22 @@ class QaQualityService {
                        COUNT(*) AS recommendation_count,
                        SUM(CASE WHEN a.appointment_id IS NOT NULL THEN 1 ELSE 0 END) AS booking_count,
                        SUM(CASE WHEN v.status = 'COMPLETED' THEN 1 ELSE 0 END) AS completed_visit_count,
-                       COALESCE(SUM(f.patient_feedback_count), 0) AS patient_feedback_count,
-                       COALESCE(SUM(f.patient_suitable_count), 0) AS patient_suitable_count,
-                       COALESCE(SUM(f.doctor_feedback_count), 0) AS doctor_feedback_count,
-                       COALESCE(SUM(f.doctor_suitable_count), 0) AS doctor_suitable_count
+                       COUNT(f.recommendation_id) AS patient_feedback_count,
+                       SUM(CASE WHEN f.suitable = TRUE THEN 1 ELSE 0 END) AS patient_suitable_count
                   FROM ai_triage_recommendations r
                   LEFT JOIN ai_triage_appointments a ON a.appointment_id = r.appointment_id
                   LEFT JOIN ai_triage_appointment_visits v ON v.appointment_id = a.appointment_id
-                  LEFT JOIN (
-                      SELECT recommendation_id,
-                             SUM(CASE WHEN actor_role = 'PATIENT' THEN 1 ELSE 0 END) AS patient_feedback_count,
-                             SUM(CASE WHEN actor_role = 'PATIENT' AND suitable = TRUE THEN 1 ELSE 0 END) AS patient_suitable_count,
-                             SUM(CASE WHEN actor_role = 'DOCTOR' THEN 1 ELSE 0 END) AS doctor_feedback_count,
-                             SUM(CASE WHEN actor_role = 'DOCTOR' AND suitable = TRUE THEN 1 ELSE 0 END) AS doctor_suitable_count
-                        FROM ai_triage_recommendation_feedback
-                       GROUP BY recommendation_id
-                  ) f ON f.recommendation_id = r.recommendation_id
+                  LEFT JOIN ai_triage_recommendation_feedback f
+                    ON f.recommendation_id = r.recommendation_id AND f.actor_role = 'PATIENT'
                  WHERE r.created_at_ms >= :from AND r.created_at_ms < :to
                  GROUP BY r.department
                  ORDER BY recommendation_count DESC, r.department
                 """).param("from", from).param("to", to).query((row, index) -> {
                     long patientFeedback = row.getLong("patient_feedback_count");
-                    long doctorFeedback = row.getLong("doctor_feedback_count");
                     return new DepartmentRecommendation(row.getString("department"),
                             row.getLong("recommendation_count"), row.getLong("booking_count"),
                             row.getLong("completed_visit_count"), patientFeedback,
-                            rate(row.getLong("patient_suitable_count"), patientFeedback), doctorFeedback,
-                            rate(row.getLong("doctor_suitable_count"), doctorFeedback));
+                            rate(row.getLong("patient_suitable_count"), patientFeedback));
                 }).list();
     }
 

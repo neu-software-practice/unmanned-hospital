@@ -5,6 +5,7 @@ import com.neusoft.triage.agent.TriageChatModel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -15,6 +16,8 @@ class MedicineQuestionService {
     record QuestionInput(List<String> medicineIds, String question) {}
     record Source(String medicineId, int version, String genericName, String title, String url, String note) {}
     record Reply(String answer, String answerStatus, List<Source> sources) {}
+
+    private static final Pattern PEDIATRIC_AGE = Pattern.compile("(?<![0-9零一二两三四五六七八九十])(?:[0-9]|1[0-7]|零|[一二两三四五六七八九]|十[一二三四五六七]?)岁");
 
     private final MedicineKnowledgeService medicines;
     private final TriageChatModel model;
@@ -37,13 +40,16 @@ class MedicineQuestionService {
         List<Source> sources = selected.stream().map(MedicineQuestionService::source).toList();
         String normalized = normalize(question);
 
-        if (containsAny(normalized, "儿童", "小孩", "孩子", "几岁", "岁孩子", "体重")) {
+        if (PEDIATRIC_AGE.matcher(normalized).find()
+                || containsAny(normalized, "儿童", "小孩", "孩子", "宝宝", "婴儿", "幼儿", "小朋友", "几岁")) {
             List<String> guidance = selected.stream().map(MedicineKnowledgeService.PublishedMedicine::pediatricGuidance)
-                    .filter(MedicineQuestionService::hasEvidence).toList();
-            if (guidance.size() != selected.size()) {
-                return insufficient("当前已审核资料没有完整的儿童用药说明，不能据此判断是否适用或推算用量。请咨询医生或药师。", sources);
+                    .filter(MedicineQuestionService::hasText).toList();
+            String explanation = String.join("\n", guidance);
+            if (guidance.size() == selected.size() && guidance.stream().allMatch(MedicineQuestionService::hasEvidence)) {
+                return answered(explanation, sources);
             }
-            return answered(String.join("\n", guidance), sources);
+            String missing = "当前资料未能确认儿童适用条件或用量，请咨询医生或药师。";
+            return insufficient(explanation.isBlank() ? missing : explanation + "\n" + missing, sources);
         }
 
         if (containsAny(normalized, "一起", "同时", "合用", "相互作用", "能不能同", "可以同")) {
@@ -71,7 +77,7 @@ class MedicineQuestionService {
             for (var rule : medicines.interactionsFor(medicine.id())) {
                 if (rule.relatedMedicineId().equals(other.id())) {
                     notes.add(medicine.genericName() + " 与 " + other.genericName() + "（" + rule.level()
-                            + "）：" + rule.description() + "【" + rule.sourceTitle() + "】");
+                            + "）：" + rule.description());
                 }
             }
             String note = medicine.interactionNotes();
@@ -93,13 +99,13 @@ class MedicineQuestionService {
                 用法用量：%s
                 儿童用药说明：%s
                 禁忌：%s
+                不良反应：%s
                 注意事项：%s
                 储存要求：%s
                 相互作用说明：%s
-                来源：%s
                 """.formatted(medicine.genericName(), value(medicine.commonUses()), value(medicine.directions()),
-                value(medicine.pediatricGuidance()), value(medicine.contraindications()), value(medicine.precautions()),
-                value(medicine.storage()), value(medicine.interactionNotes()), medicine.sourceTitle())).reduce("\n", String::concat);
+                value(medicine.pediatricGuidance()), value(medicine.contraindications()), value(medicine.adverseReactions()),
+                value(medicine.precautions()), value(medicine.storage()), value(medicine.interactionNotes()))).reduce("\n", String::concat);
         List<Message> messages = List.of(new SystemMessage("""
                 你是药品知识库问答助手，只回答用户所选药品相关的问题。
             只能使用下面已发布资料。不能诊断、开药、建议停药、换药或调整剂量。
@@ -129,7 +135,10 @@ class MedicineQuestionService {
         if (containsAny(query, "储存", "保存", "放哪里")) {
             return combine(selected, MedicineKnowledgeService.PublishedMedicine::storage);
         }
-        if (containsAny(query, "注意", "不舒服", "副作用")) {
+        if (containsAny(query, "副作用", "不良反应")) {
+            return combine(selected, MedicineKnowledgeService.PublishedMedicine::adverseReactions);
+        }
+        if (containsAny(query, "注意", "不舒服")) {
             return combine(selected, MedicineKnowledgeService.PublishedMedicine::precautions);
         }
         return null;
@@ -137,8 +146,8 @@ class MedicineQuestionService {
 
     private static String combine(List<MedicineKnowledgeService.PublishedMedicine> medicines,
                                   java.util.function.Function<MedicineKnowledgeService.PublishedMedicine, String> field) {
-        return medicines.stream().map(medicine -> value(field.apply(medicine))).filter(MedicineQuestionService::hasText)
-                .reduce((left, right) -> left + "\n" + right).orElse("");
+        List<String> facts = medicines.stream().map(field).filter(MedicineQuestionService::hasText).toList();
+        return facts.size() == medicines.size() ? String.join("\n", facts) : "";
     }
 
     private static List<String> names(MedicineKnowledgeService.PublishedMedicine medicine) {
@@ -177,7 +186,7 @@ class MedicineQuestionService {
     private static boolean hasEvidence(String value) {
         if (!hasText(value)) return false;
         String normalized = normalize(value);
-        return !normalized.contains("未提供") && !normalized.contains("暂无");
+        return !containsAny(normalized, "未提供", "暂无", "未核实");
     }
 
     private static boolean containsAny(String value, String... terms) {
@@ -186,6 +195,7 @@ class MedicineQuestionService {
     }
 
     private static String normalize(String value) {
-        return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[\\p{P}\\p{Z}\\s]", "");
+        return value == null ? "" : java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
+                .toLowerCase(Locale.ROOT).replaceAll("[\\p{P}\\p{Z}\\s]", "");
     }
 }

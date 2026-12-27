@@ -46,3 +46,11 @@ CREATE TABLE IF NOT EXISTS ai_triage_medicine_versions (
     PRIMARY KEY (medicine_id, version_no),
     FOREIGN KEY (medicine_id) REFERENCES ai_triage_medicine_articles (medicine_id)
 ) DEFAULT CHARACTER SET utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_triage_medicine_adverse_reactions (
+    medicine_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    version_no INT NOT NULL,
+    adverse_reactions TEXT NOT NULL,
+    PRIMARY KEY (medicine_id, version_no),
+    FOREIGN KEY (medicine_id, version_no) REFERENCES ai_triage_medicine_versions (medicine_id, version_no)
+) DEFAULT CHARACTER SET utf8mb4;

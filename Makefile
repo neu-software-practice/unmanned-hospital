@@ -1,4 +1,4 @@
-COMPOSE = docker compose $(foreach file,$(wildcard deploy/.env.local deploy/.env.local.triage deploy/.env),--env-file $(file)) -f deploy/docker-compose.yml -f deploy/docker-compose.exam.yml
+COMPOSE = docker compose $(foreach file,$(wildcard deploy/.env.local deploy/.env.local.triage deploy/.env),--env-file $(file)) -f deploy/docker-compose.yml -f deploy/docker-compose.exam.yml -f deploy/docker-compose.navigation-voice.yml
 
 .PHONY: generate build test lint migrate seed warmup up down smoke load chaos
 generate:
@@ -8,7 +8,7 @@ generate:
 	done
 
 build:
-	CGO_ENABLED=0 go build -tags timetzdata -o bin/ ./cmd/...
+	GOOS=linux CGO_ENABLED=0 go build -tags timetzdata -o bin/ ./cmd/...
 
 test:
 	go test -race ./...
@@ -73,7 +73,7 @@ up: deploy/.env.local deploy/.env.local.triage
 down:
 	$(COMPOSE) down
 
-smoke:
+smoke: warmup
 	@set -e; address=$$($(COMPOSE) port gateway 8080); \
 	GATEWAY_PORT=$${address##*:} go test -tags=integration -count=1 -v ./test
 

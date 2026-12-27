@@ -53,7 +53,7 @@ function submit() {
       </button>
       <small v-if="demo"
         >离线演示 ·
-        {{ doctor ? 'doc_li / doc_zhao / doc_zhang / doc_wang' : 'patient_zhang / patient_li' }} ·
+        {{ doctor ? 'doc_li / doc_zhao / doc_zhang / doc_wang' : 'patient / patient_li' }} ·
         密码 123456</small
       >
       <a :href="doctor ? '/patient' : '/doctor'"

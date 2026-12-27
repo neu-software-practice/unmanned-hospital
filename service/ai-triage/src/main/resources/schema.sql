@@ -1,3 +1,8 @@
+CREATE TABLE IF NOT EXISTS ai_triage_registration_rates (
+    rate_code VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    fee_cents INT NOT NULL CHECK (fee_cents >= 0)
+) DEFAULT CHARACTER SET utf8mb4;
+
 CREATE TABLE IF NOT EXISTS ai_triage_slots (
     slot_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
     doctor_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,

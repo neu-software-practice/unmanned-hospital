@@ -59,7 +59,7 @@ async function client(handle, role, username) {
 }
 test('同科室分流、多人切换、挂起释放负载、回传与历史穿透', async () => {
   const h = hospital(),
-    p = await client(h, 'patient', 'patient_zhang'),
+    p = await client(h, 'patient', 'patient'),
     p2 = await client(h, 'patient', 'patient_li'),
     d = await client(h, 'doctor', 'doc_li')
   const body = { chief_complaint: '手背红疹', media_ids: [] }

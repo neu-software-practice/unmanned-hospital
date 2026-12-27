@@ -56,7 +56,14 @@ class CombinedScheduleService {
     }
     record Generate(LocalDate weekStart, List<Department> departments, String ruleText, Integer planRevision,
                     List<LockedAssignment> lockedAssignments, RestConstraints restConstraints,
-                    List<Preference> preferences) {}
+                    List<Preference> preferences, Boolean historyAware, Integer historyWeeks) {
+        Generate(LocalDate weekStart, List<Department> departments, String ruleText, Integer planRevision,
+                 List<LockedAssignment> lockedAssignments, RestConstraints restConstraints,
+                 List<Preference> preferences) {
+            this(weekStart, departments, ruleText, planRevision, lockedAssignments, restConstraints,
+                    preferences, false, null);
+        }
+    }
     record Publish(LocalDate weekStart, Integer planRevision) {}
     record Split(LocalDate weekStart, Integer planRevision) {}
     record Reply(Plan plan, List<String> issues, String agentSummary) {
@@ -86,16 +93,18 @@ class CombinedScheduleService {
     private final CombinedScheduleRuleInterpreter interpreter;
     private final CombinedSchedulePlanningAgent planner;
     private final SchedulePublisher publisher;
+    private final ScheduleHistoryService history;
     private final TransactionTemplate transactions;
 
     CombinedScheduleService(JdbcClient jdbc, ObjectMapper json, CombinedScheduleRuleInterpreter interpreter,
                             CombinedSchedulePlanningAgent planner, SchedulePublisher publisher,
-                            PlatformTransactionManager transactionManager) {
+                            ScheduleHistoryService history, PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.json = json;
         this.interpreter = interpreter;
         this.planner = planner;
         this.publisher = publisher;
+        this.history = history;
         transactions = new TransactionTemplate(transactionManager);
         transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
@@ -134,11 +143,16 @@ class CombinedScheduleService {
         }
 
         var structuredPreferences = present(request.preferences());
+        ScheduleHistoryService.Analysis historyAnalysis = Boolean.TRUE.equals(request.historyAware())
+                ? history.analyze(request.weekStart(), request.historyWeeks()) : null;
         var departments = new ArrayList<CombinedSchedulePlanningAgent.DepartmentInput>();
         var baseRevisions = new HashMap<String, Integer>();
         for (Department department : request.departments()) {
             baseRevisions.put(department.department(), currentDepartmentRevision(request.weekStart(), department.department(), false));
             ScheduleRules parsed = interpreted.rulesByDepartment().get(department.department());
+            if (historyAnalysis != null) {
+                parsed = applyHistoricalDemand(department, parsed, historyAnalysis);
+            }
             var mergedPreferences = new LinkedHashMap<String, Preference>();
             mergePreferences(mergedPreferences, parsed.preferences());
             mergePreferences(mergedPreferences, structuredPreferences);
@@ -154,7 +168,8 @@ class CombinedScheduleService {
         Integer maxShifts = departments.stream().map(item -> item.rules().maxShiftsPerDoctor())
                 .filter(Objects::nonNull).min(Integer::compareTo).orElse(null);
         var global = new CombinedSchedulePlanningAgent.GlobalConstraints(maxShifts,
-                rest.maxConsecutiveWorkDays(), rest.minRestDaysPerWeek(), structuredPreferences);
+                rest.maxConsecutiveWorkDays(), rest.minRestDaysPerWeek(), structuredPreferences,
+                historyAnalysis == null ? Map.of() : history.doctorAttendedLoads(historyAnalysis));
         var result = planner.plan(request.weekStart(), departments, global, locked);
         if (!result.issues().isEmpty()) {
             return Reply.problems(result.issues(), result.summary());
@@ -165,12 +180,37 @@ class CombinedScheduleService {
         if (!past.isEmpty()) {
             return Reply.problems(past, result.summary());
         }
+        String summary = result.summary();
+        if (historyAnalysis != null) {
+            summary = "已读取 " + historyAnalysis.historyWeeks() + " 周真实门诊记录（预约 "
+                    + historyAnalysis.booked() + " 人、实际到诊 " + historyAnalysis.attended()
+                    + " 人），将高峰需求和医生历史负载纳入求解。" + (summary == null ? "" : " " + summary);
+        }
         Content content = content(request, departments, baseRevisions, global, locked, result.slots());
         try {
-            return transactions.execute(status -> saveGenerated(adminId, request.planRevision(), content, result.summary()));
+            String finalSummary = summary;
+            return transactions.execute(status -> saveGenerated(adminId, request.planRevision(), content, finalSummary));
         } catch (DuplicateKeyException error) {
             throw new ApiException(40901, "联合排班计划已有新版本，请刷新后重试");
         }
+    }
+
+    private ScheduleRules applyHistoricalDemand(Department department, ScheduleRules rules,
+                                                ScheduleHistoryService.Analysis analysis) {
+        var coverage = new ArrayList<ScheduleRules.Coverage>();
+        for (ScheduleRules.Coverage item : present(rules.coverage())) {
+            Integer recommended = history.recommendedDoctors(analysis, department.department(), item.date(), item.timeSlot());
+            int minimum = recommended == null ? item.minimumDoctors()
+                    : Math.min(department.candidateDoctorIds().size(), Math.max(item.minimumDoctors(), recommended));
+            coverage.add(new ScheduleRules.Coverage(item.date(), item.timeSlot(), minimum));
+        }
+        var preferences = new LinkedHashMap<String, Preference>();
+        mergePreferences(preferences, rules.preferences());
+        preferences.merge(ScheduleRules.BALANCE_WORKLOAD, new Preference(ScheduleRules.BALANCE_WORKLOAD, 8),
+                (first, second) -> first.weight() >= second.weight() ? first : second);
+        return new ScheduleRules(rules.fixed(), rules.unavailable(), List.copyOf(coverage),
+                rules.maxShiftsPerDoctor(), rules.capacity(), List.copyOf(preferences.values()),
+                rules.maxConsecutiveDays(), rules.minRestDaysPerWeek(), rules.doctorCapacities());
     }
 
     Reply publish(String adminId, Publish request) {
@@ -520,6 +560,9 @@ class CombinedScheduleService {
         }
         if (request.planRevision() != null && request.planRevision() < 1) {
             throw new ApiException(40001, "联合排班版本无效");
+        }
+        if (request.historyWeeks() != null && (request.historyWeeks() < 1 || request.historyWeeks() > 12)) {
+            throw new ApiException(40001, "历史分析范围须为 1 至 12 周");
         }
         var types = new HashSet<String>();
         for (Preference preference : present(request.preferences())) {

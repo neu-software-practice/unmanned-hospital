@@ -67,7 +67,7 @@ export function hospital() {
     users.push(p)
     return p
   }
-  const zhang = register('patient_zhang', '123456', 50000, true)
+  const zhang = register('patient', '123456', 50000, true)
   Object.assign(zhang.profile, { allergies: ['青霉素'], chronic_diseases: ['2型糖尿病'] })
   register('patient_li', '123456', 1000, true)
   const owner = (s) => users.find((p) => p.patient_id === s.patient_id)

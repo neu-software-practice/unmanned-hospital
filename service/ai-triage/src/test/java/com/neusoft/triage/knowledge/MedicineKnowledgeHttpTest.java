@@ -43,7 +43,8 @@ class MedicineKnowledgeHttpTest {
             {"generic_name":"演示药品甲","brand_names":["演示品牌"],"aliases":["演示别名"],
              "ingredient":"测试成分，仅用于接口测试","strength":"测试规格","dosage_form":"胶囊",
              "route":"口服","common_uses":["测试用途"],"directions":"测试用法用量，不用于实际用药。",
-             "pediatric_guidance":"未提供儿童用药资料","contraindications":"测试禁忌",
+             "pediatric_guidance":"仅凭年龄无法判断，具体剂量未核实，请核对当前体重。","contraindications":"测试禁忌",
+             "adverse_reactions":"测试不良反应",
              "precautions":"测试注意事项","storage":"测试储存说明","interaction_notes":"测试相互作用说明",
              "source_title":"测试资料来源","source_note":"仅用于接口测试。"}
             """;
@@ -68,13 +69,20 @@ class MedicineKnowledgeHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[*].id", hasItem(id)))
                 .andExpect(jsonPath("$.data.items[0].directions").value("测试用法用量，不用于实际用药。"));
         http.perform(get(PATIENT + "/" + id).headers(patient()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.generic_name").value("演示药品甲"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.generic_name").value("演示药品甲"))
+                .andExpect(jsonPath("$.data.adverse_reactions").value("测试不良反应"));
         send(post(PATIENT + "/questions"), patient(), question(id, "这个药是治疗什么的？"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.answer_status").value("ANSWERED"))
                 .andExpect(jsonPath("$.data.answer").value("测试用途"))
                 .andExpect(jsonPath("$.data.sources[0].title").value("测试资料来源"));
-        send(post(PATIENT + "/questions"), patient(), question(id, "5 岁孩子能不能使用？"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.answer_status").value("INSUFFICIENT_EVIDENCE"));
+        send(post(PATIENT + "/questions"), patient(), question(id, "有什么副作用？"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.answer_status").value("ANSWERED"))
+                .andExpect(jsonPath("$.data.answer").value("测试不良反应"));
+        for (String prompt : java.util.List.of("5 岁孩子能不能使用？", "宝宝５岁怎么吃？", "5岁怎么吃？")) {
+            send(post(PATIENT + "/questions"), patient(), question(id, prompt))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.answer_status").value("INSUFFICIENT_EVIDENCE"))
+                    .andExpect(jsonPath("$.data.answer", org.hamcrest.Matchers.containsString("当前体重")));
+        }
 
         var replacement = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(DRAFT);
         replacement.put("version", 1).put("directions", "修订中的用法用量，不用于实际用药。");

@@ -255,8 +255,8 @@ class CallQueueServiceTest {
         }
 
         @Bean
-        CallQueueService callQueueService(JdbcClient jdbc) {
-            return new CallQueueService(jdbc);
+        CallQueueService callQueueService(JdbcClient jdbc, org.springframework.context.ApplicationEventPublisher events) {
+            return new CallQueueService(jdbc, events);
         }
     }
 }

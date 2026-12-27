@@ -23,7 +23,7 @@
 ## 2. 双端对接网关 `:8080` 接口清单
 
 ### A. 双端独立认证（3 个，免 Token）
-- `POST /v1/auth/patient/register`、`POST /v1/auth/patient/login`（预置 `patient_zhang / 123456`、`patient_li / 123456`）
+- `POST /v1/auth/patient/register`、`POST /v1/auth/patient/login`（预置 `patient / 123456`、`patient_li / 123456`）
 - `POST /v1/auth/doctor/login`（预置 `doc_zhang`、`doc_li`、`doc_zhao`、`doc_wang`，密码统一 `123456`）
 
 ### B. `/patient` 患者端接口（需 `patient_token`）
@@ -44,7 +44,7 @@
 
 ## 3. 答辩左右分屏王牌演示剧本
 
-1. **左屏打开 `/patient` 登录 `patient_zhang`（青霉素过敏 + `¥500` 预存），右屏打开 `/doctor` 登录皮肤科 `doc_li`**：
+1. **左屏打开 `/patient` 登录 `patient`（青霉素过敏 + `¥500` 预存），右屏打开 `/doctor` 登录皮肤科 `doc_li`**：
    - 左屏输入“手背起红疹瘙痒”并传一张红疹照片 → 点 **`[👨‍⚕️ 智能匹配真人医生]`** → AI 分诊识别皮肤科，首推空闲的李舒雅医生（`🟢 在诊 0 人`）→ 点确认接入；
    - 右屏李医生工作台左栏秒亮红点 🔴，点开直接看到患者**红底 `⚠️ 青霉素过敏`**、过往病历及高清红疹图 → 右栏点 **`[💊 选药签发处方]`**（故意试选阿莫西林被过敏防线当场拦下，改选氯雷他定片签发）；
    - 左屏患者端自动刷出处方卡：**零点击已自动扣预存并亮出 `🎫 取药码 PICK-xxxxxx`** → 点 **`[🤖 模拟发药机取药]`** 完成核销并锁死退单。

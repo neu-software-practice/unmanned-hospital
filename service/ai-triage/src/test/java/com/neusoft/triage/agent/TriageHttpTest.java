@@ -65,7 +65,7 @@ class TriageHttpTest {
     @Test
     void usesBookingToolsOnlyForThePatientSelectedSlot() throws Exception {
         var day = LocalDate.of(2030, 1, 2);
-        var slot = new Slot("SLOT_ONE", "DOC_002", "医生甲", "皮肤科", day, "AM", 2, 2);
+        var slot = new Slot("SLOT_ONE", "DOC_002", "医生甲", "皮肤科", day, "AM", 2, 2, 3500);
         when(booking.departments()).thenReturn(List.of("皮肤科"));
         when(booking.availableSlots(null, "皮肤科", day)).thenReturn(List.of(slot));
         when(model.chat(any(), nullable(org.springframework.ai.tool.ToolCallback.class), anyBoolean())).thenReturn(
@@ -96,6 +96,7 @@ class TriageHttpTest {
         assertThat(json.readTree(fifth).at("/data/recommendation_id").asText()).isEqualTo("REC_ONE");
         assertThat(json.readTree(fifth).at("/data/text").asText()).contains("请选择");
         assertThat(json.readTree(fifth).at("/data/slots/0/slot_id").asText()).isEqualTo(slot.slotId());
+        assertThat(json.readTree(fifth).at("/data/slots/0/registration_fee_cents").asInt()).isEqualTo(3500);
         verify(booking).availableSlots(null, "皮肤科", day);
         verify(model, times(5)).chat(any(), nullable(org.springframework.ai.tool.ToolCallback.class), eq(false));
         verify(model, times(1)).chat(any(), nullable(org.springframework.ai.tool.ToolCallback.class), eq(true));

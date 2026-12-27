@@ -5822,7 +5822,7 @@ type EventPublisher interface {
 ### 5.2 全组固定联调测试患者与医生 Seed 画像（默认登录密码统一 `123456`）
 
 - **测试患者（`cmd/seed-records` + `cmd/seed-billing`）**：
-  - `patient_zhang` -> **`P10001`**：已初始化档案（青霉素过敏 + 2型糖尿病 + 血常规报告），预存 **`¥500.00`**（`auto_deduct=true`）；
+  - `patient` -> **`P10001`**：已初始化档案（青霉素过敏 + 2型糖尿病 + 血常规报告），预存 **`¥500.00`**（`auto_deduct=true`）；
   - `patient_li` -> **`P10002`**：已初始化普通档案（无过敏），预存 **`¥10.00`**（演示补差价/直付）；
   - 新注册任意账号：未初始化档案（`is_initialized=false`，触发首次 1 次提醒 + 手动保存）。
 - **测试坐诊医生（`cmd/seed-records` 写入 `doctors` 表，含同专业双医生供演示空闲度分流）**：
@@ -5862,12 +5862,14 @@ type EventPublisher interface {
 | 鉴权域 | Method & Path | 核心入参 / 说明 | 下游动作 / 返回 `data` |
 |---|---|---|---|
 | **公开认证** | `POST /v1/auth/patient/register` | `{"username":"...","password":"..."}` | `record.RegisterPatient` + 签发 `patient_token` |
-| **公开认证** | `POST /v1/auth/patient/login` | `{"username":"patient_zhang","password":"123456"}` | `record.AuthPatient` + 签发 `patient_token` |
+| **公开认证** | `POST /v1/auth/patient/login` | `{"username":"patient","password":"123456"}` | `record.AuthPatient` + 签发 `patient_token` |
 | **公开认证** | `POST /v1/auth/doctor/login` | `{"username":"doc_li","password":"123456"}` | `record.AuthDoctor` + 签发 `doctor_token` |
 | **公开认证** | `POST /v1/auth/schedule-admin/login` | 排班试点账号和密码 | 网关签发排班 `admin_token` |
 | **排班管理员** | `GET /v1/admin/doctors` | 统一医生目录 | `record.ListDoctors` |
 | **排班管理员** | `GET /v1/admin/schedules` | `week_start`，可选 `department` | `ai-triage` 查询周总表或科室周表 |
+| **排班管理员** | `GET /v1/admin/schedules/analytics` | `week_start`、可选 `history_weeks`（1–12，默认 4） | `ai-triage` 基于历史号源、预约、取消和到诊记录返回需求分析、医生负载与调班建议 |
 | **排班管理员** | `POST /v1/admin/schedules/draft` / `PUT /v1/admin/schedules/draft` | 生成规则或调整班次，更新时传 `revision` | `ai-triage` 约束求解、验证与保存 |
+| **排班管理员** | `POST /v1/admin/schedules/combined/draft` | 联合规则；可传 `history_aware`、`history_weeks` | `ai-triage` 在自然语言硬约束内按历史需求补强高峰并均衡医生实际接诊负载 |
 | **排班管理员** | `GET /v1/admin/schedules/revisions` / `GET /v1/admin/schedules/revisions/{revision}` | 按周和科室列出版本或读取一个版本快照 | `ai-triage` 读取不可变草稿修订 |
 | **排班管理员** | `GET /v1/admin/schedules/diff` | 周、科室、`from_revision`、`to_revision` | `ai-triage` 返回新增、移除和变更班次 |
 | **排班管理员** | `POST /v1/admin/schedules/restore` | `source_revision` 和当前 `revision` | `ai-triage` 复制历史内容并创建新草稿版本 |

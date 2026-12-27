@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -47,9 +48,11 @@ class CallQueueService {
     private record Room(String locationId, String locationName) {}
 
     private final JdbcClient jdbc;
+    private final ApplicationEventPublisher events;
 
-    CallQueueService(JdbcClient jdbc) {
+    CallQueueService(JdbcClient jdbc, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
+        this.events = events;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -105,7 +108,9 @@ class CallQueueService {
                        SET called_at_ms = :now, updated_at_ms = :now
                      WHERE appointment_id = :appointment
                     """).param("now", now).param("appointment", appointmentId).update();
-            return view(appointment);
+            QueueView result = view(appointment);
+            events.publishEvent(new CallNotificationService.CallEvent(result, appointment.patientId()));
+            return result;
         }
         boolean anotherCalled = day.stream()
                 .anyMatch(entry -> !entry.appointmentId().equals(appointmentId)
@@ -118,7 +123,9 @@ class CallQueueService {
                    SET status = 'CALLED', called_at_ms = :now, skipped_at_ms = NULL, updated_at_ms = :now
                  WHERE appointment_id = :appointment
                 """).param("now", now).param("appointment", appointmentId).update();
-        return view(appointment);
+        QueueView result = view(appointment);
+        events.publishEvent(new CallNotificationService.CallEvent(result, appointment.patientId()));
+        return result;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -221,7 +228,10 @@ class CallQueueService {
                 VALUES (:doctor, :request, :appointment, :now)
                 """).param("doctor", doctorId).param("request", requestId)
                 .param("appointment", next.appointmentId()).param("now", now).update();
-        return view(findAppointment(next.appointmentId()));
+        AppointmentRow appointment = findAppointment(next.appointmentId());
+        QueueView result = view(appointment);
+        events.publishEvent(new CallNotificationService.CallEvent(result, appointment.patientId()));
+        return result;
     }
 
     private AppointmentRow findAppointment(String appointmentId) {

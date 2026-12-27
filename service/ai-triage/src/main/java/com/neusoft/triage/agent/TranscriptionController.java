@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.Arrays;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
@@ -20,13 +21,18 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 class TranscriptionController {
     private static final int MAX_BYTES = 2 * 1024 * 1024;
-    private static final MediaType MPEG = MediaType.parseMediaType("audio/mpeg");
+    private static final RecordingFormat MP3 = new RecordingFormat("triage.mp3", MediaType.parseMediaType("audio/mpeg"));
+    private static final RecordingFormat WEBM = new RecordingFormat("triage.webm", MediaType.parseMediaType("audio/webm"));
+    private static final byte[] EBML_HEADER_ID = {0x1a, 0x45, (byte) 0xdf, (byte) 0xa3};
+    private static final byte[] WEBM_DOC_TYPE = {0x42, (byte) 0x82, (byte) 0x84, 'w', 'e', 'b', 'm'};
+    private static final int HEADER_SCAN_LIMIT = 128;
     private final RestClient client;
     private final URI endpoint;
     private final String apiKey;
     private final String model;
 
     record Transcript(String text) {}
+    private record RecordingFormat(String filename, MediaType mediaType) {}
 
     TranscriptionController(@Value("${TRIAGE_STT_URL:}") String url,
                             @Value("${TRIAGE_STT_API_KEY:}") String apiKey,
@@ -47,18 +53,16 @@ class TranscriptionController {
     @PostMapping(path = "/v1/ai-triage/transcriptions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     Transcript transcribe(@RequestPart("file") MultipartFile recording) throws IOException {
         if (recording.isEmpty() || recording.getSize() > MAX_BYTES) {
-            throw new ApiException(40001, "请提供大小在 2 MiB 以内的 MP3 录音");
+            throw new ApiException(40001, "请提供大小在 2 MiB 以内的 MP3 或 WebM 录音");
         }
         byte[] audio = recording.getBytes();
-        if (!looksLikeMp3(audio)) {
-            throw new ApiException(40001, "录音格式无效，请重新录制或继续打字");
-        }
+        RecordingFormat format = detectFormat(audio);
         if (endpoint == null) {
             throw new ApiException(50301, "语音识别暂不可用，可以继续打字");
         }
 
         var body = new MultipartBodyBuilder();
-        body.part("file", new ByteArrayResource(audio), MPEG).filename("triage.mp3");
+        body.part("file", new ByteArrayResource(audio), format.mediaType()).filename(format.filename());
         body.part("model", model);
         body.part("language", "zh");
         Transcript result;
@@ -78,12 +82,37 @@ class TranscriptionController {
         return new Transcript(text.substring(0, text.offsetByCodePoints(0, Math.min(text.codePointCount(0, text.length()), 800))));
     }
 
-    private boolean looksLikeMp3(byte[] audio) {
+    private static RecordingFormat detectFormat(byte[] audio) {
+        if (looksLikeMp3(audio)) {
+            return MP3;
+        }
+        if (looksLikeWebm(audio)) {
+            return WEBM;
+        }
+        throw new ApiException(40001, "录音格式无效，请重新录制或继续打字");
+    }
+
+    private static boolean looksLikeMp3(byte[] audio) {
         if (audio.length < 4) {
             return false;
         }
         boolean tagged = audio[0] == 'I' && audio[1] == 'D' && audio[2] == '3';
         boolean frame = (audio[0] & 0xff) == 0xff && (audio[1] & 0xe6) == 0xe2;
         return tagged || frame;
+    }
+
+    private static boolean looksLikeWebm(byte[] audio) {
+        if (audio.length < EBML_HEADER_ID.length + 1 + WEBM_DOC_TYPE.length
+                || !Arrays.equals(audio, 0, EBML_HEADER_ID.length, EBML_HEADER_ID, 0, EBML_HEADER_ID.length)) {
+            return false;
+        }
+        // WebM uses the EBML container, which is also used by Matroska. Check the DocType.
+        int end = Math.min(audio.length, HEADER_SCAN_LIMIT);
+        for (int offset = EBML_HEADER_ID.length + 1; offset <= end - WEBM_DOC_TYPE.length; offset++) {
+            if (Arrays.equals(audio, offset, offset + WEBM_DOC_TYPE.length, WEBM_DOC_TYPE, 0, WEBM_DOC_TYPE.length)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

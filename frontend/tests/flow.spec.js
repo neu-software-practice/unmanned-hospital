@@ -31,7 +31,7 @@ test('一浏览器双端，会话轮询、过敏拦截、自动出码与取药',
   const d = await context.newPage()
   const errors = []
   for (const page of [p, d]) page.on('pageerror', (e) => errors.push(e.message))
-  await login(p, 'patient', 'patient_zhang')
+  await login(p, 'patient', 'patient')
   await login(d, 'doctor', 'doc_li')
   await human(p)
   await expect(d.getByText('待我回复', { exact: false })).toBeVisible()
@@ -123,7 +123,7 @@ test('AI 追问、差额支付与退单', async ({ page: p }) => {
 test('维护重试保留请求，回放原图，多会话各自保留草稿', async ({ page: p, browser, context }) => {
   const d = await context.newPage()
   const other = await browser.newPage({ baseURL: 'http://127.0.0.1:5191' })
-  await login(p, 'patient', 'patient_zhang')
+  await login(p, 'patient', 'patient')
   await login(d, 'doctor', 'doc_li')
   await login(other, 'patient', 'patient_li')
   await input(p, '描述症状', '历史测试')

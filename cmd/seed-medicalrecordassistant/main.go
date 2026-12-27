@@ -31,6 +31,11 @@ func main() {
 		CreatedAtMs: now,
 	}, "DEMO_SYSTEM", "SEED_WARD_DEMO_01")
 	must(err)
+	_, err = store.UpsertDoctorWardAssignment(
+		ctx, "DOC_DEMO_01", ward.WardId, "ATTENDING", true, 0, 0,
+		"演示医生病区访问", "DEMO_SYSTEM", "SEED_DOCTOR_WARD_DEMO_01",
+	)
+	must(err)
 	bed, err := store.CreateBed(ctx, &mra.BedDTO{
 		BedId:         "BED_DEMO_01",
 		WardId:        ward.WardId,

@@ -133,16 +133,13 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz, examJourneyEnabled bool
 	patient.POST("/appointments/:id/cancel", jsonLimit, write)
 	patient.POST("/appointments/:id/check-in", jsonLimit, write)
 	patient.GET("/appointments/:id/queue", read)
+	patient.GET("/appointments/:id/queue/events", g.triage.queueEvents)
 	patient.GET("/appointments/:id/previsit", read)
 	patient.PUT("/appointments/:id/previsit", jsonLimit, write)
 	patient.POST("/appointments/:id/previsit/suggest", jsonLimit, limitTriage, g.triage.forward(20*time.Second))
 	doctor.GET("/encounters/:id/previsit", read)
 	doctor.GET("/appointments", read)
 	doctor.POST("/appointments/:id/start", jsonLimit, write)
-	doctor.GET("/appointments/:id/triage-feedback", read)
-	doctor.PUT("/appointments/:id/triage-feedback", jsonLimit, write)
-	doctor.GET("/knowledge", read)
-	doctor.POST("/knowledge/:id/review", jsonLimit, write)
 	doctor.GET("/call-queue", read)
 	doctor.POST("/appointments/:id/call", jsonLimit, write)
 	doctor.POST("/appointments/:id/skip", jsonLimit, write)
@@ -204,6 +201,41 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz, examJourneyEnabled bool
 	patient.POST("/health-chat/:id/feedback", jsonLimit, write)
 	patient.GET("/assistance", read)
 	patient.POST("/assistance", jsonLimit, write)
+}
+
+func (t *triageUpstream) queueEvents(ctx context.Context, c *app.RequestContext) {
+	appointment := c.Param("id")
+	if !appointmentID.MatchString(appointment) {
+		reply(c, errno.ErrInvalidParam, nil)
+		return
+	}
+	path := "/v1/ai-triage/appointments/" + appointment + "/queue/events"
+	req, err := t.newUpstreamRequest(ctx, http.MethodGet, path, "", nil)
+	if err != nil {
+		reply(c, errno.ErrInternal, nil)
+		return
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("X-Triage-Token", t.token)
+	req.Header.Set("X-Patient-ID", c.GetString("sub"))
+	if id := c.GetString("request_id"); id != "" {
+		req.Header.Set("X-Request-ID", id)
+	}
+	res, err := t.http.Do(req)
+	if err != nil {
+		reply(c, errno.ErrCacheUnavailable.WithMsg("AI triage service unavailable"), nil)
+		return
+	}
+	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
+		res.Body.Close()
+		reply(c, errno.ErrUnauthorized, nil)
+		return
+	}
+	c.SetStatusCode(res.StatusCode)
+	c.Response.Header.Set("Content-Type", "text/event-stream")
+	c.Response.Header.Set("Cache-Control", "no-cache, no-transform")
+	c.Response.Header.Set("X-Accel-Buffering", "no")
+	c.SetBodyStream(res.Body, -1)
 }
 
 // The treating doctor may read a patient's chart only during this encounter.

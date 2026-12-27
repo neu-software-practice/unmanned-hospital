@@ -9,6 +9,7 @@ import com.neusoft.triage.schedule.ScheduleRules;
 import com.neusoft.triage.schedule.ScheduleRules.Preference;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -25,7 +26,13 @@ public class CombinedSchedulePlanningAgent {
     public record DepartmentInput(String department, List<String> candidateDoctorIds,
                                   List<Doctor> doctors, ScheduleRules rules) {}
     public record GlobalConstraints(Integer maxShiftsPerDoctor, Integer maxConsecutiveDays,
-                                    Integer minRestDaysPerWeek, List<Preference> preferences) {}
+                                    Integer minRestDaysPerWeek, List<Preference> preferences,
+                                    Map<String, Integer> historicalDoctorLoads) {
+        public GlobalConstraints(Integer maxShiftsPerDoctor, Integer maxConsecutiveDays,
+                                 Integer minRestDaysPerWeek, List<Preference> preferences) {
+            this(maxShiftsPerDoctor, maxConsecutiveDays, minRestDaysPerWeek, preferences, Map.of());
+        }
+    }
     public record Plan(List<JointScheduleSolver.DepartmentAssignment> slots, List<String> issues, String summary) {}
     private record Context(LocalDate weekStart, List<DepartmentInput> departments,
                            GlobalConstraints constraints, List<JointScheduleSolver.DepartmentAssignment> lockedAssignments) {}
@@ -59,7 +66,8 @@ public class CombinedSchedulePlanningAgent {
             var requests = departments.stream().map(department -> new JointScheduleSolver.DepartmentRequest(
                     department.department(), department.candidateDoctorIds(), department.doctors(), department.rules())).toList();
             var global = new JointScheduleSolver.GlobalConstraints(constraints.maxShiftsPerDoctor(),
-                    constraints.maxConsecutiveDays(), constraints.minRestDaysPerWeek(), constraints.preferences());
+                    constraints.maxConsecutiveDays(), constraints.minRestDaysPerWeek(), constraints.preferences(),
+                    constraints.historicalDoctorLoads());
             return JointScheduleSolver.solve(weekStart, requests, global, lockedAssignments);
         };
         var callback = FunctionToolCallback.builder(TOOL_NAME, runSolver)

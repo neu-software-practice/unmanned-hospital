@@ -22,7 +22,7 @@ class JourneyPresentationServiceTest {
     }
     @Test void roomRenameDoesNotRenameExaminationAndSourceScopesNames() {
         directory("新检查中心");
-        exams.setItems(List.of(new ExamItemCatalog.Item("source-a","UNSEEN_ITEM","血液检验"),new ExamItemCatalog.Item("source-b","UNSEEN_ITEM","其他项目")));
+        exams.setItems(List.of(new ExamItemCatalog.Item("source-a","UNSEEN_ITEM","血液检验"),new ExamItemCatalog.Item("source-b","UNSEEN_ITEM","其他项目"),new ExamItemCatalog.Item("triage-demo","CT_DEMO","CT检查（演示）")));
         when(jdbc.queryForList(anyString(),eq("PATIENT"))).thenReturn(List.of(Map.of("task_id","T","source_system","source-a","exam_item_id","UNSEEN_ITEM")));
         var item=new PlanDtos.PlanItem(1,"T","UNSEEN_ITEM","new-room",0,3,6,null,null,null);
         var plan=new PlanDtos.Plan("P",1,"PATIENT","new-room","version-7","ACTIVE",0,null,null,null,null,List.of(item));
@@ -46,6 +46,7 @@ class JourneyPresentationServiceTest {
         assertEquals("调整后的检查室名称",current.get("room_name"));
         assertEquals("血液检验",current.get("exam_name"));
         assertEquals("其他项目",exams.name("source-b","UNSEEN_ITEM"));
+        assertEquals("CT检查（演示）",exams.name("triage-demo","CT_DEMO"));
         assertEquals("未配置检查项目",exams.name("unknown","UNSEEN_ITEM"));
     }
     @Test void emptyJourneyStillProvidesLocationPickerAndExplicitUnconfiguredName() {
