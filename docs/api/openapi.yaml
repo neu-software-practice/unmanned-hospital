@@ -591,6 +591,17 @@ paths:
       description: "仅预约本人已报到的预约可查。患者端直接读取当前号码、前方人数和预计等待，不依赖独立叫号屏。queue_no 为本时段报到顺序编号，current_no 为该医生当前 CALLED 号码；location_id/location_name 无诊室映射时为 null。"
       parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
       responses: {"200":{"$ref":"#/components/responses/AppointmentQueueResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/appointments/{id}/queue/events:
+    get:
+      summary: "实时订阅本人门诊叫号提醒"
+      operationId: "subscribePatientAppointmentQueueEvents"
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      description: "仅预约本人可订阅。服务端发送 text/event-stream；叫号或重呼完成事务提交后发送 event: called，断线后客户端可重连。"
+      parameters: [{"$ref":"#/components/parameters/TriageAppointmentId"}]
+      responses:
+        "200": {"description":"SSE 叫号事件流","content":{"text/event-stream":{"schema":{"type":"string","example":"event: called\\ndata: APPT_123\\n\\n"}}}}
+        "default": {"$ref":"#/components/responses/Failure"}
   /v1/ai-triage/doctor/appointments:
     get:
       summary: "查询医生本人的门诊预约、在诊患者或历史记录"

@@ -164,7 +164,7 @@ Content-Type: application/json
 | 重新排队 | `POST /v1/ai-triage/doctor/appointments/{id}/requeue` | 空请求体，将过号患者追加到当前时段末尾并恢复 `WAITING`。 |
 | 叫下一位 | `POST /v1/ai-triage/doctor/call-next` | 空请求体且必须提供 `X-Request-ID`；同一请求编号重试返回同一 Queue，不重复叫下一位。 |
 
-单医生同一时刻至多一人 `CALLED`，换人前须过号或开始接诊。患者直接用患者令牌读取 `GET /v1/ai-triage/appointments/{id}/queue`，看到当前号码和前方人数。开始接诊时 `CALLED` 转为 `IN_PROGRESS`，签署时已有队列转为 `COMPLETED`；未叫号也可按原流程直接接诊。
+单医生同一时刻至多一人 `CALLED`，换人前须过号或开始接诊。患者详情页使用患者令牌连接 `GET /v1/ai-triage/appointments/{id}/queue/events`（SSE），医生叫号或重呼提交后立即收到 `called` 事件；断线会自动重连。患者仍可读取 `GET /v1/ai-triage/appointments/{id}/queue` 查看当前号码和前方人数。开始接诊时 `CALLED` 转为 `IN_PROGRESS`，签署时已有队列转为 `COMPLETED`；未叫号也可按原流程直接接诊。
 
 ### 正式检查任务与检验流程
 

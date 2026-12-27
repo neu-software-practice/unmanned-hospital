@@ -37,10 +37,17 @@ func (u *queueUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 			u.t.Error("patient request did not use only the patient identity")
 		}
 	}
+	body := `{"code":0,"msg":"ok","data":{}}`
+	if strings.HasSuffix(r.URL.Path, "/queue/events") {
+		if r.Header.Get("Accept") != "text/event-stream" {
+			u.t.Error("queue event stream request did not request SSE")
+		}
+		body = "event: called\ndata: APPT_123\n\n"
+	}
 	return &http.Response{
 		StatusCode: http.StatusOK,
-		Header:     make(http.Header),
-		Body:       io.NopCloser(strings.NewReader(`{"code":0,"msg":"ok","data":{}}`)),
+		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
 	}, nil
 }
 
@@ -74,6 +81,14 @@ func TestQueueRoutesEnforceRolesAndForwardIdentity(t *testing.T) {
 	}
 	if res := request(http.MethodGet, patientPath, patient, "queue-req"); res.Code != http.StatusOK || upstream.calls.Load() != 1 {
 		t.Fatal(res.Code, res.Body.String())
+	}
+	streamPath := patientPath + "/events"
+	if res := request(http.MethodGet, streamPath, doctor, "queue-req"); res.Code != http.StatusUnauthorized || upstream.calls.Load() != 1 {
+		t.Fatal("doctor reached the patient call event stream", res.Code, res.Body.String())
+	}
+	if res := request(http.MethodGet, streamPath, patient, "queue-req"); res.Code != http.StatusOK ||
+		!strings.Contains(res.Body.String(), "event: called") || upstream.calls.Load() != 2 {
+		t.Fatal("patient SSE stream was not forwarded", res.Code, res.Body.String())
 	}
 
 	for _, route := range []struct{ method, path string }{

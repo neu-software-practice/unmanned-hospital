@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @RequestMapping("/v1/ai-triage")
@@ -14,9 +15,17 @@ class CallQueueController {
     private static final String DOCTOR_ID = "X-Doctor-ID";
     private static final String REQUEST_ID = "X-Request-ID";
     private final CallQueueService queue;
+    private final CallNotificationService notifications;
 
-    CallQueueController(CallQueueService queue) {
+    CallQueueController(CallQueueService queue, CallNotificationService notifications) {
         this.queue = queue;
+        this.notifications = notifications;
+    }
+
+    @GetMapping(value = "/appointments/{appointment_id}/queue/events", produces = "text/event-stream")
+    SseEmitter queueEvents(@RequestHeader(PATIENT_ID) String patientId,
+                           @PathVariable("appointment_id") String appointmentId) {
+        return notifications.subscribe(patientId, appointmentId);
     }
 
     @GetMapping("/appointments/{appointment_id}/queue")
