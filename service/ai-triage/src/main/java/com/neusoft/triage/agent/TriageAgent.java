@@ -15,6 +15,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -61,6 +62,7 @@ class TriageAgent {
         private String appointmentId;
         private int symptomQuestionsAsked;
         private boolean dateQuestionAsked;
+        private Search pendingSearch;
 
         private Session(String patientId) {
             this.patientId = patientId;
@@ -103,6 +105,8 @@ class TriageAgent {
                 throw new ApiException(40901, "本次导诊已完成预约，请查看挂号记录或开始新的导诊");
             }
             var user = new UserMessage(request.text().trim());
+            Search pending = session.pendingSearch;
+            session.pendingSearch = null;
             if (EmergencySymptomGuard.shouldEscalate(user.getText())) {
                 session.availability = Availability.EMPTY;
                 session.recommendationId = null;
@@ -112,8 +116,15 @@ class TriageAgent {
             }
 
             List<String> departments = booking.departments();
-            List<Message> messages = new ArrayList<>();
             boolean datePreferenceProvided = session.dateQuestionAsked && hasDatePreference(user.getText());
+            if ((pending != null || datePreferenceProvided) && departments.isEmpty()) {
+                return finishTurn(session, user, Availability.EMPTY, "目前没有已发布号源的科室，请稍后再试。");
+            }
+            if (pending != null && departments.contains(user.getText())) {
+                Availability selected = lookup(user.getText(), pending.date());
+                return finishTurn(session, user, selected, fallback(selected));
+            }
+            List<Message> messages = new ArrayList<>();
             messages.add(new SystemMessage("""
                     你是云脑医疗的就医导诊助手。用中文简洁回答。每轮最多追问一个重点。
                     明显紧急的情况优先建议线下急诊。不做诊断或开药，不声称已预约。
@@ -128,25 +139,28 @@ class TriageAgent {
             messages.add(user);
 
             Function<Search, Availability> query = input -> {
-                if (!departments.contains(input.department())) {
-                    throw new ApiException(40001, "请从医院目录选择科室");
-                }
-                LocalDate date = searchDate(input.date());
-                return new Availability(input.department(), booking.availableSlots(null, input.department(), date));
+                String department = resolveDepartment(departments, input.department());
+                return department == null ? Availability.EMPTY : lookup(department, input.date());
             };
-            var callback = FunctionToolCallback.builder(QUERY_TOOL, query)
-                    .description("按科室名称和可选日期查询可预约的门诊时段。")
-                    .inputType(Search.class).build();
-
-            AssistantMessage answer = model.chat(messages, datePreferenceProvided ? callback : null,
-                    datePreferenceProvided);
+            var callback = datePreferenceProvided ? FunctionToolCallback.builder(QUERY_TOOL, query)
+                    .description("按医院目录中的科室全名查询号源，保留斜杠两侧的完整名称。")
+                    .inputType(Search.class)
+                    .inputSchema(searchSchema(departments))
+                    .build() : null;
+            AssistantMessage answer = model.chat(messages, callback, datePreferenceProvided);
             Availability availability = Availability.EMPTY;
             if (answer.hasToolCalls()) {
                 if (!datePreferenceProvided) {
                     throw new ApiException(50301, "当前导诊仍需补充症状信息或就诊日期，请重试");
                 }
                 var call = onlyCall(answer, QUERY_TOOL);
-                availability = query.apply(readToolArguments(call.arguments(), Search.class));
+                Search search = readToolArguments(call.arguments(), Search.class);
+                availability = query.apply(search);
+                if (availability.department() == null) {
+                    String prompt = "请直接回复以下科室的完整名称，我会按刚才的日期查询号源：" + String.join("、", departments);
+                    session.pendingSearch = search;
+                    return finishTurn(session, user, Availability.EMPTY, prompt);
+                }
                 messages.add(answer);
                 messages.add(new ToolResponseMessage(List.of(new ToolResponseMessage.ToolResponse(
                         call.id(), QUERY_TOOL, writeToolResult(availability)))));
@@ -169,13 +183,54 @@ class TriageAgent {
                     session.dateQuestionAsked = true;
                 }
             }
-            session.recommendationId = availability.department() == null ? null
-                    : feedback.recordRecommendation(patientId, availability.department());
-            session.availability = availability;
-            session.addTurn(user, text);
-            State state = availability.department() == null ? State.ASKING : slotState(availability);
-            return reply(session, text, state, null);
+            return finishTurn(session, user, availability, text);
         }
+    }
+
+    private Reply finishTurn(Session session, UserMessage user, Availability availability, String text) {
+        session.recommendationId = availability.department() == null ? null
+                : feedback.recordRecommendation(session.patientId, availability.department());
+        session.availability = availability;
+        session.addTurn(user, text);
+        State state = availability.department() == null ? State.ASKING : slotState(availability);
+        return reply(session, text, state, null);
+    }
+
+    private Availability lookup(String department, String date) {
+        return new Availability(department, booking.availableSlots(null, department, searchDate(date)));
+    }
+
+    private String searchSchema(List<String> departments) {
+        return json.valueToTree(Map.of(
+                "type", "object", "required", List.of("department"),
+                "properties", Map.of(
+                        "department", Map.of("type", "string", "enum", departments),
+                        "date", Map.of("type", "string", "description", "YYYY-MM-DD，日期不限时省略"))))
+                .toString();
+    }
+
+    static String resolveDepartment(List<String> departments, String requested) {
+        if (requested == null || requested.isBlank()) {
+            return null;
+        }
+        String name = requested.strip();
+        if (departments.contains(name)) {
+            return name;
+        }
+        // Only whole components of a compound name are aliases. Never guess between matches.
+        String match = null;
+        for (String department : departments) {
+            for (String part : department.split("[/／]")) {
+                if (part.strip().equals(name)) {
+                    if (match != null) {
+                        return null;
+                    }
+                    match = department;
+                    break;
+                }
+            }
+        }
+        return match;
     }
 
     Reply confirm(String patientId, Confirmation request) {

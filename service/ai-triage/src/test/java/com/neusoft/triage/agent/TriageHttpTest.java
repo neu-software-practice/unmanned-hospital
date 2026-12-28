@@ -23,7 +23,9 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -68,14 +70,14 @@ class TriageHttpTest {
         var slot = new Slot("SLOT_ONE", "DOC_002", "医生甲", "皮肤科", day, "AM", 2, 2, 3500);
         when(booking.departments()).thenReturn(List.of("皮肤科"));
         when(booking.availableSlots(null, "皮肤科", day)).thenReturn(List.of(slot));
-        when(model.chat(any(), nullable(org.springframework.ai.tool.ToolCallback.class), anyBoolean())).thenReturn(
+        when(model.chat(any(), nullable(ToolCallback.class), anyBoolean())).thenReturn(
                 new AssistantMessage("痘痘主要长在哪些部位？"),
                 new AssistantMessage("最近是在加重、减轻还是差不多？"),
                 new AssistantMessage("这段时间尝试过哪些治疗或用药？效果怎么样？"),
                 new AssistantMessage("希望哪天就诊？"),
                 new AssistantMessage("请选择可预约时段"));
         doReturn(tool("query_available_slots", "{\"department\":\"皮肤科\",\"date\":\"2030-01-02\"}"))
-                .when(model).chat(any(), any(org.springframework.ai.tool.ToolCallback.class), eq(true));
+                .when(model).chat(any(), any(ToolCallback.class), eq(true));
         String first = message(PATIENT, Map.of("text", "长痘，3个月"));
         String session = json.readTree(first).at("/data/session_id").asText();
         assertThat(session).startsWith("SES_TRIAGE_");
@@ -98,8 +100,8 @@ class TriageHttpTest {
         assertThat(json.readTree(fifth).at("/data/slots/0/slot_id").asText()).isEqualTo(slot.slotId());
         assertThat(json.readTree(fifth).at("/data/slots/0/registration_fee_cents").asInt()).isEqualTo(3500);
         verify(booking).availableSlots(null, "皮肤科", day);
-        verify(model, times(5)).chat(any(), nullable(org.springframework.ai.tool.ToolCallback.class), eq(false));
-        verify(model, times(1)).chat(any(), nullable(org.springframework.ai.tool.ToolCallback.class), eq(true));
+        verify(model, times(5)).chat(any(), nullable(ToolCallback.class), eq(false));
+        verify(model, times(1)).chat(any(), nullable(ToolCallback.class), eq(true));
 
         http.perform(post(ROOT + "/confirm").headers(headers(PATIENT)).contentType("application/json")
                         .content(json.writeValueAsBytes(Map.of("session_id", session, "slot_id", "SLOT_OTHER"))))
@@ -122,7 +124,74 @@ class TriageHttpTest {
                     .andExpect(jsonPath("$.data.booking.appointment_id").value("APPT_ONE"));
         }
         verify(booking).bookFromTriage(PATIENT, slot.slotId(), session, "长痘，3个月", "REC_ONE");
-        verify(model, times(3)).chat(any(), nullable(org.springframework.ai.tool.ToolCallback.class), eq(true));
+        verify(model, times(3)).chat(any(), nullable(ToolCallback.class), eq(true));
+    }
+
+    @Test
+    void queriesAndRecordsTheFullDepartmentForAUniqueAlias() throws Exception {
+        when(booking.departments()).thenReturn(List.of("全科/呼吸内科", "皮肤科"));
+        String session = reachDateQuestion("呼吸内科");
+        String result = message(PATIENT, Map.of("session_id", session, "text", "今天还有号吗"));
+        assertThat(json.readTree(result).at("/data/department").asText()).isEqualTo("全科/呼吸内科");
+        verify(booking).availableSlots(null, "全科/呼吸内科", LocalDate.of(2030, 1, 2));
+        verify(feedback).recordRecommendation(PATIENT, "全科/呼吸内科");
+        var callback = ArgumentCaptor.forClass(ToolCallback.class);
+        verify(model).chat(any(), callback.capture(), eq(true));
+        var schema = json.readTree(callback.getValue().getToolDefinition().inputSchema());
+        assertThat(schema.at("/properties/department/enum"))
+                .isEqualTo(json.valueToTree(List.of("全科/呼吸内科", "皮肤科")));
+    }
+
+    @Test
+    void ambiguousAliasAsksForTheFullNameAndKeepsTheDate() throws Exception {
+        when(booking.departments()).thenReturn(List.of("全科/呼吸内科", "全科／消化内科"));
+        String session = reachDateQuestion("全科");
+        var response = json.readTree(message(PATIENT, Map.of("session_id", session, "text", "2030-01-02")));
+        assertThat(response.at("/data/state").asText()).isEqualTo("ASKING");
+        assertThat(response.at("/data/text").asText()).contains("全科/呼吸内科", "全科／消化内科");
+        verify(booking, never()).availableSlots(any(), any(), any());
+        verifyNoInteractions(feedback);
+
+        message(PATIENT, Map.of("session_id", session, "text", "全科／消化内科"));
+        verify(booking).availableSlots(null, "全科／消化内科", LocalDate.of(2030, 1, 2));
+        verify(model, times(5)).chat(any(), nullable(ToolCallback.class), anyBoolean());
+    }
+
+    @Test
+    void emptyDirectoryDoesNotOfferOrQueryUnavailableDepartments() throws Exception {
+        when(booking.departments()).thenReturn(List.of());
+        String session = reachDateQuestion("皮肤科");
+        var response = json.readTree(message(PATIENT, Map.of("session_id", session, "text", "今天")));
+        assertThat(response.at("/data/text").asText()).contains("没有已发布号源的科室");
+        verify(model, never()).chat(any(), any(), eq(true));
+        verify(booking, never()).availableSlots(any(), any(), any());
+        verifyNoInteractions(feedback);
+    }
+
+    @Test
+    void exactNamesWinAndPartialOrMissingNamesDoNotMatch() {
+        var names = List.of("全科/呼吸内科", "全科", "皮肤科");
+        assertThat(TriageAgent.resolveDepartment(names, " 全科 ")).isEqualTo("全科");
+        assertThat(TriageAgent.resolveDepartment(names, "呼吸")).isNull();
+        assertThat(TriageAgent.resolveDepartment(names, "未知科室")).isNull();
+        assertThat(TriageAgent.resolveDepartment(names, " ")).isNull();
+        assertThat(TriageAgent.resolveDepartment(names, null)).isNull();
+    }
+
+    private String reachDateQuestion(String department) throws Exception {
+        when(model.chat(any(), nullable(ToolCallback.class), eq(false))).thenReturn(
+                new AssistantMessage("持续多久了？"), new AssistantMessage("有加重吗？"),
+                new AssistantMessage("用过药吗？"), new AssistantMessage("希望哪天就诊？"),
+                new AssistantMessage("暂无号源。"));
+        when(model.chat(any(), any(ToolCallback.class), eq(true))).thenReturn(
+                tool("query_available_slots", json.writeValueAsString(Map.of(
+                        "department", department, "date", "2030-01-02"))));
+        String first = message(PATIENT, Map.of("text", "干咳"));
+        String session = json.readTree(first).at("/data/session_id").asText();
+        for (String text : List.of("三天", "没有", "没有用药")) {
+            message(PATIENT, Map.of("session_id", session, "text", text));
+        }
+        return session;
     }
 
     private String message(String patient, Object body) throws Exception {
