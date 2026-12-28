@@ -84,6 +84,7 @@ var fieldIDToName_DrugSpecInfo = map[int16]string{
 
 type QueryDrugSpecsReq struct {
 	DrugNames []string `thrift:"drug_names,1" frugal:"1,default,list<string>" json:"drug_names"`
+	Fuzzy     *bool    `thrift:"fuzzy,2,optional" frugal:"2,optional,bool" json:"fuzzy,omitempty"`
 }
 
 func NewQueryDrugSpecsReq() *QueryDrugSpecsReq {
@@ -96,8 +97,24 @@ func (p *QueryDrugSpecsReq) InitDefault() {
 func (p *QueryDrugSpecsReq) GetDrugNames() (v []string) {
 	return p.DrugNames
 }
+
+var QueryDrugSpecsReq_Fuzzy_DEFAULT bool
+
+func (p *QueryDrugSpecsReq) GetFuzzy() (v bool) {
+	if !p.IsSetFuzzy() {
+		return QueryDrugSpecsReq_Fuzzy_DEFAULT
+	}
+	return *p.Fuzzy
+}
 func (p *QueryDrugSpecsReq) SetDrugNames(val []string) {
 	p.DrugNames = val
+}
+func (p *QueryDrugSpecsReq) SetFuzzy(val *bool) {
+	p.Fuzzy = val
+}
+
+func (p *QueryDrugSpecsReq) IsSetFuzzy() bool {
+	return p.Fuzzy != nil
 }
 
 func (p *QueryDrugSpecsReq) String() string {
@@ -109,6 +126,7 @@ func (p *QueryDrugSpecsReq) String() string {
 
 var fieldIDToName_QueryDrugSpecsReq = map[int16]string{
 	1: "drug_names",
+	2: "fuzzy",
 }
 
 type QueryDrugSpecsResp struct {

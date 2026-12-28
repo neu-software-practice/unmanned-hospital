@@ -21,7 +21,11 @@ func (r DrugReader) QueryDrugSpecs(ctx context.Context, req *pharmacy.QueryDrugS
 			return invalid, nil
 		}
 	}
-	rows, err := r.Cache.Query(ctx, req.DrugNames)
+	query := r.Cache.Query
+	if req.GetFuzzy() {
+		query = r.Cache.Search
+	}
+	rows, err := query(ctx, req.DrugNames)
 	if err != nil {
 		return &pharmacy.QueryDrugSpecsResp{Base: errno.ToBaseResp(errno.ErrCacheUnavailable)}, nil //nolint:nilerr // Kitex business error returned via BaseResp
 	}

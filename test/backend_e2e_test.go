@@ -975,6 +975,15 @@ func TestBackendE2E(t *testing.T) {
 			t.Fatalf("Redis mirror did not reflect updated stock 88, got %d (data=%s)", loratadineStock, string(resp.Data))
 		}
 
+		for _, term := range []string{"雷他", "lvleitading", "LLTD"} {
+			status, resp = st.doJSON(t, http.MethodGet, st.publicBase+"/v1/doctor/drugs/specs?match=fuzzy&names="+url.QueryEscape(term), doctorToken, nil)
+			specs.Drugs = nil
+			if status != http.StatusOK || resp.Code != 0 || json.Unmarshal(resp.Data, &specs) != nil ||
+				len(specs.Drugs) != 1 || specs.Drugs[0].DrugID != 2 || specs.Drugs[0].Stock != 88 {
+				t.Fatalf("search %q: status=%d resp=%+v", term, status, resp)
+			}
+		}
+
 		// Patient profile CRUD (penicillin allergy) + media upload & ownership isolation.
 		status, resp = st.doJSON(t, http.MethodGet, st.publicBase+"/v1/records/profile", patientTok, nil)
 		if status != http.StatusOK || resp.Code != 0 || !strings.Contains(string(resp.Data), `"is_initialized":false`) {
