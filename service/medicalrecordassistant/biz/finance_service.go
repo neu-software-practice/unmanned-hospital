@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"math"
-	"slices"
 	"strings"
 
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/base"
@@ -201,79 +200,6 @@ func (s *Service) ResolveInpatientPrice(
 	})
 }
 
-func (s *Service) CreateAutomaticInpatientCharge(
-	ctx context.Context, req *mra.CreateAutomaticInpatientChargeReq,
-) (*mra.CreateAutomaticInpatientChargeResp, error) {
-	if req == nil || !validText(req.EncounterNo, 64) ||
-		!validText(req.SourceType, 40) || !validText(req.SourceId, 64) ||
-		!validText(req.ItemCode, 64) || !validText(req.ChargeTrigger, 64) ||
-		req.Quantity < 1 || req.Quantity > 1_000_000 || req.EffectiveAtMs < 0 ||
-		!validText(req.RequestId, 128) || !validText(req.OperatorId, 64) {
-		return nil, errno.ErrInvalidParam.WithMsg("invalid automatic charge request")
-	}
-	if err := s.requireInpatientBilling(); err != nil {
-		return nil, err
-	}
-	encounter, err := s.encounters.GetEncounter(ctx, req.EncounterNo)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.authorizeClinicalStaff(ctx, req.OperatorId, "", encounter.WardId,
-		"BILLING_MANAGE"); err != nil {
-		return nil, err
-	}
-	if !slices.Contains([]string{
-		"ADMISSION", "TRANSFER", "CARE_LEVEL", "BED_OCCUPANCY", "ORDER",
-		"NURSING_TASK", "CLINICAL_REQUEST", "SURGERY", "TRANSFUSION", "MANUAL",
-	}, req.SourceType) {
-		return nil, errno.ErrInvalidParam.WithMsg("unsupported charge source type")
-	}
-	if req.SourceType != "ADMISSION" && req.SourceType != "TRANSFER" &&
-		req.SourceType != "BED_OCCUPANCY" && req.SourceType != "CARE_LEVEL" {
-		source, sourceErr := s.clinical.GetInpatientRecord(ctx, req.SourceId)
-		if sourceErr != nil || source.EncounterNo != req.EncounterNo {
-			return nil, errno.ErrInvalidParam.WithMsg("charge source does not belong to encounter")
-		}
-	}
-	context, err := s.inpatientBillingContext(ctx, encounter, req.EffectiveAtMs)
-	if err != nil {
-		return nil, err
-	}
-	charge, err := s.inpatientBilling.CreateCharge(ctx, inpatientbilling.ChargeInput{
-		PatientID: context.PatientID, EncounterNo: context.EncounterNo,
-		SourceType: req.SourceType, SourceID: req.SourceId,
-		Department: context.Department, WardID: context.WardID,
-		BedClass: context.BedClass, NursingLevel: context.Nursing,
-		DoctorTitle: context.DoctorTitle, ItemCode: req.ItemCode,
-		ChargeTrigger: req.ChargeTrigger, Quantity: req.Quantity,
-		EffectiveAtMs: req.EffectiveAtMs, RequestID: req.RequestId,
-		OperatorID: req.OperatorId,
-	})
-	if err != nil {
-		return nil, err
-	}
-	data, _ := json.Marshal(map[string]any{
-		"source_type": charge.SourceType, "source_id": charge.SourceId,
-		"item_code": charge.ItemCode, "quantity": charge.Quantity,
-		"unit_price_cents": charge.UnitPriceCents, "amount_cents": charge.AmountCents,
-		"price_record_id": charge.PriceRecordId, "price_version": charge.PriceVersion,
-		"charge_trigger": charge.ChargeTrigger, "billing_authority": "medicalrecordassistant",
-	})
-	return &mra.CreateAutomaticInpatientChargeResp{
-		Base: errno.OkBaseResp(),
-		Charge: &mra.InpatientRecordDTO{
-			RecordId: charge.ChargeId, ResourceType: "CHARGE",
-			BusinessNo: charge.ChargeId, EncounterNo: charge.EncounterNo,
-			PatientId: charge.PatientId, WardId: encounter.WardId,
-			Status: charge.Status, Version: 1, Priority: "NORMAL",
-			SourceType: charge.SourceType, SourceId: charge.SourceId,
-			EffectiveAtMs: charge.EffectiveAtMs, AmountCents: charge.AmountCents,
-			DataJson: string(data), CreatedAtMs: charge.CreatedAtMs,
-			UpdatedAtMs: charge.CreatedAtMs,
-		},
-	}, nil
-}
-
 func (s *Service) CreateInpatientSettlement(
 	ctx context.Context, req *mra.CreateInpatientSettlementReq,
 ) (*mra.CreateInpatientSettlementResp, error) {
@@ -321,22 +247,6 @@ func (s *Service) CreateInpatientSettlement(
 		},
 		Detail: settlement,
 	}, nil
-}
-
-func (s *Service) CreateInpatientFinancialTransaction(
-	context.Context, *mra.CreateInpatientFinancialTransactionReq,
-) (*mra.CreateInpatientFinancialTransactionResp, error) {
-	return nil, errno.ErrInvalidParam.WithMsg(
-		"住院支付通过 billing 通用订单完成，请使用结算返回的 billing_order_no 调用统一支付接口",
-	)
-}
-
-func (s *Service) CompleteInpatientFinancialTransaction(
-	context.Context, *mra.CompleteInpatientFinancialTransactionReq,
-) (*mra.CompleteInpatientFinancialTransactionResp, error) {
-	return nil, errno.ErrInvalidParam.WithMsg(
-		"住院支付结果由 billing 总账状态机维护，不再接受本地手工完成",
-	)
 }
 
 func (s *Service) inpatientBillingOrderBelongsToEncounter(

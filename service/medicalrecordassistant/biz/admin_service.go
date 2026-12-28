@@ -84,20 +84,3 @@ func (s *Service) ListPatientArchives(
 	}
 	return &mra.ListPatientArchivesResp{Base: errno.OkBaseResp(), Archives: items}, nil
 }
-
-func (s *Service) RebuildArchiveSearchIndex(
-	ctx context.Context, req *mra.RebuildArchiveSearchIndexReq,
-) (*mra.RebuildArchiveSearchIndexResp, error) {
-	if req == nil ||
-		req.DoctorId != "TECH_ADMIN" ||
-		!validText(req.RequestId, 128) {
-		return nil, errno.ErrInvalidParam
-	}
-	count, err := s.archives.RebuildArchiveSearchIndex(ctx, req.DoctorId, req.RequestId)
-	if err != nil {
-		return nil, err
-	}
-	return &mra.RebuildArchiveSearchIndexResp{
-		Base: errno.OkBaseResp(), RebuiltCount: count,
-	}, nil
-}

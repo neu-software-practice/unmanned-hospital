@@ -95,11 +95,8 @@ type Client interface {
 	CreateInpatientPriceRule(ctx context.Context, req *medicalrecordassistant.CreateInpatientPriceRuleReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateInpatientPriceRuleResp, err error)
 	ResolveInpatientPrice(ctx context.Context, req *medicalrecordassistant.ResolveInpatientPriceReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ResolveInpatientPriceResp, err error)
 	CreateInpatientCharge(ctx context.Context, req *medicalrecordassistant.CreateInpatientChargeReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateInpatientChargeResp, err error)
-	CreateAutomaticInpatientCharge(ctx context.Context, req *medicalrecordassistant.CreateAutomaticInpatientChargeReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateAutomaticInpatientChargeResp, err error)
 	CreateInpatientSettlement(ctx context.Context, req *medicalrecordassistant.CreateInpatientSettlementReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateInpatientSettlementResp, err error)
 	ListInpatientBilling(ctx context.Context, req *medicalrecordassistant.ListInpatientBillingReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListInpatientBillingResp, err error)
-	CreateInpatientFinancialTransaction(ctx context.Context, req *medicalrecordassistant.CreateInpatientFinancialTransactionReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateInpatientFinancialTransactionResp, err error)
-	CompleteInpatientFinancialTransaction(ctx context.Context, req *medicalrecordassistant.CompleteInpatientFinancialTransactionReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CompleteInpatientFinancialTransactionResp, err error)
 	RefundInpatientBillingOrder(ctx context.Context, req *medicalrecordassistant.RefundInpatientBillingOrderReq, callOptions ...callopt.Option) (r *medicalrecordassistant.RefundInpatientBillingOrderResp, err error)
 	CreateInpatientVerbalOrder(ctx context.Context, req *medicalrecordassistant.CreateInpatientVerbalOrderReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateInpatientVerbalOrderResp, err error)
 	ConfirmInpatientVerbalOrder(ctx context.Context, req *medicalrecordassistant.ConfirmInpatientVerbalOrderReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ConfirmInpatientVerbalOrderResp, err error)
@@ -150,12 +147,6 @@ type Client interface {
 	ListInpatientCarePlans(ctx context.Context, req *medicalrecordassistant.ListInpatientCarePlansReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListInpatientCarePlansResp, err error)
 	RecordInpatientEducation(ctx context.Context, req *medicalrecordassistant.RecordInpatientEducationReq, callOptions ...callopt.Option) (r *medicalrecordassistant.RecordInpatientEducationResp, err error)
 	ListInpatientEducation(ctx context.Context, req *medicalrecordassistant.ListInpatientEducationReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListInpatientEducationResp, err error)
-	CreateCareSource(ctx context.Context, req *medicalrecordassistant.CreateCareSourceReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateCareSourceResp, err error)
-	UpdateCareSource(ctx context.Context, req *medicalrecordassistant.UpdateCareSourceReq, callOptions ...callopt.Option) (r *medicalrecordassistant.UpdateCareSourceResp, err error)
-	ListCareSources(ctx context.Context, req *medicalrecordassistant.ListCareSourcesReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListCareSourcesResp, err error)
-	CreateCareTask(ctx context.Context, req *medicalrecordassistant.CreateCareTaskReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateCareTaskResp, err error)
-	ConfirmCareTask(ctx context.Context, req *medicalrecordassistant.ConfirmCareTaskReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ConfirmCareTaskResp, err error)
-	ListCareTasks(ctx context.Context, req *medicalrecordassistant.ListCareTasksReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListCareTasksResp, err error)
 	CreateDocumentTemplate(ctx context.Context, req *medicalrecordassistant.CreateDocumentTemplateReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateDocumentTemplateResp, err error)
 	ListDocumentTemplates(ctx context.Context, req *medicalrecordassistant.ListDocumentTemplatesReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListDocumentTemplatesResp, err error)
 	SetDocumentTemplatePublished(ctx context.Context, req *medicalrecordassistant.SetDocumentTemplatePublishedReq, callOptions ...callopt.Option) (r *medicalrecordassistant.SetDocumentTemplatePublishedResp, err error)
@@ -187,16 +178,12 @@ type Client interface {
 	SuggestTerminology(ctx context.Context, req *medicalrecordassistant.SuggestTerminologyReq, callOptions ...callopt.Option) (r *medicalrecordassistant.SuggestTerminologyResp, err error)
 	CreateArchive(ctx context.Context, req *medicalrecordassistant.CreateArchiveReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateArchiveResp, err error)
 	GetArchive(ctx context.Context, req *medicalrecordassistant.GetArchiveReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetArchiveResp, err error)
-	SearchArchives(ctx context.Context, req *medicalrecordassistant.SearchArchivesReq, callOptions ...callopt.Option) (r *medicalrecordassistant.SearchArchivesResp, err error)
 	CreateExportTask(ctx context.Context, req *medicalrecordassistant.CreateExportTaskReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateExportTaskResp, err error)
 	GetExportTask(ctx context.Context, req *medicalrecordassistant.GetExportTaskReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetExportTaskResp, err error)
 	GetExportContent(ctx context.Context, req *medicalrecordassistant.GetExportContentReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetExportContentResp, err error)
-	GetStatistics(ctx context.Context, req *medicalrecordassistant.GetStatisticsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetStatisticsResp, err error)
-	GetStatisticsCsv(ctx context.Context, req *medicalrecordassistant.GetStatisticsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetStatisticsCsvResp, err error)
 	UpsertDoctorWardAssignment(ctx context.Context, req *medicalrecordassistant.UpsertDoctorWardAssignmentReq, callOptions ...callopt.Option) (r *medicalrecordassistant.UpsertDoctorWardAssignmentResp, err error)
 	UpsertDoctorPatientGrant(ctx context.Context, req *medicalrecordassistant.UpsertDoctorPatientGrantReq, callOptions ...callopt.Option) (r *medicalrecordassistant.UpsertDoctorPatientGrantResp, err error)
 	ListPatientArchives(ctx context.Context, req *medicalrecordassistant.ListPatientArchivesReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListPatientArchivesResp, err error)
-	RebuildArchiveSearchIndex(ctx context.Context, req *medicalrecordassistant.RebuildArchiveSearchIndexReq, callOptions ...callopt.Option) (r *medicalrecordassistant.RebuildArchiveSearchIndexResp, err error)
 	CreateDualControlApproval(ctx context.Context, req *medicalrecordassistant.CreateDualControlApprovalReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateDualControlApprovalResp, err error)
 	DecideDualControlApproval(ctx context.Context, req *medicalrecordassistant.DecideDualControlApprovalReq, callOptions ...callopt.Option) (r *medicalrecordassistant.DecideDualControlApprovalResp, err error)
 	VerifyDualControlApproval(ctx context.Context, req *medicalrecordassistant.VerifyDualControlApprovalReq, callOptions ...callopt.Option) (r *medicalrecordassistant.VerifyDualControlApprovalResp, err error)
@@ -662,11 +649,6 @@ func (p *kMedicalRecordAssistantServiceClient) CreateInpatientCharge(ctx context
 	return p.kClient.CreateInpatientCharge(ctx, req)
 }
 
-func (p *kMedicalRecordAssistantServiceClient) CreateAutomaticInpatientCharge(ctx context.Context, req *medicalrecordassistant.CreateAutomaticInpatientChargeReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateAutomaticInpatientChargeResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.CreateAutomaticInpatientCharge(ctx, req)
-}
-
 func (p *kMedicalRecordAssistantServiceClient) CreateInpatientSettlement(ctx context.Context, req *medicalrecordassistant.CreateInpatientSettlementReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateInpatientSettlementResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.CreateInpatientSettlement(ctx, req)
@@ -675,16 +657,6 @@ func (p *kMedicalRecordAssistantServiceClient) CreateInpatientSettlement(ctx con
 func (p *kMedicalRecordAssistantServiceClient) ListInpatientBilling(ctx context.Context, req *medicalrecordassistant.ListInpatientBillingReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListInpatientBillingResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.ListInpatientBilling(ctx, req)
-}
-
-func (p *kMedicalRecordAssistantServiceClient) CreateInpatientFinancialTransaction(ctx context.Context, req *medicalrecordassistant.CreateInpatientFinancialTransactionReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateInpatientFinancialTransactionResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.CreateInpatientFinancialTransaction(ctx, req)
-}
-
-func (p *kMedicalRecordAssistantServiceClient) CompleteInpatientFinancialTransaction(ctx context.Context, req *medicalrecordassistant.CompleteInpatientFinancialTransactionReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CompleteInpatientFinancialTransactionResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.CompleteInpatientFinancialTransaction(ctx, req)
 }
 
 func (p *kMedicalRecordAssistantServiceClient) RefundInpatientBillingOrder(ctx context.Context, req *medicalrecordassistant.RefundInpatientBillingOrderReq, callOptions ...callopt.Option) (r *medicalrecordassistant.RefundInpatientBillingOrderResp, err error) {
@@ -937,36 +909,6 @@ func (p *kMedicalRecordAssistantServiceClient) ListInpatientEducation(ctx contex
 	return p.kClient.ListInpatientEducation(ctx, req)
 }
 
-func (p *kMedicalRecordAssistantServiceClient) CreateCareSource(ctx context.Context, req *medicalrecordassistant.CreateCareSourceReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateCareSourceResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.CreateCareSource(ctx, req)
-}
-
-func (p *kMedicalRecordAssistantServiceClient) UpdateCareSource(ctx context.Context, req *medicalrecordassistant.UpdateCareSourceReq, callOptions ...callopt.Option) (r *medicalrecordassistant.UpdateCareSourceResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.UpdateCareSource(ctx, req)
-}
-
-func (p *kMedicalRecordAssistantServiceClient) ListCareSources(ctx context.Context, req *medicalrecordassistant.ListCareSourcesReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListCareSourcesResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.ListCareSources(ctx, req)
-}
-
-func (p *kMedicalRecordAssistantServiceClient) CreateCareTask(ctx context.Context, req *medicalrecordassistant.CreateCareTaskReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateCareTaskResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.CreateCareTask(ctx, req)
-}
-
-func (p *kMedicalRecordAssistantServiceClient) ConfirmCareTask(ctx context.Context, req *medicalrecordassistant.ConfirmCareTaskReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ConfirmCareTaskResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.ConfirmCareTask(ctx, req)
-}
-
-func (p *kMedicalRecordAssistantServiceClient) ListCareTasks(ctx context.Context, req *medicalrecordassistant.ListCareTasksReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListCareTasksResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.ListCareTasks(ctx, req)
-}
-
 func (p *kMedicalRecordAssistantServiceClient) CreateDocumentTemplate(ctx context.Context, req *medicalrecordassistant.CreateDocumentTemplateReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateDocumentTemplateResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.CreateDocumentTemplate(ctx, req)
@@ -1122,11 +1064,6 @@ func (p *kMedicalRecordAssistantServiceClient) GetArchive(ctx context.Context, r
 	return p.kClient.GetArchive(ctx, req)
 }
 
-func (p *kMedicalRecordAssistantServiceClient) SearchArchives(ctx context.Context, req *medicalrecordassistant.SearchArchivesReq, callOptions ...callopt.Option) (r *medicalrecordassistant.SearchArchivesResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.SearchArchives(ctx, req)
-}
-
 func (p *kMedicalRecordAssistantServiceClient) CreateExportTask(ctx context.Context, req *medicalrecordassistant.CreateExportTaskReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateExportTaskResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.CreateExportTask(ctx, req)
@@ -1142,16 +1079,6 @@ func (p *kMedicalRecordAssistantServiceClient) GetExportContent(ctx context.Cont
 	return p.kClient.GetExportContent(ctx, req)
 }
 
-func (p *kMedicalRecordAssistantServiceClient) GetStatistics(ctx context.Context, req *medicalrecordassistant.GetStatisticsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetStatisticsResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.GetStatistics(ctx, req)
-}
-
-func (p *kMedicalRecordAssistantServiceClient) GetStatisticsCsv(ctx context.Context, req *medicalrecordassistant.GetStatisticsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetStatisticsCsvResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.GetStatisticsCsv(ctx, req)
-}
-
 func (p *kMedicalRecordAssistantServiceClient) UpsertDoctorWardAssignment(ctx context.Context, req *medicalrecordassistant.UpsertDoctorWardAssignmentReq, callOptions ...callopt.Option) (r *medicalrecordassistant.UpsertDoctorWardAssignmentResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.UpsertDoctorWardAssignment(ctx, req)
@@ -1165,11 +1092,6 @@ func (p *kMedicalRecordAssistantServiceClient) UpsertDoctorPatientGrant(ctx cont
 func (p *kMedicalRecordAssistantServiceClient) ListPatientArchives(ctx context.Context, req *medicalrecordassistant.ListPatientArchivesReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListPatientArchivesResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.ListPatientArchives(ctx, req)
-}
-
-func (p *kMedicalRecordAssistantServiceClient) RebuildArchiveSearchIndex(ctx context.Context, req *medicalrecordassistant.RebuildArchiveSearchIndexReq, callOptions ...callopt.Option) (r *medicalrecordassistant.RebuildArchiveSearchIndexResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.RebuildArchiveSearchIndex(ctx, req)
 }
 
 func (p *kMedicalRecordAssistantServiceClient) CreateDualControlApproval(ctx context.Context, req *medicalrecordassistant.CreateDualControlApprovalReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateDualControlApprovalResp, err error) {

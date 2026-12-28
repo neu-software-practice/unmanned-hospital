@@ -46,7 +46,6 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 		for _, statement := range []string{
 			`DELETE b FROM export_blobs b JOIN export_tasks t ON t.task_id=b.task_id JOIN case_archives a ON a.archive_id=t.archive_id JOIN inpatient_encounters e ON e.encounter_no=a.encounter_no WHERE e.patient_id=?`,
 			`DELETE t FROM export_tasks t JOIN case_archives a ON a.archive_id=t.archive_id JOIN inpatient_encounters e ON e.encounter_no=a.encounter_no WHERE e.patient_id=?`,
-			`DELETE i FROM archive_search_index i JOIN inpatient_encounters e ON e.encounter_no=i.encounter_no WHERE e.patient_id=?`,
 			`DELETE a FROM case_archives a JOIN inpatient_encounters e ON e.encounter_no=a.encounter_no WHERE e.patient_id=?`,
 			`DELETE m FROM icd_mappings m JOIN inpatient_encounters e ON e.encounter_no=m.encounter_no WHERE e.patient_id=?`,
 			`DELETE h FROM homepage_revisions h JOIN inpatient_encounters e ON e.encounter_no=h.encounter_no WHERE e.patient_id=?`,
@@ -414,72 +413,6 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 		t.Fatalf("archive snapshot changed after revision: before=%s after=%+v err=%v",
 			archive.SnapshotHash, unchangedArchive, err)
 	}
-	results, err := store.SearchArchives(
-		ctx, keyword, "", "", "DOC_QA", 0, 0, 20, 0,
-	)
-	foundOwnArchive := false
-	for _, result := range results {
-		if result.ArchiveId == archive.ArchiveId {
-			foundOwnArchive = true
-			break
-		}
-	}
-	if err != nil || !foundOwnArchive {
-		t.Fatalf("authorized search = %+v, %v", results, err)
-	}
-	for _, search := range []struct {
-		query string
-		want  string
-	}{
-		{query: "质控测试患者", want: "patient"},
-		{query: "内科", want: "department"},
-		{query: "质控病区-" + suffix, want: "ward"},
-		{query: caseNo, want: "identifier"},
-	} {
-		identityResults, searchErr := store.SearchArchives(
-			ctx, search.query, "", "", "DOC_QA", 0, 0, 20, 0,
-		)
-		found := false
-		for _, result := range identityResults {
-			if result.ArchiveId == archive.ArchiveId {
-				found = result.MatchLocation == search.want &&
-					result.PatientName == "质控测试患者" &&
-					result.Department == "内科" &&
-					result.WardId == wardID &&
-					result.WardName == "质控病区-"+suffix
-				break
-			}
-		}
-		if searchErr != nil || !found {
-			t.Fatalf("identity search %q = %+v, err=%v", search.query, identityResults, searchErr)
-		}
-	}
-	synonymResults, err := store.SearchArchives(
-		ctx, "测试主要诊断", "", "", "DOC_QA", 0, 0, 20, 0,
-	)
-	foundSynonym := false
-	for _, result := range synonymResults {
-		if result.ArchiveId == archive.ArchiveId {
-			foundSynonym = true
-			break
-		}
-	}
-	if err != nil || !foundSynonym {
-		t.Fatalf("ICD terminology synonym search = %+v, %v", synonymResults, err)
-	}
-	unauthorized, err := store.SearchArchives(
-		ctx, keyword, "", "", "DOC_OTHER", 0, 0, 20, 0,
-	)
-	if err != nil || len(unauthorized) != 0 {
-		t.Fatalf("unauthorized search = %+v, %v", unauthorized, err)
-	}
-	rebuilt, err := store.RebuildArchiveSearchIndex(
-		ctx, "TECH_ADMIN", "REQ_REBUILD_"+suffix,
-	)
-	if err != nil || rebuilt < 1 {
-		t.Fatalf("rebuild archive index = %d, %v", rebuilt, err)
-	}
-
 	task, err := store.CreateExportTask(
 		ctx, "EXP_QA_"+suffix, archive.ArchiveId, "PDF", "DOC_QA",
 		"REQ_EXPORT_"+suffix,
@@ -515,24 +448,6 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 		t.Fatal("unauthorized export download must fail")
 	}
 
-	rows, err := store.GetStatistics(ctx, 0, now+5000, "DOC_QA")
-	if err != nil || len(rows) == 0 {
-		t.Fatalf("statistics = %+v, %v", rows, err)
-	}
-	for _, row := range rows {
-		if row.Dataset != "REAL" && row.Dataset != "DEMO" {
-			t.Fatalf("statistics dataset was merged: %+v", row)
-		}
-	}
-	otherRows, err := store.GetStatistics(ctx, 0, now+5000, "DOC_OTHER")
-	if err != nil || len(otherRows) != 0 {
-		t.Fatalf("unauthorized statistics leaked rows: %+v, %v", otherRows, err)
-	}
-	statsService := biz.NewService(biz.Dependencies{Archives: store})
-	csvResp, err := statsService.GetStatisticsCsv(ctx, &mra.GetStatisticsReq{DoctorId: "DOC_QA"})
-	if err != nil || !strings.HasPrefix(string(csvResp.Content), "dataset,grouping,dimension,metric,value") {
-		t.Fatalf("statistics CSV=%q err=%v", csvResp, err)
-	}
 	if _, err := store.ImportStandardPackage(
 		ctx,
 		&mra.StandardPackageDTO{

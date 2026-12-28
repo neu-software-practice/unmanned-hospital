@@ -1765,66 +1765,6 @@ paths:
         - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
         - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
       responses: {"200": {"$ref": "#/components/responses/EncounterEventListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/medical-record-assistant/care-sources:
-    get:
-      summary: "查询模拟护理执行来源"
-      operationId: "listMedicalRecordAssistantCareSources"
-      tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
-      parameters:
-        - {"name": "ward_id", "in": "query", "schema": {"type": "string"}}
-        - {"name": "include_disabled", "in": "query", "schema": {"type": "boolean", "default": false}}
-        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
-        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
-      responses: {"200": {"$ref": "#/components/responses/CareSourceListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-    post:
-      summary: "创建模拟护理执行来源"
-      operationId: "createMedicalRecordAssistantCareSource"
-      tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
-      parameters: [{"$ref": "#/components/parameters/RequestId"}]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CareSourceCreate"}}}}
-      responses: {"200": {"$ref": "#/components/responses/CareSourceResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/medical-record-assistant/care-sources/{source_id}:
-    patch:
-      summary: "更新模拟护理执行来源"
-      operationId: "updateMedicalRecordAssistantCareSource"
-      tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
-      parameters: [{"name": "source_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CareSourceUpdate"}}}}
-      responses: {"200": {"$ref": "#/components/responses/CareSourceResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/medical-record-assistant/care-tasks:
-    get:
-      summary: "分页查询护理任务"
-      operationId: "listMedicalRecordAssistantCareTasks"
-      tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
-      parameters:
-        - {"name": "encounter_no", "in": "query", "schema": {"type": "string"}}
-        - {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["DISPATCHED", "COMPLETED"]}}
-        - {"name": "source_id", "in": "query", "schema": {"type": "string"}}
-        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
-        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
-      responses: {"200": {"$ref": "#/components/responses/CareTaskListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-    post:
-      summary: "创建护理任务并立即派遣"
-      description: "创建成功后业务状态直接为 DISPATCHED；不提供接单或执行中阶段。"
-      operationId: "createMedicalRecordAssistantCareTask"
-      tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
-      parameters: [{"$ref": "#/components/parameters/RequestId"}]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CareTaskCreate"}}}}
-      responses: {"200": {"$ref": "#/components/responses/CareTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/medical-record-assistant/care-tasks/{task_id}/confirm:
-    post:
-      summary: "确认护理任务完成"
-      description: "只把 DISPATCHED 变为 COMPLETED；重复确认返回同一完成结果。"
-      operationId: "confirmMedicalRecordAssistantCareTask"
-      tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
-      parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
-      responses: {"200": {"$ref": "#/components/responses/CareTaskResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/medical-record-assistant/document-templates:
     get:
       summary: "查询版本化文书模板"
@@ -2092,21 +2032,6 @@ paths:
       security: [{"Doctor": []}]
       parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/ArchiveResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/medical-record-assistant/archives/search:
-    get:
-      summary: "按主治医生权限全文检索归档"
-      operationId: "searchMedicalRecordAssistantArchives"
-      tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
-      parameters:
-        - {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 500}}
-        - {"name": "department", "in": "query", "schema": {"type": "string"}}
-        - {"name": "doc_type", "in": "query", "schema": {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE", "DAILY_PROGRESS_NOTE", "DISCHARGE_SUMMARY", "NURSING_RECORD", "HANDOVER_RECORD", "RESCUE_RECORD"]}}
-        - {"name": "from_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
-        - {"name": "to_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
-        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
-        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
-      responses: {"200": {"$ref": "#/components/responses/ArchiveSearchResultListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/medical-record-assistant/export-tasks:
     post:
       summary: "创建 PDF、打印、数据包或导出清单任务"
@@ -2133,27 +2058,6 @@ paths:
       security: [{"Doctor": []}]
       parameters: [{"name": "task_id", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/ExportContentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/medical-record-assistant/statistics:
-    get:
-      summary: "查询主治医生范围内的去标识统计"
-      description: "REAL 与 DEMO 必分行返回；未确认、演示混入真实指标均被禁止。"
-      operationId: "getMedicalRecordAssistantStatistics"
-      tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
-      parameters:
-        - {"name": "from_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
-        - {"name": "to_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
-      responses: {"200": {"$ref": "#/components/responses/MedicalRecordAssistantStatisticsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/medical-record-assistant/statistics.csv:
-    get:
-      summary: "导出授权医生范围内的 CSV 统计"
-      operationId: "getMedicalRecordAssistantStatisticsCsv"
-      tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
-      parameters:
-        - {"name": "from_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
-        - {"name": "to_ms", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
-      responses: {"200": {"$ref": "#/components/responses/MedicalRecordAssistantCsvResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/medical-record-assistant/terminology-suggestions:
     post:
       summary: "根据已导入术语版本提供标准词建议"
@@ -2197,14 +2101,6 @@ paths:
       security: [{"Admin": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TemplateRollback"}}}}
-      responses: {"200": {"$ref": "#/components/responses/MedicalRecordAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /admin/medical-record-assistant/archive-search-index/rebuild:
-    post:
-      summary: "重建病历助手归档检索索引"
-      operationId: "rebuildMedicalRecordAssistantArchiveSearchIndex"
-      tags: ["medical-record-assistant"]
-      security: [{"Admin": []}]
-      parameters: [{"$ref": "#/components/parameters/RequestId"}]
       responses: {"200": {"$ref": "#/components/responses/MedicalRecordAssistantObjectResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/patient/medical-record-assistant/archives:
     get:
@@ -3453,15 +3349,6 @@ paths:
       security: [{"Staff": []}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InpatientPriceResolve"}}}}
       responses: {"200": {"$ref": "#/components/responses/InpatientPriceResolutionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/inpatient/staff/charges/automatic:
-    post:
-      summary: "按已发布价格生成可追溯的自动费用"
-      operationId: "createAutomaticInpatientCharge"
-      tags: ["inpatient-finance"]
-      security: [{"Staff": []}]
-      parameters: [{"$ref": "#/components/parameters/RequestId"}]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InpatientAutomaticChargeCreate"}}}}
-      responses: {"200": {"$ref": "#/components/responses/InpatientChargeResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/inpatient/staff/encounters/{encounter_no}/settlements:
     post:
       summary: "按当前有效费用生成自费结算单"
@@ -3470,26 +3357,6 @@ paths:
       security: [{"Staff": []}]
       parameters: [{"name": "encounter_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       responses: {"200": {"$ref": "#/components/responses/InpatientSettlementResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/inpatient/staff/financial-transactions:
-    post:
-      summary: "发起住院支付或退款"
-      description: "支付必须关联有效结算；退款必须关联成功支付，退款还要求独立第二人员。"
-      operationId: "createInpatientFinancialTransaction"
-      tags: ["inpatient-finance"]
-      security: [{"Staff": []}]
-      parameters: [{"$ref": "#/components/parameters/RequestId"}]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InpatientFinancialTransactionCreate"}}}}
-      responses: {"200": {"$ref": "#/components/responses/InpatientFinancialTransactionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
-  /v1/inpatient/staff/financial-transactions/{record_id}/complete:
-    post:
-      summary: "落库支付或退款的确定结果"
-      description: "结果为 UNKNOWN 时只能查询或再次落库，不能自动创建第二笔交易。"
-      operationId: "completeInpatientFinancialTransaction"
-      tags: ["inpatient-finance"]
-      security: [{"Staff": []}]
-      parameters: [{"name": "record_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InpatientFinancialTransactionComplete"}}}}
-      responses: {"200": {"$ref": "#/components/responses/InpatientFinancialTransactionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/inpatient/staff/consumable-usages:
     get:
       summary: "按患者、批次或序列号反查高值耗材和植入物"
@@ -3925,6 +3792,15 @@ paths:
       parameters: [{"name": "approval_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"expected_version": {"type": "integer", "format": "int64", "minimum": 1}, "decision": {"type": "string", "enum": ["APPROVE", "REJECT"]}, "reason": {"type": "string"}}, "required": ["expected_version", "decision", "reason"]}}}}
       responses: {"200": {"$ref": "#/components/responses/DualControlApprovalResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/inpatient/staff/charges:
+    post:
+      summary: "生成单条住院收费项"
+      operationId: "createInpatientCharge"
+      tags: ["inpatient-finance"]
+      security: [{"Staff": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"encounter_no": {"type": "string"}, "source_type": {"type": "string"}, "source_id": {"type": "string"}, "item_code": {"type": "string"}, "charge_trigger": {"type": "string"}, "quantity": {"type": "integer", "minimum": 1}, "effective_at_ms": {"type": "integer", "format": "int64", "minimum": 0}}, "required": ["encounter_no", "source_type", "source_id", "item_code", "charge_trigger", "quantity"]}}}}
+      responses: {"200": {"$ref": "#/components/responses/InpatientChargeResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/inpatient/staff/charges/{charge_id}/adjustments:
     post:
       summary: "凭独立审批生成不可覆盖的费用调整记录"

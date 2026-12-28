@@ -61,15 +61,12 @@ var hiddenByGroup = map[Group][]string{
 	},
 	GroupAdvancedBilling: {
 		"CreateInpatientPriceRule", "ResolveInpatientPrice",
-		"CreateAutomaticInpatientCharge",
-		"CreateInpatientFinancialTransaction", "CompleteInpatientFinancialTransaction",
 		"CreateDualControlApproval", "DecideDualControlApproval",
 		"VerifyDualControlApproval", "MarkDualControlApprovalApplied",
 		"CreateInpatientChargeAdjustment",
 	},
 	GroupArchiveAnalytics: {
-		"SearchArchives", "GetStatistics",
-		"RebuildArchiveSearchIndex", "ImportStandardPackage",
+		"ImportStandardPackage",
 	},
 	GroupSpecialtyAuxiliary: {
 		"CreatePatientMergeCandidate", "DecidePatientMergeCandidate",
@@ -95,8 +92,6 @@ var hiddenByGroup = map[Group][]string{
 		"CreateInpatientRescue", "AppendInpatientRescue", "CompleteInpatientRescue",
 		"CreateInpatientCarePlan", "CompleteInpatientCarePlan", "ListInpatientCarePlans",
 		"RecordInpatientEducation", "ListInpatientEducation",
-		"CreateCareSource", "UpdateCareSource", "ListCareSources",
-		"CreateCareTask", "ConfirmCareTask", "ListCareTasks",
 	},
 }
 
@@ -202,7 +197,7 @@ func (p *Policy) AllowsBackground(name string) bool {
 		return true
 	}
 	switch strings.TrimSpace(name) {
-	case "quality-ai", "automatic-billing", "consultation-escalation":
+	case "quality-ai", "consultation-escalation":
 		return false
 	default:
 		return true

@@ -129,26 +129,6 @@ func (s *Store) RequireDocumentAccess(ctx context.Context, doctorID, documentID 
 	return nil
 }
 
-func (s *Store) RequireCareTaskAccess(ctx context.Context, doctorID, taskID string) error {
-	nowMS := s.now().UnixMilli()
-	var count int
-	if err := s.db.GetContext(ctx, &count, `SELECT COUNT(*) FROM care_tasks t
- JOIN inpatient_encounters e ON e.encounter_no=t.encounter_no
- JOIN inpatient_cases c ON c.case_no=e.case_no
- LEFT JOIN doctor_ward_assignments a ON a.ward_id=e.ward_id AND a.doctor_id=?
- WHERE t.task_id=? AND (
-   e.attending_doctor_id=? OR c.owner_doctor_id=? OR (
-     a.assignment_id IS NOT NULL AND `+accessCondition("a")+`
-   )
-)`, doctorID, taskID, doctorID, doctorID, nowMS, nowMS); err != nil {
-		return err
-	}
-	if count == 0 {
-		return errno.ErrNotFound
-	}
-	return nil
-}
-
 func (s *Store) requireArchiveAccess(
 	ctx context.Context, q sqlx.QueryerContext, doctorID, archiveID string,
 ) error {

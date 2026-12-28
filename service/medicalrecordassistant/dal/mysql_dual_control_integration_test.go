@@ -11,7 +11,6 @@ import (
 
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
-	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/dbx"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
@@ -68,65 +67,6 @@ func TestMySQLDualControlApprovalLifecycle(t *testing.T) {
 	)
 	if err != nil || replay.Status != "APPLIED" {
 		t.Fatalf("approval replay=%+v err=%v", replay, err)
-	}
-}
-
-func TestMySQLInpatientAutomaticBillingJobsAreClaimedOnce(t *testing.T) {
-	if os.Getenv("MYSQL_DSN") == "" {
-		t.Skip("requires MYSQL_DSN")
-	}
-	ctx := t.Context()
-	db, err := dbx.Open(ctx, config.MySQLDSN("medicalrecordassistant"), dbx.PoolConfig{MaxOpen: 4})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	store := New(db)
-	suffix := idgen.NewEventID()
-	encounterNo := "ENC_BILLJOB_" + suffix
-	now := time.Now().UnixMilli()
-	t.Cleanup(func() {
-		_, _ = db.ExecContext(context.Background(),
-			`DELETE FROM inpatient_billing_jobs WHERE encounter_no=?`, encounterNo)
-	})
-	for index, trigger := range []string{"BED_OCCUPANCY", "CARE_LEVEL"} {
-		inserted, err := store.EnsureInpatientBillingJob(ctx, &contract.InpatientBillingJob{
-			JobID:       "BILLJOB_IT_" + suffix + "_" + trigger,
-			EncounterNo: encounterNo, PatientID: "P_JOB", BillingDate: "2026-12-24",
-			TriggerType: trigger, SourceType: trigger,
-			SourceID:      "AUTO:2026-12-24:" + trigger,
-			EffectiveAtMs: now + int64(index), RequestID: "AUTO_REQ_" + suffix + "_" + trigger,
-		})
-		if err != nil || !inserted {
-			t.Fatalf("ensure %s inserted=%v err=%v", trigger, inserted, err)
-		}
-	}
-	duplicate, err := store.EnsureInpatientBillingJob(ctx, &contract.InpatientBillingJob{
-		JobID: "BILLJOB_DUP_" + suffix, EncounterNo: encounterNo,
-		PatientID: "P_JOB", BillingDate: "2026-12-24", TriggerType: "CARE_LEVEL",
-		SourceType: "CARE_LEVEL", SourceID: "AUTO:2026-12-24:CARE_LEVEL",
-		EffectiveAtMs: now, RequestID: "AUTO_REQ_DUP_" + suffix,
-	})
-	if err != nil || duplicate {
-		t.Fatalf("duplicate job inserted=%v err=%v", duplicate, err)
-	}
-	owner := "owner-1"
-	jobs, err := store.ClaimInpatientBillingJobs(ctx, owner, 10, 30_000)
-	if err != nil || len(jobs) != 2 {
-		t.Fatalf("claimed jobs=%+v err=%v", jobs, err)
-	}
-	if err = store.MarkInpatientBillingJobDone(ctx, jobs[0].JobID, owner); err != nil {
-		t.Fatal(err)
-	}
-	dead, err := store.MarkInpatientBillingJobFailed(
-		ctx, jobs[1].JobID, owner, "billing unavailable", now+1000,
-	)
-	if err != nil || dead {
-		t.Fatalf("failed job dead=%v err=%v", dead, err)
-	}
-	again, err := store.ClaimInpatientBillingJobs(ctx, owner, 10, 30_000)
-	if err != nil || len(again) != 0 {
-		t.Fatalf("completed/in-backoff jobs reclaimed=%+v err=%v", again, err)
 	}
 }
 

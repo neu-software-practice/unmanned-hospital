@@ -41,8 +41,8 @@ func TestDemoHidesOptionalInpatientGroups(t *testing.T) {
 		{request: &mra.ReservePreAdmissionBedReq{}, group: GroupPreAdmissionBedFlow},
 		{request: &mra.CreateNurseStationReq{}, group: GroupOrganizationStaffing},
 		{request: &mra.CreateQualityRunReq{}, group: GroupDocumentGovernance},
-		{request: &mra.CreateAutomaticInpatientChargeReq{}, group: GroupAdvancedBilling},
-		{request: &mra.SearchArchivesReq{}, group: GroupArchiveAnalytics},
+		{request: &mra.CreateInpatientChargeAdjustmentReq{}, group: GroupAdvancedBilling},
+		{request: &mra.ImportStandardPackageReq{}, group: GroupArchiveAnalytics},
 		{request: &mra.CreateInpatientMDTReq{}, group: GroupSpecialtyAuxiliary},
 	}
 	for _, test := range tests {
@@ -99,7 +99,7 @@ func TestDemoDoesNotGovernIndependentAgent(t *testing.T) {
 
 func TestDemoBackgroundWorkers(t *testing.T) {
 	policy := New(ProfileDemo)
-	for _, worker := range []string{"quality-ai", "automatic-billing", "consultation-escalation"} {
+	for _, worker := range []string{"quality-ai", "consultation-escalation"} {
 		if policy.AllowsBackground(worker) {
 			t.Fatalf("demo enables hidden worker %q", worker)
 		}

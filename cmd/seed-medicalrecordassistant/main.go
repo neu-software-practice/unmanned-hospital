@@ -102,76 +102,7 @@ func main() {
 	}, "DEMO_SYSTEM", "初始化演示住院", "SEED_ADMIT_DEMO_01")
 	must(err)
 
-	sources := []struct {
-		item       *mra.CareSourceDTO
-		requestID  string
-		categories []string
-	}{
-		{
-			item:       &mra.CareSourceDTO{SourceId: "CARE_DEMO_NURSE", Name: "模拟护理员 A", SourceType: "SIM_NURSE", WardId: ward.WardId, Enabled: true, Demo: true, CreatedAtMs: now},
-			requestID:  "SEED_CARE_SOURCE_NURSE",
-			categories: []string{"VITAL_SIGNS", "NURSING_OBSERVATION", "HANDOVER"},
-		},
-		{
-			item:       &mra.CareSourceDTO{SourceId: "CARE_DEMO_ROBOT", Name: "病房机器人 R-01", SourceType: "ROBOT", WardId: ward.WardId, Enabled: true, Demo: true, CreatedAtMs: now},
-			requestID:  "SEED_CARE_SOURCE_ROBOT",
-			categories: []string{"WARD_ROUND", "DELIVERY"},
-		},
-		{
-			item:       &mra.CareSourceDTO{SourceId: "CARE_DEMO_DEVICE", Name: "护理设备 D-01", SourceType: "DEVICE", WardId: ward.WardId, Enabled: true, Demo: true, CreatedAtMs: now},
-			requestID:  "SEED_CARE_SOURCE_DEVICE",
-			categories: []string{"VITAL_SIGNS", "RISK_REASSESS"},
-		},
-		{
-			item:       &mra.CareSourceDTO{SourceId: "CARE_DEMO_DOCTOR", Name: "病房巡检医生 DOC-DEMO", SourceType: "WARD_DOCTOR", WardId: ward.WardId, Enabled: true, Demo: true, CreatedAtMs: now},
-			requestID:  "SEED_CARE_SOURCE_DOCTOR",
-			categories: []string{"WARD_ROUND", "ABNORMAL_OBSERVATION"},
-		},
-	}
-	for _, source := range sources {
-		source.item.TaskCategories = source.categories
-		_, err = store.CreateCareSource(ctx, source.item, "DEMO_SYSTEM", source.requestID)
-		must(err)
-	}
-
-	tasks := []struct {
-		id        string
-		requestID string
-		name      string
-		kind      string
-		sourceID  string
-		priority  string
-		complete  bool
-	}{
-		{"TASK_DEMO_01", "SEED_TASK_DEMO_01", "采集生命体征", "VITAL_SIGNS", "CARE_DEMO_DEVICE", "NORMAL", false},
-		{"TASK_DEMO_02", "SEED_TASK_DEMO_02", "病房巡检", "WARD_ROUND", "CARE_DEMO_ROBOT", "NORMAL", false},
-		{"TASK_DEMO_03", "SEED_TASK_DEMO_03", "护理观察", "NURSING_OBSERVATION", "CARE_DEMO_NURSE", "NORMAL", true},
-		{"TASK_DEMO_04", "SEED_TASK_DEMO_04", "病区交接", "HANDOVER", "CARE_DEMO_NURSE", "LOW", true},
-		{"TASK_DEMO_05", "SEED_TASK_DEMO_05", "风险复评", "RISK_REASSESS", "CARE_DEMO_DEVICE", "HIGH", true},
-		{"TASK_DEMO_06", "SEED_TASK_DEMO_06", "异常观察", "ABNORMAL_OBSERVATION", "CARE_DEMO_DOCTOR", "HIGH", true},
-	}
-	for index, task := range tasks {
-		created, createErr := store.CreateCareTask(ctx, &mra.CareTaskDTO{
-			TaskId:         task.id,
-			EncounterNo:    encounter.EncounterNo,
-			TaskName:       task.name,
-			Requirements:   "演示任务仅验证系统派遣和确认完成，不代表真实护理行为。",
-			TaskKind:       task.kind,
-			Priority:       task.priority,
-			DueAtMs:        now + int64(index+1)*30*60*1000,
-			SourceId:       task.sourceID,
-			Status:         "DISPATCHED",
-			DispatchedBy:   "DEMO_SYSTEM",
-			DispatchedAtMs: now,
-			Version:        1,
-		}, "DEMO_SYSTEM", task.requestID)
-		must(createErr)
-		if task.complete {
-			_, err = store.ConfirmCareTask(ctx, created.TaskId, "DEMO_OPERATOR", "SEED_CONFIRM_"+task.id)
-			must(err)
-		}
-	}
-	log.Printf("medicalrecordassistant demo seed ready: case=%s encounter=%s care_sources=4 care_tasks=6",
+	log.Printf("medicalrecordassistant demo seed ready: case=%s encounter=%s",
 		inpatientCase.CaseNo, encounter.EncounterNo)
 }
 

@@ -20,8 +20,8 @@
 - 会诊、手术与麻醉、输血、多学科讨论、抢救和安全事件；
 - 住院文书模板、版本、提交、签署、修订和服务器权威时限；
 - 既有 AI 文书草稿和独立 AI 质控任务；
-- 病案首页、标准术语、ICD-10 映射、质控、归档、检索、导出和统计；
-- 住院价格、自动计费、人工调整、结算快照、支付与退款衔接；
+- 病案首页、标准术语、ICD-10 映射、质控、归档和导出；
+- 住院价格、人工收费项、人工调整、结算快照、支付与退款衔接；
 - 高值耗材追溯与召回、通知、工作量、纠错和审计；
 - 患者本人住院门户和已归档病案的只读查询。
 
@@ -128,7 +128,6 @@ X-Admin-ID: <可审计管理员编号>
 /admin/medical-record-assistant/doctor-ward-assignments
 /admin/medical-record-assistant/doctor-patient-grants
 /admin/medical-record-assistant/document-templates/*
-/admin/medical-record-assistant/archive-search-index/rebuild
 /admin/medical-record-assistant/agent-governance*
 /admin/medical-record-assistant/inpatient-adapters
 ```
@@ -328,26 +327,21 @@ POST /icd-mappings/{mapping_id}/confirm
 
 病案存在且医生有访问权、但首页尚未生成时，`GET homepage` 返回成功且省略 `homepage` 字段，前端按“尚未生成”处理并提供刷新入口。病案不存在或无访问权仍返回 `40401`。`GET` 不会隐式生成草稿；只有显式调用 `POST .../homepage/refresh` 后才创建草稿。
 
-### 4.6 归档、检索、导出和统计
+### 4.6 归档和导出
 
 前缀：`/v1/medical-record-assistant`
 
 ```text
 POST /encounters/{encounter_no}/archive
 GET  /encounters/{encounter_no}/archive
-GET  /archives/search
 POST /export-tasks
 GET  /export-tasks/{task_id}
 GET  /export-tasks/{task_id}/content
-GET  /statistics
-GET  /statistics.csv
 ```
 
 归档失败必须展示未通过的业务门禁。导出内容位于 `data.content`，是 Base64 字符串；界面结合 `content_type`、`file_name` 和 `content_hash` 生成下载并校验。
 
-归档检索的 `q` 匹配患者姓名、科室、病区编号/名称、病案号、住院号、患者编号、诊断文本和文书文本；科室、文书类型、时间范围筛选与 `q` 使用 `AND`。结果返回归档时保存的患者姓名、科室及病区快照，并通过 `match_location` 标识 `patient`、`department`、`ward`、`diagnosis`、`document` 或 `identifier`。其中 `diagnosis` 与 `document` 保持既有小写值兼容。修改已归档快照不会改变历史检索内容；新增字段上线后由管理员调用 `POST /admin/medical-record-assistant/archive-search-index/rebuild` 补齐历史数据。
-
-`REAL` 与 `DEMO` 必须分开显示，不得合并统计。
+演示收敛分支已删除全文归档检索、统计、CSV 导出和索引重建入口。归档本身仍保留不可变快照、哈希、详情、患者归档列表和异步导出能力。
 
 ### 4.7 护士站、组织与授权管理
 
@@ -611,12 +605,6 @@ type Response<T> = {
 | POST | `/v1/medical-record-assistant/encounters/{encounter_no}/transfer-bed` | 原子转床 | `transferMedicalRecordAssistantBed` |
 | POST | `/v1/medical-record-assistant/encounters/{encounter_no}/discharge` | **已停用**，正式出院走 `DISCHARGE_APPLICATION` | `dischargeMedicalRecordAssistantEncounter` |
 | GET | `/v1/medical-record-assistant/encounters/{encounter_no}/events` | 查询住院事件时间线 | `listMedicalRecordAssistantEncounterEvents` |
-| GET | `/v1/medical-record-assistant/care-sources` | 查询模拟护理执行来源 | `listMedicalRecordAssistantCareSources` |
-| POST | `/v1/medical-record-assistant/care-sources` | 创建模拟护理执行来源 | `createMedicalRecordAssistantCareSource` |
-| PATCH | `/v1/medical-record-assistant/care-sources/{source_id}` | 更新模拟护理执行来源 | `updateMedicalRecordAssistantCareSource` |
-| GET | `/v1/medical-record-assistant/care-tasks` | 分页查询护理任务 | `listMedicalRecordAssistantCareTasks` |
-| POST | `/v1/medical-record-assistant/care-tasks` | 创建护理任务并立即派遣 | `createMedicalRecordAssistantCareTask` |
-| POST | `/v1/medical-record-assistant/care-tasks/{task_id}/confirm` | 确认护理任务完成 | `confirmMedicalRecordAssistantCareTask` |
 | GET | `/v1/medical-record-assistant/document-templates` | 查询版本化文书模板 | `listMedicalRecordAssistantDocumentTemplates` |
 | POST | `/v1/medical-record-assistant/document-templates` | 创建不可变文书模板版本 | `createMedicalRecordAssistantDocumentTemplate` |
 | GET | `/v1/medical-record-assistant/documents` | 查询住院文书 | `listMedicalRecordAssistantDocuments` |
@@ -645,12 +633,9 @@ type Response<T> = {
 | POST | `/v1/medical-record-assistant/icd-mappings/{mapping_id}/confirm` | 人工确认 ICD-10 映射 | `confirmMedicalRecordAssistantIcdMapping` |
 | POST | `/v1/medical-record-assistant/encounters/{encounter_no}/archive` | 执行受控归档 | `createMedicalRecordAssistantArchive` |
 | GET | `/v1/medical-record-assistant/encounters/{encounter_no}/archive` | 查询住院归档 | `getMedicalRecordAssistantArchive` |
-| GET | `/v1/medical-record-assistant/archives/search` | 全文检索本人授权归档 | `searchMedicalRecordAssistantArchives` |
 | POST | `/v1/medical-record-assistant/export-tasks` | 创建导出任务 | `createMedicalRecordAssistantExportTask` |
 | GET | `/v1/medical-record-assistant/export-tasks/{task_id}` | 查询导出任务 | `getMedicalRecordAssistantExportTask` |
 | GET | `/v1/medical-record-assistant/export-tasks/{task_id}/content` | 下载已完成导出内容 | `getMedicalRecordAssistantExportContent` |
-| GET | `/v1/medical-record-assistant/statistics` | 查询授权范围统计 | `getMedicalRecordAssistantStatistics` |
-| GET | `/v1/medical-record-assistant/statistics.csv` | 导出授权范围 CSV | `getMedicalRecordAssistantStatisticsCsv` |
 | POST | `/v1/medical-record-assistant/terminology-suggestions` | 提供标准术语建议 | `suggestMedicalRecordAssistantTerminology` |
 | GET | `/v1/patient/medical-record-assistant/archives` | 患者查看本人归档病案 | `listPatientMedicalRecordAssistantArchives` |
 | GET | `/v1/medical-record-assistant/pre-admissions` | 查询预入院 | `listMedicalRecordAssistantPreAdmissions` |
@@ -672,7 +657,6 @@ type Response<T> = {
 | POST | `/admin/medical-record-assistant/doctor-patient-grants` | 授权医生处理指定患者 | `upsertMedicalRecordAssistantDoctorPatientGrant` |
 | PATCH | `/admin/medical-record-assistant/document-templates/{template_id}/publish` | 发布或停用文书模板版本 | `setMedicalRecordAssistantTemplatePublished` |
 | POST | `/admin/medical-record-assistant/document-templates/rollback` | 回滚文书模板发布版本 | `rollbackMedicalRecordAssistantTemplate` |
-| POST | `/admin/medical-record-assistant/archive-search-index/rebuild` | 重建归档检索索引 | `rebuildMedicalRecordAssistantArchiveSearchIndex` |
 
 ### 8.5 住院临床、护理、安全、财务和患者端接口索引
 
@@ -755,10 +739,8 @@ type Response<T> = {
 | GET | `/v1/inpatient/doctor/clinical-results` | 医生查询临床结果版本 | `listInpatientClinicalResults` |
 | POST | `/v1/inpatient/staff/medication-orders/{record_id}/dispense` | 药房配发药品医嘱 | `dispenseInpatientMedication` |
 | POST | `/v1/inpatient/staff/prices/resolve` | 解析收费项目和价格版本 | `resolveInpatientPrice` |
-| POST | `/v1/inpatient/staff/charges/automatic` | 生成自动费用 | `createAutomaticInpatientCharge` |
+| POST | `/v1/inpatient/staff/charges` | 生成单条人工费用 | `createInpatientCharge` |
 | POST | `/v1/inpatient/staff/encounters/{encounter_no}/settlements` | 生成自费结算单 | `createInpatientSettlement` |
-| POST | `/v1/inpatient/staff/financial-transactions` | 旧财务迁移入口，新前端不调用 | `createInpatientFinancialTransaction` |
-| POST | `/v1/inpatient/staff/financial-transactions/{record_id}/complete` | 旧财务迁移入口，新前端不调用 | `completeInpatientFinancialTransaction` |
 | GET | `/v1/inpatient/staff/consumable-usages` | 反查高值耗材和植入物 | `listInpatientConsumableUsages` |
 | POST | `/v1/inpatient/staff/consumable-batches/{batch_no}/recall` | 召回耗材批次 | `recallInpatientConsumableBatch` |
 | GET | `/v1/inpatient/staff/workload` | 查询医护工作量 | `queryInpatientWorkload` |

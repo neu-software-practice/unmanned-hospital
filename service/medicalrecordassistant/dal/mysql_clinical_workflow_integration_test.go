@@ -10,8 +10,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -328,83 +326,6 @@ func TestMySQLClinicalWorkflowObservationBillingAndDischargeGate(t *testing.T) {
 		doctorID, "CLINICAL_SETTLE_"+suffix)
 	if err != nil || settlement.Status != "SETTLED" {
 		t.Fatalf("settlement=%+v err=%v", settlement, err)
-	}
-	paymentOne, err := store.CreateInpatientFinancialTransaction(ctx, &mra.InpatientRecordDTO{
-		RecordId: "PAYMENT_ONE_" + suffix, ResourceType: "PAYMENT",
-		BusinessNo: "PAY1_" + suffix, SourceType: "SETTLEMENT",
-		SourceId: settlement.RecordId, AmountCents: 2000, DataJson: `{"channel":"SELF_PAY"}`,
-	}, doctorID, "", "FIN_PAY_1_"+suffix)
-	if err != nil || paymentOne.Status != "PENDING" {
-		t.Fatalf("payment one=%+v err=%v", paymentOne, err)
-	}
-	if _, err := store.CreateInpatientFinancialTransaction(ctx, &mra.InpatientRecordDTO{
-		RecordId: "PAYMENT_OVER_" + suffix, ResourceType: "PAYMENT",
-		BusinessNo: "PAYOVER_" + suffix, SourceType: "SETTLEMENT",
-		SourceId: settlement.RecordId, AmountCents: 600, DataJson: `{"channel":"SELF_PAY"}`,
-	}, doctorID, "", "FIN_PAY_OVER_"+suffix); err == nil {
-		t.Fatal("overpayment was accepted")
-	}
-	paymentOne, err = store.CompleteInpatientFinancialTransaction(ctx, paymentOne.RecordId,
-		"SUCCEEDED", "支付成功", "EXT-PAY-1", doctorID, "FIN_PAY_1_OK_"+suffix)
-	if err != nil || paymentOne.Status != "SUCCEEDED" {
-		t.Fatalf("completed payment one=%+v err=%v", paymentOne, err)
-	}
-	var paymentTwo *mra.InpatientRecordDTO
-	var paymentTwoMu sync.Mutex
-	var concurrentSuccess, concurrentRejected atomic.Int32
-	var paymentWG sync.WaitGroup
-	paymentStart := make(chan struct{})
-	for i := range 2 {
-		paymentWG.Add(1)
-		go func() {
-			defer paymentWG.Done()
-			<-paymentStart
-			item, createErr := store.CreateInpatientFinancialTransaction(ctx, &mra.InpatientRecordDTO{
-				RecordId:     "PAYMENT_TWO_" + string(rune('A'+i)) + "_" + suffix,
-				ResourceType: "PAYMENT", BusinessNo: "PAY2_" + string(rune('A'+i)) + "_" + suffix,
-				SourceType: "SETTLEMENT", SourceId: settlement.RecordId, AmountCents: 500,
-				DataJson: `{"channel":"SELF_PAY"}`,
-			}, doctorID, "", "FIN_PAY_2_"+string(rune('A'+i))+"_"+suffix)
-			if createErr == nil {
-				concurrentSuccess.Add(1)
-				paymentTwoMu.Lock()
-				paymentTwo = item
-				paymentTwoMu.Unlock()
-			} else {
-				concurrentRejected.Add(1)
-			}
-		}()
-	}
-	close(paymentStart)
-	paymentWG.Wait()
-	if concurrentSuccess.Load() != 1 || concurrentRejected.Load() != 1 || paymentTwo == nil {
-		t.Fatalf("concurrent payment success=%d rejected=%d record=%+v",
-			concurrentSuccess.Load(), concurrentRejected.Load(), paymentTwo)
-	}
-	if _, err := store.CompleteInpatientFinancialTransaction(ctx, paymentTwo.RecordId,
-		"SUCCEEDED", "支付成功", "EXT-PAY-2", doctorID, "FIN_PAY_2_OK_"+suffix); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.CreateInpatientFinancialTransaction(ctx, &mra.InpatientRecordDTO{
-		RecordId: "REFUND_OVER_" + suffix, ResourceType: "REFUND",
-		BusinessNo: "REFOVER_" + suffix, SourceType: "PAYMENT",
-		SourceId: paymentOne.RecordId, AmountCents: 3000, DataJson: `{"reason":"超退"}`,
-	}, doctorID, checkerID, "FIN_REF_OVER_"+suffix); err == nil {
-		t.Fatal("over-refund was accepted")
-	}
-	refund, err := store.CreateInpatientFinancialTransaction(ctx, &mra.InpatientRecordDTO{
-		RecordId: "REFUND_ONE_" + suffix, ResourceType: "REFUND",
-		BusinessNo: "REF1_" + suffix, SourceType: "PAYMENT",
-		SourceId: paymentOne.RecordId, AmountCents: 1000,
-		DataJson: `{"reason":"费用更正"}`,
-	}, doctorID, checkerID, "FIN_REF_1_"+suffix)
-	if err != nil {
-		t.Fatal(err)
-	}
-	refund, err = store.CompleteInpatientFinancialTransaction(ctx, refund.RecordId,
-		"SUCCEEDED", "退款完成", "EXT-REF-1", doctorID, "FIN_REF_1_OK_"+suffix)
-	if err != nil || refund.Status != "SUCCEEDED" {
-		t.Fatalf("refund=%+v err=%v", refund, err)
 	}
 	for i := 0; i < 2; i++ {
 		usage, createErr := store.CreateInpatientRecord(ctx, &mra.InpatientRecordDTO{

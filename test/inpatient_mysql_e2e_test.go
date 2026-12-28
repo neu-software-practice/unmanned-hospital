@@ -97,7 +97,6 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM encounter_events WHERE encounter_no=?`, encounterNo)
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM bed_occupancy_history WHERE encounter_no=?`, encounterNo)
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM inpatient_encounters WHERE encounter_no=?`, encounterNo)
-		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM inpatient_billing_jobs WHERE encounter_no=?`, encounterNo)
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM beds WHERE bed_id=?`, bedID)
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM wards WHERE ward_id=?`, wardID)
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM doctor_ward_assignments WHERE ward_id=?`, wardID)
@@ -232,7 +231,7 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 		InpatientBilling: inpatientbilling.New(
 			caseSQL, casehandler.NewBillingLedgerClient(billingClient),
 		),
-		DualControl: caseStore, AutomaticBilling: caseStore,
+		DualControl: caseStore,
 	})
 	caseH := casehandler.New(service)
 	caseAddr := startRPC("medicalrecordassistant", func(ln net.Listener) kitexserver.Server {
@@ -338,37 +337,27 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 		"discharge_day_charge": true, "transfer_day_charge": true,
 		"partial_day_mode": "FULL_DAY", "auto_bill": true,
 	})
-	processed, err := service.RunInpatientAutomaticBillingOnce(ctx)
-	if err != nil || !processed {
-		t.Fatalf("automatic inpatient billing processed=%v err=%v", processed, err)
-	}
-	var automaticCharges int
-	if err = caseSQL.QueryRowContext(ctx, `SELECT COUNT(*) FROM inpatient_charges
- WHERE patient_id=? AND source_type='BED_OCCUPANCY' AND source_id LIKE 'AUTO:%'`,
-		patientID).Scan(&automaticCharges); err != nil || automaticCharges != 1 {
-		t.Fatalf("automatic billing charges=%d err=%v", automaticCharges, err)
-	}
 	e2eJSONCall(t, hc, http.MethodPost, base+"/v1/inpatient/staff/prices/resolve", staffToken, map[string]any{
 		"encounter_no": encounterNo, "item_code": itemCode,
 		"charge_trigger": "BED_OCCUPANCY", "quantity": 2,
 	})
-	chargeRaw := e2eJSONCall(t, hc, http.MethodPost, base+"/v1/inpatient/staff/charges/automatic", staffToken, map[string]any{
+	chargeRaw := e2eJSONCall(t, hc, http.MethodPost, base+"/v1/inpatient/staff/charges", staffToken, map[string]any{
 		"encounter_no": encounterNo, "source_type": "BED_OCCUPANCY",
 		"source_id": "BED_ASSIGN_" + suffix, "item_code": itemCode,
 		"charge_trigger": "BED_OCCUPANCY", "quantity": 2,
 	})
 	var chargeHTTP struct {
 		Charge struct {
-			RecordID string `json:"record_id"`
+			ChargeID string `json:"charge_id"`
 		} `json:"charge"`
 	}
 	if err = json.Unmarshal(chargeRaw, &chargeHTTP); err != nil ||
-		chargeHTTP.Charge.RecordID == "" {
+		chargeHTTP.Charge.ChargeID == "" {
 		t.Fatalf("manual charge data=%s err=%v", chargeRaw, err)
 	}
 	adjustmentPayload := map[string]any{
 		"patient_id": patientID, "encounter_no": encounterNo,
-		"charge_id":       chargeHTTP.Charge.RecordID,
+		"charge_id":       chargeHTTP.Charge.ChargeID,
 		"adjustment_type": "FINAL_AMOUNT", "adjustment_value": 10000,
 		"reason": "院领导审批减免", "evidence_json": `{"approval_case":"CASE-1"}`,
 	}
@@ -379,7 +368,7 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 	adjustmentApprovalRaw := e2eJSONCall(t, hc, http.MethodPost,
 		base+"/v1/inpatient/staff/approval-requests", priceStaffOneToken, map[string]any{
 			"action": "INPATIENT_PRICE_ADJUSTMENT", "resource_type": "inpatient_charge",
-			"resource_id":  chargeHTTP.Charge.RecordID,
+			"resource_id":  chargeHTTP.Charge.ChargeID,
 			"payload_json": string(adjustmentPayloadRaw), "reason": "费用减免申请",
 			"ward_id": wardID,
 		})
@@ -402,7 +391,7 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 			"decision":         "APPROVE", "reason": "复核费用与审批依据",
 		})
 	e2eJSONCall(t, hc, http.MethodPost,
-		base+"/v1/inpatient/staff/charges/"+chargeHTTP.Charge.RecordID+"/adjustments",
+		base+"/v1/inpatient/staff/charges/"+chargeHTTP.Charge.ChargeID+"/adjustments",
 		staffToken, map[string]any{
 			"encounter_no": encounterNo, "adjustment_type": "FINAL_AMOUNT",
 			"adjustment_value": 10000, "reason": "院领导审批减免",
@@ -430,7 +419,7 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 	var settlementTotal int64
 	if err = caseSQL.QueryRowContext(ctx, `SELECT total_charge_cents
  FROM inpatient_settlements WHERE billing_order_no=?`,
-		settlementData.BillingOrderNo).Scan(&settlementTotal); err != nil || settlementTotal != 15_500 {
+		settlementData.BillingOrderNo).Scan(&settlementTotal); err != nil || settlementTotal != 10_000 {
 		t.Fatalf("adjusted settlement total=%d err=%v", settlementTotal, err)
 	}
 	e2eJSONCall(t, hc, http.MethodPost,

@@ -59,12 +59,6 @@ func (f *inpatientBillingRecorder) CreateAdjustment(
 	return f.adjust, nil
 }
 
-func (*inpatientBillingRecorder) CreateAutomaticCharges(
-	context.Context, inpatientbilling.AutomaticInput,
-) ([]*mra.InpatientChargeDTO, error) {
-	panic("unexpected inpatient automatic charge")
-}
-
 func (f *inpatientBillingRecorder) CreateSettlement(
 	_ context.Context, req inpatientbilling.SettlementInput,
 ) (*mra.InpatientSettlementDTO, error) {
@@ -327,44 +321,6 @@ func TestInpatientPriceResolutionUsesHistoricalBillingDimensions(t *testing.T) {
 		request.DoctorTitle != "主治医师历史" {
 		t.Fatalf("historical billing request=%+v resolved_at=%d",
 			request, dimensions.requestAt)
-	}
-}
-
-func TestAutomaticInpatientChargePersistsOnlyInBilling(t *testing.T) {
-	billingClient := &inpatientBillingRecorder{
-		charge: &mra.InpatientChargeDTO{
-			ChargeId: "ICHG_1", EncounterNo: "ENC_1", PatientId: "P1",
-			SourceType: "ADMISSION", SourceId: "ADM_1", ItemCode: "BED_FEE",
-			Category: "BED", BillingMode: "PER_DAY", Quantity: 2,
-			UnitPriceCents: 5000, AmountCents: 10_000,
-			PriceRecordId: "PRICE_1", PriceVersion: 3, ChargeTrigger: "BED_OCCUPANCY",
-			Status: "ACTIVE", EffectiveAtMs: 2000, CreatedBy: "CASHIER_1",
-			CreatedAtMs: 2100,
-		},
-	}
-	service := NewService(Dependencies{
-		Encounters: &patientEncounterStore{encounter: &mra.EncounterDTO{
-			EncounterNo: "ENC_1", PatientId: "P1", Department: "内科",
-			WardId: "WARD_1", BedId: "BED_1", NursingLevel: "LEVEL_1",
-			AttendingDoctorId: "DOC_1",
-		}},
-		Organization: pricingOrganization{}, InpatientBilling: billingClient,
-	})
-	response, err := service.CreateAutomaticInpatientCharge(t.Context(),
-		&mra.CreateAutomaticInpatientChargeReq{
-			EncounterNo: "ENC_1", SourceType: "ADMISSION", SourceId: "ADM_1",
-			ItemCode: "BED_FEE", ChargeTrigger: "BED_OCCUPANCY", Quantity: 2,
-			EffectiveAtMs: 2000, RequestId: "CHARGE_REQ_1", OperatorId: "CASHIER_1",
-		})
-	if err != nil || response.Charge.RecordId != "ICHG_1" ||
-		response.Charge.AmountCents != 10_000 {
-		t.Fatalf("charge response=%+v err=%v", response, err)
-	}
-	if billingClient.chargeReq == nil ||
-		billingClient.chargeReq.PatientID != "P1" ||
-		billingClient.chargeReq.DoctorTitle != "主任医师" ||
-		billingClient.chargeReq.RequestID != "CHARGE_REQ_1" {
-		t.Fatalf("billing charge request=%+v", billingClient.chargeReq)
 	}
 }
 

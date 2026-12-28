@@ -464,20 +464,11 @@ func (h *Handler) ResolveInpatientPrice(ctx context.Context, req *mra.ResolveInp
 func (h *Handler) CreateInpatientCharge(ctx context.Context, req *mra.CreateInpatientChargeReq) (*mra.CreateInpatientChargeResp, error) {
 	return dispatchOperator(ctx, h.service, req, (*biz.Service).CreateInpatientCharge)
 }
-func (h *Handler) CreateAutomaticInpatientCharge(ctx context.Context, req *mra.CreateAutomaticInpatientChargeReq) (*mra.CreateAutomaticInpatientChargeResp, error) {
-	return dispatchOperator(ctx, h.service, req, (*biz.Service).CreateAutomaticInpatientCharge)
-}
 func (h *Handler) CreateInpatientSettlement(ctx context.Context, req *mra.CreateInpatientSettlementReq) (*mra.CreateInpatientSettlementResp, error) {
 	return dispatchOperator(ctx, h.service, req, (*biz.Service).CreateInpatientSettlement)
 }
 func (h *Handler) ListInpatientBilling(ctx context.Context, req *mra.ListInpatientBillingReq) (*mra.ListInpatientBillingResp, error) {
 	return dispatchPatient(ctx, h.service, req, (*biz.Service).ListInpatientBilling)
-}
-func (h *Handler) CreateInpatientFinancialTransaction(ctx context.Context, req *mra.CreateInpatientFinancialTransactionReq) (*mra.CreateInpatientFinancialTransactionResp, error) {
-	return dispatchOperator(ctx, h.service, req, (*biz.Service).CreateInpatientFinancialTransaction)
-}
-func (h *Handler) CompleteInpatientFinancialTransaction(ctx context.Context, req *mra.CompleteInpatientFinancialTransactionReq) (*mra.CompleteInpatientFinancialTransactionResp, error) {
-	return dispatchOperator(ctx, h.service, req, (*biz.Service).CompleteInpatientFinancialTransaction)
 }
 func (h *Handler) RefundInpatientBillingOrder(ctx context.Context, req *mra.RefundInpatientBillingOrderReq) (*mra.RefundInpatientBillingOrderResp, error) {
 	return dispatchOperator(ctx, h.service, req, (*biz.Service).RefundInpatientBillingOrder)
@@ -629,24 +620,6 @@ func (h *Handler) RecordInpatientEducation(ctx context.Context, req *mra.RecordI
 func (h *Handler) ListInpatientEducation(ctx context.Context, req *mra.ListInpatientEducationReq) (*mra.ListInpatientEducationResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).ListInpatientEducation)
 }
-func (h *Handler) CreateCareSource(ctx context.Context, req *mra.CreateCareSourceReq) (*mra.CreateCareSourceResp, error) {
-	return dispatch(ctx, h.service, req, (*biz.Service).CreateCareSource)
-}
-func (h *Handler) UpdateCareSource(ctx context.Context, req *mra.UpdateCareSourceReq) (*mra.UpdateCareSourceResp, error) {
-	return dispatch(ctx, h.service, req, (*biz.Service).UpdateCareSource)
-}
-func (h *Handler) ListCareSources(ctx context.Context, req *mra.ListCareSourcesReq) (*mra.ListCareSourcesResp, error) {
-	return dispatch(ctx, h.service, req, (*biz.Service).ListCareSources)
-}
-func (h *Handler) CreateCareTask(ctx context.Context, req *mra.CreateCareTaskReq) (*mra.CreateCareTaskResp, error) {
-	return dispatch(ctx, h.service, req, (*biz.Service).CreateCareTask)
-}
-func (h *Handler) ConfirmCareTask(ctx context.Context, req *mra.ConfirmCareTaskReq) (*mra.ConfirmCareTaskResp, error) {
-	return dispatch(ctx, h.service, req, (*biz.Service).ConfirmCareTask)
-}
-func (h *Handler) ListCareTasks(ctx context.Context, req *mra.ListCareTasksReq) (*mra.ListCareTasksResp, error) {
-	return dispatch(ctx, h.service, req, (*biz.Service).ListCareTasks)
-}
 func (h *Handler) CreateDocumentTemplate(ctx context.Context, req *mra.CreateDocumentTemplateReq) (*mra.CreateDocumentTemplateResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).CreateDocumentTemplate)
 }
@@ -737,9 +710,6 @@ func (h *Handler) CreateArchive(ctx context.Context, req *mra.CreateArchiveReq) 
 func (h *Handler) GetArchive(ctx context.Context, req *mra.GetArchiveReq) (*mra.GetArchiveResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).GetArchive)
 }
-func (h *Handler) SearchArchives(ctx context.Context, req *mra.SearchArchivesReq) (*mra.SearchArchivesResp, error) {
-	return dispatch(ctx, h.service, req, (*biz.Service).SearchArchives)
-}
 func (h *Handler) CreateExportTask(ctx context.Context, req *mra.CreateExportTaskReq) (*mra.CreateExportTaskResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).CreateExportTask)
 }
@@ -749,20 +719,11 @@ func (h *Handler) GetExportTask(ctx context.Context, req *mra.GetExportTaskReq) 
 func (h *Handler) GetExportContent(ctx context.Context, req *mra.GetExportContentReq) (*mra.GetExportContentResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).GetExportContent)
 }
-func (h *Handler) GetStatistics(ctx context.Context, req *mra.GetStatisticsReq) (*mra.GetStatisticsResp, error) {
-	return dispatch(ctx, h.service, req, (*biz.Service).GetStatistics)
-}
-func (h *Handler) GetStatisticsCsv(ctx context.Context, req *mra.GetStatisticsReq) (*mra.GetStatisticsCsvResp, error) {
-	return dispatch(ctx, h.service, req, (*biz.Service).GetStatisticsCsv)
-}
 func (h *Handler) UpsertDoctorWardAssignment(ctx context.Context, req *mra.UpsertDoctorWardAssignmentReq) (*mra.UpsertDoctorWardAssignmentResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).UpsertDoctorWardAssignment)
 }
 func (h *Handler) UpsertDoctorPatientGrant(ctx context.Context, req *mra.UpsertDoctorPatientGrantReq) (*mra.UpsertDoctorPatientGrantResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).UpsertDoctorPatientGrant)
-}
-func (h *Handler) RebuildArchiveSearchIndex(ctx context.Context, req *mra.RebuildArchiveSearchIndexReq) (*mra.RebuildArchiveSearchIndexResp, error) {
-	return dispatch(ctx, h.service, req, (*biz.Service).RebuildArchiveSearchIndex)
 }
 func (h *Handler) SuggestTerminology(ctx context.Context, req *mra.SuggestTerminologyReq) (*mra.SuggestTerminologyResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).SuggestTerminology)

@@ -186,7 +186,6 @@ func main() {
 		Corrections:        store,
 		Rescues:            store,
 		CarePlans:          store,
-		Care:               store,
 		Documents:          store,
 		Generator:          generator,
 		Quality:            store,
@@ -199,7 +198,6 @@ func main() {
 		RequestSync:        clinicalRequestSync,
 		DrugCatalog:        handler.NewDrugCatalogClient(pharmacyClient),
 		DualControl:        store,
-		AutomaticBilling:   store,
 		AgentCapabilities:  store,
 		AgentRuntime:       store,
 		AgentGovernance:    store,
@@ -273,24 +271,6 @@ func main() {
 			}
 		}
 	}()
-	if convergencePolicy.AllowsBackground("automatic-billing") {
-		go func() {
-			for {
-				processed, err := service.RunInpatientAutomaticBillingOnce(ctx)
-				if err != nil {
-					log.Printf("medicalrecordassistant inpatient automatic billing worker: %v", err)
-				}
-				if processed {
-					continue
-				}
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(30 * time.Second):
-				}
-			}
-		}()
-	}
 	go func() {
 		for {
 			processed, err := service.RunInpatientOrderTaskPlanningOnce(ctx)

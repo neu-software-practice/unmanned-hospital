@@ -77,10 +77,3 @@ func (s *Service) requireDocumentAccess(ctx context.Context, doctorID, documentI
 	}
 	return s.access.RequireDocumentAccess(ctx, doctorID, documentID)
 }
-
-func (s *Service) requireCareTaskAccess(ctx context.Context, doctorID, taskID string) error {
-	if s.access == nil {
-		return nil
-	}
-	return s.access.RequireCareTaskAccess(ctx, doctorID, taskID)
-}

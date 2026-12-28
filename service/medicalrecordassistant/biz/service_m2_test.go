@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
@@ -54,47 +53,6 @@ func (s *fakeEncounterStore) ListEncounterEvents(
 	context.Context, string, string, int32, int32,
 ) ([]*mra.EncounterEventDTO, error) {
 	return []*mra.EncounterEventDTO{}, nil
-}
-
-type fakeCareStore struct {
-	created *mra.CareTaskDTO
-}
-
-func (s *fakeCareStore) CreateCareSource(
-	context.Context, *mra.CareSourceDTO, string, string,
-) (*mra.CareSourceDTO, error) {
-	return nil, nil
-}
-func (s *fakeCareStore) UpdateCareSource(
-	context.Context, string, string, []string, bool, string, string, string,
-) (*mra.CareSourceDTO, error) {
-	return nil, nil
-}
-func (s *fakeCareStore) ListCareSources(
-	context.Context, string, bool, int32, int32,
-) ([]*mra.CareSourceDTO, error) {
-	return []*mra.CareSourceDTO{}, nil
-}
-func (s *fakeCareStore) CreateCareTask(
-	_ context.Context, item *mra.CareTaskDTO, _, _ string,
-) (*mra.CareTaskDTO, error) {
-	out := *item
-	out.TaskId = "TASK_STORED"
-	out.SourceName = "护理设备 D-01"
-	out.SourceType = "DEVICE"
-	out.Demo = true
-	s.created = &out
-	return &out, nil
-}
-func (s *fakeCareStore) ConfirmCareTask(
-	context.Context, string, string, string,
-) (*mra.CareTaskDTO, error) {
-	return &mra.CareTaskDTO{Status: taskCompleted}, nil
-}
-func (s *fakeCareStore) ListCareTasks(
-	context.Context, string, string, string, int32, int32,
-) ([]*mra.CareTaskDTO, error) {
-	return []*mra.CareTaskDTO{}, nil
 }
 
 type fakeEncounterAccess struct {
@@ -227,46 +185,4 @@ func TestGetEncounterReadsAndAuditsWhenAuthorized(t *testing.T) {
 	}
 }
 
-func TestCreateCareTaskDispatchesImmediately(t *testing.T) {
-	store := &fakeCareStore{}
-	s := NewService(Dependencies{Care: store})
-	s.now = func() time.Time { return time.UnixMilli(1_700_000_000_000) }
-	s.id = func(prefix string) string { return prefix + "TEST" }
-
-	resp, err := s.CreateCareTask(t.Context(), &mra.CreateCareTaskReq{
-		EncounterNo:  "ENC_1",
-		TaskName:     "采集生命体征",
-		Requirements: "体温、心率、血压",
-		TaskKind:     "VITAL_SIGNS",
-		Priority:     "NORMAL",
-		DueAtMs:      1_700_000_100_000,
-		SourceId:     "CARE_1",
-		RequestId:    "REQ_TASK",
-		DoctorId:     "DOC_1",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.Task.Status != taskDispatched ||
-		resp.Task.DispatchedBy != "DOC_1" ||
-		resp.Task.DispatchedAtMs != 1_700_000_000_000 ||
-		!resp.Task.Demo {
-		t.Fatalf("unexpected care task: %+v", resp.Task)
-	}
-}
-
-func TestConfirmCompletedCareTaskRemainsCompleted(t *testing.T) {
-	store := &fakeCareStore{}
-	s := NewService(Dependencies{Care: store})
-	resp, err := s.ConfirmCareTask(t.Context(), &mra.ConfirmCareTaskReq{
-		TaskId:    "TASK_1",
-		RequestId: "REQ_DONE",
-		DoctorId:  "DOC_1",
-	})
-	if err != nil || resp.Task.Status != taskCompleted {
-		t.Fatalf("confirm = %+v, %v", resp, err)
-	}
-}
-
 var _ EncounterStore = (*fakeEncounterStore)(nil)
-var _ CareStore = (*fakeCareStore)(nil)
