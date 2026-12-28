@@ -242,6 +242,16 @@ type fakeImportSource struct {
 	err  error
 }
 
+type fakeOutpatientImportSource struct {
+	data *OutpatientImportData
+}
+
+func (s fakeOutpatientImportSource) GetOutpatientImportSource(
+	context.Context, string, string,
+) (*OutpatientImportData, error) {
+	return s.data, nil
+}
+
 func (s fakeImportSource) GetInpatientCaseImportSource(
 	context.Context, *record.GetInpatientCaseImportSourceReq,
 ) (*record.GetInpatientCaseImportSourceResp, error) {
@@ -302,6 +312,51 @@ func TestCreateImportCandidateStoresOnlySelectableDiffs(t *testing.T) {
 		resp.Candidate.PastVisits[0].SessionId != "S1" ||
 		resp.Candidate.PastVisits[0].SourceSnapshotId != "SRC_1" {
 		t.Fatalf("unexpected candidate: %+v", resp.Candidate)
+	}
+}
+
+func TestCreateImportCandidateIncludesSignedOutpatientVisits(t *testing.T) {
+	store := newFakeCaseStore()
+	store.caseByNo["CASE_1"] = &mra.InpatientCaseDTO{
+		CaseNo: "CASE_1", PatientId: "P1",
+		Profile: &mra.CaseProfile{
+			PatientId: "P1", Allergies: []string{"青霉素"},
+		},
+		FieldStates: map[string]string{fieldAllergies: stateAvailable},
+		Version:     1,
+	}
+	service := NewService(Dependencies{
+		Cases: store,
+		ImportSource: fakeImportSource{resp: &record.GetInpatientCaseImportSourceResp{
+			Base: &base.BaseResp{}, SourceSnapshotId: "RECORD_1",
+			SourceVersion: "1", Allergies: &record.ImportStringListField{
+				Values: []string{"青霉素"}, State: stateAvailable,
+			},
+		}},
+		OutpatientImport: fakeOutpatientImportSource{data: &OutpatientImportData{
+			SourceSnapshotID: "TRIAGE_1", SourceVersion: "V2", FetchedAtMs: 200,
+			PastVisits: []*mra.CasePastVisitDTO{{
+				PastVisitId: "PV_OUTPATIENT_1", SessionId: "ENC_VISIT_1",
+				ConsultMode: "OUTPATIENT", DoctorName: "医生甲",
+				ChiefComplaint: "胸闷", Diagnosis: "冠心病", Advice: "收住院",
+				CreatedAtMs: 190,
+			}},
+		}},
+	})
+	service.now = func() time.Time { return time.UnixMilli(250) }
+	service.id = func(prefix string) string { return prefix + "IMPORTED" }
+
+	resp, err := service.CreateImportCandidate(t.Context(), &mra.CreateImportCandidateReq{
+		PatientId: "P1", DoctorId: "DOC_1", RequestId: "REQ_OUTPATIENT_IMPORT",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Candidate.Status != "PENDING" || len(resp.Candidate.PastVisits) != 1 ||
+		resp.Candidate.PastVisits[0].SessionId != "ENC_VISIT_1" ||
+		resp.Candidate.PastVisits[0].SourceSnapshotId != "TRIAGE_1" {
+		t.Fatalf("candidate=%+v, want signed outpatient visit in pending import",
+			resp.Candidate)
 	}
 }
 
@@ -397,5 +452,49 @@ func TestAcceptImportCandidateAppliesSelectionAndRejectsUnavailableField(t *test
 		resp.InpatientCase.Profile.DisplayName != "住院姓名" ||
 		!slices.Equal(resp.InpatientCase.Profile.ChronicDiseases, []string{"高血压"}) {
 		t.Fatalf("unexpected accepted case: %+v", resp.InpatientCase)
+	}
+}
+
+func TestAcceptImportCandidateAllowsSignedVisitWithoutProfileChange(t *testing.T) {
+	store := newFakeCaseStore()
+	store.caseByNo["CASE_1"] = &mra.InpatientCaseDTO{
+		CaseNo: "CASE_1", PatientId: "P1",
+		Profile: &mra.CaseProfile{
+			PatientId: "P1", DisplayName: "患者甲", Allergies: []string{},
+		},
+		FieldStates: map[string]string{
+			fieldDisplayName: stateAvailable,
+			fieldAllergies:   stateKnownNone,
+		},
+		Version: 2,
+	}
+	store.candidateByID["IMP_VISIT"] = &mra.ImportCandidateDTO{
+		CandidateId: "IMP_VISIT", PatientId: "P1", CaseNo: "CASE_1",
+		Status: "PENDING",
+		Profile: &mra.CaseProfile{
+			PatientId: "P1", DisplayName: "患者甲", Allergies: []string{},
+		},
+		FieldStates: map[string]string{
+			fieldDisplayName: stateAvailable,
+			fieldAllergies:   stateKnownNone,
+		},
+		PastVisits: []*mra.CasePastVisitDTO{{
+			PastVisitId: "PV_1", SessionId: "ENC_1",
+			ConsultMode: "OUTPATIENT", Diagnosis: "胸痛",
+		}},
+	}
+	service := newCaseService(store, nil)
+
+	if _, err := service.AcceptImportCandidate(
+		t.Context(), &mra.AcceptImportCandidateReq{
+			CandidateId: "IMP_VISIT", SelectedFields: []string{fieldDisplayName},
+			Reason: "导入已签门诊就诊", RequestId: "REQ_ACCEPT_VISIT",
+			DoctorId: "DOC_1",
+		},
+	); err != nil {
+		t.Fatalf("accept visit-only import: %v", err)
+	}
+	if store.acceptCalls != 1 {
+		t.Fatalf("accept calls=%d, want 1", store.acceptCalls)
 	}
 }

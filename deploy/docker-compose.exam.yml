@@ -11,6 +11,10 @@ services:
     environment:
       EXAM_SCHEDULING_HTTP_URL: "${EXAM_SCHEDULING_HTTP_URL-http://exam-scheduling:8891}"
       EXAM_SCHEDULING_INTERNAL_TOKEN: "${EXAM_SCHEDULING_INTERNAL_TOKEN:-${TRIAGE_INTERNAL_TOKEN:-${LOCAL_TRIAGE_INTERNAL_TOKEN:-}}}"
+  medicalrecordassistant:
+    environment:
+      EXAM_SCHEDULING_HTTP_URL: "${EXAM_SCHEDULING_HTTP_URL-http://exam-scheduling:8891}"
+      EXAM_SCHEDULING_INTERNAL_TOKEN: "${EXAM_SCHEDULING_INTERNAL_TOKEN:-${TRIAGE_INTERNAL_TOKEN:-${LOCAL_TRIAGE_INTERNAL_TOKEN:-}}}"
   navigation-db-init:
     image: unmanned-hospital-exam-scheduling
     build: ../service/exam-scheduling

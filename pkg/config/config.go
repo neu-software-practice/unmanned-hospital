@@ -57,6 +57,10 @@ type MedicalRecordAssistantConfig struct {
 	PharmacyAddr          string
 	BillingAddr           string
 	RecordImportToken     string
+	TriageHTTPURL         string
+	TriageInternalToken   string
+	ExamSchedulingURL     string
+	ExamSchedulingToken   string
 	KafkaBrokers          []string
 	LLMEnabled            bool
 	LLMBaseURL            string
@@ -286,7 +290,11 @@ func LoadMedicalRecordAssistant() MedicalRecordAssistantConfig {
 			"MEDICALRECORDASSISTANT_INTERNAL_TOKEN",
 			"CASEASSISTANT_INTERNAL_TOKEN",
 		),
-		KafkaBrokers: kafkaBrokers(),
+		TriageHTTPURL:       os.Getenv("TRIAGE_HTTP_URL"),
+		TriageInternalToken: os.Getenv("TRIAGE_INTERNAL_TOKEN"),
+		ExamSchedulingURL:   os.Getenv("EXAM_SCHEDULING_HTTP_URL"),
+		ExamSchedulingToken: os.Getenv("EXAM_SCHEDULING_INTERNAL_TOKEN"),
+		KafkaBrokers:        kafkaBrokers(),
 		LLMEnabled: envBoolAlias(
 			"MEDICALRECORDASSISTANT_LLM_ENABLED", "CASEASSISTANT_LLM_ENABLED",
 		),

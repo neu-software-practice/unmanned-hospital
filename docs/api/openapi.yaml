@@ -2637,7 +2637,7 @@ paths:
       summary: "分页查询预入院"
       operationId: "listMedicalRecordAssistantPreAdmissions"
       tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
+      security: [{"Doctor": []}, {"Staff": []}]
       parameters:
         - {"name": "patient_id", "in": "query", "schema": {"type": "string"}}
         - {"name": "ward_id", "in": "query", "schema": {"type": "string"}}
@@ -2647,10 +2647,10 @@ paths:
       responses: {"200": {"$ref": "#/components/responses/PreAdmissionListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
     post:
       summary: "创建预入院，无床位时进入等待队列"
-      description: "指定床位时在同一短事务中创建预入院并预留床位；未指定床位时进入目标病区等待队列。"
+      description: "指定床位时在同一短事务中创建预入院并预留床位；未指定床位时进入目标病区等待队列。SOURCE=OUTPATIENT 时仅允许医生身份调用，网关校验该医生与已签门诊就诊的关系，自动取得或创建住院病案并通过 source_encounter_id 保留来源；此时 case_no 可省略。STAFF 登记员可处理其他来源及后续床位、取消、入院动作。"
       operationId: "createMedicalRecordAssistantPreAdmission"
       tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
+      security: [{"Doctor": []}, {"Staff": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PreAdmissionCreate"}}}}
       responses: {"200": {"$ref": "#/components/responses/PreAdmissionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
@@ -2659,7 +2659,7 @@ paths:
       summary: "读取预入院"
       operationId: "getMedicalRecordAssistantPreAdmission"
       tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
+      security: [{"Doctor": []}, {"Staff": []}]
       parameters: [{"name": "pre_admission_no", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses: {"200": {"$ref": "#/components/responses/PreAdmissionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/medical-record-assistant/pre-admissions/{pre_admission_no}/reserve-bed:
@@ -2667,7 +2667,7 @@ paths:
       summary: "为预入院预留床位"
       operationId: "reserveMedicalRecordAssistantPreAdmissionBed"
       tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
+      security: [{"Doctor": []}, {"Staff": []}]
       parameters: [{"name": "pre_admission_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PreAdmissionBedReserve"}}}}
       responses: {"200": {"$ref": "#/components/responses/PreAdmissionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
@@ -2677,7 +2677,7 @@ paths:
       description: "已正式入院对象不能通过此接口撤销。"
       operationId: "cancelMedicalRecordAssistantPreAdmission"
       tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
+      security: [{"Doctor": []}, {"Staff": []}]
       parameters: [{"name": "pre_admission_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PreAdmissionCancel"}}}}
       responses: {"200": {"$ref": "#/components/responses/PreAdmissionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
@@ -2686,7 +2686,7 @@ paths:
       summary: "将已预留床位的预入院转为正式入院"
       operationId: "admitMedicalRecordAssistantPreAdmission"
       tags: ["medical-record-assistant"]
-      security: [{"Doctor": []}]
+      security: [{"Doctor": []}, {"Staff": []}]
       parameters: [{"name": "pre_admission_no", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmitFromPreAdmission"}}}}
       responses: {"200": {"$ref": "#/components/responses/AdmitPreAdmissionResp"}, "default": {"$ref": "#/components/responses/Failure"}}
@@ -3891,12 +3891,12 @@ paths:
       responses: {"200": {"$ref": "#/components/responses/InpatientMedicationReviewResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/inpatient/staff/medication-returns:
     post:
-      summary: "登记住院药品退药与回库依据"
+      summary: "登记住院药品整单退药并同步药房回库"
       operationId: "returnInpatientMedication"
       tags: ["inpatient-cpoe"]
       security: [{"Staff": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"dispense_record_id": {"type": "string"}, "quantity": {"type": "integer", "minimum": 1}, "reason": {"type": "string"}, "data_json": {"type": "string"}}, "required": ["dispense_record_id", "quantity", "reason", "data_json"]}}}}
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"dispense_record_id": {"type": "string"}, "quantity": {"type": "integer", "minimum": 1, "description": "必须等于该发药记录尚未退回的全部数量；药房现有多项取消接口只支持整单回库"}, "reason": {"type": "string"}, "data_json": {"type": "string"}}, "required": ["dispense_record_id", "quantity", "reason", "data_json"]}}}}
       responses: {"200": {"$ref": "#/components/responses/InpatientMedicationReturnResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/inpatient/admin/prices:
     post:
@@ -6903,6 +6903,7 @@ components:
         case_no: {"type": "string"}
         patient_id: {"type": "string"}
         source: {"type": "string", "enum": ["OUTPATIENT", "EMERGENCY", "INTERNAL_TRANSFER", "EXTERNAL_TRANSFER", "DIRECT"]}
+        source_encounter_id: {"type": "string", "description": "门诊转住院时必填；保存原 ai-triage 门诊就诊编号"}
         department: {"type": "string"}
         preferred_ward_id: {"type": "string"}
         preferred_bed_id: {"type": "string"}
@@ -6928,6 +6929,7 @@ components:
       properties:
         case_no: {"type": "string"}
         source: {"type": "string", "enum": ["OUTPATIENT", "EMERGENCY", "INTERNAL_TRANSFER", "EXTERNAL_TRANSFER", "DIRECT"]}
+        source_encounter_id: {"type": "string", "maxLength": 64, "description": "SOURCE=OUTPATIENT 时必填。网关据此校验已签门诊就诊并自动补齐 case_no；其他来源不得填写。"}
         department: {"type": "string", "minLength": 1, "maxLength": 128}
         ward_id: {"type": "string"}
         bed_id: {"type": "string", "description": "省略时进入等待队列；提供时在同一事务中预留"}
@@ -6937,7 +6939,7 @@ components:
         priority: {"type": "string", "enum": ["NORMAL", "URGENT", "EMERGENT", "RESCUE"]}
         attention: {"type": "string", "maxLength": 1000}
         reservation_expires_at_ms: {"type": "integer", "format": "int64", "minimum": 1, "description": "默认 24 小时，最长七天；仅提供床位时有效"}
-      required: ["case_no", "source", "department", "ward_id", "admission_reason", "priority"]
+      required: ["source", "department", "ward_id", "admission_reason", "priority"]
     PreAdmissionBedReserve:
       type: object
       properties:

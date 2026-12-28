@@ -50761,6 +50761,20 @@ func (p *PreAdmissionDTO) FastRead(buf []byte) (int, error) {
 					goto SkipFieldError
 				}
 			}
+		case 24:
+			if fieldTypeId == thrift.STRING {
+				l, err = p.FastReadField24(buf[offset:])
+				offset += l
+				if err != nil {
+					goto ReadFieldError
+				}
+			} else {
+				l, err = thrift.Binary.Skip(buf[offset:], fieldTypeId)
+				offset += l
+				if err != nil {
+					goto SkipFieldError
+				}
+			}
 		default:
 			l, err = thrift.Binary.Skip(buf[offset:], fieldTypeId)
 			offset += l
@@ -51101,6 +51115,20 @@ func (p *PreAdmissionDTO) FastReadField23(buf []byte) (int, error) {
 	return offset, nil
 }
 
+func (p *PreAdmissionDTO) FastReadField24(buf []byte) (int, error) {
+	offset := 0
+
+	var _field string
+	if v, l, err := thrift.Binary.ReadString(buf[offset:]); err != nil {
+		return offset, err
+	} else {
+		offset += l
+		_field = v
+	}
+	p.SourceEncounterId = _field
+	return offset, nil
+}
+
 func (p *PreAdmissionDTO) FastWrite(buf []byte) int {
 	return p.FastWriteNocopy(buf, nil)
 }
@@ -51131,6 +51159,7 @@ func (p *PreAdmissionDTO) FastWriteNocopy(buf []byte, w thrift.NocopyWriter) int
 		offset += p.fastWriteField16(buf[offset:], w)
 		offset += p.fastWriteField17(buf[offset:], w)
 		offset += p.fastWriteField18(buf[offset:], w)
+		offset += p.fastWriteField24(buf[offset:], w)
 	}
 	offset += thrift.Binary.WriteFieldStop(buf[offset:])
 	return offset
@@ -51162,6 +51191,7 @@ func (p *PreAdmissionDTO) BLength() int {
 		l += p.field21Length()
 		l += p.field22Length()
 		l += p.field23Length()
+		l += p.field24Length()
 	}
 	l += thrift.Binary.FieldStopLength()
 	return l
@@ -51328,6 +51358,13 @@ func (p *PreAdmissionDTO) fastWriteField23(buf []byte, w thrift.NocopyWriter) in
 	return offset
 }
 
+func (p *PreAdmissionDTO) fastWriteField24(buf []byte, w thrift.NocopyWriter) int {
+	offset := 0
+	offset += thrift.Binary.WriteFieldBegin(buf[offset:], thrift.STRING, 24)
+	offset += thrift.Binary.WriteStringNocopy(buf[offset:], w, p.SourceEncounterId)
+	return offset
+}
+
 func (p *PreAdmissionDTO) field1Length() int {
 	l := 0
 	l += thrift.Binary.FieldBeginLength()
@@ -51486,6 +51523,13 @@ func (p *PreAdmissionDTO) field23Length() int {
 	l := 0
 	l += thrift.Binary.FieldBeginLength()
 	l += thrift.Binary.I64Length()
+	return l
+}
+
+func (p *PreAdmissionDTO) field24Length() int {
+	l := 0
+	l += thrift.Binary.FieldBeginLength()
+	l += thrift.Binary.StringLengthNocopy(p.SourceEncounterId)
 	return l
 }
 
@@ -51677,6 +51721,20 @@ func (p *CreatePreAdmissionReq) FastRead(buf []byte) (int, error) {
 		case 13:
 			if fieldTypeId == thrift.STRING {
 				l, err = p.FastReadField13(buf[offset:])
+				offset += l
+				if err != nil {
+					goto ReadFieldError
+				}
+			} else {
+				l, err = thrift.Binary.Skip(buf[offset:], fieldTypeId)
+				offset += l
+				if err != nil {
+					goto SkipFieldError
+				}
+			}
+		case 14:
+			if fieldTypeId == thrift.STRING {
+				l, err = p.FastReadField14(buf[offset:])
 				offset += l
 				if err != nil {
 					goto ReadFieldError
@@ -51888,6 +51946,20 @@ func (p *CreatePreAdmissionReq) FastReadField13(buf []byte) (int, error) {
 	return offset, nil
 }
 
+func (p *CreatePreAdmissionReq) FastReadField14(buf []byte) (int, error) {
+	offset := 0
+
+	var _field string
+	if v, l, err := thrift.Binary.ReadString(buf[offset:]); err != nil {
+		return offset, err
+	} else {
+		offset += l
+		_field = v
+	}
+	p.SourceEncounterId = _field
+	return offset, nil
+}
+
 func (p *CreatePreAdmissionReq) FastWrite(buf []byte) int {
 	return p.FastWriteNocopy(buf, nil)
 }
@@ -51908,6 +51980,7 @@ func (p *CreatePreAdmissionReq) FastWriteNocopy(buf []byte, w thrift.NocopyWrite
 		offset += p.fastWriteField10(buf[offset:], w)
 		offset += p.fastWriteField12(buf[offset:], w)
 		offset += p.fastWriteField13(buf[offset:], w)
+		offset += p.fastWriteField14(buf[offset:], w)
 	}
 	offset += thrift.Binary.WriteFieldStop(buf[offset:])
 	return offset
@@ -51929,6 +52002,7 @@ func (p *CreatePreAdmissionReq) BLength() int {
 		l += p.field11Length()
 		l += p.field12Length()
 		l += p.field13Length()
+		l += p.field14Length()
 	}
 	l += thrift.Binary.FieldStopLength()
 	return l
@@ -52025,6 +52099,13 @@ func (p *CreatePreAdmissionReq) fastWriteField13(buf []byte, w thrift.NocopyWrit
 	return offset
 }
 
+func (p *CreatePreAdmissionReq) fastWriteField14(buf []byte, w thrift.NocopyWriter) int {
+	offset := 0
+	offset += thrift.Binary.WriteFieldBegin(buf[offset:], thrift.STRING, 14)
+	offset += thrift.Binary.WriteStringNocopy(buf[offset:], w, p.SourceEncounterId)
+	return offset
+}
+
 func (p *CreatePreAdmissionReq) field1Length() int {
 	l := 0
 	l += thrift.Binary.FieldBeginLength()
@@ -52113,6 +52194,13 @@ func (p *CreatePreAdmissionReq) field13Length() int {
 	l := 0
 	l += thrift.Binary.FieldBeginLength()
 	l += thrift.Binary.StringLengthNocopy(p.DoctorId)
+	return l
+}
+
+func (p *CreatePreAdmissionReq) field14Length() int {
+	l := 0
+	l += thrift.Binary.FieldBeginLength()
+	l += thrift.Binary.StringLengthNocopy(p.SourceEncounterId)
 	return l
 }
 

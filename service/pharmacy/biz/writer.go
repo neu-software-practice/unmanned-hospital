@@ -119,13 +119,14 @@ func changeStock(ctx context.Context, tx *sqlx.Tx, items []*pharmacy.DispenseIte
 const (
 	sourceOnline     = "ONLINE"
 	sourceOutpatient = "OUTPATIENT"
+	sourceInpatient  = "INPATIENT"
 )
 
 func normalizeDispenseMeta(req *pharmacy.DispenseDrugsReq) (string, int64, []byte, error) {
 	source := sourceOnline
 	if req.Source != nil && *req.Source != "" {
 		switch *req.Source {
-		case sourceOnline, sourceOutpatient:
+		case sourceOnline, sourceOutpatient, sourceInpatient:
 			source = *req.Source
 		default:
 			return "", 0, nil, errno.ErrInvalidParam

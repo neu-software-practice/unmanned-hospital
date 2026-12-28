@@ -298,11 +298,11 @@ func LockOrderByCode(ctx context.Context, tx *sqlx.Tx, code string) (PickupOrder
 
 func ListReadyOrders(ctx context.Context, tx *sqlx.Tx, limit, offset int32) ([]PickupOrder, int64, error) {
 	var total int64
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM dispense_orders WHERE status='READY'").Scan(&total); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM dispense_orders WHERE status='READY' AND source<>'INPATIENT'").Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT order_no,source,paid_at_ms,items_json,item_details_json
-		FROM dispense_orders WHERE status='READY'
+		FROM dispense_orders WHERE status='READY' AND source<>'INPATIENT'
 		ORDER BY paid_at_ms, order_no LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		return nil, 0, err

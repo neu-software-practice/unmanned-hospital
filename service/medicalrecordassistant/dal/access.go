@@ -66,11 +66,16 @@ func (s *Store) RequireCaseAccess(ctx context.Context, doctorID, caseNo string) 
 	if err := s.db.GetContext(ctx, &count, `SELECT COUNT(*) FROM (
  SELECT 1 FROM inpatient_cases c WHERE c.case_no=? AND c.owner_doctor_id=?
  UNION ALL
+ SELECT 1 FROM inpatient_cases c JOIN doctor_patient_grants g ON g.patient_id=c.patient_id
+ WHERE c.case_no=? AND g.doctor_id=? AND `+patientGrantAccessCondition("g")+`
+ UNION ALL
  SELECT 1 FROM inpatient_cases c JOIN inpatient_encounters e ON e.case_no=c.case_no
  JOIN doctor_ward_assignments a ON a.ward_id=e.ward_id
  WHERE c.case_no=? AND a.doctor_id=? AND `+accessCondition("a")+`
 ) granted`,
-		caseNo, doctorID, caseNo, doctorID, nowMS, nowMS); err != nil {
+		caseNo, doctorID,
+		caseNo, doctorID, nowMS,
+		caseNo, doctorID, nowMS, nowMS); err != nil {
 		return err
 	}
 	if count == 0 {

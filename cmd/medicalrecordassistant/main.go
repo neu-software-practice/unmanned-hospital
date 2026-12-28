@@ -127,6 +127,24 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	var outpatientImport biz.OutpatientImportSource
+	if cfg.TriageHTTPURL != "" || cfg.TriageInternalToken != "" {
+		outpatientImport, err = handler.NewOutpatientImportClient(
+			cfg.TriageHTTPURL, cfg.TriageInternalToken,
+		)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	var clinicalRequestSync biz.ClinicalRequestSync
+	if cfg.ExamSchedulingURL != "" || cfg.ExamSchedulingToken != "" {
+		clinicalRequestSync, err = handler.NewExamRequestSync(
+			cfg.ExamSchedulingURL, cfg.ExamSchedulingToken,
+		)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
 	service := biz.NewService(biz.Dependencies{
 		Cases:              store,
 		Facilities:         store,
@@ -166,6 +184,8 @@ func main() {
 		Archives:           store,
 		Access:             store,
 		ImportSource:       handler.NewRecordImportClient(recordClient, cfg.RecordImportToken),
+		OutpatientImport:   outpatientImport,
+		RequestSync:        clinicalRequestSync,
 		DrugCatalog:        handler.NewDrugCatalogClient(pharmacyClient),
 		DualControl:        store,
 		AutomaticBilling:   store,

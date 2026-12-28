@@ -1464,6 +1464,7 @@ struct PreAdmissionDTO {
     21: bool demo
     22: i64 created_at_ms
     23: i64 updated_at_ms
+    24: string source_encounter_id
 }
 
 struct CreatePreAdmissionReq {
@@ -1480,6 +1481,7 @@ struct CreatePreAdmissionReq {
     11: i64 reservation_expires_at_ms
     12: string request_id
     13: string doctor_id
+    14: string source_encounter_id
 }
 
 struct CreatePreAdmissionResp {

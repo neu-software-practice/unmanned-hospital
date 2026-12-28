@@ -6,8 +6,10 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
@@ -304,6 +306,17 @@ func (s *Service) ReturnInpatientMedication(
 			"medication return quantity exceeds the remaining dispensed quantity",
 		)
 	}
+	remainingQuantity := dispensedQuantity - returnedQuantity
+	if req.Quantity < remainingQuantity {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"medication return must include the full remaining pharmacy quantity",
+		)
+	}
+	if req.Quantity == remainingQuantity {
+		if err := s.cancelPharmacyDispense(ctx, dispenseData); err != nil {
+			return nil, err
+		}
+	}
 	data, _ := json.Marshal(map[string]any{
 		"dispense_record_id": dispense.RecordId, "quantity": req.Quantity,
 		"reason": strings.TrimSpace(req.Reason), "details": json.RawMessage(req.DataJson),
@@ -323,6 +336,38 @@ func (s *Service) ReturnInpatientMedication(
 	return &mra.ReturnInpatientMedicationResp{
 		Base: errno.OkBaseResp(), ReturnRecord: item,
 	}, nil
+}
+
+func (s *Service) cancelPharmacyDispense(
+	ctx context.Context, dispenseData map[string]any,
+) error {
+	pharmacyData, _ := dispenseData["pharmacy_dispense"].(map[string]any)
+	orderNo := stringValue(pharmacyData["order_no"])
+	if orderNo == "" {
+		return errno.ErrInvalidParam.WithMsg(
+			"medication dispense has no pharmacy order reference",
+		)
+	}
+	if s.drugCatalog == nil {
+		return errno.ErrCacheUnavailable.WithMsg("pharmacy service is unavailable")
+	}
+	cancelCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	response, err := s.drugCatalog.CancelDispense(
+		cancelCtx, &pharmacy.CancelDispenseReq{OrderNo: orderNo},
+	)
+	if err != nil {
+		return errno.ErrUpstreamTimeout.WithMsg(
+			"pharmacy return result is unknown; query before retry",
+		)
+	}
+	if response == nil || response.Base == nil {
+		return errno.ErrInternal.WithMsg("pharmacy return response is invalid")
+	}
+	if response.Base.Code != 0 {
+		return errno.Errno{Code: response.Base.Code, Msg: response.Base.Msg}
+	}
+	return nil
 }
 
 func (s *Service) returnedMedicationQuantity(

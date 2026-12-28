@@ -89,3 +89,30 @@ type denyEncounterAccess struct {
 func (denyEncounterAccess) RequireEncounterAccess(context.Context, string, string) error {
 	return errno.ErrNotFound
 }
+
+type denyAdmissionAccess struct {
+	AccessStore
+}
+
+func (denyAdmissionAccess) RequireCaseAccess(context.Context, string, string) error {
+	return errno.ErrNotFound
+}
+
+func (denyAdmissionAccess) RequireWardAccess(context.Context, string, string) error {
+	return errno.ErrNotFound
+}
+
+func TestRegistrarCredentialAuthorizesExistingAdmissionOperations(t *testing.T) {
+	service := &Service{
+		access: denyAdmissionAccess{AccessStore: nil},
+		organization: staffAuthorizationStub{
+			kind: "REGISTRAR", permission: "ADMISSION_MANAGE",
+		},
+		now: time.Now,
+	}
+	if err := service.authorizeAdmissionActor(
+		context.Background(), "REGISTRAR_1", "CASE_1", "WARD_1",
+	); err != nil {
+		t.Fatalf("registrar admission permission was rejected: %v", err)
+	}
+}

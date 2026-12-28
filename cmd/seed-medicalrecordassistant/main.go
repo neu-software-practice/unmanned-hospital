@@ -50,6 +50,7 @@ func main() {
 	}, "DEMO_SYSTEM", "SEED_BED_DEMO_01")
 	must(err)
 	must(seedDemoNurseStation(ctx, store, ward.WardId, bed.BedId, bed.Version, now))
+	must(seedIntegrationActors(ctx, store, ward.WardId, now))
 	inpatientCase, err := store.CreateCase(ctx, &mra.InpatientCaseDTO{
 		CaseNo:    "CASE_DEMO_01",
 		PatientId: "P_DEMO_CASE_01",
@@ -172,6 +173,48 @@ func main() {
 	}
 	log.Printf("medicalrecordassistant demo seed ready: case=%s encounter=%s care_sources=4 care_tasks=6",
 		inpatientCase.CaseNo, encounter.EncounterNo)
+}
+
+func seedIntegrationActors(
+	ctx context.Context, store *dal.Store, wardID string, now int64,
+) error {
+	until := now + (10 * 365 * 24 * time.Hour).Milliseconds()
+	for _, actor := range []struct {
+		seedID, staffID, kind, role string
+		permissions                 []string
+	}{
+		{
+			seedID: "CRED_DEMO_LAB_001", staffID: "LAB_001",
+			kind: "OTHER", role: "LAB",
+			permissions: []string{
+				"CLINICAL_REQUEST_EXECUTE", "CLINICAL_RESULT_PUBLISH",
+				"INPATIENT_RECORD_VIEW",
+			},
+		},
+		{
+			seedID: "CRED_DEMO_REGISTRAR_001", staffID: "REGISTRAR_DEMO_01",
+			kind: "REGISTRAR", role: "REGISTRAR",
+			permissions: []string{"ADMISSION_MANAGE"},
+		},
+	} {
+		if _, err := store.UpsertStaffCredential(ctx, &mra.StaffCredentialDTO{
+			CredentialId: actor.seedID, StaffId: actor.staffID,
+			StaffKind: actor.kind, JobRole: actor.role, Status: "ACTIVE",
+			Permissions: actor.permissions, ValidFromMs: now - 1_000,
+			ValidUntilMs: until, Reason: "演示联调身份",
+		}, "DEMO_SYSTEM", "SEED_"+actor.seedID); err != nil {
+			return err
+		}
+		if _, err := store.CreateCoverageAssignment(ctx, &mra.CoverageAssignmentDTO{
+			CoverageId: "COVER_DEMO_" + actor.role, StaffId: actor.staffID,
+			StaffKind: "OTHER", WardId: wardID, CoverageRole: actor.role,
+			Scopes: actor.permissions, ValidFromMs: now - 1_000,
+			ValidUntilMs: until, Reason: "演示联调病区覆盖",
+		}, "DEMO_SYSTEM", "SEED_COVER_"+actor.role); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func must(err error) {
