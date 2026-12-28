@@ -11,7 +11,8 @@ struct DrugSpecInfo {
 }
 
 struct QueryDrugSpecsReq {
-    1: list<string> drug_names      // 最多 20 个标准通用名
+    1: list<string> drug_names      // 最多 20 个标准通用名或搜索词
+    2: optional bool fuzzy          // 仅选药搜索启用，省略时按完整通用名精确匹配
 }
 
 struct QueryDrugSpecsResp {

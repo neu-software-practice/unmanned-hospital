@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -45,12 +46,14 @@ var (
 
 type DrugCache interface {
 	Query(context.Context, []string) ([]DrugSnapshot, error)
+	Search(context.Context, []string) ([]DrugSnapshot, error)
 }
 
 type Mirror struct {
 	r      redis.UniversalClient
 	notify func(repair bool)
 	cb     breaker
+	names  atomic.Pointer[nameCatalog]
 }
 
 func NewReadClient(addr string) *redis.Client {
@@ -59,12 +62,20 @@ func NewReadClient(addr string) *redis.Client {
 }
 
 func (m *Mirror) Query(ctx context.Context, names []string) ([]DrugSnapshot, error) {
+	return m.query(ctx, names, false)
+}
+
+func (m *Mirror) Search(ctx context.Context, terms []string) ([]DrugSnapshot, error) {
+	return m.query(ctx, terms, true)
+}
+
+func (m *Mirror) query(ctx context.Context, names []string, fuzzy bool) ([]DrugSnapshot, error) {
 	gen, ok := m.cb.allow(time.Now())
 	if !ok {
 		obs.AddPharmacyCacheQuery("breaker_open")
 		return nil, errno.ErrCacheUnavailable
 	}
-	rows, err := m.read(ctx, names)
+	rows, err := m.read(ctx, names, fuzzy)
 	notReady := errors.Is(err, errMirrorNotReady)
 	corrupt := errors.Is(err, errMirrorCorrupt)
 	incomplete := notReady || corrupt
@@ -87,12 +98,22 @@ func (m *Mirror) Query(ctx context.Context, names []string) ([]DrugSnapshot, err
 	return rows, nil
 }
 
-func (m *Mirror) read(ctx context.Context, names []string) ([]DrugSnapshot, error) {
+func (m *Mirror) read(ctx context.Context, names []string, fuzzy bool) ([]DrugSnapshot, error) {
 	first, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
+	if fuzzy {
+		catalog, err := m.catalog(first)
+		if err != nil {
+			return nil, err
+		}
+		names = catalog.match(names)
+	}
 	p := m.r.Pipeline()
 	flag := p.Get(first, ready)
-	ids := p.HMGet(first, index, names...)
+	var ids *redis.SliceCmd
+	if len(names) > 0 {
+		ids = p.HMGet(first, index, names...)
+	}
 	if _, err := p.Exec(first); err != nil {
 		if errors.Is(err, redis.Nil) {
 			return nil, errMirrorNotReady
@@ -101,6 +122,9 @@ func (m *Mirror) read(ctx context.Context, names []string) ([]DrugSnapshot, erro
 	}
 	if flag.Val() != "1" {
 		return nil, errMirrorNotReady
+	}
+	if ids == nil {
+		return []DrugSnapshot{}, nil
 	}
 	second, stop := context.WithTimeout(ctx, budget)
 	defer stop()

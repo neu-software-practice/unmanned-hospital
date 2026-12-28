@@ -23,6 +23,10 @@ func (m mockCache) Query(context.Context, []string) ([]cache.DrugSnapshot, error
 	return []cache.DrugSnapshot{{DrugID: 1, Name: "drug", Status: 0, Stock: 0}}, nil
 }
 
+func (m mockCache) Search(ctx context.Context, terms []string) ([]cache.DrugSnapshot, error) {
+	return m.Query(ctx, terms)
+}
+
 func TestReadWriteAndWarmup(t *testing.T) {
 	ctx := t.Context()
 	db, mock, err := sqlmock.New()

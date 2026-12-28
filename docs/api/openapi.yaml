@@ -458,11 +458,11 @@ paths:
       responses: {"200": {"$ref": "#/components/responses/GetSessionDetailResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/doctor/drugs/specs:
     get:
-      summary: "按通用名查询药品"
+      summary: "按通用名精确查药或模糊搜索药名、拼音和首字母"
       operationId: "lookupDrugs"
       tags: ["doctor"]
       security: [{"Doctor": []}]
-      parameters: [{"name": "names", "in": "query", "required": true, "schema": {"type": "string", "description": "英文逗号分隔，最多20项"}}]
+      parameters: [{"name": "names", "in": "query", "required": true, "schema": {"type": "string", "description": "英文逗号分隔，最多20项"}}, {"name": "match", "in": "query", "description": "fuzzy 最多返回 20 种药品", "schema": {"type": "string", "enum": ["exact", "fuzzy"], "default": "exact"}}]
       responses: {"200": {"$ref": "#/components/responses/QueryDrugSpecsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/doctor/sessions/{id}/assist:
     post:

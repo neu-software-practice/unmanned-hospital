@@ -193,6 +193,14 @@ func (g *Gateway) Public(addr string, extra ...hertzconfig.Option) *server.Hertz
 	}, clients.Consult.GetDoctorSessionView))
 	h.GET("/v1/doctor/patients/:pid/sessions/:id", doctorRole, g.history)
 	h.GET("/v1/doctor/drugs/specs", doctorRole, route(g, fast, 0, func(c *app.RequestContext, q *pharmacy.QueryDrugSpecsReq) errno.Errno {
+		switch c.Query("match") {
+		case "", "exact":
+		case "fuzzy":
+			enabled := true
+			q.Fuzzy = &enabled
+		default:
+			return errno.ErrInvalidParam
+		}
 		q.DrugNames = strings.Split(c.Query("names"), ",")
 		if len(q.DrugNames) > 20 {
 			return errno.ErrInvalidParam
