@@ -26,6 +26,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/obs"
 	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/backupcrypto"
 	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/biz"
+	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/convergence"
 	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/dal"
 	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/engine"
 	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/handler"
@@ -69,6 +70,16 @@ func main() {
 		)
 	}
 	cfg := config.LoadMedicalRecordAssistant()
+	profile, ok := convergence.ParseProfile(os.Getenv("INPATIENT_CONVERGENCE_PROFILE"))
+	if !ok {
+		log.Fatal("INPATIENT_CONVERGENCE_PROFILE must be demo or full")
+	}
+	convergencePolicy := convergence.New(profile)
+	if profile == convergence.ProfileDemo {
+		log.Print("medicalrecordassistant inpatient convergence profile: demo")
+	} else {
+		log.Print("medicalrecordassistant inpatient convergence profile: full")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -193,6 +204,7 @@ func main() {
 		AgentRuntime:       store,
 		AgentGovernance:    store,
 		ExternalAdapters:   externalAdapters,
+		Convergence:        convergencePolicy,
 	})
 	h := handler.New(service).WithAgentCredentialSecret(cfg.AgentCredentialSecret)
 	go func() {
@@ -211,22 +223,24 @@ func main() {
 			}
 		}
 	}()
-	go func() {
-		for {
-			processed, err := service.RunQualityAIOnce(ctx)
-			if err != nil {
-				log.Printf("medicalrecordassistant quality worker: %v", err)
+	if convergencePolicy.AllowsBackground("quality-ai") {
+		go func() {
+			for {
+				processed, err := service.RunQualityAIOnce(ctx)
+				if err != nil {
+					log.Printf("medicalrecordassistant quality worker: %v", err)
+				}
+				if processed {
+					continue
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(2 * time.Second):
+				}
 			}
-			if processed {
-				continue
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(2 * time.Second):
-			}
-		}
-	}()
+		}()
+	}
 	go func() {
 		for {
 			processed, err := service.RunExportOnce(ctx)
@@ -259,22 +273,24 @@ func main() {
 			}
 		}
 	}()
-	go func() {
-		for {
-			processed, err := service.RunInpatientAutomaticBillingOnce(ctx)
-			if err != nil {
-				log.Printf("medicalrecordassistant inpatient automatic billing worker: %v", err)
+	if convergencePolicy.AllowsBackground("automatic-billing") {
+		go func() {
+			for {
+				processed, err := service.RunInpatientAutomaticBillingOnce(ctx)
+				if err != nil {
+					log.Printf("medicalrecordassistant inpatient automatic billing worker: %v", err)
+				}
+				if processed {
+					continue
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(30 * time.Second):
+				}
 			}
-			if processed {
-				continue
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(30 * time.Second):
-			}
-		}
-	}()
+		}()
+	}
 	go func() {
 		for {
 			processed, err := service.RunInpatientOrderTaskPlanningOnce(ctx)
@@ -307,22 +323,24 @@ func main() {
 			}
 		}
 	}()
-	go func() {
-		for {
-			processed, err := service.RunConsultationEscalationOnce(ctx)
-			if err != nil {
-				log.Printf("medicalrecordassistant consultation escalation worker: %v", err)
+	if convergencePolicy.AllowsBackground("consultation-escalation") {
+		go func() {
+			for {
+				processed, err := service.RunConsultationEscalationOnce(ctx)
+				if err != nil {
+					log.Printf("medicalrecordassistant consultation escalation worker: %v", err)
+				}
+				if processed {
+					continue
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(15 * time.Second):
+				}
 			}
-			if processed {
-				continue
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(15 * time.Second):
-			}
-		}
-	}()
+		}()
+	}
 
 	addr := cfg.RPCAddr
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)

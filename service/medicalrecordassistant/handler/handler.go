@@ -74,6 +74,11 @@ func dispatch[Q doctorRequest, P baseResponse](
 		return zero, nil
 	}
 	req.SetDoctorId(doctorID)
+	if err := service.CheckConvergence(req); err != nil {
+		zero = newResponse[P]()
+		zero.SetBase(errno.ToBaseResp(err))
+		return zero, nil
+	}
 	resp, err := fn(service, ctx, req)
 	if err == nil {
 		return resp, nil
@@ -105,6 +110,11 @@ func dispatchOperator[Q operatorRequest, P baseResponse](
 		return zero, nil
 	}
 	req.SetOperatorId(operatorID)
+	if err := service.CheckConvergence(req); err != nil {
+		zero = newResponse[P]()
+		zero.SetBase(errno.ToBaseResp(err))
+		return zero, nil
+	}
 	resp, err := fn(service, ctx, req)
 	if err == nil {
 		return resp, nil
@@ -133,6 +143,11 @@ func dispatchPatient[Q patientRequest, P baseResponse](
 		return zero, nil
 	}
 	req.SetPatientId(patientID)
+	if err := service.CheckConvergence(req); err != nil {
+		zero = newResponse[P]()
+		zero.SetBase(errno.ToBaseResp(err))
+		return zero, nil
+	}
 	resp, err := fn(service, ctx, req)
 	if err == nil {
 		return resp, nil
@@ -164,6 +179,11 @@ func dispatchActor[Q actorRequest, P baseResponse](
 		return zero, nil
 	}
 	req.SetActorId(actorID)
+	if err := service.CheckConvergence(req); err != nil {
+		zero = newResponse[P]()
+		zero.SetBase(errno.ToBaseResp(err))
+		return zero, nil
+	}
 	resp, err := fn(service, ctx, req)
 	if err == nil {
 		return resp, nil

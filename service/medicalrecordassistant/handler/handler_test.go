@@ -11,6 +11,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/agentcapability"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/biz"
+	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/convergence"
 )
 
 type handlerCaseStore struct {
@@ -148,6 +149,28 @@ func TestAgentCareCapabilitiesRejectScopeOutsideSignedGrant(t *testing.T) {
 				t.Fatalf("out-of-scope capability response=%+v", resp)
 			}
 		})
+	}
+}
+
+func TestDemoConvergenceRejectsOptionalInpatientRequestAtHandlerBoundary(t *testing.T) {
+	service := biz.NewService(biz.Dependencies{
+		Convergence: convergence.New(convergence.ProfileDemo),
+	})
+	h := New(service)
+	ctx := metainfo.WithPersistentValue(context.Background(), "x-doctor-id", "DOC_TRUSTED")
+
+	resp, err := h.CreateCampus(ctx, &mra.CreateCampusReq{})
+	if err != nil {
+		t.Fatalf("CreateCampus returned transport error: %v", err)
+	}
+	if resp == nil || resp.Base == nil {
+		t.Fatal("CreateCampus returned no base response")
+	}
+	if resp.Base.Code != errno.ErrInvalidParam.Code {
+		t.Fatalf("code = %d, want %d (%s)", resp.Base.Code, errno.ErrInvalidParam.Code, resp.Base.Msg)
+	}
+	if !strings.Contains(resp.Base.Msg, string(convergence.GroupOrganizationStaffing)) {
+		t.Fatalf("message %q does not identify hidden group", resp.Base.Msg)
 	}
 }
 

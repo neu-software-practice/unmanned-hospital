@@ -13,6 +13,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/inpatientadapter"
+	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/convergence"
 	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/engine"
 )
 
@@ -392,6 +393,7 @@ type Dependencies struct {
 	AgentRuntime       AgentRuntimeStore
 	AgentGovernance    AgentGovernanceStore
 	ExternalAdapters   []inpatientadapter.Adapter
+	Convergence        *convergence.Policy
 }
 
 type Service struct {
@@ -442,6 +444,7 @@ type Service struct {
 	agentRuntime       AgentRuntimeStore
 	agentGovernance    AgentGovernanceStore
 	externalAdapters   map[inpatientadapter.Domain]inpatientadapter.Adapter
+	convergence        *convergence.Policy
 	now                func() time.Time
 	id                 func(string) string
 }
@@ -456,6 +459,10 @@ func NewService(deps Dependencies) *Service {
 			continue
 		}
 		adapters[adapter.AdapterDomain()] = adapter
+	}
+	convergencePolicy := deps.Convergence
+	if convergencePolicy == nil {
+		convergencePolicy = convergence.New(convergence.ProfileFull)
 	}
 	return &Service{
 		cases:              deps.Cases,
@@ -505,9 +512,27 @@ func NewService(deps Dependencies) *Service {
 		agentRuntime:       deps.AgentRuntime,
 		agentGovernance:    deps.AgentGovernance,
 		externalAdapters:   adapters,
+		convergence:        convergencePolicy,
 		now:                time.Now,
 		id:                 func(prefix string) string { return prefix + idgenNewText() },
 	}
+}
+
+// CheckConvergence rejects only optional inpatient requests hidden by the
+// active demo profile. Core records, cross-service boundaries and the
+// independent agent service are not governed by this check.
+func (s *Service) CheckConvergence(request any) error {
+	if s == nil || s.convergence == nil {
+		return nil
+	}
+	group, hidden := s.convergence.DisabledRequest(request)
+	if !hidden {
+		return nil
+	}
+	return errno.ErrInvalidParam.WithMsg(
+		"inpatient capability is hidden by the demo convergence profile: " +
+			string(group),
+	)
 }
 
 func idgenNewText() string {
