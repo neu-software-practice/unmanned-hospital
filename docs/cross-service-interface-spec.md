@@ -190,7 +190,8 @@ struct DrugSpecInfo {
 }
 
 struct QueryDrugSpecsReq {
-    1: list<string> drug_names      // 最多 20 个标准通用名
+    1: list<string> drug_names      // 最多 20 个标准通用名或搜索词
+    2: optional bool fuzzy          // 仅选药搜索启用，省略时按完整通用名精确匹配
 }
 
 struct QueryDrugSpecsResp {
@@ -5902,7 +5903,7 @@ type EventPublisher interface {
 | **医生工作台** | `GET /v1/doctor/sessions` | 拉取当前多病人并发在诊列表（🔴待回复置顶） | `consult.ListDoctorSessions`（纯读 Redis） |
 | **医生工作台** | `GET /v1/doctor/sessions/:id` | 点开某病人窗口（实时图文 + 过敏史 + 过往就诊摘要） | `consult.GetDoctorSessionView` |
 | **医生工作台** | `GET /v1/doctor/patients/:pid/sessions/:id` | 穿透查阅当前接诊患者的某次历史就诊完整图文详情 | `record.GetSessionDetail(by_doctor=true)` |
-| **医生工作台** | `GET /v1/doctor/drugs/specs` | `?names=阿莫西林胶囊,布洛芬缓释胶囊` | `pharmacy.QueryDrugSpecs`（纯读 Redis，0 DB QPS） |
+| **医生工作台** | `GET /v1/doctor/drugs/specs` | `?names=阿莫西林胶囊,布洛芬缓释胶囊；选药支持 `?names=amxl&match=fuzzy`，默认精确匹配` | `pharmacy.QueryDrugSpecs`（纯读 Redis，0 DB QPS） |
 | **医生工作台** | `POST /v1/doctor/sessions/:id/assist` | 医生确认后获取参考建议，不保存、不发送给患者 | 网关调用 `consult.GetDoctorSessionView` 核对归属、待回复状态和档案，向门诊服务 `POST /internal/online/assist` 发送主诉、最近至多 6 条文字对话（合计至多 2000 字）、过敏史、慢病和待开药品。服务凭据及请求编号同其他门诊调用，`X-Patient-ID` 仅用于身份信息遮蔽。网关返回前复查会话，无图片及历史病历传给模型 |
 | **医生工作台** | `POST /v1/doctor/sessions/:id/decide` | 医生点击 4 大按钮提交 `ASK / ADVISE_EXAM / PRESCRIBE / ADVICE_ONLY` | `consult.DoctorDecide`（走同一 Guard + 自动扣预存出码） |
 | **取药端（`DISPENSER_TOKEN`）** | `POST /v1/dispenser/preview` / `POST /v1/dispenser/confirm` | `{"pickup_code":"PICK-xxxxxx"}` | `pharmacy.RedeemPickup`（预览将 `READY` 映射为 `PAID`，不含 `pickup_code`）；确认核销后立即返回并异步调 `billing.MarkOrderPickedUp` 收敛总账状态 |

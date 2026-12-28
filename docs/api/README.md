@@ -89,7 +89,9 @@ Content-Type: application/json
 1. **选择患者。** `GET /appointments?scope=today` 列出当天未取消的预约。选择已报到的 `BOOKED` 预约，向 `POST /appointments/{id}/start` 发送空请求体，取得本次就诊编号和病历。重复接诊可恢复同一份草稿。
 2. **核对病史。** `GET /encounters/{id}` 恢复病历，此处起使用就诊编号。导诊摘要由医生核实，手动挂号时可为空。仅在诊期间可用 `GET /encounters/{id}/chart` 读取关联患者档案。读取失败时提示重试，不能显示为无过敏史。
 3. **保存草稿。** `PUT /encounters/{id}/draft` 替换整份病历和选药草稿。未提交的文本视为空值。药品草稿同时传名称与规格，用量等尚未确定时传空串。省略 `rx_items` 或传空数组会清空全部待选药品。保存和签署都带最新返回的版本号，初始版本为 0。超时重试保持版本、正文和请求编号不变。收到 `40901` 时先保留本地输入，重新读取病历并核对差异。
-4. **核对处方并签署。** `POST /encounters/{id}/sign` 提交完整病历并结束接诊，须填写主诉、诊断、处理意见。无处方时省略 `rx_items`。如需开药，用医生令牌调用 `GET /v1/doctor/drugs/specs?names=药品通用名`，核对规格、盒数、用法和金额后提交 `rx_items`。服务端复核价格、过敏史和库存。客户端不传 `prescription` 或订单号。签署请求的药品项不带名称和规格，须重新提供完整用法。未撤销的检查必须先完成并由医生确认已阅。签署时可传 `follow_up: true`，为七天后安排门诊随访。
+4. **核对处方并签署。** `POST /encounters/{id}/sign` 提交完整病历并结束接诊，须填写主诉、诊断、处理意见。无处方时省略 `rx_items`。如需开药，用医生令牌调用 `GET /v1/doctor/drugs/specs?match=fuzzy&names=搜索词` 选择候选药品，核对规格、盒数、用法和金额后提交 `rx_items`。服务端复核价格、过敏史和库存。客户端不传 `prescription` 或订单号。签署请求的药品项不带名称和规格，须重新提供完整用法。未撤销的检查必须先完成并由医生确认已阅。签署时可传 `follow_up: true`，为七天后安排门诊随访。
+
+   查药默认按完整通用名精确匹配。仅医生选药时传 `match=fuzzy`，支持中文片段、无声调拼音和拼音首字母，忽略大小写与空白，ü 可写为 v。例如 `阿莫`、`amoxilin`、`AMXL` 都可以检索阿莫西林胶囊。用英文逗号分隔最多 20 个词，结果按全名、前缀、包含匹配排序，去重后最多返回 20 项。停售和缺货药品仍显示状态。签署和库存核验继续使用确切的药品信息。
 5. **跨日继续或回看。** `GET /appointments?scope=active` 查本人所有未结就诊，`scope=history` 查已完成预约。医生可查已签病历，不能再改写。旧版 `PUT /appointments/{id}/visit-status` 的 `IN_PROGRESS` 与开始接诊规则一致，`COMPLETED` 仅可确认已签结果。
 6. **患者验证。** 用原患者账号刷新预约详情，状态为 `COMPLETED` 且有 `encounter_id` 时，使用该编号请求 `GET /v1/ai-triage/outpatient-records/{id}`。确认返回的预约编号和签署内容与本次就诊一致。列表也应出现同一条记录。没有关联病历的历史预约不显示详情链接。
 

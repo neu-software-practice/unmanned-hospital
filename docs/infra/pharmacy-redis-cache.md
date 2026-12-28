@@ -28,6 +28,7 @@
 |---|---|---|---|---|
 | `hospital:pharmacy:cache_ready` | `String` | `"1"` | 无 TTL | **冷启动哨兵**，区分“真无此药”与“Redis 刚重启空库” |
 | `hospital:drug:name_idx` | `Hash` | `field = 标准通用名`, `value = drug_id` | 无 TTL | AI 按标准通用名批量查药时 O(1) 映射至 `drug_id` |
+| `hospital:drug:name_revision` | `String` | 药名目录版本 | 无 TTL | 新增、改名与预热完成后更新，库存或价格变化不触发拼音重建 |
 | `hospital:drug:{drug_id}` | `Hash` | `drug_id`, `name`, `spec`, `unit_price_cents`, `stock`, `status`, `data_version` | 无 TTL | 单药品完整 7 字段实时快照 |
 | `lock:pharmacy:warmup` | `String` | `<instance_id>` | `EX 60` | 保证全集群同一时刻仅 1 个实例执行后台限流预热 |
 
@@ -87,6 +88,8 @@ return 1
 ## 4. 读路径 4 层 Fail-Fast 防击穿闭环与冷启动自愈
 
 > [!CAUTION]
+医生选药显式启用模糊匹配时，药房进程按 `name_revision` 复用药名与拼音索引。冷启动或版本变化时读取 `HKEYS hospital:drug:name_idx` 重建。旧缓存缺少版本时每次重新读取，部署后可执行 `make warmup` 发布版本。按匹配度选出的最多 20 个通用名仍走下述 Redis 读路径，库存和价格不进入本地索引。默认精确匹配无需读取目录版本。
+
 > **系统铁律**：`QueryDrugSpecs` 任何情况下严禁查询 MySQL。遇 Redis 宕机、超时、熔断打开或未预热完成，一律微秒/毫秒级快速失败返回 `50301 (ErrCacheUnavailable)`。
 
 ```mermaid

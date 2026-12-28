@@ -58,6 +58,9 @@ local old=redis.call('HGET',KEYS[1],'name')
 if old and old~=ARGV[3] and redis.call('HGET',KEYS[2],old)==ARGV[2] then
  redis.call('HDEL',KEYS[2],old)
 end
+if old~=ARGV[3] or redis.call('HGET',KEYS[2],ARGV[3])~=ARGV[2] then
+ redis.call('SET',KEYS[3],ARGV[8])
+end
 redis.call('HSET',KEYS[2],ARGV[3],ARGV[2])
 redis.call('HSET',KEYS[1],'data_version',n,'drug_id',ARGV[2],'name',ARGV[3],
  'spec',ARGV[4],'unit_price_cents',ARGV[5],'stock',ARGV[6],'status',ARGV[7])
@@ -67,7 +70,7 @@ func (s *Syncer) apply(ctx context.Context, d DrugSnapshot) error {
 	if d.DrugID <= 0 || d.DataVersion < 0 || d.Name == "" {
 		return errno.ErrInvalidParam
 	}
-	return cas.Run(ctx, s.r, []string{prefix + strconv.FormatInt(d.DrugID, 10), index}, d.DataVersion, d.DrugID, d.Name, d.Spec, d.UnitPriceCents, d.Stock, d.Status).Err()
+	return cas.Run(ctx, s.r, []string{prefix + strconv.FormatInt(d.DrugID, 10), index, nameRevision}, d.DataVersion, d.DrugID, d.Name, d.Spec, d.UnitPriceCents, d.Stock, d.Status, rand.Text()).Err()
 }
 
 func key(d DrugSnapshot) string { return fmt.Sprintf("%d:%d", d.DrugID, d.DataVersion) }
@@ -125,7 +128,7 @@ func (s *Syncer) replay(ctx context.Context) error {
 const warmLock = "lock:pharmacy:warmup"
 
 var unlock = redis.NewScript(`if redis.call("GET",KEYS[1])==ARGV[1] then return redis.call("DEL",KEYS[1]) end return 0`)
-var publish = redis.NewScript(`if redis.call("GET",KEYS[1])~=ARGV[1] then return 0 end redis.call("SET",KEYS[2],"1") return 1`)
+var publish = redis.NewScript(`if redis.call("GET",KEYS[1])~=ARGV[1] then return 0 end redis.call("SET",KEYS[3],ARGV[1]) redis.call("SET",KEYS[2],"1") return 1`)
 
 func (s *Syncer) Warmup(ctx context.Context) (count int32, err error) {
 	defer func() {
@@ -193,7 +196,7 @@ func (s *Syncer) Warmup(ctx context.Context) (count int32, err error) {
 	if err := s.pruneStaleIndex(ctx, seenNames); err != nil {
 		return 0, err
 	}
-	ok, err := publish.Run(ctx, s.r, []string{warmLock, ready}, token).Int()
+	ok, err := publish.Run(ctx, s.r, []string{warmLock, ready, nameRevision}, token).Int()
 	if err != nil {
 		return 0, err
 	}
