@@ -35,7 +35,7 @@ class NoteStreamTest {
         server.start();
         try {
             var model = new TriageChatModel("dummy", "http://127.0.0.1:" + server.getAddress().getPort(), "deepseek-v4-test");
-            try (var stream = model.streamNote(List.of(new UserMessage("测试")))) {
+            try (var stream = model.streamNote(List.of(new UserMessage("测试")), 384)) {
                 assertThat(String.join("", stream.toList())).isEqualTo("患者主诉");
             }
         } finally {

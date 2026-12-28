@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -119,7 +120,7 @@ class DoctorAssistTest {
         var controller = completionController();
         input.putObject("fields").put("unknown", "不发送");
         input.putArray("allergies").add("示例过敏原");
-        when(model.streamNote(anyList())).thenAnswer(call -> {
+        when(model.streamNote(anyList(), anyInt())).thenAnswer(call -> {
             List<Message> messages = call.getArgument(0);
             assertThat(messages.get(1).getText()).contains("干咳3天", "本次结果")
                     .doesNotContain("姓名甲", "未核对", "其他患者", "不发送");
@@ -147,7 +148,7 @@ class DoctorAssistTest {
         var controller = completionController();
         input.putObject("fields").put("diagnosis", "测试诊断").put("physical_examination", "原始所见");
         input.put("active_field", "treatment");
-        when(model.streamNote(anyList())).thenAnswer(call -> {
+        when(model.streamNote(anyList(), anyInt())).thenAnswer(call -> {
             List<Message> messages = call.getArgument(0);
             assertThat(messages.get(1).getText()).contains("测试诊断", "原始所见", "treatment");
             return java.util.stream.Stream.of("""
@@ -171,7 +172,7 @@ class DoctorAssistTest {
         var controller = completionController();
         input.putObject("fields");
         assertThatThrownBy(() -> controller.complete("DOC_2", "ENC_1", input)).isInstanceOf(ApiException.class);
-        when(model.streamNote(anyList())).thenAnswer(call -> {
+        when(model.streamNote(anyList(), anyInt())).thenAnswer(call -> {
             jdbc.sql("UPDATE ai_triage_encounters SET version=2").update();
             return java.util.stream.Stream.of("""
                     {"field":"chief_complaint","source":"triage","quote":"干咳3天","text":"干咳3天"}
@@ -186,9 +187,87 @@ class DoctorAssistTest {
     void missingModelContentIsNotASuccessfulEmptySuggestionList() throws Exception {
         var controller = completionController();
         input.putObject("fields").put("diagnosis", "测试诊断");
-        when(model.streamNote(anyList())).thenReturn(java.util.stream.Stream.empty());
+        when(model.streamNote(anyList(), anyInt())).thenReturn(java.util.stream.Stream.empty());
         var out = new java.io.ByteArrayOutputStream();
         controller.complete("DOC_1", "ENC_1", input).getBody().writeTo(out);
         assertThat(out.toString(java.nio.charset.StandardCharsets.UTF_8)).contains("unavailable").doesNotContain("done");
+    }
+
+    @Test
+    void continuationKeepsExactPrefixAndRejectsRewritesAndOtherFields() throws Exception {
+        var controller = completionController();
+        String prefix = "  患者自述，\n  ";
+        input.put("active_field", "present_illness");
+        input.putObject("fields").put("present_illness", prefix).put("diagnosis", "无关诊断");
+        when(model.streamNote(anyList(), anyInt())).thenAnswer(call -> {
+            List<Message> messages = call.getArgument(0);
+            var context = json.readTree(messages.get(1).getText());
+            assertThat(context.path("append").asText()).isEqualTo("present_illness");
+            assertThat(context.at("/sources/present_illness").asText()).isEqualTo(prefix);
+            assertThat(context.has("review") || context.has("fill")).isFalse();
+            assertThat(context.toString()).doesNotContain("无关诊断", "姓名甲");
+            assertThat((int) call.getArgument(1)).isEqualTo(384);
+            return java.util.stream.Stream.of("""
+                    {"field":"chief_complaint","text":"干咳3天","source":"triage","quote":"干咳3天"}
+                    {"field":"present_illness","text":"改写","source":"triage","quote":"干咳3天"}
+                    {"field":"present_illness","suffix":"患者自述，干咳3天","source":"triage","quote":"干咳3天"}
+                    {"field":"present_illness","suffix":"干咳8天","source":"triage","quote":"干咳3天"}
+                    """, "{\"field\":\"present_illness\",\"suffix\":\"干", "咳3天\",\"source\":\"triage\",\"quote\":\"干咳3天\"}");
+        });
+        var out = new java.io.ByteArrayOutputStream();
+        controller.complete("DOC_1", "ENC_1", input).getBody().writeTo(out);
+        var lines = out.toString(java.nio.charset.StandardCharsets.UTF_8).lines().toList();
+        assertThat(lines).hasSize(2);
+        var candidate = json.readTree(lines.get(0));
+        assertThat(candidate.path("text").asText()).isEqualTo(prefix + "干咳3天");
+        assertThat(candidate.has("suffix")).isFalse();
+        assertThat(json.readTree(lines.get(1)).path("done").asBoolean()).isTrue();
+    }
+
+    @Test
+    void arrayWrappedSuggestionsStillUseIndividualEvidenceAndClinicalChecks() throws Exception {
+        var controller = completionController();
+        input.put("active_field", "treatment");
+        input.putObject("fields").put("diagnosis", "示例诊断");
+        when(model.streamNote(anyList(), anyInt())).thenReturn(java.util.stream.Stream.of("""
+                [
+                {"field":"treatment","text":"测试药物方案","source":"diagnosis","quote":"示例诊断"},
+                {"field":"treatment","text":"观察症状变化。","source":"diagnosis","quote":"示例诊断"},
+                {"field":"treatment","text":"第二条重复建议","source":"diagnosis","quote":"示例诊断"},
+                {"field":"present_illness","text":"无关资料","source":"report_0","quote":"其他患者"},
+                {"field":"present_illness","text":"患者干咳3天","source":"triage","quote":"干咳3天"}
+                ]
+                """));
+        var out = new java.io.ByteArrayOutputStream();
+        controller.complete("DOC_1", "ENC_1", input).getBody().writeTo(out);
+        assertThat(out.toString(java.nio.charset.StandardCharsets.UTF_8)).contains("观察症状变化", "education", "患者干咳3天")
+                .doesNotContain("药物", "重复建议", "无关资料");
+    }
+
+    @Test
+    void treatmentContinuationRequiresDiagnosisAndOnlyAppendsEducation() throws Exception {
+        var controller = completionController();
+        input.put("active_field", "treatment");
+        var fields = input.putObject("fields").put("treatment", "观察");
+        assertThat(NotePrompt.plan(fields, "treatment", false).append()).isEmpty();
+        fields.put("diagnosis", "测试诊断");
+        when(model.streamNote(anyList(), anyInt())).thenReturn(java.util.stream.Stream.of("""
+                {"field":"treatment","suffix":"测试药物用量","source":"diagnosis","quote":"测试诊断"}
+                {"field":"treatment","suffix":"症状的变化情况。","source":"diagnosis","quote":"测试诊断"}
+                """));
+        var out = new java.io.ByteArrayOutputStream();
+        controller.complete("DOC_1", "ENC_1", input).getBody().writeTo(out);
+        assertThat(out.toString(java.nio.charset.StandardCharsets.UTF_8))
+                .contains("观察症状的变化情况。", "education").doesNotContain("药物");
+    }
+
+    @Test
+    void complaintContinuationCanAlsoReviewExistingHistoryWithoutRewritingComplaint() throws Exception {
+        var fields = json.createObjectNode().put("chief_complaint", "干咳").put("present_illness", "干咳三天");
+        var plan = NotePrompt.plan(fields, "chief_complaint", false);
+        assertThat(plan.append()).isEqualTo("chief_complaint");
+        assertThat(plan.review()).containsExactly("present_illness");
+        assertThat(plan.fill()).isEmpty();
+        assertThat(plan.assemble(json.createObjectNode().put("text", "改写"), "chief_complaint", "干咳")).isEmpty();
     }
 }

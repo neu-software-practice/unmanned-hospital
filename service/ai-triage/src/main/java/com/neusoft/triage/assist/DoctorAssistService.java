@@ -130,12 +130,16 @@ class DoctorAssistService {
     }
 
     static String checkedText(JsonNode field, int limit) {
+        return checkedRawText(field, limit).strip();
+    }
+
+    static String checkedRawText(JsonNode field, int limit) {
         if (field == null) return "";
         String text = field.textValue();
         if (text == null || text.codePointCount(0, text.length()) > limit) {
             throw new ApiException(40001, "请核对门诊助手输入的格式和长度");
         }
-        return text.strip();
+        return text;
     }
 
     private static ApiException badResponse() {

@@ -54,9 +54,9 @@ public class TriageChatModel {
                 "AI 导诊尚未配置模型，请使用手动挂号", "AI 导诊暂未返回结果，请重试或使用手动挂号");
     }
 
-    public Stream<String> streamNote(List<Message> messages) {
+    public Stream<String> streamNote(List<Message> messages, int maxTokens) {
         if (model == null) throw new ApiException(50301, "病历补全尚未配置");
-        var options = OpenAiChatOptions.builder().model(modelName).maxTokens(3072)
+        var options = OpenAiChatOptions.builder().model(modelName).maxTokens(maxTokens)
                 .internalToolExecutionEnabled(false);
         if (modelName.contains("deepseek-v4")) options.reasoningEffort("none");
         return model.stream(new Prompt(messages, options.build()))

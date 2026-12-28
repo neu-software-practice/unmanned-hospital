@@ -785,7 +785,7 @@ paths:
               required: [version, fields]
               properties:
                 version: {type: integer, minimum: 0}
-                active_field: {type: string}
+                active_field: {type: string, description: "当前编辑的字段。病史和医嘱支持末尾续写，响应 text 含原有前缀。"}
                 fields: {type: object, additionalProperties: {type: string, maxLength: 2000}}
       responses:
         "200":
