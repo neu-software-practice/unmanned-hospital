@@ -9634,7 +9634,7 @@ var fieldIDToName_GetHomepageReq = map[int16]string{
 
 type GetHomepageResp struct {
 	Base     *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
-	Homepage *HomepageDTO   `thrift:"homepage,2" frugal:"2,default,HomepageDTO" json:"homepage"`
+	Homepage *HomepageDTO   `thrift:"homepage,2,optional" frugal:"2,optional,HomepageDTO" json:"homepage,omitempty"`
 }
 
 func NewGetHomepageResp() *GetHomepageResp {
@@ -11313,6 +11313,9 @@ type ArchiveSearchResultDTO struct {
 	Snippet           string `thrift:"snippet,8" frugal:"8,default,string" json:"snippet"`
 	SnapshotHash      string `thrift:"snapshot_hash,9" frugal:"9,default,string" json:"snapshot_hash"`
 	ArchivedAtMs      int64  `thrift:"archived_at_ms,10" frugal:"10,default,i64" json:"archived_at_ms"`
+	PatientName       string `thrift:"patient_name,11" frugal:"11,default,string" json:"patient_name"`
+	WardId            string `thrift:"ward_id,12" frugal:"12,default,string" json:"ward_id"`
+	WardName          string `thrift:"ward_name,13" frugal:"13,default,string" json:"ward_name"`
 }
 
 func NewArchiveSearchResultDTO() *ArchiveSearchResultDTO {
@@ -11361,6 +11364,18 @@ func (p *ArchiveSearchResultDTO) GetSnapshotHash() (v string) {
 func (p *ArchiveSearchResultDTO) GetArchivedAtMs() (v int64) {
 	return p.ArchivedAtMs
 }
+
+func (p *ArchiveSearchResultDTO) GetPatientName() (v string) {
+	return p.PatientName
+}
+
+func (p *ArchiveSearchResultDTO) GetWardId() (v string) {
+	return p.WardId
+}
+
+func (p *ArchiveSearchResultDTO) GetWardName() (v string) {
+	return p.WardName
+}
 func (p *ArchiveSearchResultDTO) SetArchiveId(val string) {
 	p.ArchiveId = val
 }
@@ -11391,6 +11406,15 @@ func (p *ArchiveSearchResultDTO) SetSnapshotHash(val string) {
 func (p *ArchiveSearchResultDTO) SetArchivedAtMs(val int64) {
 	p.ArchivedAtMs = val
 }
+func (p *ArchiveSearchResultDTO) SetPatientName(val string) {
+	p.PatientName = val
+}
+func (p *ArchiveSearchResultDTO) SetWardId(val string) {
+	p.WardId = val
+}
+func (p *ArchiveSearchResultDTO) SetWardName(val string) {
+	p.WardName = val
+}
 
 func (p *ArchiveSearchResultDTO) String() string {
 	if p == nil {
@@ -11410,6 +11434,9 @@ var fieldIDToName_ArchiveSearchResultDTO = map[int16]string{
 	8:  "snippet",
 	9:  "snapshot_hash",
 	10: "archived_at_ms",
+	11: "patient_name",
+	12: "ward_id",
+	13: "ward_name",
 }
 
 type SearchArchivesReq struct {
@@ -21769,7 +21796,7 @@ var fieldIDToName_CalculateInpatientEarlyWarningScoreResp = map[int16]string{
 
 type PatientInpatientPortalDTO struct {
 	PatientId       string                     `thrift:"patient_id,1" frugal:"1,default,string" json:"patient_id"`
-	ActiveEncounter *EncounterDTO              `thrift:"active_encounter,2" frugal:"2,default,EncounterDTO" json:"active_encounter"`
+	ActiveEncounter *EncounterDTO              `thrift:"active_encounter,2,optional" frugal:"2,optional,EncounterDTO" json:"active_encounter,omitempty"`
 	Encounters      []*EncounterDTO            `thrift:"encounters,3" frugal:"3,default,list<EncounterDTO>" json:"encounters"`
 	PreAdmissions   []*PreAdmissionDTO         `thrift:"pre_admissions,4" frugal:"4,default,list<PreAdmissionDTO>" json:"pre_admissions"`
 	NursingLevels   []*NursingLevelDTO         `thrift:"nursing_levels,5" frugal:"5,default,list<NursingLevelDTO>" json:"nursing_levels"`

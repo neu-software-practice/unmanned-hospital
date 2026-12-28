@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,6 +21,7 @@ type composeService struct {
 	Environment map[string]any           `yaml:"environment"`
 	DependsOn   map[string]composeDepend `yaml:"depends_on"`
 	Ports       []any                    `yaml:"ports"`
+	Profiles    []string                 `yaml:"profiles"`
 	Healthcheck composeHealthcheck       `yaml:"healthcheck"`
 	Command     any                      `yaml:"command"`
 }
@@ -174,6 +176,19 @@ func TestComposeEnvironment(t *testing.T) {
 		"exam-scheduling":         strings.Fields("APP_DEMO_ENABLED SPRING_DATASOURCE_URL SPRING_DATASOURCE_USERNAME SPRING_DATASOURCE_PASSWORD TRIAGE_INTERNAL_TOKEN"),
 	} {
 		requireEnvironmentKeys(t, name, overlay.Services[name], keys...)
+	}
+}
+
+func TestOptionalObservabilityAndConfigurablePayMockPort(t *testing.T) {
+	base := loadCompose(t, "../deploy/docker-compose.yml")
+	for _, name := range []string{"prometheus", "jaeger"} {
+		if !slices.Contains(base.Services[name].Profiles, "observability") {
+			t.Errorf("%s must be opt-in through the observability profile", name)
+		}
+	}
+	ports := base.Services["pay-mock"].Ports
+	if len(ports) != 1 || fmt.Sprint(ports[0]) != "127.0.0.1:${PAY_MOCK_PORT:-9080}:9080" {
+		t.Fatalf("pay-mock ports=%v, want configurable host port", ports)
 	}
 }
 

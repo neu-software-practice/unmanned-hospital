@@ -36,6 +36,7 @@ func main() {
 		"演示医生病区访问", "DEMO_SYSTEM", "SEED_DOCTOR_WARD_DEMO_01",
 	)
 	must(err)
+	must(seedDemoWardStandard(ctx, store, ward.WardId, now))
 	bed, err := store.CreateBed(ctx, &mra.BedDTO{
 		BedId:         "BED_DEMO_01",
 		WardId:        ward.WardId,
@@ -48,6 +49,7 @@ func main() {
 		UpdatedAtMs:   now,
 	}, "DEMO_SYSTEM", "SEED_BED_DEMO_01")
 	must(err)
+	must(seedDemoNurseStation(ctx, store, ward.WardId, bed.BedId, bed.Version, now))
 	inpatientCase, err := store.CreateCase(ctx, &mra.InpatientCaseDTO{
 		CaseNo:    "CASE_DEMO_01",
 		PatientId: "P_DEMO_CASE_01",
@@ -176,4 +178,63 @@ func must(err error) {
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+type demoReadinessWriter interface {
+	CreateWardStandard(
+		context.Context, *mra.WardStandardDTO, string, string,
+	) (*mra.WardStandardDTO, error)
+	PublishWardStandard(
+		context.Context, string, int64, string, string, string,
+	) (*mra.WardStandardDTO, error)
+	CreateNurseStation(
+		context.Context, *mra.NurseStationDTO, string, string,
+	) (*mra.NurseStationDTO, error)
+	AssignBedNurseStation(
+		context.Context, string, string, int64, string, string, string,
+	) (*mra.BedDTO, error)
+}
+
+func seedDemoWardStandard(
+	ctx context.Context, store demoReadinessWriter, wardID string, now int64,
+) error {
+	standard, err := store.CreateWardStandard(ctx, &mra.WardStandardDTO{
+		StandardId:          "STD_DEMO_01",
+		WardId:              wardID,
+		WardType:            "GENERAL",
+		SupportedCareLevels: []string{"LEVEL_2"},
+		ConfigJson:          "{}",
+		EffectiveFromMs:     now,
+		Reason:              "演示病区服务标准",
+	}, "DEMO_SYSTEM", "SEED_WARD_STANDARD_DEMO_01")
+	if err != nil || standard.Status == "PUBLISHED" {
+		return err
+	}
+	_, err = store.PublishWardStandard(
+		ctx, standard.StandardId, standard.Version,
+		"启用演示病区服务标准", "DEMO_SYSTEM", "SEED_WARD_STANDARD_PUBLISH_DEMO_01",
+	)
+	return err
+}
+
+func seedDemoNurseStation(
+	ctx context.Context, store demoReadinessWriter, wardID, bedID string,
+	bedVersion, now int64,
+) error {
+	station, err := store.CreateNurseStation(ctx, &mra.NurseStationDTO{
+		NurseStationId: "NURSE_STATION_DEMO_01",
+		WardId:         wardID,
+		Name:           "演示病区护士站",
+		Enabled:        true,
+		Demo:           true,
+		CreatedAtMs:    now,
+	}, "DEMO_SYSTEM", "SEED_NURSE_STATION_DEMO_01")
+	if err != nil {
+		return err
+	}
+	_, err = store.AssignBedNurseStation(
+		ctx, bedID, station.NurseStationId, bedVersion,
+		"演示床位归属护士站", "DEMO_SYSTEM", "SEED_BED_NURSE_STATION_DEMO_01",
+	)
+	return err
 }

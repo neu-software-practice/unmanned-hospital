@@ -163,7 +163,11 @@ func TestHTTP(t *testing.T) {
 			check("http://127.0.0.1:"+p+path, 200)
 		}
 	}
-	check("http://127.0.0.1:9080/livez", 200)
+	payMockPort := os.Getenv("PAY_MOCK_PORT")
+	if payMockPort == "" {
+		payMockPort = "9080"
+	}
+	check("http://127.0.0.1:"+payMockPort+"/livez", 200)
 	check(gatewayBase()+"/v1/does-not-exist", 404)
 	check("http://127.0.0.1:8090/does-not-exist", 404)
 }

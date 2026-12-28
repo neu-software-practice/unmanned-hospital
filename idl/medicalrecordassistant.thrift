@@ -1078,7 +1078,7 @@ struct GetHomepageReq {
 
 struct GetHomepageResp {
     1: base.BaseResp base
-    2: HomepageDTO homepage
+    2: optional HomepageDTO homepage
 }
 
 struct RefreshHomepageReq {
@@ -1273,6 +1273,9 @@ struct ArchiveSearchResultDTO {
     8: string snippet
     9: string snapshot_hash
     10: i64 archived_at_ms
+    11: string patient_name
+    12: string ward_id
+    13: string ward_name
 }
 
 struct SearchArchivesReq {
@@ -2439,7 +2442,7 @@ struct CalculateInpatientEarlyWarningScoreResp {
 
 struct PatientInpatientPortalDTO {
     1: string patient_id
-    2: EncounterDTO active_encounter
+    2: optional EncounterDTO active_encounter
     3: list<EncounterDTO> encounters
     4: list<PreAdmissionDTO> pre_admissions
     5: list<NursingLevelDTO> nursing_levels

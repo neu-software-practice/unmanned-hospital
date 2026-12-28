@@ -6680,7 +6680,7 @@ components:
         confirmed_at_ms: {"type": "integer", "format": "int64"}
         generated_at_ms: {"type": "integer", "format": "int64"}
         updated_at_ms: {"type": "integer", "format": "int64"}
-    HomepageEnvelope: {"type": "object", "properties": {"homepage": {"$ref": "#/components/schemas/Homepage"}}, "required": ["homepage"]}
+    HomepageEnvelope: {"type": "object", "properties": {"homepage": {"$ref": "#/components/schemas/Homepage"}}, "description": "病案存在但首页尚未生成时，homepage 字段省略"}
     HomepageUpdate:
       type: object
       properties:
@@ -6774,9 +6774,12 @@ components:
         encounter_no: {"type": "string"}
         case_no: {"type": "string"}
         patient_id: {"type": "string"}
+        patient_name: {"type": "string"}
         department: {"type": "string"}
+        ward_id: {"type": "string"}
+        ward_name: {"type": "string"}
         attending_doctor_id: {"type": "string"}
-        match_location: {"type": "string"}
+        match_location: {"type": "string", "enum": ["patient", "department", "ward", "diagnosis", "document", "identifier"]}
         snippet: {"type": "string"}
         snapshot_hash: {"type": "string"}
         archived_at_ms: {"type": "integer", "format": "int64"}
@@ -7542,7 +7545,7 @@ components:
       type: object
       properties:
         patient_id: {"type": "string"}
-        active_encounter: {"$ref": "#/components/schemas/Encounter"}
+        active_encounter: {"oneOf": [{"$ref": "#/components/schemas/Encounter"}, {"type": "null"}], "description": "无活动住院时省略"}
         encounters: {"type": "array", "items": {"$ref": "#/components/schemas/Encounter"}}
         pre_admissions: {"type": "array", "items": {"$ref": "#/components/schemas/PreAdmission"}}
         nursing_levels: {"type": "array", "items": {"$ref": "#/components/schemas/InpatientNursingLevel"}}

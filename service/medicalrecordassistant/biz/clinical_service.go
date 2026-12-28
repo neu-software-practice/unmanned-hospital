@@ -131,6 +131,7 @@ func doctorMayPerformClinicalAction(resourceType string) bool {
 		"CONSUMABLE_USAGE", "IMPLANT_USAGE", "DISCHARGE_APPLICATION",
 		"COMPLAINT", "RESCUE", "TRANSFER", "MDT",
 		"MEDICATION_RECONCILIATION", "INFORMED_CONSENT",
+		"OBSERVATION",
 	}, resourceType)
 }
 

@@ -199,6 +199,13 @@ func (s *Store) UpsertDoctorWardAssignment(
  FROM doctor_ward_assignments WHERE doctor_id=? AND ward_id=?`, doctorID, wardID); err != nil {
 			return err
 		}
+		if applied, err := s.operationApplied(
+			ctx, tx, requestID, "DOCTOR_WARD_ASSIGN", item.AssignmentId,
+		); err != nil {
+			return err
+		} else if applied {
+			return nil
+		}
 		return s.audit(ctx, tx, actorID, "DOCTOR_WARD_ASSIGN", "doctor_ward_assignment",
 			item.AssignmentId, requestID,
 			map[string]any{"doctor_id": doctorID, "ward_id": wardID, "active": active, "reason": reason}, nowMS)

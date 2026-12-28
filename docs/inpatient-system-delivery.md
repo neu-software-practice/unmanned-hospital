@@ -326,6 +326,8 @@ POST /icd-mappings/{mapping_id}/confirm
 
 未接入的数据必须保持 `NOT_CONNECTED`，人工数据明确标记 `MANUAL_IMPORT`。ICD-10 映射必须由医生确认。
 
+病案存在且医生有访问权、但首页尚未生成时，`GET homepage` 返回成功且省略 `homepage` 字段，前端按“尚未生成”处理并提供刷新入口。病案不存在或无访问权仍返回 `40401`。`GET` 不会隐式生成草稿；只有显式调用 `POST .../homepage/refresh` 后才创建草稿。
+
 ### 4.6 归档、检索、导出和统计
 
 前缀：`/v1/medical-record-assistant`
@@ -342,6 +344,8 @@ GET  /statistics.csv
 ```
 
 归档失败必须展示未通过的业务门禁。导出内容位于 `data.content`，是 Base64 字符串；界面结合 `content_type`、`file_name` 和 `content_hash` 生成下载并校验。
+
+归档检索的 `q` 匹配患者姓名、科室、病区编号/名称、病案号、住院号、患者编号、诊断文本和文书文本；科室、文书类型、时间范围筛选与 `q` 使用 `AND`。结果返回归档时保存的患者姓名、科室及病区快照，并通过 `match_location` 标识 `patient`、`department`、`ward`、`diagnosis`、`document` 或 `identifier`。其中 `diagnosis` 与 `document` 保持既有小写值兼容。修改已归档快照不会改变历史检索内容；新增字段上线后由管理员调用 `POST /admin/medical-record-assistant/archive-search-index/rebuild` 补齐历史数据。
 
 `REAL` 与 `DEMO` 必须分开显示，不得合并统计。
 
@@ -407,6 +411,18 @@ GET /v1/patient/medical-record-assistant/archives
 
 ### 5.1 首次建档与入院
 
+首次联调不能直接从创建病案开始。管理员必须先完成以下初始化；管理接口使用管理网关 `8090`。本地执行 `make up` 时，演示病区 `WARD_DEMO_01` 的标准、护士站与床位归属已由 seed 幂等补齐。
+
+1. 创建并启用病区、科室和床位。医生如果不是病区常驻人员，先调用 `POST /admin/medical-record-assistant/doctor-ward-assignments` 授予有效病区访问权；未获得病区权限的医生不能在该病区创建或维护床位。
+2. 调用 `POST /v1/inpatient/admin/ward-standards` 为病区创建服务标准草稿，至少把本次要使用的护理等级写入 `supported_care_levels`；再调用 `POST /v1/inpatient/admin/ward-standards/{standard_id}/publish`，携带创建结果中的 `expected_version` 发布。入院只接受生效中的已发布标准。
+3. 调用 `POST /v1/inpatient/admin/nurse-stations` 创建启用中的护士站，再调用 `PATCH /v1/inpatient/admin/beds/{bed_id}/nurse-station`，用床位当前版本绑定默认护士站。
+4. 通过 `PUT /v1/inpatient/admin/staff-credentials/{staff_id}` 为医生、护士、收费员等执行人员配置当前有效的人员资质和所需权限；需要临时跨病区或换班覆盖时，再通过 `POST /v1/inpatient/admin/coverage-assignments` 创建覆盖授权。没有人员资质的医生仍可凭有效就诊访问权读写普通观察记录，但其他受人员授权保护的动作仍需对应资质。
+5. 医生创建病案前，管理员调用 `POST /admin/medical-record-assistant/doctor-patient-grants` 授予医生-患者访问权。具备病区访问权不会自动替代该患者授权；未授权时 `POST /v1/medical-record-assistant/cases` 返回 `404`。
+
+所有写请求必须携带独立的 `X-Request-ID`；网络重试复用原值。创建、发布和绑定结果中的版本号应传给下一步或保存，不能凭本地状态推测。
+
+完成上述前置条件后执行：
+
 1. `POST /v1/medical-record-assistant/cases` 创建或取得患者住院病案。
 2. 需要基础健康资料时创建导入候选，展示字段差异，只接受用户选中的字段。
 3. 查询病区和空闲床位。
@@ -470,6 +486,14 @@ make build
 make up
 make smoke
 ```
+
+`make up` 只启动核心服务，不会拉取 Prometheus 和 Jaeger。需要指标和链路观测时，在核心服务启动后额外执行：
+
+```text
+make observability-up
+```
+
+宿主机 `9080` 被占用时，在 `deploy/.env` 或启动环境中设置 `PAY_MOCK_PORT=19080`；容器内服务仍通过 `pay-mock:9080` 调用，不需要修改 `PAY_MOCK_BASE_URL`。离线环境可跳过 `make observability-up`，核心住院流程不依赖观测镜像。
 
 迁移目录：
 

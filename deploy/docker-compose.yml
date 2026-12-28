@@ -51,6 +51,7 @@ services:
       retries: 6
   prometheus:
     image: prom/prometheus:v3.5.0
+    profiles: ["observability"]
     ports: ["127.0.0.1:9090:9090"]
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -61,6 +62,7 @@ services:
       retries: 10
   jaeger:
     image: jaegertracing/all-in-one:1.76.0
+    profiles: ["observability"]
     ports: ["127.0.0.1:16686:16686", "127.0.0.1:4317:4317"]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:14269/"]
@@ -292,7 +294,7 @@ services:
     command: /app/pay-mock
     environment:
       HTTP_ADDR: ":9080"
-    ports: ["127.0.0.1:9080:9080"]
+    ports: ["127.0.0.1:${PAY_MOCK_PORT:-9080}:9080"]
 
 volumes:
   media:

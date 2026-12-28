@@ -35,7 +35,8 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 - 冒烟页面联调：在 `frontend/` 执行 `npm ci && GATEWAY=http://127.0.0.1:${GATEWAY_PORT:-8080} npm run dev`，浏览器分别打开 `/patient`（患者端）与 `/doctor`（医生工作台）；也可执行 `npm test` 运行前端单测。
 - 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，按服务通过 `pkg/config` 的 `LoadGateway` / `LoadConsult` / `LoadPharmacy` / `LoadBilling` / `LoadRecord` / `LoadMedicalRecordAssistant` / `LoadMedicalRecordAgent` / `LoadPayMock` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。导航演示数据默认 `auto`，只在导航表为空时导入，已有数据不会覆盖；`false` 完全关闭，`true` 才强制 upsert。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖其他配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。导航语音识别在同一文件填写 `NAVIGATION_STT_URL`、`NAVIGATION_STT_API_KEY` 和 `NAVIGATION_STT_MODEL`；`make up` 会加载导航语音 Compose 配置并传给 `exam-scheduling`。真实 API Key 只填本地被忽略的 `deploy/.env`，不要提交密钥。
 - `make up` 默认包含检查调度与导航服务，沿用同一个 `hospital_triage` 库且不发布 8891。初始化按原 ai-triage → 导航表 → 导航演示数据 → 检查表 → 检查服务健康 → 网关的顺序执行；网关与 ai-triage 共用 `EXAM_SCHEDULING_HTTP_URL` 和 `EXAM_SCHEDULING_INTERNAL_TOKEN`。导航演示数据在空库时默认导入，但 `demo-exams.sql` 中的演示检查任务默认不导入、也不会自动开始；需要时按[检查调度与三维导航接入](docs/exam-journey-integration.md#数据准备)为专用演示患者手工导入。
-- 8080 被占用时，先执行 `export GATEWAY_PORT=18080` 再运行上述命令。修改服务后重新运行 `make up` 即可重建应用容器。
+- 8080 被占用时，先执行 `export GATEWAY_PORT=18080` 再运行上述命令；9080 被占用时设置 `PAY_MOCK_PORT=19080`，容器内支付服务仍通过 `pay-mock:9080` 访问。修改服务后重新运行 `make up` 即可重建应用容器。
+- Prometheus 与 Jaeger 是可选观测组件，`make up` 不拉取或启动它们；需要时在执行核心启动后运行 `make observability-up`。离线环境也可只执行核心启动目标。
 - 门诊导诊、号源与预约接口和模型配置见[门诊模块手册](docs/modules/ai-triage.md)。
 - [端口表](docs/architecture.md#22-服务端口规划)中的 6060～6065 提供 `/livez`、`/readyz`、`/metrics`。本地可查看 [Prometheus 目标](http://127.0.0.1:9090/targets) 和 [Jaeger](http://127.0.0.1:16686)。
 - MySQL 首次启动通过 [init.sql](deploy/init.sql) 建立独立业务库和同名模块账号。默认凭据仅限本机开发。Kafka 在宿主机使用 `127.0.0.1:9092`，容器内使用 `kafka:29092`，启动时幂等创建 `consult.events`。

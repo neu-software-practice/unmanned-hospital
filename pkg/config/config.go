@@ -213,8 +213,8 @@ func LoadGateway() GatewayConfig {
 		TriageInternalToken:       os.Getenv("TRIAGE_INTERNAL_TOKEN"),
 		ScheduleAdminUsername:     os.Getenv("SCHEDULE_ADMIN_USERNAME"),
 		ScheduleAdminPasswordHash: os.Getenv("SCHEDULE_ADMIN_PASSWORD_HASH"),
-		RateLimitRate:             envInt("GATEWAY_RATE_LIMIT_RATE", 5),
-		RateLimitBurst:            envInt("GATEWAY_RATE_LIMIT_BURST", 10),
+		RateLimitRate:             envInt("GATEWAY_RATE_LIMIT_RATE", 20),
+		RateLimitBurst:            envInt("GATEWAY_RATE_LIMIT_BURST", 40),
 		ConsultMaxInFlight:        envInt("GATEWAY_CONSULT_MAX_IN_FLIGHT", 200),
 	}
 }
