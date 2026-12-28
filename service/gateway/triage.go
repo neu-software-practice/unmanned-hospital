@@ -153,6 +153,7 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz, examJourneyEnabled bool
 	doctor.POST("/encounters/:id/withdraw", jsonLimit, g.withdrawPrescription, write)
 	doctor.POST("/encounters/:id/reissue", jsonLimit, g.reissuePrescription, write)
 	doctor.GET("/encounters/:id/order-status", g.doctorOrderStatus)
+	doctor.POST("/encounters/:id/completions", jsonLimit, g.encounterCompletions)
 	doctor.POST("/encounters/:id/assist", jsonLimit, limitTriage, g.triage.forward(30*time.Second))
 	doctor.GET("/exam-catalog", read)
 	doctor.GET("/encounters/:id/exams", read)
@@ -240,27 +241,32 @@ func (t *triageUpstream) queueEvents(ctx context.Context, c *app.RequestContext)
 
 // The treating doctor may read a patient's chart only during this encounter.
 // Resolve the patient from the trusted detail response, never from caller input.
-func (g *Gateway) encounterChart(ctx context.Context, c *app.RequestContext) {
+func (g *Gateway) activeChart(ctx context.Context, c *app.RequestContext) (*record.MedicalRecordSummary, errno.Errno) {
 	encounter, status := g.doctorEncounter(ctx, c)
 	if status.Code != 0 {
-		reply(c, status, nil)
-		return
+		return nil, status
 	}
 	if encounter.Status != "IN_PROGRESS" {
-		reply(c, errno.ErrUnauthorized, nil)
-		return
+		return nil, errno.ErrUnauthorized
 	}
 	chart, err := invoke(ctx, 500*time.Millisecond, 0, g.clients.Record.GetPatientMedicalRecord,
 		&record.GetPatientMedicalRecordReq{PatientId: encounter.PatientID})
 	if status := rpcStatus(chart, err); status.Code != 0 {
+		return nil, status
+	}
+	if chart.Record == nil || chart.Record.PatientId != encounter.PatientID {
+		return nil, errno.ErrInternal
+	}
+	return chart.Record, errno.OK
+}
+
+func (g *Gateway) encounterChart(ctx context.Context, c *app.RequestContext) {
+	chart, status := g.activeChart(ctx, c)
+	if status.Code != 0 {
 		reply(c, status, nil)
 		return
 	}
-	if chart.Record == nil || chart.Record.PatientId != encounter.PatientID {
-		reply(c, errno.ErrInternal, nil)
-		return
-	}
-	reply(c, errno.OK, map[string]*record.MedicalRecordSummary{"record": chart.Record})
+	reply(c, errno.OK, map[string]*record.MedicalRecordSummary{"record": chart})
 }
 
 func (g *Gateway) authPatientWechat(ctx context.Context, c *app.RequestContext) {

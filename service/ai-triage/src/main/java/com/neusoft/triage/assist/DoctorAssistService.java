@@ -73,7 +73,7 @@ class DoctorAssistService {
         return suggestions(output, input);
     }
 
-    private record Context(long version, String status, String patient, String name, String phone) {
+    record Context(long version, String status, String patient, String name, String phone) {
         String redact(String text) {
             for (String value : new String[]{patient, name, phone}) {
                 if (value != null && !value.isBlank()) text = text.replace(value, "[隐去]");
@@ -82,7 +82,7 @@ class DoctorAssistService {
         }
     }
 
-    private Context activeEncounter(String doctor, String id, long version) {
+    Context activeEncounter(String doctor, String id, long version) {
         var current = jdbc.sql("""
                 SELECT e.version, v.status, a.patient_id, p.display_name, p.phone
                   FROM ai_triage_encounters e
@@ -129,7 +129,7 @@ class DoctorAssistService {
         return clean;
     }
 
-    private static String checkedText(JsonNode field, int limit) {
+    static String checkedText(JsonNode field, int limit) {
         if (field == null) return "";
         String text = field.textValue();
         if (text == null || text.codePointCount(0, text.length()) > limit) {

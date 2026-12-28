@@ -1,6 +1,11 @@
 package com.neusoft.triage.assist;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
@@ -96,5 +101,94 @@ class DoctorAssistTest {
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo(50301));
         assertThatThrownBy(() -> service.assist("DOC_1", "ENC_1", input))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo(40901));
+    }
+
+    private NoteCompletionController completionController() {
+        jdbc.sql("CREATE TABLE ai_triage_appointment_summaries AS SELECT 'A1' appointment_id,'姓名甲 干咳3天' triage_summary").update();
+        jdbc.sql("""
+                CREATE TABLE ai_triage_exam_orders AS
+                SELECT 'ENC_1' encounter_id,'E1' exam_id,'检查' name,'本次结果' summary,'REVIEWED' status,1 reviewed_at_ms
+                UNION ALL SELECT 'ENC_1','E2','检查','未核对','PUBLISHED',2
+                UNION ALL SELECT 'ENC_2','E3','检查','其他患者','REVIEWED',3
+                """).update();
+        return new NoteCompletionController(service, jdbc, json, model);
+    }
+
+    @Test
+    void blankNoteStreamsOnlyGroundedFieldsFromThisEncounter() throws Exception {
+        var controller = completionController();
+        input.putObject("fields").put("unknown", "不发送");
+        input.putArray("allergies").add("示例过敏原");
+        when(model.streamNote(anyList())).thenAnswer(call -> {
+            List<Message> messages = call.getArgument(0);
+            assertThat(messages.get(1).getText()).contains("干咳3天", "本次结果")
+                    .doesNotContain("姓名甲", "未核对", "其他患者", "不发送");
+            return java.util.stream.Stream.of("""
+                    {"field":"diagnosis","source":"triage","quote":"干咳","text":"虚构诊断"}
+                    {"field":"chief_complaint","source":"triage","quote":"干咳","text":"干咳30天"}
+                    {"field":"present_illness","source":"report_0","quote":"伪造","text":"无依据"}
+                    """, "{\"field\":\"chief_complaint\",", """
+                    "source":"triage","quote":"干咳3天","text":"干咳3天"}
+                    {"field":"present_illness","source":"report_0","quote":"本次结果","text":"检查：本次结果"}
+                    """);
+        });
+        var http = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
+        var pending = http.perform(post("/v1/ai-triage/doctor/encounters/ENC_1/completions")
+                        .header("X-Doctor-ID", "DOC_1").contentType("application/json").content(input.toString()))
+                .andExpect(request().asyncStarted()).andReturn();
+        var response = http.perform(asyncDispatch(pending)).andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("application/x-ndjson")).andReturn().getResponse();
+        assertThat(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).contains("干咳3天", "本次结果", "示例过敏原", "\"done\":true")
+                .doesNotContain("虚构诊断", "干咳30天", "无依据");
+    }
+
+    @Test
+    void usesDoctorDiagnosisForEducationButNeverInventsExamsOrOrders() throws Exception {
+        var controller = completionController();
+        input.putObject("fields").put("diagnosis", "测试诊断").put("physical_examination", "原始所见");
+        input.put("active_field", "treatment");
+        when(model.streamNote(anyList())).thenAnswer(call -> {
+            List<Message> messages = call.getArgument(0);
+            assertThat(messages.get(1).getText()).contains("测试诊断", "原始所见", "treatment");
+            return java.util.stream.Stream.of("""
+                    {"field":"diagnosis","source":"diagnosis","quote":"测试诊断","text":"更换诊断"}
+                    {"field":"physical_examination","source":"physical_examination","quote":"原始所见","text":"原始所见，新增所见"}
+                    {"field":"physical_examination","source":"physical_examination","quote":"原始所见","text":"原始所见。"}
+                    {"field":"treatment","source":"diagnosis","quote":"测试诊断","text":"请服用测试药物"}
+                    {"field":"treatment","source":"triage","quote":"干咳","text":"无诊断依据的建议"}
+                    {"field":"treatment","source":"diagnosis","quote":"测试诊断","text":"记录症状的变化情况。"}
+                    """);
+        });
+        var out = new java.io.ByteArrayOutputStream();
+        controller.complete("DOC_1", "ENC_1", input).getBody().writeTo(out);
+        assertThat(out.toString(java.nio.charset.StandardCharsets.UTF_8))
+                .contains("原始所见。", "记录症状的变化情况", "education")
+                .doesNotContain("更换诊断", "新增所见", "测试药物", "无诊断依据");
+    }
+
+    @Test
+    void staleStreamCannotPublishFurtherCandidates() throws Exception {
+        var controller = completionController();
+        input.putObject("fields");
+        assertThatThrownBy(() -> controller.complete("DOC_2", "ENC_1", input)).isInstanceOf(ApiException.class);
+        when(model.streamNote(anyList())).thenAnswer(call -> {
+            jdbc.sql("UPDATE ai_triage_encounters SET version=2").update();
+            return java.util.stream.Stream.of("""
+                    {"field":"chief_complaint","source":"triage","quote":"干咳3天","text":"干咳3天"}
+                    """);
+        });
+        var output = new java.io.ByteArrayOutputStream();
+        controller.complete("DOC_1", "ENC_1", input).getBody().writeTo(output);
+        assertThat(output.toString(java.nio.charset.StandardCharsets.UTF_8)).contains("stale").doesNotContain("干咳", "done");
+    }
+
+    @Test
+    void missingModelContentIsNotASuccessfulEmptySuggestionList() throws Exception {
+        var controller = completionController();
+        input.putObject("fields").put("diagnosis", "测试诊断");
+        when(model.streamNote(anyList())).thenReturn(java.util.stream.Stream.empty());
+        var out = new java.io.ByteArrayOutputStream();
+        controller.complete("DOC_1", "ENC_1", input).getBody().writeTo(out);
+        assertThat(out.toString(java.nio.charset.StandardCharsets.UTF_8)).contains("unavailable").doesNotContain("done");
     }
 }
