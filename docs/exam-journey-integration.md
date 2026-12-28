@@ -6,7 +6,7 @@
 
 患者统一通过 Go 网关登录并携带 `patient_token`，不调用已移除的 `/api/patient/test-login`。检查页读取 `GET /v1/ai-triage/journey/view` 返回的 `exam_name`、`room_name`、`floor`、`locations` 与 `location_name`，常规导航通过 `navigation/locations` 和 `navigation/path` 读取场所与路径，支持 `travel_mode=auto/elevator/stairs`。检查项目名称以接口返回为准，建筑模型只提供渲染资源。
 
-医生叫号接口返回诊室映射时，患者端使用 `target=<location_id>` 进入导航页；没有映射时不构造诊室目标。本地映射为 `DOC_001 → demo-1-10`（呼吸内科诊室）、`DOC_004 → demo-1-11`（消化内科诊室）。诊室导航复用检查导航页面，不另建叫号屏。
+医生叫号接口返回诊室映射时，患者端使用 `target=<location_id>` 进入导航页；没有映射时不构造诊室目标。本地映射为 `DOC_001 → demo-1-10`（呼吸内科诊室）、`DOC_004 → demo-1-11`（消化内科诊室）、`DOC_DEMO_021 → demo-1-17`（肾内科诊室）。诊室导航复用检查导航页面，不另建叫号屏。
 
 ## 数据结构依据
 

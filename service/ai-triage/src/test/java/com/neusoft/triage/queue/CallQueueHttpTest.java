@@ -56,13 +56,15 @@ class CallQueueHttpTest {
         }
         jdbc.sql("""
                 INSERT INTO ai_triage_navigation_nodes (node_id, floor, x, y, z, node_type)
-                VALUES ('N10', 1, 1, 0, 1, 'ROOM_ENTRANCE'), ('N11', 1, 2, 0, 2, 'ROOM_ENTRANCE')
+                VALUES ('N10', 1, 1, 0, 1, 'ROOM_ENTRANCE'), ('N11', 1, 2, 0, 2, 'ROOM_ENTRANCE'),
+                       ('N17', 1, 3, 0, 3, 'ROOM_ENTRANCE')
                 """).update();
         jdbc.sql("""
                 INSERT INTO ai_triage_navigation_locations
                     (location_id, name, zone_code, location_type, position_type, node_id)
                 VALUES ('demo-1-10', '呼吸内科诊室', 'medicine', 'CLINIC', 'door_on_route', 'N10'),
-                       ('demo-1-11', '消化内科诊室', 'medicine', 'CLINIC', 'door_on_route', 'N11')
+                       ('demo-1-11', '消化内科诊室', 'medicine', 'CLINIC', 'door_on_route', 'N11'),
+                       ('demo-1-17', '肾内科诊室', 'medicine', 'CLINIC', 'door_on_route', 'N17')
                 """).update();
         insertSlot("SLOT_AM", "DOC_001", TODAY, "AM");
         insertSlot("SLOT_PM", "DOC_001", TODAY, "PM");
@@ -111,6 +113,17 @@ class CallQueueHttpTest {
         http.perform(get(BASE + "/appointments/APPT_A/queue").header("X-Patient-ID", "P1"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(40101));
+    }
+
+    @Test
+    void kidneyClinicDemoAppointmentIncludesNavigationDestination() throws Exception {
+        insertSlot("SLOT_KIDNEY", "DOC_DEMO_021", TODAY, "AM");
+        insertAppointment("APPT_KIDNEY", "P10", "SLOT_KIDNEY", "BOOKED", 1_000L);
+
+        http.perform(get(BASE + "/appointments/APPT_KIDNEY/queue").headers(patient("P10")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.location_id").value("demo-1-17"))
+                .andExpect(jsonPath("$.data.location_name").value("肾内科诊室"));
     }
 
     @Test

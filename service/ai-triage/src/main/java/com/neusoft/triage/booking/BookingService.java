@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -34,6 +35,9 @@ public class BookingService {
 
     private final JdbcClient jdbc;
     private final Clock clock;
+
+    @Value("${TRIAGE_DEMO_ALL_DAY_APPOINTMENT_ID:}")
+    private String demoAllDayAppointmentId;
 
     @Autowired
     public BookingService(JdbcClient jdbc, Clock clock) {
@@ -295,7 +299,7 @@ public class BookingService {
             throw new ApiException(40901, "仅可在就诊当天为待就诊预约报到");
         }
         String windowError = checkInWindowError(appointment.timeSlot(), LocalTime.now(clock));
-        if (windowError != null) {
+        if (windowError != null && !appointment.appointmentId().equals(demoAllDayAppointmentId)) {
             throw new ApiException(40901, windowError);
         }
         jdbc.sql("INSERT INTO ai_triage_appointment_visits (appointment_id, checked_in_at_ms) VALUES (:id, :now)")
@@ -308,7 +312,7 @@ public class BookingService {
     static String checkInWindowError(String timeSlot, LocalTime now) {
         if ("AM".equals(timeSlot)) {
             if (now.isBefore(LocalTime.of(8, 0))) {
-                return "医院尚未开放，开放时间为 08:00—17:00。本次报到窗口为 08:00—12:00。";
+                return "尚未到本次预约的报到时间。本次报到窗口为 08:00—12:00。";
             }
             if (!now.isBefore(LocalTime.of(12, 0))) {
                 return "已过上午报到窗口，请联系分诊台，不会自动改报下午。";

@@ -52,7 +52,9 @@ class KnowledgeHttpTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.request_id").value("knowledge-test"))
                 .andExpect(jsonPath("$.data.items.length()").value(1))
-                .andExpect(jsonPath("$.data.items[0].source_title").value("演示院区服务时间表"))
+                .andExpect(jsonPath("$.data.items[0].source_title").value("院区服务时间表"))
+                .andExpect(jsonPath("$.data.items[0].answer")
+                        .value("本院区每天 24 小时开放。门诊出诊、检查和报到请以预约时段及科室通知为准。"))
                 .andExpect(jsonPath("$.data.items[0].demo").value(true));
         http.perform(get(PATIENT).headers(patient()).queryParam("q", "这里没有对应说明"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());

@@ -25,8 +25,8 @@ WHERE NOT EXISTS (SELECT 1 FROM ai_triage_knowledge_versions WHERE article_id = 
 INSERT INTO ai_triage_knowledge_versions
     (article_id, version_no, status, category, question, answer, campus, source_title, source_note, updated_at_ms, updated_by, reviewed_by)
 SELECT 'KN_DEMO_HOURS', 1, 'PUBLISHED', 'SERVICE_HOURS', '门诊服务几点开门、几点关门？',
-    '演示院区的门诊服务台开放时间为工作日 08:00—17:00。实际就诊请查询预约医院当日公告。',
-    '演示院区', '演示院区服务时间表', '虚构的门诊服务台开放时段。节假日和实际开放时间以就诊医院发布的通知为准。', 1797609600000, 'demo-editor', 'DOC_DEMO_001'
+    '本院区每天 24 小时开放。门诊出诊、检查和报到请以预约时段及科室通知为准。',
+    '演示院区', '院区服务时间表', '院区全天开放，具体诊疗服务时段以预约信息及科室通知为准。', 1797609600000, 'demo-editor', 'DOC_DEMO_001'
 WHERE NOT EXISTS (SELECT 1 FROM ai_triage_knowledge_versions WHERE article_id = 'KN_DEMO_HOURS' AND version_no = 1);
 
 INSERT INTO ai_triage_knowledge_versions
@@ -66,10 +66,10 @@ FROM (
     UNION ALL SELECT 'KN_DEMO_FIRST_VISIT', 'KN_FEEDBACK_DEMO_02', TRUE, '提醒我把之前的检查报告也一起带上。', 23
     UNION ALL SELECT 'KN_DEMO_FIRST_VISIT', 'KN_FEEDBACK_DEMO_03', FALSE, '想知道替家人办理初诊还要带什么材料。', 46
     UNION ALL SELECT 'KN_DEMO_FIRST_VISIT', 'KN_FEEDBACK_DEMO_04', TRUE, '预约凭证和以前的病历都单独提到了，容易核对。', 58
-    UNION ALL SELECT 'KN_DEMO_HOURS', 'KN_FEEDBACK_DEMO_01', TRUE, '工作日服务台的开放时段一眼就能找到。', 10
+    UNION ALL SELECT 'KN_DEMO_HOURS', 'KN_FEEDBACK_DEMO_01', TRUE, '一眼就能看到院区每天 24 小时开放。', 10
     UNION ALL SELECT 'KN_DEMO_HOURS', 'KN_FEEDBACK_DEMO_02', FALSE, '还想看到节假日安排的查询入口。', 24
-    UNION ALL SELECT 'KN_DEMO_HOURS', 'KN_FEEDBACK_DEMO_03', TRUE, '看清了这是服务台时间，方便安排咨询。', 45
-    UNION ALL SELECT 'KN_DEMO_HOURS', 'KN_FEEDBACK_DEMO_04', FALSE, '希望标清服务台和门诊挂号窗口的时间分别在哪里查。', 64
+    UNION ALL SELECT 'KN_DEMO_HOURS', 'KN_FEEDBACK_DEMO_03', TRUE, '知道检查和报到要按预约时间安排了。', 45
+    UNION ALL SELECT 'KN_DEMO_HOURS', 'KN_FEEDBACK_DEMO_04', FALSE, '希望补充门诊挂号窗口时间的查询入口。', 64
     UNION ALL SELECT 'KN_DEMO_LOCATION', 'KN_FEEDBACK_DEMO_01', TRUE, '从主入口到门诊大厅的方向比较明确。', 8
     UNION ALL SELECT 'KN_DEMO_LOCATION', 'KN_FEEDBACK_DEMO_02', TRUE, '知道到大厅后再看科室指引，少走了弯路。', 30
     UNION ALL SELECT 'KN_DEMO_LOCATION', 'KN_FEEDBACK_DEMO_03', FALSE, '从停车场过来时，希望也能看到路线。', 42
