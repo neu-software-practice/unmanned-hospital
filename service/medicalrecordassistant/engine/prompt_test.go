@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 )
@@ -130,5 +131,78 @@ func TestGeneratedDraftRequiresKnownEvidenceCitations(t *testing.T) {
 	missingOnly := `{"sections":{"chief_complaint":"胸闷两天[EV:ENC_CHIEF_COMPLAINT]","plan":"资料不足"},"missing_information":["缺少生命体征"],"safety_flags":["NEEDS_CLINICIAN"]}`
 	if _, err := ValidateGeneratedDraft(missingOnly, allowed, evidence); err != nil {
 		t.Fatalf("explicit missing section rejected: %v", err)
+	}
+}
+
+func TestCitationQuotePreservesUTF8Boundaries(t *testing.T) {
+	tests := []struct {
+		name   string
+		prefix string
+		want   string
+	}{
+		{name: "chinese full stop", prefix: "第一句。患者生命体征平稳", want: "患者生命体征平稳"},
+		{name: "chinese semicolon", prefix: "主诉胸闷；查体无异常", want: "查体无异常"},
+		{name: "chinese exclamation", prefix: "病情危重！立即处理", want: "立即处理"},
+		{name: "chinese question", prefix: "是否发热？未见发热", want: "未见发热"},
+		{name: "english period is not a delimiter", prefix: "first sentence. second sentence", want: "first sentence. second sentence"},
+		{name: "english semicolon", prefix: "first; second", want: "second"},
+		{name: "english exclamation", prefix: "alert! next", want: "next"},
+		{name: "english question", prefix: "stable? stable", want: "stable"},
+		{name: "newline", prefix: "line one\nline two", want: "line two"},
+		{name: "no punctuation", prefix: "no punctuation", want: "no punctuation"},
+		{name: "marker adjacent to text", prefix: "生命体征平稳", want: "生命体征平稳"},
+		{name: "ellipsis without punctuation", prefix: "……生命体征平稳", want: "……生命体征平稳"},
+		{name: "quotes without punctuation", prefix: "他说“生命体征平稳”", want: "他说“生命体征平稳”"},
+		{name: "text after chinese full stop", prefix: "……生命体征平稳。查体无异常", want: "查体无异常"},
+		{name: "repeated punctuation", prefix: "第一句。第二句。", want: ""},
+		{name: "marker immediately after chinese full stop", prefix: "……生命体征平稳。", want: ""},
+		{name: "marker immediately after english exclamation", prefix: "stable!", want: ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			section := test.prefix + "[EV:NOTE_1]"
+			quote := citationQuote(section, strings.Index(section, "[EV:NOTE_1]"))
+			if !utf8.ValidString(quote) {
+				t.Fatalf("quote is not valid UTF-8: %q", quote)
+			}
+			if strings.ContainsRune(quote, utf8.RuneError) {
+				t.Fatalf("quote contains U+FFFD: %q", quote)
+			}
+			if quote != test.want {
+				t.Fatalf("quote = %q, want %q", quote, test.want)
+			}
+		})
+	}
+	empty := citationQuote("[EV:NOTE_1]", 0)
+	if empty != "" {
+		t.Fatalf("empty prefix quote = %q, want empty", empty)
+	}
+	invalid := citationQuote("abc \xff[EV:NOTE_1]", strings.Index("abc \xff[EV:NOTE_1]", "[EV:"))
+	if invalid != "abc" || !utf8.ValidString(invalid) {
+		t.Fatalf("invalid UTF-8 quote = %q", invalid)
+	}
+}
+
+func TestGeneratedDraftCitationQuoteAfterChinesePunctuationIsValidUTF8(t *testing.T) {
+	evidence := []Evidence{
+		{ID: "NOTE_1", Field: "clinician_notes", Value: "生命体征平稳", Untrusted: true},
+	}
+	body := `{"sections":{"plan":"第一句。……生命体征平稳[EV:NOTE_1]。"},"missing_information":[],"safety_flags":[]}`
+	draft, err := ValidateGeneratedDraft(body, []string{"plan"}, evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(draft.Citations) != 1 ||
+		draft.Citations[0].Quote != "……生命体征平稳" ||
+		!utf8.ValidString(draft.Citations[0].Quote) ||
+		strings.ContainsRune(draft.Citations[0].Quote, utf8.RuneError) {
+		t.Fatalf("citations = %+v", draft.Citations)
+	}
+
+	// A marker immediately after sentence-ending punctuation has no trailing
+	// factual text; it must be rejected instead of storing malformed UTF-8 bytes.
+	bodyAfterPeriod := `{"sections":{"plan":"……生命体征平稳。[EV:NOTE_1]"},"missing_information":[],"safety_flags":[]}`
+	if _, err := ValidateGeneratedDraft(bodyAfterPeriod, []string{"plan"}, evidence); err == nil {
+		t.Fatal("marker immediately after sentence punctuation must be rejected")
 	}
 }

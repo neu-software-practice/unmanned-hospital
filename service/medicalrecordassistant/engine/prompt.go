@@ -325,9 +325,13 @@ func citationQuote(section string, markerStart int) string {
 	before := section[:markerStart]
 	cut := strings.LastIndexAny(before, "。；;！？!?\n")
 	if cut >= 0 {
-		before = before[cut+1:]
+		_, size := utf8.DecodeRuneInString(before[cut:])
+		before = before[cut+size:]
 	}
 	before = strings.TrimSpace(before)
+	if !utf8.ValidString(before) {
+		before = strings.TrimSpace(strings.ToValidUTF8(before, ""))
+	}
 	runes := []rune(before)
 	if len(runes) > 500 {
 		before = string(runes[:500])

@@ -34,6 +34,7 @@ func TestMedicalRecordAssistantM1M2OpenAPIContract(t *testing.T) {
 		"/v1/medical-record-assistant/encounters/{encounter_no}":                     {"get", "patch"},
 		"/v1/medical-record-assistant/encounters/{encounter_no}/transfer-bed":        {"post"},
 		"/v1/medical-record-assistant/encounters/{encounter_no}/events":              {"get"},
+		"/v1/medical-record-assistant/ai-status":                                     {"get"},
 		"/v1/medical-record-assistant/pre-admissions":                                {"get", "post"},
 		"/v1/medical-record-assistant/pre-admissions/{pre_admission_no}":             {"get"},
 		"/v1/medical-record-assistant/pre-admissions/{pre_admission_no}/reserve-bed": {"post"},

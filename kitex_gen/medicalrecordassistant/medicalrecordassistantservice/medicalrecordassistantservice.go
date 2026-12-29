@@ -1329,6 +1329,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"GetAssistantAiStatus": kitex.NewMethodInfo(
+		getAssistantAiStatusHandler,
+		newMedicalRecordAssistantServiceGetAssistantAiStatusArgs,
+		newMedicalRecordAssistantServiceGetAssistantAiStatusResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 }
 
 var (
@@ -4779,6 +4786,24 @@ func newMedicalRecordAssistantServiceListInpatientAdapterStatusesResult() interf
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceListInpatientAdapterStatusesResult()
 }
 
+func getAssistantAiStatusHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceGetAssistantAiStatusArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceGetAssistantAiStatusResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).GetAssistantAiStatus(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceGetAssistantAiStatusArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetAssistantAiStatusArgs()
+}
+
+func newMedicalRecordAssistantServiceGetAssistantAiStatusResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetAssistantAiStatusResult()
+}
+
 type kClient struct {
 	c client.Client
 }
@@ -6664,6 +6689,16 @@ func (p *kClient) ListInpatientAdapterStatuses(ctx context.Context, req *medical
 	_args.Req = req
 	var _result medicalrecordassistant.MedicalRecordAssistantServiceListInpatientAdapterStatusesResult
 	if err = p.c.Call(ctx, "ListInpatientAdapterStatuses", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetAssistantAiStatus(ctx context.Context, req *medicalrecordassistant.GetAssistantAiStatusReq) (r *medicalrecordassistant.GetAssistantAiStatusResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceGetAssistantAiStatusArgs
+	_args.Req = req
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceGetAssistantAiStatusResult
+	if err = p.c.Call(ctx, "GetAssistantAiStatus", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

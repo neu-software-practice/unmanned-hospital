@@ -616,6 +616,7 @@ type Response<T> = {
 | GET | `/v1/medical-record-assistant/document-deadlines` | 查询服务器权威文书时限 | `listMedicalRecordAssistantDocumentDeadlines` |
 | POST | `/v1/medical-record-assistant/document-generation-tasks` | 创建 AI 文书草稿生成任务 | `createMedicalRecordAssistantDocumentGenerationTask` |
 | GET | `/v1/medical-record-assistant/document-generation-tasks/{task_id}` | 查询 AI 文书生成任务 | `getMedicalRecordAssistantDocumentGenerationTask` |
+| GET | `/v1/medical-record-assistant/ai-status` | 查询 AI 文书生成与 AI 质控就绪状态 | `getMedicalRecordAssistantAiStatus` |
 | POST | `/v1/medical-record-assistant/quality-runs` | 创建质控运行 | `createMedicalRecordAssistantQualityRun` |
 | GET | `/v1/medical-record-assistant/quality-runs/{run_id}` | 查询质控运行 | `getMedicalRecordAssistantQualityRun` |
 | GET | `/v1/medical-record-assistant/quality-defects` | 查询授权住院的质控缺陷 | `listMedicalRecordAssistantQualityDefects` |

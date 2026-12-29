@@ -221,6 +221,10 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		}, clients.MedicalRecordAssistant.ImportStandardPackage),
 	)
 
+	assistant.GET("/ai-status", route(g, read, 1, func(c *app.RequestContext, q *mra.GetAssistantAiStatusReq) errno.Errno {
+		q.DoctorId = c.GetString("sub")
+		return errno.OK
+	}, clients.MedicalRecordAssistant.GetAssistantAiStatus))
 	assistant.POST("/cases", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CreateCaseReq) errno.Errno {
 		if err := bindJSON(c, q, "patient_id"); err.Code != 0 {
 			return err

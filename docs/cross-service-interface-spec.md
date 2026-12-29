@@ -1898,6 +1898,8 @@ struct QualityRunDTO {
     12: string requested_by
     13: i64 created_at_ms
     14: i64 completed_at_ms
+    15: string ai_error_code
+    16: string ai_error_message
 }
 
 struct CreateQualityRunReq {
@@ -4899,6 +4901,24 @@ struct ListInpatientAdapterStatusesResp {
     2: list<InpatientAdapterStatusDTO> adapters
 }
 
+struct AssistantAiModelStatusDTO {
+    1: bool enabled
+    2: bool ready
+    3: string reason
+    4: string provider
+    5: string model
+}
+
+struct GetAssistantAiStatusReq {
+    1: string doctor_id
+}
+
+struct GetAssistantAiStatusResp {
+    1: base.BaseResp base
+    2: AssistantAiModelStatusDTO document_generation
+    3: AssistantAiModelStatusDTO quality_ai
+}
+
 service MedicalRecordAssistantService {
     CreateCaseResp CreateCase(1: CreateCaseReq req)
     GetCaseResp GetCase(1: GetCaseReq req)
@@ -5104,6 +5124,7 @@ service MedicalRecordAssistantService {
     ListInpatientAdapterStatusesResp ListInpatientAdapterStatuses(
         1: ListInpatientAdapterStatusesReq req
     )
+    GetAssistantAiStatusResp GetAssistantAiStatus(1: GetAssistantAiStatusReq req)
 }
 ```
 

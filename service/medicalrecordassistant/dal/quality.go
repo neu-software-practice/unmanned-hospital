@@ -26,6 +26,8 @@ type qualityRunRow struct {
 	DeterministicStatus string `db:"deterministic_status"`
 	AiStatus            string `db:"ai_status"`
 	AiTaskId            string `db:"ai_task_id"`
+	AiErrorCode         string `db:"ai_error_code"`
+	AiErrorMessage      string `db:"ai_error_message"`
 	BlockerCount        int32  `db:"blocker_count"`
 	DefectCount         int32  `db:"defect_count"`
 	RequestedBy         string `db:"requested_by"`
@@ -44,6 +46,8 @@ func (r qualityRunRow) dto() *mra.QualityRunDTO {
 		DeterministicStatus: r.DeterministicStatus,
 		AiStatus:            r.AiStatus,
 		AiTaskId:            r.AiTaskId,
+		AiErrorCode:         r.AiErrorCode,
+		AiErrorMessage:      r.AiErrorMessage,
 		BlockerCount:        r.BlockerCount,
 		DefectCount:         r.DefectCount,
 		RequestedBy:         r.RequestedBy,
@@ -52,9 +56,12 @@ func (r qualityRunRow) dto() *mra.QualityRunDTO {
 	}
 }
 
-const qualityRunSelect = `SELECT run_id,encounter_no,document_id,document_version_id,
- document_version,status,deterministic_status,ai_status,ai_task_id,blocker_count,
- defect_count,requested_by,created_at_ms,completed_at_ms FROM quality_runs`
+const qualityRunSelect = `SELECT q.run_id,q.encounter_no,q.document_id,q.document_version_id,
+ q.document_version,q.status,q.deterministic_status,q.ai_status,q.ai_task_id,
+ COALESCE(t.error_code,'') AS ai_error_code,
+ COALESCE(t.error_message,'') AS ai_error_message,
+ q.blocker_count,q.defect_count,q.requested_by,q.created_at_ms,q.completed_at_ms
+ FROM quality_runs q LEFT JOIN quality_ai_tasks t ON t.task_id=q.ai_task_id`
 
 func (s *Store) GetQualityRun(
 	ctx context.Context, runID, actorID string,
@@ -71,7 +78,7 @@ func (s *Store) GetQualityRun(
 
 func (s *Store) getQualityRunUnscoped(ctx context.Context, runID string) (*mra.QualityRunDTO, error) {
 	var row qualityRunRow
-	if err := s.db.GetContext(ctx, &row, qualityRunSelect+` WHERE run_id=?`,
+	if err := s.db.GetContext(ctx, &row, qualityRunSelect+` WHERE q.run_id=?`,
 		runID); err != nil {
 		return nil, notFound(err)
 	}
@@ -224,7 +231,7 @@ func (s *Store) CreateQualityRun(
 
 func (s *Store) qualityRunByRequest(ctx context.Context, requestID string) (*mra.QualityRunDTO, error) {
 	var row qualityRunRow
-	if err := s.db.GetContext(ctx, &row, qualityRunSelect+" WHERE request_id=?", requestID); err != nil {
+	if err := s.db.GetContext(ctx, &row, qualityRunSelect+" WHERE q.request_id=?", requestID); err != nil {
 		return nil, notFound(err)
 	}
 	return row.dto(), nil

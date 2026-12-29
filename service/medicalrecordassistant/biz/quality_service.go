@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -11,6 +12,7 @@ import (
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/obs"
+	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/engine"
 )
 
 func automaticRequestID(prefix, value string) string {
@@ -172,7 +174,8 @@ func (s *Service) RunQualityAIOnce(ctx context.Context) (bool, error) {
 	}
 	if s.qualityAI == nil {
 		_, failErr := s.quality.FailQualityAITask(
-			ctx, taskID, input.Attempt, "MODEL_DISABLED", "quality model is disabled",
+			ctx, taskID, input.Attempt, "MODEL_DISABLED",
+			"quality model is disabled or not configured",
 		)
 		if failErr != nil {
 			obs.AddMedicalRecordAssistantJob("quality_ai", "error")
@@ -183,10 +186,7 @@ func (s *Service) RunQualityAIOnce(ctx context.Context) (bool, error) {
 	}
 	result, err := s.qualityAI.AnalyzeQuality(ctx, *input)
 	if err != nil {
-		code, message := generationFailure(err)
-		if code == "MODEL_FAILED" {
-			code, message = "QC_"+code, "quality model failed"
-		}
+		code, message := qualityGenerationFailure(err)
 		_, failErr := s.quality.FailQualityAITask(
 			ctx, taskID, input.Attempt, code, message,
 		)
@@ -203,4 +203,20 @@ func (s *Service) RunQualityAIOnce(ctx context.Context) (bool, error) {
 	}
 	obs.AddMedicalRecordAssistantJob("quality_ai", "ready")
 	return true, nil
+}
+
+func qualityGenerationFailure(err error) (string, string) {
+	code := "QC_MODEL_FAILED"
+	message := "quality model failed"
+	switch {
+	case errors.Is(err, engine.ErrModelDisabled):
+		code, message = "MODEL_DISABLED", "quality model is disabled or not configured"
+	case errors.Is(err, engine.ErrModelRateLimited):
+		code, message = "MODEL_RATE_LIMITED", "quality model rate limited the request"
+	case errors.Is(err, engine.ErrInvalidModelOutput):
+		code, message = "INVALID_MODEL_OUTPUT", "quality model output failed schema validation"
+	case errors.Is(err, context.DeadlineExceeded):
+		code, message = "MODEL_TIMEOUT", "quality model timed out"
+	}
+	return code, message
 }

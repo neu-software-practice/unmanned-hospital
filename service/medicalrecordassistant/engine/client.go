@@ -54,21 +54,29 @@ type ModelClient struct {
 	HTTP   *http.Client
 }
 
+// NormalizeModelConfig applies the model client's configuration normalization
+// so readiness checks use exactly the same values as NewModelClient.
+func NormalizeModelConfig(config ModelConfig) ModelConfig {
+	return ModelConfig{
+		Enabled:  config.Enabled,
+		BaseURL:  strings.TrimRight(strings.TrimSpace(config.BaseURL), "/"),
+		APIKey:   strings.TrimSpace(config.APIKey),
+		Model:    strings.TrimSpace(config.Model),
+		Provider: strings.TrimSpace(config.Provider),
+		Timeout:  config.Timeout,
+	}
+}
+
 func NewModelClient(config ModelConfig) *ModelClient {
-	timeout := config.Timeout
+	normalized := NormalizeModelConfig(config)
+	timeout := normalized.Timeout
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
+	normalized.Timeout = timeout
 	return &ModelClient{
-		config: ModelConfig{
-			Enabled:  config.Enabled,
-			BaseURL:  strings.TrimRight(strings.TrimSpace(config.BaseURL), "/"),
-			APIKey:   strings.TrimSpace(config.APIKey),
-			Model:    strings.TrimSpace(config.Model),
-			Provider: strings.TrimSpace(config.Provider),
-			Timeout:  timeout,
-		},
-		HTTP: &http.Client{Timeout: timeout},
+		config: normalized,
+		HTTP:   &http.Client{Timeout: timeout},
 	}
 }
 

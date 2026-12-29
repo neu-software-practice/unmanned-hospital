@@ -10,10 +10,11 @@ import (
 )
 
 type qualityWorkerStore struct {
-	claimTaskID string
-	input       *engine.QualityInput
-	failedCode  string
-	completed   bool
+	claimTaskID   string
+	input         *engine.QualityInput
+	failedCode    string
+	failedMessage string
+	completed     bool
 }
 
 func (s *qualityWorkerStore) CreateQualityRun(
@@ -60,10 +61,21 @@ func (s *qualityWorkerStore) CompleteQualityAITask(
 }
 
 func (s *qualityWorkerStore) FailQualityAITask(
-	_ context.Context, _ string, _ int32, code, _ string,
+	_ context.Context, _ string, _ int32, code, message string,
 ) (*mra.QualityRunDTO, error) {
 	s.failedCode = code
+	s.failedMessage = message
 	return &mra.QualityRunDTO{}, nil
+}
+
+type failingQualityAnalyzer struct {
+	err error
+}
+
+func (a failingQualityAnalyzer) AnalyzeQuality(
+	context.Context, engine.QualityInput,
+) (engine.QualityAIResult, error) {
+	return engine.QualityAIResult{}, a.err
 }
 
 func TestQualityWorkerFailsClosedWithoutModelOrIndependentTask(t *testing.T) {
@@ -73,9 +85,10 @@ func TestQualityWorkerFailsClosedWithoutModelOrIndependentTask(t *testing.T) {
 	}
 	service := NewService(Dependencies{Quality: store})
 	processed, err := service.RunQualityAIOnce(t.Context())
-	if err != nil || !processed || store.failedCode != "MODEL_DISABLED" || store.completed {
-		t.Fatalf("disabled worker processed=%v err=%v failed=%q completed=%v",
-			processed, err, store.failedCode, store.completed)
+	if err != nil || !processed || store.failedCode != "MODEL_DISABLED" ||
+		store.failedMessage != "quality model is disabled or not configured" || store.completed {
+		t.Fatalf("disabled worker processed=%v err=%v failed=%q message=%q completed=%v",
+			processed, err, store.failedCode, store.failedMessage, store.completed)
 	}
 
 	self := &qualityWorkerStore{
@@ -87,5 +100,66 @@ func TestQualityWorkerFailsClosedWithoutModelOrIndependentTask(t *testing.T) {
 	if err != nil || !processed || self.failedCode != "SELF_QC_FORBIDDEN" || self.completed {
 		t.Fatalf("self-QC worker processed=%v err=%v failed=%q completed=%v",
 			processed, err, self.failedCode, self.completed)
+	}
+}
+
+func TestQualityWorkerReportsQualitySpecificFailureMessages(t *testing.T) {
+	tests := []struct {
+		name        string
+		err         error
+		wantCode    string
+		wantMessage string
+	}{
+		{
+			name:        "model disabled",
+			err:         engine.ErrModelDisabled,
+			wantCode:    "MODEL_DISABLED",
+			wantMessage: "quality model is disabled or not configured",
+		},
+		{
+			name:        "model rate limited",
+			err:         engine.ErrModelRateLimited,
+			wantCode:    "MODEL_RATE_LIMITED",
+			wantMessage: "quality model rate limited the request",
+		},
+		{
+			name:        "invalid model output",
+			err:         engine.ErrInvalidModelOutput,
+			wantCode:    "INVALID_MODEL_OUTPUT",
+			wantMessage: "quality model output failed schema validation",
+		},
+		{
+			name:        "model timeout",
+			err:         context.DeadlineExceeded,
+			wantCode:    "MODEL_TIMEOUT",
+			wantMessage: "quality model timed out",
+		},
+		{
+			name:        "generic failure",
+			err:         errors.New("upstream failed"),
+			wantCode:    "QC_MODEL_FAILED",
+			wantMessage: "quality model failed",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			store := &qualityWorkerStore{
+				claimTaskID: "QAI_ERR",
+				input: &engine.QualityInput{
+					SourceTaskID: "QAI_ERR", SourceGeneration: "GEN_OTHER",
+				},
+			}
+			service := NewService(Dependencies{
+				Quality: store, QualityAI: failingQualityAnalyzer{err: test.err},
+			})
+			processed, err := service.RunQualityAIOnce(t.Context())
+			if err != nil || !processed || store.completed {
+				t.Fatalf("processed=%v err=%v completed=%v", processed, err, store.completed)
+			}
+			if store.failedCode != test.wantCode || store.failedMessage != test.wantMessage {
+				t.Fatalf("failure = %q/%q, want %q/%q",
+					store.failedCode, store.failedMessage, test.wantCode, test.wantMessage)
+			}
+		})
 	}
 }

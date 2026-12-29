@@ -1283,7 +1283,7 @@ paths:
             schema:
               type: object
               properties:
-                task_kind: {"type": "string", "enum": ["PATIENT_INPATIENT_SUMMARY", "DOCTOR_INPATIENT_SUMMARY", "DOCTOR_DOCUMENT_DRAFT", "PATIENT_RECORD_RESPONSE", "PATIENT_SERVICE_REQUEST_SUBMIT", "DOCTOR_DOCUMENT_DRAFT_SAVE"]}
+                task_kind: {"type": "string", "enum": ["PATIENT_INPATIENT_SUMMARY", "DOCTOR_INPATIENT_SUMMARY", "DOCTOR_DOCUMENT_DRAFT", "PATIENT_RECORD_RESPONSE", "PATIENT_SERVICE_REQUEST_SUBMIT", "DOCTOR_DOCUMENT_DRAFT_SAVE", "DOCTOR_TREATMENT_RECORD_WORKFLOW"]}
                 patient_id: {"type": "string"}
                 encounter_no: {"type": "string"}
                 goal: {"type": "string", "minLength": 1, "maxLength": 2000}
@@ -1305,6 +1305,14 @@ paths:
       tags: ["medical-record-assistant-agent"]
       security: [{"Patient": []}, {"Doctor": []}]
       responses: {"200": {"$ref": "#/components/responses/AgentCapabilityListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/medical-record-assistant/ai-status:
+    get:
+      summary: "查询 AI 文书生成与 AI 质控的模型就绪状态"
+      description: "根据服务进程真实配置返回开关、可用性、原因、提供方和模型名；不返回模型地址或 API key。"
+      operationId: "getMedicalRecordAssistantAiStatus"
+      tags: ["medical-record-assistant"]
+      security: [{"Doctor": []}]
+      responses: {"200": {"$ref": "#/components/responses/AssistantAiStatusResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/medical-record-assistant/tasks/{task_id}:
     get:
       summary: "查看一次性病历助手任务"
@@ -4012,6 +4020,7 @@ components:
     DocumentDeadlineListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentDeadlineListEnvelope"}}, "required": ["data"]}]}}}}
     DocumentGenerationTaskResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentGenerationTaskEnvelope"}}, "required": ["data"]}]}}}}
     QualityRunResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QualityRunEnvelope"}}, "required": ["data"]}]}}}}
+    AssistantAiStatusResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AssistantAiStatus"}}, "required": ["data"]}]}}}}
     QualityDefectResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QualityDefectEnvelope"}}, "required": ["data"]}]}}}}
     QualityDefectListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QualityDefectListEnvelope"}}, "required": ["data"]}]}}}}
     HomepageResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/HomepageEnvelope"}}, "required": ["data"]}]}}}}
@@ -6485,11 +6494,28 @@ components:
         deterministic_status: {"type": "string", "enum": ["PASS", "FAIL"]}
         ai_status: {"type": "string", "enum": ["NOT_REQUESTED", "PENDING", "PROCESSING", "READY", "FAILED"]}
         ai_task_id: {"type": "string"}
+        ai_error_code: {"type": "string"}
+        ai_error_message: {"type": "string"}
         blocker_count: {"type": "integer"}
         defect_count: {"type": "integer"}
         requested_by: {"type": "string"}
         created_at_ms: {"type": "integer", "format": "int64"}
         completed_at_ms: {"type": "integer", "format": "int64"}
+    AssistantAiModelStatus:
+      type: object
+      properties:
+        enabled: {"type": "boolean"}
+        ready: {"type": "boolean"}
+        reason: {"type": "string", "enum": ["READY", "MODEL_ENABLED_FALSE", "MODEL_CONFIG_INCOMPLETE"]}
+        provider: {"type": "string"}
+        model: {"type": "string"}
+      required: ["enabled", "ready", "reason", "provider", "model"]
+    AssistantAiStatus:
+      type: object
+      properties:
+        document_generation: {"$ref": "#/components/schemas/AssistantAiModelStatus"}
+        quality_ai: {"$ref": "#/components/schemas/AssistantAiModelStatus"}
+      required: ["document_generation", "quality_ai"]
     QualityRunEnvelope: {"type": "object", "properties": {"run": {"$ref": "#/components/schemas/QualityRun"}}, "required": ["run"]}
     QualityDefectEnvelope: {"type": "object", "properties": {"defect": {"$ref": "#/components/schemas/QualityDefect"}}, "required": ["defect"]}
     QualityDefectListEnvelope: {"type": "object", "properties": {"defects": {"type": "array", "items": {"$ref": "#/components/schemas/QualityDefect"}}}, "required": ["defects"]}

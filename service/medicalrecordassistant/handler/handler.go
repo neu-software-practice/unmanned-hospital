@@ -712,6 +712,12 @@ func (h *Handler) SuggestTerminology(ctx context.Context, req *mra.SuggestTermin
 	return dispatch(ctx, h.service, req, (*biz.Service).SuggestTerminology)
 }
 
+func (h *Handler) GetAssistantAiStatus(
+	ctx context.Context, req *mra.GetAssistantAiStatusReq,
+) (*mra.GetAssistantAiStatusResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).GetAssistantAiStatus)
+}
+
 func (h *Handler) ListPatientArchives(
 	ctx context.Context, req *mra.ListPatientArchivesReq,
 ) (*mra.ListPatientArchivesResp, error) {

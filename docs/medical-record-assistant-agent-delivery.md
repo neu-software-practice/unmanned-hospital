@@ -154,7 +154,7 @@ Content-Type: application/json
 | `DOCTOR_DOCUMENT_DRAFT` | 医生 | 生成带来源引用的未确认文书草稿 | `document_id` 或 `doc_type`、来源范围 |
 | `PATIENT_RECORD_RESPONSE` | 患者 | 确认或拒绝本人待确认记录 | `record_id`、`expected_version`、`action`、`reason` |
 | `PATIENT_SERVICE_REQUEST_SUBMIT` | 患者 | 提交补充资料或白名单服务请求 | `request_type`、`content` |
-| `DOCTOR_DOCUMENT_DRAFT_SAVE` | 医生 | 保存带明确来源的未确认草稿 | `encounter_no`、`doc_type`、`content`、`source_evidence` |
+| `DOCTOR_DOCUMENT_DRAFT_SAVE` | 医生 | 保存带明确来源的未确认草稿 | `encounter_no`、`expected_version`、`doc_type`、`title`、`sections`、`narrative`、`citations_json`、`reason`、可选 `occurred_at_ms` |
 | `DOCTOR_TREATMENT_RECORD_WORKFLOW` | 医生 | 按医生意图或预置规则读取患者、处方和临床资料，通过 Tool Calling 生成、质控并按门禁归档 | `mode`、`rule_id`、`doc_type`、`title`、`reason` |
 
 医生文书草稿示例：
@@ -169,7 +169,18 @@ Content-Type: application/json
 }
 ```
 
-正文不需要提交可信 `actor`。网关会写入当前 JWT 身份。`X-Request-ID` 同时作为任务幂等键。
+保存带来源引用的未确认文书草稿示例：
+
+```json
+{
+  "task_kind": "DOCTOR_DOCUMENT_DRAFT_SAVE",
+  "encounter_no": "ENC_20261226_0001",
+  "goal": "保存今日病程草稿",
+  "input_json": "{\"encounter_no\":\"ENC_20261226_0001\",\"expected_version\":4,\"doc_type\":\"DAILY_PROGRESS_NOTE\",\"title\":\"今日病程\",\"sections\":{\"condition_summary\":\"病情平稳\"},\"narrative\":\"病情平稳\",\"citations_json\":\"[{\\\"evidence_id\\\":\\\"EV-1\\\",\\\"field\\\":\\\"summary\\\",\\\"quote\\\":\\\"平稳\\\"}]\",\"reason\":\"生成未确认草稿\",\"occurred_at_ms\":1798243200000}"
+}
+```
+
+`expected_version` 必须为当前住院周期的正整数版本；`encounter_no` 与顶层字段/住院周期一致；`sections` 至少包含一个段落；`citations_json` 必须是包含明确来源引用的非空 JSON 数组字符串。正文不需要提交可信 `actor`。网关会写入当前 JWT 身份。`X-Request-ID` 同时作为任务幂等键。
 
 ### 4.3 查询任务
 
@@ -309,7 +320,7 @@ POST /v1/medical-record-assistant/tasks/{task_id}/l3-confirmation
 
 最终 `result_json` 的 `tool_results` 包含各工具返回的文书、质控运行或归档快照；`steps_json` 记录每次工具调用的能力、状态和权威回读结果。
 
-新增的 `DOCTOR_TREATMENT_RECORD_WORKFLOW` 已由 Gateway 和智能体接受，但现有 OpenAPI 的任务类型枚举由其他维护范围管理，尚未同步该枚举。前端调用时需要暂时保留 `task_kind` 的字符串类型，不能直接从尚未更新的生成枚举中取值。
+`DOCTOR_TREATMENT_RECORD_WORKFLOW` 已由 Gateway 和智能体接受，并已同步到 OpenAPI 的任务类型枚举。
 
 ## 5. 持续授权与受权动作
 

@@ -197,6 +197,20 @@ func main() {
 		AgentRuntime:       store,
 		AgentGovernance:    store,
 		ExternalAdapters:   externalAdapters,
+		AssistantAI: biz.AssistantAIConfig{
+			DocumentGeneration: biz.AssistantModelConfig{
+				Enabled: cfg.LLMEnabled,
+				BaseURL: cfg.LLMBaseURL,
+				APIKey:  cfg.LLMAPIKey,
+				Model:   cfg.LLMModel,
+			},
+			QualityAI: biz.AssistantModelConfig{
+				Enabled: cfg.QCEnabled,
+				BaseURL: cfg.QCBaseURL,
+				APIKey:  cfg.QCAPIKey,
+				Model:   cfg.QCModel,
+			},
+		},
 	})
 	h := handler.New(service).WithAgentCredentialSecret(cfg.AgentCredentialSecret)
 	go func() {

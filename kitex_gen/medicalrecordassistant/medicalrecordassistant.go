@@ -7389,6 +7389,8 @@ type QualityRunDTO struct {
 	RequestedBy         string `thrift:"requested_by,12" frugal:"12,default,string" json:"requested_by"`
 	CreatedAtMs         int64  `thrift:"created_at_ms,13" frugal:"13,default,i64" json:"created_at_ms"`
 	CompletedAtMs       int64  `thrift:"completed_at_ms,14" frugal:"14,default,i64" json:"completed_at_ms"`
+	AiErrorCode         string `thrift:"ai_error_code,15" frugal:"15,default,string" json:"ai_error_code"`
+	AiErrorMessage      string `thrift:"ai_error_message,16" frugal:"16,default,string" json:"ai_error_message"`
 }
 
 func NewQualityRunDTO() *QualityRunDTO {
@@ -7453,6 +7455,14 @@ func (p *QualityRunDTO) GetCreatedAtMs() (v int64) {
 func (p *QualityRunDTO) GetCompletedAtMs() (v int64) {
 	return p.CompletedAtMs
 }
+
+func (p *QualityRunDTO) GetAiErrorCode() (v string) {
+	return p.AiErrorCode
+}
+
+func (p *QualityRunDTO) GetAiErrorMessage() (v string) {
+	return p.AiErrorMessage
+}
 func (p *QualityRunDTO) SetRunId(val string) {
 	p.RunId = val
 }
@@ -7495,6 +7505,12 @@ func (p *QualityRunDTO) SetCreatedAtMs(val int64) {
 func (p *QualityRunDTO) SetCompletedAtMs(val int64) {
 	p.CompletedAtMs = val
 }
+func (p *QualityRunDTO) SetAiErrorCode(val string) {
+	p.AiErrorCode = val
+}
+func (p *QualityRunDTO) SetAiErrorMessage(val string) {
+	p.AiErrorMessage = val
+}
 
 func (p *QualityRunDTO) String() string {
 	if p == nil {
@@ -7518,6 +7534,8 @@ var fieldIDToName_QualityRunDTO = map[int16]string{
 	12: "requested_by",
 	13: "created_at_ms",
 	14: "completed_at_ms",
+	15: "ai_error_code",
+	16: "ai_error_message",
 }
 
 type CreateQualityRunReq struct {
@@ -34423,6 +34441,174 @@ var fieldIDToName_ListInpatientAdapterStatusesResp = map[int16]string{
 	2: "adapters",
 }
 
+type AssistantAiModelStatusDTO struct {
+	Enabled  bool   `thrift:"enabled,1" frugal:"1,default,bool" json:"enabled"`
+	Ready    bool   `thrift:"ready,2" frugal:"2,default,bool" json:"ready"`
+	Reason   string `thrift:"reason,3" frugal:"3,default,string" json:"reason"`
+	Provider string `thrift:"provider,4" frugal:"4,default,string" json:"provider"`
+	Model    string `thrift:"model,5" frugal:"5,default,string" json:"model"`
+}
+
+func NewAssistantAiModelStatusDTO() *AssistantAiModelStatusDTO {
+	return &AssistantAiModelStatusDTO{}
+}
+
+func (p *AssistantAiModelStatusDTO) InitDefault() {
+}
+
+func (p *AssistantAiModelStatusDTO) GetEnabled() (v bool) {
+	return p.Enabled
+}
+
+func (p *AssistantAiModelStatusDTO) GetReady() (v bool) {
+	return p.Ready
+}
+
+func (p *AssistantAiModelStatusDTO) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *AssistantAiModelStatusDTO) GetProvider() (v string) {
+	return p.Provider
+}
+
+func (p *AssistantAiModelStatusDTO) GetModel() (v string) {
+	return p.Model
+}
+func (p *AssistantAiModelStatusDTO) SetEnabled(val bool) {
+	p.Enabled = val
+}
+func (p *AssistantAiModelStatusDTO) SetReady(val bool) {
+	p.Ready = val
+}
+func (p *AssistantAiModelStatusDTO) SetReason(val string) {
+	p.Reason = val
+}
+func (p *AssistantAiModelStatusDTO) SetProvider(val string) {
+	p.Provider = val
+}
+func (p *AssistantAiModelStatusDTO) SetModel(val string) {
+	p.Model = val
+}
+
+func (p *AssistantAiModelStatusDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("AssistantAiModelStatusDTO(%+v)", *p)
+}
+
+var fieldIDToName_AssistantAiModelStatusDTO = map[int16]string{
+	1: "enabled",
+	2: "ready",
+	3: "reason",
+	4: "provider",
+	5: "model",
+}
+
+type GetAssistantAiStatusReq struct {
+	DoctorId string `thrift:"doctor_id,1" frugal:"1,default,string" json:"doctor_id"`
+}
+
+func NewGetAssistantAiStatusReq() *GetAssistantAiStatusReq {
+	return &GetAssistantAiStatusReq{}
+}
+
+func (p *GetAssistantAiStatusReq) InitDefault() {
+}
+
+func (p *GetAssistantAiStatusReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *GetAssistantAiStatusReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *GetAssistantAiStatusReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetAssistantAiStatusReq(%+v)", *p)
+}
+
+var fieldIDToName_GetAssistantAiStatusReq = map[int16]string{
+	1: "doctor_id",
+}
+
+type GetAssistantAiStatusResp struct {
+	Base               *base.BaseResp             `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	DocumentGeneration *AssistantAiModelStatusDTO `thrift:"document_generation,2" frugal:"2,default,AssistantAiModelStatusDTO" json:"document_generation"`
+	QualityAi          *AssistantAiModelStatusDTO `thrift:"quality_ai,3" frugal:"3,default,AssistantAiModelStatusDTO" json:"quality_ai"`
+}
+
+func NewGetAssistantAiStatusResp() *GetAssistantAiStatusResp {
+	return &GetAssistantAiStatusResp{}
+}
+
+func (p *GetAssistantAiStatusResp) InitDefault() {
+}
+
+var GetAssistantAiStatusResp_Base_DEFAULT *base.BaseResp
+
+func (p *GetAssistantAiStatusResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return GetAssistantAiStatusResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+var GetAssistantAiStatusResp_DocumentGeneration_DEFAULT *AssistantAiModelStatusDTO
+
+func (p *GetAssistantAiStatusResp) GetDocumentGeneration() (v *AssistantAiModelStatusDTO) {
+	if !p.IsSetDocumentGeneration() {
+		return GetAssistantAiStatusResp_DocumentGeneration_DEFAULT
+	}
+	return p.DocumentGeneration
+}
+
+var GetAssistantAiStatusResp_QualityAi_DEFAULT *AssistantAiModelStatusDTO
+
+func (p *GetAssistantAiStatusResp) GetQualityAi() (v *AssistantAiModelStatusDTO) {
+	if !p.IsSetQualityAi() {
+		return GetAssistantAiStatusResp_QualityAi_DEFAULT
+	}
+	return p.QualityAi
+}
+func (p *GetAssistantAiStatusResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *GetAssistantAiStatusResp) SetDocumentGeneration(val *AssistantAiModelStatusDTO) {
+	p.DocumentGeneration = val
+}
+func (p *GetAssistantAiStatusResp) SetQualityAi(val *AssistantAiModelStatusDTO) {
+	p.QualityAi = val
+}
+
+func (p *GetAssistantAiStatusResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *GetAssistantAiStatusResp) IsSetDocumentGeneration() bool {
+	return p.DocumentGeneration != nil
+}
+
+func (p *GetAssistantAiStatusResp) IsSetQualityAi() bool {
+	return p.QualityAi != nil
+}
+
+func (p *GetAssistantAiStatusResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("GetAssistantAiStatusResp(%+v)", *p)
+}
+
+var fieldIDToName_GetAssistantAiStatusResp = map[int16]string{
+	1: "base",
+	2: "document_generation",
+	3: "quality_ai",
+}
+
 type MedicalRecordAssistantService interface {
 	CreateCase(ctx context.Context, req *CreateCaseReq) (r *CreateCaseResp, err error)
 
@@ -34799,6 +34985,8 @@ type MedicalRecordAssistantService interface {
 	ResolveAgentGovernedCapability(ctx context.Context, req *ResolveAgentGovernedCapabilityReq) (r *ResolveAgentGovernedCapabilityResp, err error)
 
 	ListInpatientAdapterStatuses(ctx context.Context, req *ListInpatientAdapterStatusesReq) (r *ListInpatientAdapterStatusesResp, err error)
+
+	GetAssistantAiStatus(ctx context.Context, req *GetAssistantAiStatusReq) (r *GetAssistantAiStatusResp, err error)
 }
 
 type MedicalRecordAssistantServiceCreateCaseArgs struct {
@@ -49086,5 +49274,81 @@ func (p *MedicalRecordAssistantServiceListInpatientAdapterStatusesResult) String
 }
 
 var fieldIDToName_MedicalRecordAssistantServiceListInpatientAdapterStatusesResult = map[int16]string{
+	0: "success",
+}
+
+type MedicalRecordAssistantServiceGetAssistantAiStatusArgs struct {
+	Req *GetAssistantAiStatusReq `thrift:"req,1" frugal:"1,default,GetAssistantAiStatusReq" json:"req"`
+}
+
+func NewMedicalRecordAssistantServiceGetAssistantAiStatusArgs() *MedicalRecordAssistantServiceGetAssistantAiStatusArgs {
+	return &MedicalRecordAssistantServiceGetAssistantAiStatusArgs{}
+}
+
+func (p *MedicalRecordAssistantServiceGetAssistantAiStatusArgs) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceGetAssistantAiStatusArgs_Req_DEFAULT *GetAssistantAiStatusReq
+
+func (p *MedicalRecordAssistantServiceGetAssistantAiStatusArgs) GetReq() (v *GetAssistantAiStatusReq) {
+	if !p.IsSetReq() {
+		return MedicalRecordAssistantServiceGetAssistantAiStatusArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *MedicalRecordAssistantServiceGetAssistantAiStatusArgs) SetReq(val *GetAssistantAiStatusReq) {
+	p.Req = val
+}
+
+func (p *MedicalRecordAssistantServiceGetAssistantAiStatusArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *MedicalRecordAssistantServiceGetAssistantAiStatusArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceGetAssistantAiStatusArgs(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceGetAssistantAiStatusArgs = map[int16]string{
+	1: "req",
+}
+
+type MedicalRecordAssistantServiceGetAssistantAiStatusResult struct {
+	Success *GetAssistantAiStatusResp `thrift:"success,0,optional" frugal:"0,optional,GetAssistantAiStatusResp" json:"success,omitempty"`
+}
+
+func NewMedicalRecordAssistantServiceGetAssistantAiStatusResult() *MedicalRecordAssistantServiceGetAssistantAiStatusResult {
+	return &MedicalRecordAssistantServiceGetAssistantAiStatusResult{}
+}
+
+func (p *MedicalRecordAssistantServiceGetAssistantAiStatusResult) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceGetAssistantAiStatusResult_Success_DEFAULT *GetAssistantAiStatusResp
+
+func (p *MedicalRecordAssistantServiceGetAssistantAiStatusResult) GetSuccess() (v *GetAssistantAiStatusResp) {
+	if !p.IsSetSuccess() {
+		return MedicalRecordAssistantServiceGetAssistantAiStatusResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *MedicalRecordAssistantServiceGetAssistantAiStatusResult) SetSuccess(x interface{}) {
+	p.Success = x.(*GetAssistantAiStatusResp)
+}
+
+func (p *MedicalRecordAssistantServiceGetAssistantAiStatusResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *MedicalRecordAssistantServiceGetAssistantAiStatusResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceGetAssistantAiStatusResult(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceGetAssistantAiStatusResult = map[int16]string{
 	0: "success",
 }
