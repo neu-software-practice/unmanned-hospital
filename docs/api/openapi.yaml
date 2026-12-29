@@ -6861,11 +6861,11 @@ components:
         professional_title: {"type": "string"}
         nursing_level: {"type": "string"}
         status: {"type": "string", "enum": ["ACTIVE", "ON_LEAVE", "DISABLED", "OUT_FOR_TRAINING", "ROTATION", "TEMPORARY_SUPPORT"]}
-        permissions: {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}
+        permissions: {"type": "array", "uniqueItems": true, "items": {"type": "string"}, "description": "兼容字段；动作权限由服务端角色矩阵决定"}
         valid_from_ms: {"type": "integer", "format": "int64", "minimum": 0}
         valid_until_ms: {"type": "integer", "format": "int64", "minimum": 0}
         reason: {"type": "string", "minLength": 1, "maxLength": 500}
-      required: ["staff_kind", "job_role", "status", "permissions", "reason"]
+      required: ["staff_kind", "job_role", "status", "reason"]
     InpatientStaffCredentialEnvelope:
       type: object
       properties: {"credential": {"$ref": "#/components/schemas/InpatientStaffCredential"}}

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/bytedance/gopkg/cloud/metainfo"
 	"github.com/cloudwego/kitex/client/callopt"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant/medicalrecordassistantservice"
@@ -25,15 +26,27 @@ type medicalRecordAssistantCalls struct {
 	patientGrant    *mra.UpsertDoctorPatientGrantReq
 	patientArchives *mra.ListPatientArchivesReq
 	preAdmission    *mra.CreatePreAdmissionReq
+	wardDoctor      string
+	grantDoctor     string
+	createDoctor    string
 	wardDenied      bool
 	nurseStation    *mra.CreateNurseStationReq
 	nurseBoard      *mra.GetNurseStationBoardReq
 	patientPortal   *mra.GetPatientInpatientPortalReq
 }
 
+func contextDoctorID(ctx context.Context) string {
+	id, _ := metainfo.GetPersistentValue(ctx, "x-doctor-id")
+	if id == "" {
+		id, _ = metainfo.GetValue(ctx, "x-doctor-id")
+	}
+	return id
+}
+
 func (c *medicalRecordAssistantCalls) ListWards(
-	_ context.Context, req *mra.ListWardsReq, _ ...callopt.Option,
+	ctx context.Context, req *mra.ListWardsReq, _ ...callopt.Option,
 ) (*mra.ListWardsResp, error) {
+	c.wardDoctor = contextDoctorID(ctx)
 	wards := []*mra.WardDTO{{
 		WardId: "WARD_1", Department: "内科", Enabled: req.IncludeDisabled,
 	}}
@@ -47,8 +60,9 @@ func (c *medicalRecordAssistantCalls) ListWards(
 }
 
 func (c *medicalRecordAssistantCalls) UpsertDoctorPatientGrant(
-	_ context.Context, req *mra.UpsertDoctorPatientGrantReq, _ ...callopt.Option,
+	ctx context.Context, req *mra.UpsertDoctorPatientGrantReq, _ ...callopt.Option,
 ) (*mra.UpsertDoctorPatientGrantResp, error) {
+	c.grantDoctor = contextDoctorID(ctx)
 	c.patientGrant = req
 	return &mra.UpsertDoctorPatientGrantResp{
 		Base: errno.OkBaseResp(), TargetDoctorId: req.TargetDoctorId,
@@ -118,8 +132,9 @@ func (c *medicalRecordAssistantCalls) CreateDocumentGenerationTask(
 }
 
 func (c *medicalRecordAssistantCalls) CreateCase(
-	_ context.Context, req *mra.CreateCaseReq, _ ...callopt.Option,
+	ctx context.Context, req *mra.CreateCaseReq, _ ...callopt.Option,
 ) (*mra.CreateCaseResp, error) {
+	c.createDoctor = contextDoctorID(ctx)
 	c.create = req
 	return &mra.CreateCaseResp{
 		Base:          errno.OkBaseResp(),
@@ -370,6 +385,11 @@ func TestPreAdmissionFromSignedOutpatientEncounterCreatesCaseAndPreservesSource(
 	if calls.patientGrant == nil || calls.patientGrant.TargetDoctorId != "DOC_1" ||
 		calls.patientGrant.PatientId != "P1" || calls.patientGrant.DoctorId != "TECH_ADMIN" {
 		t.Fatalf("patient grant=%+v", calls.patientGrant)
+	}
+	if calls.wardDoctor != "DOC_1" || calls.grantDoctor != "TECH_ADMIN" ||
+		calls.createDoctor != "DOC_1" {
+		t.Fatalf("conversion actor metainfo ward=%q grant=%q case=%q",
+			calls.wardDoctor, calls.grantDoctor, calls.createDoctor)
 	}
 	if calls.create == nil || calls.create.PatientId != "P1" || calls.create.DoctorId != "DOC_1" {
 		t.Fatalf("create case=%+v", calls.create)

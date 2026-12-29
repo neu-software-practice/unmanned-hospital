@@ -754,7 +754,7 @@ func nextRecordStatus(resourceType, current, action string) (string, error) {
 			},
 			"REJECTED":          {"RETURN": "REQUESTED"},
 			"ACCEPTED":          {"START": "IN_PROGRESS", "RETURN": "RETURNED", "CANCEL": "CANCELLED"},
-			"IN_PROGRESS":       {"REPORT": "REPORTED", "RETURN": "RETURNED", "CANCEL": "CANCELLED"},
+			"IN_PROGRESS":       {"REPORT": "REPORTED", "RETURN": "RETURNED", "CANCEL": "CANCELLED", "COMPLETE": "COMPLETED"},
 			"REPORTED":          {"RETURN": "RETURNED", "SECOND_REVIEW": "REVIEWED", "CLOSE": "CLOSED"},
 			"REVIEWED":          {"CLOSE": "CLOSED"},
 			"RETURNED":          {"RETURN": "REQUESTED", "ASSIGN": "RETURNED"},

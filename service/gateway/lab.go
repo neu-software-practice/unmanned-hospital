@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bytedance/gopkg/cloud/metainfo"
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
@@ -39,6 +40,9 @@ func (g *Gateway) requireStation(role, token string) app.HandlerFunc {
 		c.Set("role", role)
 		if role == roleLab {
 			c.Set("sub", "LAB_001")
+			// MRA handlers derive actors from Kitex metainfo; keep the fixed
+			// lab station identity on the request context for the inpatient bridge.
+			ctx = metainfo.WithPersistentValue(ctx, "x-staff-id", "LAB_001")
 		}
 		c.Next(ctx)
 	}

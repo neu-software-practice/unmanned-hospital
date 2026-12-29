@@ -128,22 +128,28 @@ func main() {
 		log.Fatal(err)
 	}
 	var outpatientImport biz.OutpatientImportSource
-	if cfg.TriageHTTPURL != "" || cfg.TriageInternalToken != "" {
+	if strings.TrimSpace(cfg.TriageHTTPURL) != "" &&
+		strings.TrimSpace(cfg.TriageInternalToken) != "" {
 		outpatientImport, err = handler.NewOutpatientImportClient(
 			cfg.TriageHTTPURL, cfg.TriageInternalToken,
 		)
 		if err != nil {
 			log.Fatal(err)
 		}
+	} else if strings.TrimSpace(cfg.TriageHTTPURL) != "" {
+		log.Printf("outpatient import source disabled: TRIAGE_INTERNAL_TOKEN is empty")
 	}
 	var clinicalRequestSync biz.ClinicalRequestSync
-	if cfg.ExamSchedulingURL != "" || cfg.ExamSchedulingToken != "" {
+	if strings.TrimSpace(cfg.ExamSchedulingURL) != "" &&
+		strings.TrimSpace(cfg.ExamSchedulingToken) != "" {
 		clinicalRequestSync, err = handler.NewExamRequestSync(
 			cfg.ExamSchedulingURL, cfg.ExamSchedulingToken,
 		)
 		if err != nil {
 			log.Fatal(err)
 		}
+	} else if strings.TrimSpace(cfg.ExamSchedulingURL) != "" {
+		log.Printf("inpatient exam scheduling sync disabled: EXAM_SCHEDULING_INTERNAL_TOKEN is empty")
 	}
 	service := biz.NewService(biz.Dependencies{
 		Cases:              store,

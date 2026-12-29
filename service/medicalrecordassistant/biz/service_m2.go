@@ -91,7 +91,10 @@ func (s *Service) CreateBed(
 		len(req.IsolationKind) > 64 || len(req.BedClass) > 64 {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid bed request")
 	}
-	if err := s.requireWardAccess(ctx, req.DoctorId, req.WardId); err != nil {
+	if err := s.authorize(ctx, authorizationRequest{
+		ActorID: req.DoctorId, WardID: req.WardId, Action: "WARD_CONFIG",
+		AllowScopeOnly: true, FallbackKind: actorDoctor,
+	}); err != nil {
 		return nil, err
 	}
 	normalizedBedClass := strings.ToUpper(strings.TrimSpace(req.BedClass))

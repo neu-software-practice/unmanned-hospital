@@ -131,7 +131,6 @@ func (s *Service) UpsertStaffCredential(
 		!validText(req.Reason, 500) ||
 		!validText(req.RequestId, 128) ||
 		!validText(req.OperatorId, 64) ||
-		len(req.Permissions) == 0 ||
 		req.ValidFromMs < 0 || req.ValidUntilMs < 0 ||
 		(req.ValidUntilMs > 0 && req.ValidUntilMs <= req.ValidFromMs) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid staff credential")
@@ -141,9 +140,6 @@ func (s *Service) UpsertStaffCredential(
 		return nil, err
 	}
 	permissions := cleanList(req.Permissions)
-	if len(permissions) == 0 {
-		return nil, errno.ErrInvalidParam.WithMsg("permissions are required")
-	}
 	item, err := s.organization.UpsertStaffCredential(ctx, &mra.StaffCredentialDTO{
 		CredentialId: s.id("CRED_"), StaffId: req.TargetStaffId, StaffKind: req.StaffKind,
 		JobRole: strings.TrimSpace(req.JobRole), ProfessionalTitle: strings.TrimSpace(req.ProfessionalTitle),
@@ -549,7 +545,20 @@ func (s *Service) ListNursingTasks(
 	if err != nil {
 		return nil, err
 	}
-	return &mra.ListNursingTasksResp{Base: errno.OkBaseResp(), Tasks: items}, nil
+	visible := make([]*mra.NursingTaskDTO, 0, len(items))
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		if err := s.authorize(ctx, authorizationRequest{
+			ActorID: req.DoctorId, RequiredKind: "NURSE", WardID: item.WardId,
+			EncounterNo: item.EncounterNo, Action: "NURSING_TASK_VIEW",
+			DenyAdmin: true, AllowScopeOnly: true, FallbackKind: actorDoctor,
+		}); err == nil {
+			visible = append(visible, item)
+		}
+	}
+	return &mra.ListNursingTasksResp{Base: errno.OkBaseResp(), Tasks: visible}, nil
 }
 
 func (s *Service) CreateClinicalHandover(
@@ -595,8 +604,15 @@ func (s *Service) AcknowledgeClinicalHandover(
 		!validText(req.OperatorId, 64) {
 		return nil, errno.ErrInvalidParam
 	}
-	if err := s.authorizeStaff(ctx, req.OperatorId, "NURSE", "",
-		"CLINICAL_HANDOVER_ACK"); err != nil {
+	current, err := s.organization.GetClinicalHandover(ctx, req.HandoverId)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.authorize(ctx, authorizationRequest{
+		ActorID: req.OperatorId, RequiredKind: "NURSE", WardID: current.WardId,
+		EncounterNo: current.EncounterNo, Action: "CLINICAL_HANDOVER_ACK",
+		DenyAdmin: true, AllowScopeOnly: true, FallbackKind: actorDoctor,
+	}); err != nil {
 		return nil, err
 	}
 	item, err := s.organization.AcknowledgeClinicalHandover(ctx, req.HandoverId,
@@ -614,8 +630,11 @@ func (s *Service) ListClinicalHandovers(
 		(req.Status != "" && !slices.Contains([]string{"PENDING", "ACKNOWLEDGED", "CANCELLED"}, req.Status)) {
 		return nil, errno.ErrInvalidParam
 	}
-	if err := s.authorizeStaff(ctx, req.OperatorId, "NURSE", req.WardId,
-		"NURSE_STATION_VIEW"); err != nil {
+	if err := s.authorize(ctx, authorizationRequest{
+		ActorID: req.OperatorId, RequiredKind: "NURSE", WardID: req.WardId,
+		EncounterNo: req.EncounterNo, Action: "NURSE_STATION_VIEW",
+		DenyAdmin: true, AllowScopeOnly: true, FallbackKind: actorDoctor,
+	}); err != nil {
 		return nil, err
 	}
 	items, err := s.organization.ListClinicalHandovers(ctx,
@@ -624,7 +643,20 @@ func (s *Service) ListClinicalHandovers(
 	if err != nil {
 		return nil, err
 	}
-	return &mra.ListClinicalHandoversResp{Base: errno.OkBaseResp(), Handovers: items}, nil
+	visible := make([]*mra.ClinicalHandoverDTO, 0, len(items))
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		if err := s.authorize(ctx, authorizationRequest{
+			ActorID: req.OperatorId, RequiredKind: "NURSE", WardID: item.WardId,
+			EncounterNo: item.EncounterNo, Action: "NURSE_STATION_VIEW",
+			DenyAdmin: true, AllowScopeOnly: true, FallbackKind: actorDoctor,
+		}); err == nil {
+			visible = append(visible, item)
+		}
+	}
+	return &mra.ListClinicalHandoversResp{Base: errno.OkBaseResp(), Handovers: visible}, nil
 }
 
 func (s *Service) CreateWardShift(

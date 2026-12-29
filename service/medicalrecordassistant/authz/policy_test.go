@@ -44,7 +44,7 @@ func TestResolveClinicalUsesResourceSpecificMatrix(t *testing.T) {
 		{
 			name:         "nurse medication administration",
 			resourceType: "MEDICATION_ADMINISTRATION",
-			staffAction:  "ORDER_EXECUTE", requiredKind: "NURSE",
+			staffAction:  "MEDICATION_ADMINISTER", requiredKind: "NURSE",
 		},
 		{
 			name: "consumable safety staff", resourceType: "CONSUMABLE_USAGE",
@@ -61,6 +61,44 @@ func TestResolveClinicalUsesResourceSpecificMatrix(t *testing.T) {
 				t.Fatalf("decision=%+v", decision)
 			}
 		})
+	}
+}
+
+func TestRetainedInpatientActionsAreGrantedToTheirRoles(t *testing.T) {
+	doctor := &mra.StaffCredentialDTO{StaffKind: "DOCTOR", JobRole: "ATTENDING"}
+	nurse := &mra.StaffCredentialDTO{StaffKind: "NURSE", JobRole: "RESPONSIBLE_NURSE"}
+	nurseHead := &mra.StaffCredentialDTO{StaffKind: "NURSE", JobRole: "HEAD_NURSE"}
+	infection := &mra.StaffCredentialDTO{StaffKind: "INFECTION_CONTROL", JobRole: "INFECTION_CONTROL"}
+	lab := &mra.StaffCredentialDTO{StaffKind: "OTHER", JobRole: "LAB"}
+
+	if !Allows(doctor, "INPATIENT_TERMINATION") ||
+		!Allows(doctor, "CONSUMABLE_VIEW") ||
+		!Allows(doctor, "SAFETY_EVENT_REPORT") {
+		t.Fatal("doctor retained action was denied")
+	}
+	for _, action := range []string{
+		"MEDICATION_ADMINISTER", "SAFETY_EVENT_REPORT",
+		"OCCUPATIONAL_EXPOSURE_REPORT", "CORRECTION_MANAGE",
+		"ARCHIVE_CORRECTION", "CONSUMABLE_MANAGE", "CONSUMABLE_VIEW",
+		"CONSUMABLE_RECALL", "SCALE_RULE_MANAGE", "SCALE_RULE_VIEW",
+		"PATIENT_EDUCATION_MANAGE", "PATIENT_EDUCATION_VIEW",
+	} {
+		if !Allows(nurse, action) {
+			t.Fatalf("nurse action %s was denied", action)
+		}
+	}
+	if Allows(nurse, "ORDER_EXECUTE") || Allows(nurse, "SAFETY_EVENT_MANAGE") == false {
+		t.Fatal("nurse duty boundary changed unexpectedly")
+	}
+	if !Allows(nurseHead, "SCALE_RULE_MANAGE") {
+		t.Fatal("head nurse scale rule management was denied")
+	}
+	if !Allows(infection, "SAFETY_EVENT_REPORT") ||
+		!Allows(infection, "OCCUPATIONAL_EXPOSURE_REPORT") {
+		t.Fatal("infection control report action was denied")
+	}
+	if !Allows(lab, "CLINICAL_RESULT_PUBLISH") || !Allows(lab, "CLINICAL_REQUEST_EXECUTE") {
+		t.Fatal("lab bridge actions were denied")
 	}
 }
 

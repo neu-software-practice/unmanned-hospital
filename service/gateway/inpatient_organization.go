@@ -217,7 +217,7 @@ func (g *Gateway) registerInpatientOrganization(
 		}, clients.MedicalRecordAssistant.AssignBedNurseStation))
 
 		admin.PUT("/staff-credentials/:staff_id", route(g, write, 0, func(c *app.RequestContext, q *mra.UpsertStaffCredentialReq) errno.Errno {
-			if err := bindJSON(c, q, "staff_kind", "job_role", "status", "permissions", "reason"); err.Code != 0 {
+			if err := bindJSON(c, q, "staff_kind", "job_role", "status", "reason"); err.Code != 0 {
 				return err
 			}
 			q.TargetStaffId = c.Param("staff_id")

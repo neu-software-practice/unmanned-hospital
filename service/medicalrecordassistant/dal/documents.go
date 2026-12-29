@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jmoiron/sqlx"
@@ -631,7 +632,7 @@ func (s *Store) ListDocuments(
 	if fetchLimit <= 0 {
 		fetchLimit = 20
 	}
-	query := documentSelect + " WHERE 1=1"
+	query := documentSelect + " WHERE doc_type<>'HOMEPAGE'"
 	args := []any{}
 	if encounterNo != "" {
 		query += " AND encounter_no=?"
@@ -1054,16 +1055,7 @@ func (s *Store) ReviseDocument(
 func (s *Store) ListDocumentVersions(
 	ctx context.Context, documentID string, limit, offset int32,
 ) ([]*mra.DocumentVersionDTO, error) {
-	if strings.HasPrefix(documentID, "HOME_") {
-		document, err := s.GetDocument(ctx, documentID)
-		if err != nil || document == nil || document.Current == nil {
-			return []*mra.DocumentVersionDTO{}, err
-		}
-		if offset > 0 {
-			return []*mra.DocumentVersionDTO{}, nil
-		}
-		return []*mra.DocumentVersionDTO{document.Current}, nil
-	}
+	homepage := strings.HasPrefix(documentID, "HOME_")
 	var rows []documentVersionRow
 	if err := sqlx.SelectContext(ctx, s.db, &rows,
 		versionSelect+" WHERE document_id=? ORDER BY version_no ASC LIMIT ? OFFSET ?",
@@ -1076,9 +1068,52 @@ func (s *Store) ListDocumentVersions(
 		if err != nil {
 			return nil, err
 		}
+		if homepage {
+			projectHomepageVersion(item, row.Narrative)
+		}
 		out = append(out, item)
 	}
+	if homepage && len(out) == 0 && offset == 0 {
+		// Older migrated deployments may only carry the current homepage
+		// projection. Keep that response shape when no version rows exist.
+		document, err := s.GetDocument(ctx, documentID)
+		if err != nil {
+			return []*mra.DocumentVersionDTO{}, err
+		}
+		if document != nil && document.Current != nil {
+			out = append(out, document.Current)
+		}
+	}
 	return out, nil
+}
+
+func projectHomepageVersion(item *mra.DocumentVersionDTO, narrative string) {
+	if item == nil {
+		return
+	}
+	homepage := &mra.HomepageDTO{}
+	if json.Unmarshal([]byte(narrative), homepage) != nil || homepage.EncounterNo == "" {
+		return
+	}
+	if item.Sections == nil {
+		item.Sections = map[string]string{}
+	}
+	for key, value := range homepage.Fields {
+		item.Sections[key] = value
+	}
+	item.Sections["diagnoses"] = strings.Join(homepage.Diagnoses, "；")
+	item.Sections["primary_diagnosis"] = homepage.PrimaryDiagnosis
+	if homepage.Status == "CONFIRMED" {
+		item.Signed = true
+		if item.Signature == nil && homepage.ConfirmedBy != "" {
+			item.Signature = &mra.DocumentSignatureDTO{
+				SignatureId: item.DocumentId + "_SIG_" + strconv.FormatInt(int64(item.VersionNo), 10),
+				DocumentId:  item.DocumentId, VersionId: item.VersionId,
+				SignerId: homepage.ConfirmedBy, Statement: "病案首页已确认",
+				SignedAtMs: homepage.ConfirmedAtMs,
+			}
+		}
+	}
 }
 
 type deadlineRow struct {

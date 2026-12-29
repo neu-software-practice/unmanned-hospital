@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 )
 
 func TestHomepageProjectsIntoConfirmedDocument(t *testing.T) {
@@ -31,6 +33,22 @@ func TestHomepageProjectsIntoConfirmedDocument(t *testing.T) {
 		document.Status != "CONFIRMED" || document.Current == nil ||
 		!document.Current.Signed || document.Current.Sections["department"] != "内科" {
 		t.Fatalf("homepage document projection=%+v", document)
+	}
+}
+
+func TestHomepageVersionProjectsFieldsAndSignature(t *testing.T) {
+	item := &mra.DocumentVersionDTO{
+		VersionId: "HOME_ENC_HOME_V3", DocumentId: "HOME_ENC_HOME",
+		VersionNo: 3, Sections: map[string]string{},
+	}
+	projectHomepageVersion(item, `{"encounter_no":"ENC_HOME","version":3,"status":"CONFIRMED",
+ "fields":{"outcome":"好转"},"diagnoses":["肺炎","高血压"],"primary_diagnosis":"肺炎",
+ "confirmed_by":"DOC_1","confirmed_at_ms":200}`)
+	if !item.Signed || item.Signature == nil || item.Signature.SignerId != "DOC_1" ||
+		item.Sections["outcome"] != "好转" ||
+		item.Sections["primary_diagnosis"] != "肺炎" ||
+		item.Sections["diagnoses"] != "肺炎；高血压" {
+		t.Fatalf("projected homepage version=%+v", item)
 	}
 }
 

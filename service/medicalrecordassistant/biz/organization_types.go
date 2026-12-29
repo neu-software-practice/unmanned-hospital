@@ -93,6 +93,7 @@ type OrganizationStore interface {
 	CreateClinicalHandover(
 		context.Context, string, string, string, string, string, string, string, string,
 	) (*mra.ClinicalHandoverDTO, error)
+	GetClinicalHandover(context.Context, string) (*mra.ClinicalHandoverDTO, error)
 	AcknowledgeClinicalHandover(
 		context.Context, string, int64, string, string, string,
 	) (*mra.ClinicalHandoverDTO, error)

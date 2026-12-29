@@ -370,16 +370,24 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		return errno.OK
 	}, clients.MedicalRecordAssistant.ListEncounterEvents))
 
-	admission.POST("/pre-admissions", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CreatePreAdmissionReq) errno.Errno {
-		if err := bindJSON(c, q, "source", "department", "ward_id", "admission_reason", "priority"); err.Code != 0 {
-			return err
+	admission.POST("/pre-admissions", jsonLimit, func(ctx context.Context, c *app.RequestContext) {
+		req := new(mra.CreatePreAdmissionReq)
+		if err := bindJSON(c, req, "source", "department", "ward_id", "admission_reason", "priority"); err.Code != 0 {
+			reply(c, err, nil)
+			return
 		}
-		q.DoctorId = c.GetString("sub")
-		if err := requireRequestIDHeader(c, &q.RequestId); err.Code != 0 {
-			return err
+		req.DoctorId = c.GetString("sub")
+		if err := requireRequestIDHeader(c, &req.RequestId); err.Code != 0 {
+			reply(c, err, nil)
+			return
 		}
-		return g.prepareOutpatientPreAdmission(context.Background(), c, q)
-	}, clients.MedicalRecordAssistant.CreatePreAdmission))
+		if err := g.prepareOutpatientPreAdmission(ctx, c, req); err.Code != 0 {
+			reply(c, err, nil)
+			return
+		}
+		res, err := invoke(ctx, write, 0, clients.MedicalRecordAssistant.CreatePreAdmission, req)
+		g.respond(c, res, err, false)
+	})
 	admission.GET("/pre-admissions/:pre_admission_no", route(g, read, 1, func(c *app.RequestContext, q *mra.GetPreAdmissionReq) errno.Errno {
 		q.PreAdmissionNo, q.DoctorId = c.Param("pre_admission_no"), c.GetString("sub")
 		return errno.OK
@@ -757,8 +765,13 @@ func (g *Gateway) prepareOutpatientPreAdmission(
 			"outpatient encounter must be signed before conversion",
 		)
 	}
+	// MRA handlers derive the actor from metainfo. Keep the doctor identity for
+	// ward/case access checks and use the admin identity only for the patient
+	// grant that makes the automatic case creation possible.
+	doctorCtx := metainfo.WithPersistentValue(ctx, "x-doctor-id", req.DoctorId)
+	adminCtx := metainfo.WithPersistentValue(ctx, "x-doctor-id", "TECH_ADMIN")
 	wards, err := invoke(
-		ctx, 500*time.Millisecond, 1,
+		doctorCtx, 500*time.Millisecond, 1,
 		g.clients.MedicalRecordAssistant.ListWards,
 		&mra.ListWardsReq{
 			DoctorId: req.DoctorId, Limit: 100, Offset: 0,
@@ -783,7 +796,7 @@ func (g *Gateway) prepareOutpatientPreAdmission(
 		return errno.ErrNotFound
 	}
 	grant, err := invoke(
-		ctx, 2*time.Second, 0,
+		adminCtx, 2*time.Second, 0,
 		g.clients.MedicalRecordAssistant.UpsertDoctorPatientGrant,
 		&mra.UpsertDoctorPatientGrantReq{
 			TargetDoctorId: req.DoctorId, PatientId: visit.PatientID,
@@ -801,7 +814,7 @@ func (g *Gateway) prepareOutpatientPreAdmission(
 		return errno.Errno{Code: grant.Base.Code, Msg: grant.Base.Msg}
 	}
 	created, err := invoke(
-		ctx, 2*time.Second, 0,
+		doctorCtx, 2*time.Second, 0,
 		g.clients.MedicalRecordAssistant.CreateCase,
 		&mra.CreateCaseReq{
 			PatientId: visit.PatientID,

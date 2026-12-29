@@ -30,6 +30,21 @@ func TestActorFromContextUsesAuthenticatedPrincipal(t *testing.T) {
 	}
 }
 
+func TestAdminRetainedManagementActionsAllowed(t *testing.T) {
+	for _, action := range []string{
+		"ORG_MASTER_VIEW", "PATIENT_MERGE_VIEW", "PATIENT_MERGE_APPROVE",
+		"CASE_REVISION_VIEW", "WORKLOAD_VIEW", "WORKLOAD_SNAPSHOT",
+		"WORKLOAD_EXPORT", "WARD_CONFIG", "SCALE_RULE_MANAGE",
+	} {
+		if !adminActionAllowed(action) {
+			t.Fatalf("admin action %s was denied", action)
+		}
+	}
+	if adminActionAllowed("OBSERVATION_RECORD") {
+		t.Fatal("admin was granted clinical observation authority")
+	}
+}
+
 func TestClinicalAuthorizationRejectsAdminAndReturnsForbidden(t *testing.T) {
 	service := &Service{now: time.Now}
 	err := service.authorize(context.Background(), authorizationRequest{

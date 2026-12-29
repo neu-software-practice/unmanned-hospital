@@ -243,6 +243,11 @@ func (s *Service) UpdateDocumentVersion(
 		utf8.RuneCountInString(req.Narrative) > 50000 {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document update")
 	}
+	if strings.HasPrefix(req.DocumentId, "HOME_") {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"homepage is read through the document adapter and written through homepage commands",
+		)
+	}
 	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
 		return nil, err
 	}
@@ -293,6 +298,11 @@ func (s *Service) SubmitDocument(
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document submission")
 	}
+	if strings.HasPrefix(req.DocumentId, "HOME_") {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"homepage is read through the document adapter and written through homepage commands",
+		)
+	}
 	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
 		return nil, err
 	}
@@ -334,6 +344,11 @@ func (s *Service) SignDocument(
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document signature")
+	}
+	if strings.HasPrefix(req.DocumentId, "HOME_") {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"homepage is read through the document adapter and written through homepage commands",
+		)
 	}
 	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
 		return nil, err
@@ -388,6 +403,11 @@ func (s *Service) ReviseDocument(
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam
+	}
+	if strings.HasPrefix(req.DocumentId, "HOME_") {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"homepage is read through the document adapter and written through homepage commands",
+		)
 	}
 	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
 		return nil, err
