@@ -98,7 +98,39 @@ class OutpatientJourneyIntegrationTest {
     }
 
     @Test
-    void formalJourneyStartsFromSyncedTasksAndAdvancesOnlyAfterUpstreamCompletion() throws Exception {
+    void laboratoryCompletionRemovesQueueAndNavigatesNext() throws Exception {
+        data(internal("/internal/v1/ai-triage/exam-tasks/sync", "patient-seed")
+                .contentType(MediaType.APPLICATION_JSON).content(syncBody("PENDING", null)), 200);
+        JsonNode started = data(patient(post("/v1/ai-triage/journey/start"), "patient-start")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"current_location\":\"lobby\"}"), 200);
+        String step = stepBody(started.path("plan").path("plan_id").asText(),
+                started.path("plan").path("revision").asInt(), CBC_TASK);
+        data(patient(post("/v1/ai-triage/journey/arrivals"), "patient-arrive")
+                .contentType(MediaType.APPLICATION_JSON).content(step), 200);
+        assertClientRejected(http.perform(patient(post("/v1/ai-triage/journey/completions"), "patient-complete")
+                .contentType(MediaType.APPLICATION_JSON).content(step)).andReturn());
+        assertEquals("PENDING", taskStatus(CBC_TASK));
+        data(internal("/internal/v1/ai-triage/exam-tasks/sync", "lab-completed")
+                .contentType(MediaType.APPLICATION_JSON).content(syncOneCompletedBody(CBC_TASK, "CBC", "ENC_001")), 200);
+        long finishedAt = System.currentTimeMillis();
+        repository.upsertQueue("ignored", CBC_TASK, "blood", "COMPLETED", 0, ORDERED_AT_MS,
+                finishedAt, finishedAt);
+        JsonNode next = data(patient(get("/v1/ai-triage/journey"), "after-lab-complete"), 200);
+        assertEquals(CT_TASK, next.path("current_task").path("task_id").asText());
+        assertEquals("COMPLETED", taskStatus(CBC_TASK));
+        assertEquals("COMPLETED", jdbc.queryForObject(
+                "SELECT status FROM ai_triage_exam_queue_entries WHERE task_id=?", String.class, CBC_TASK));
+        assertEquals(0, data(patient(get("/v1/ai-triage/exam-rooms/blood/queue"), "patient-queue") ,200)
+                .path("waiting_count").asInt());
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ai_triage_exam_queue_entries WHERE task_id=?", Integer.class, CT_TASK));
+        assertClientRejected(http.perform(patient(post("/v1/ai-triage/journey/completions"), "patient-retry")
+                .contentType(MediaType.APPLICATION_JSON).content(step)).andReturn());
+        assertEquals("PENDING", taskStatus(CT_TASK));
+    }
+
+    @Test
+    void formalJourneyStartsFromSyncedTasksAndSupportsUpstreamCompletion() throws Exception {
         insertPriorEncounterHistory();
         insertLegacyDemoTaskAndQueue();
         JsonNode synced = data(internal("/internal/v1/ai-triage/exam-tasks/sync", "sync-pending")
@@ -155,7 +187,7 @@ class OutpatientJourneyIntegrationTest {
 
         MvcResult patientCompletion = http.perform(patient(post("/v1/ai-triage/journey/completions"), "complete-1")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(stepBody(planId, firstRevision, CBC_TASK)))
+                        .content(stepBody(planId, firstRevision, CT_TASK)))
                 .andReturn();
         assertClientRejected(patientCompletion);
         assertEquals("PENDING", taskStatus(CBC_TASK));
@@ -370,6 +402,52 @@ class OutpatientJourneyIntegrationTest {
         assertFalse(demoJourney.canRestart(PATIENT));
     }
 
+    @Test
+    void journeyTasksAreScopedToTheRequestedAppointmentInsteadOfPatientHistory() {
+        insertPriorEncounterHistory();
+        insertLinkedTask("EXAM_GLUCOSE_NEW", "APPT_NEW", "ENC_NEW", "GLUCOSE", ORDERED_AT_MS + 1);
+        insertLinkedTask("EXAM_URINE_NEW", "APPT_NEW", "ENC_NEW", "URINE", ORDERED_AT_MS + 2);
+
+        var journey = defaultJourney.readForAppointment(PATIENT, "APPT_NEW");
+
+        assertEquals(List.of("EXAM_GLUCOSE_NEW", "EXAM_URINE_NEW"),
+                journey.tasks().stream().map(task -> task.get("task_id")).toList());
+        assertTrue(journey.tasks().stream().allMatch(task -> "APPT_NEW".equals(task.get("source_registration_id"))));
+        assertTrue(journey.tasks().stream().noneMatch(task -> "EXAM_OLD_ENCOUNTER".equals(task.get("task_id"))));
+    }
+
+    @Test
+    void newAppointmentWithoutExamTasksDoesNotShowPreviousAppointmentTasks() throws Exception {
+        insertPriorEncounterHistory();
+
+        var journey = defaultJourney.readForAppointment(PATIENT, "APPT_NEW");
+
+        assertEquals("EMPTY", journey.status());
+        assertTrue(journey.tasks().isEmpty());
+        assertNull(journey.plan());
+        assertNull(journey.current_task());
+        assertNull(journey.queue());
+        var view = data(patient(get("/v1/ai-triage/journey/view")
+                .param("appointment_id", "APPT_NEW"), "empty-new-appointment"), 200);
+        assertEquals("EMPTY", view.path("status").asText());
+        assertTrue(view.path("tasks").isEmpty());
+        assertTrue(view.path("current_task").isNull());
+        var withoutContext = data(patient(get("/v1/ai-triage/journey/view"), "no-appointment-context"), 200);
+        assertTrue(withoutContext.path("tasks").isEmpty());
+    }
+
+    @Test
+    void requestedAppointmentExcludesCancelledTasksAndOtherPatientTasks() {
+        insertPriorEncounterHistory();
+        insertLinkedTask("EXAM_VALID", "APPT_NEW", "ENC_NEW", "CBC", ORDERED_AT_MS);
+        insertLinkedTask("EXAM_CANCELLED", "APPT_NEW", "ENC_NEW", "URINE", ORDERED_AT_MS + 1);
+        jdbc.update("UPDATE ai_triage_exam_tasks SET status='CANCELLED' WHERE task_id='EXAM_CANCELLED'");
+        assertEquals(List.of("EXAM_VALID"), defaultJourney.readForAppointment(PATIENT, "APPT_NEW")
+                .tasks().stream().map(task -> task.get("task_id")).toList());
+        assertTrue(defaultJourney.readForAppointment("OTHER_PATIENT", "APPT_NEW").tasks().isEmpty());
+        assertTrue(defaultJourney.readForAppointment(PATIENT, null).tasks().isEmpty());
+    }
+
     private void insertPriorEncounterHistory() {
         jdbc.update("""
                 INSERT INTO ai_triage_exam_tasks
@@ -405,6 +483,18 @@ class OutpatientJourneyIntegrationTest {
                      exam_item_id,status,ordered_at_ms,synced_at_ms)
                 VALUES (?,?,?,?,?,?,'PENDING',?,?)
                 """, taskId, patientId, sourceSystem, patientId, orderItemId,
+                examItemId, orderedAt, orderedAt);
+    }
+
+    private void insertLinkedTask(String taskId, String appointmentId, String encounterId,
+                                  String examItemId, long orderedAt) {
+        jdbc.update("""
+                INSERT INTO ai_triage_exam_tasks
+                    (task_id,patient_id,source_system,source_patient_id,source_order_id,
+                     source_order_item_id,source_registration_id,exam_item_id,status,
+                     ordered_at_ms,synced_at_ms)
+                VALUES (?,?,'outpatient',?,?,?,?,?,'PENDING',?,?)
+                """, taskId, PATIENT, PATIENT, encounterId, taskId, appointmentId,
                 examItemId, orderedAt, orderedAt);
     }
 

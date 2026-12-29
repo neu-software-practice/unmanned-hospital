@@ -72,6 +72,8 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
         return path.equals(SCHEDULES) || path.startsWith(SCHEDULES + "/")
                 || path.equals("/v1/admin/knowledge") || path.startsWith("/v1/admin/knowledge/")
                 || path.equals("/v1/admin/medicine-knowledge") || path.startsWith("/v1/admin/medicine-knowledge/")
+                || path.equals("/v1/admin/exam-rooms")
+                || path.equals("/v1/admin/navigation-places") || path.startsWith("/v1/admin/navigation-places/")
                 || path.equals("/v1/admin/qa-quality") || path.startsWith("/v1/admin/qa-quality/");
     }
 

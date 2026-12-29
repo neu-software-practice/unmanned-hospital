@@ -18,6 +18,7 @@ spring:
         - classpath:previsit-schema.sql
         - classpath:combined-schedule-schema.sql
         - classpath:navigation-schema.sql
+        - classpath:navigation-place-schema.sql
         - classpath:exam-scheduling-schema.sql
         - classpath:lab-mapping-migration.sql
         - classpath:knowledge-schema.sql
@@ -43,7 +44,7 @@ management:
       path-mapping:
         prometheus: metrics
 triage:
-  internal-token: ${TRIAGE_INTERNAL_TOKEN:dev-triage-internal-token-2026-8f3a9c2e7b1d}
+  internal-token: ${TRIAGE_INTERNAL_TOKEN}
 ---
 spring:
   config:
@@ -56,9 +57,14 @@ spring:
         - classpath:patient-demo-data.sql
         - classpath:care-demo-data.sql
         - classpath:navigation-demo-data.sql
+        - classpath:navigation-place-upgrade.sql
+        - classpath:navigation-place-demo-data.sql
         - classpath:exam-scheduling-demo-data.sql
         - classpath:schedule-demo-data.sql
         - classpath:schedule-history-demo-data.sql
         - classpath:knowledge-demo-data.sql
         - classpath:medicine-knowledge-demo-data.sql
         - classpath:qa-quality-demo-data.sql
+
+hospital:
+  temporary-24h-check-in-until-ms: ${HOSPITAL_TEMPORARY_24H_CHECK_IN_UNTIL_MS:0}

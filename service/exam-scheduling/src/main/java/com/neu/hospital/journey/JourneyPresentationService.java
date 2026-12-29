@@ -23,6 +23,13 @@ public class JourneyPresentationService {
     }
     public Map<String,Object> read(String patient) {
         var journey=journeys.read(patient);
+        return present(patient, journey);
+    }
+    public Map<String,Object> read(String patient, String appointmentId) {
+        var journey=journeys.readForAppointment(patient, appointmentId);
+        return present(patient, journey);
+    }
+    private Map<String,Object> present(String patient, ExamJourneyService.Journey journey) {
         var directory=this.directory.locations();
         Map<String,Location> locations=new HashMap<>();
         directory.locations().forEach(l->locations.put(l.id(),l));

@@ -98,12 +98,18 @@
 - 患者通过 `GET /v1/ai-triage/appointments/{id}/queue` 读取本人已报到预约的叫号状态，医生通过 `GET /v1/ai-triage/doctor/call-queue` 读取本人北京时间当天已报到患者。队列项统一为 `appointment_id`、`queue_no`、`current_no`、`ahead_count`、`estimated_minutes`、`queue_status`、`called_at_ms`、`location_id`、`location_name`，字段使用 `snake_case`，时间为 Unix 毫秒。`queue_status` 为 `WAITING`、`CALLED`、`SKIPPED`、`IN_PROGRESS` 或 `COMPLETED`。
 - 医生可调用 `POST /doctor/appointments/{id}/call` 叫号或重呼、`/skip` 过号、`/requeue` 将过号患者追加到当前时段末尾；三者均无请求体并返回单个队列项。`POST /doctor/call-next` 无请求体且必须携带 `X-Request-ID`，按上下午时段内的报到先后叫下一位；同一请求编号重试返回同一队列项，不重复叫下一位。单医生同一时刻至多一人 `CALLED`，换人必须先过号或开始接诊。叫号可选，开始接诊、保存草稿和签署病历保持原流程。
 - 诊室导航只在存在映射时返回目标：`DOC_001` 对应 `demo-1-10` 呼吸内科诊室，`DOC_004` 对应 `demo-1-11` 消化内科诊室，`DOC_DEMO_021` 对应 `demo-1-17` 肾内科诊室，其他医生返回 `location_id=null`、`location_name=null`。患者端直接查看叫号，不建设独立叫号屏；点击导航时进入 `/pages/exam-journey/index?mode=normal&target=<location_id>`，前端须支持 `target` 作为初始导航目标。
-- 正式检查任务同样进入 `/v1/ai-triage/journey/view` 等检查行程接口。患者按服务端返回的 `task_id`、`location_id` 和计划版本导航、确认到达；正式任务不得由患者通过 `/journey/completions` 自行完成。完成状态只由检验科 `perform` 或上游任务同步写入。
+- 正式检查任务同样进入 `/v1/ai-triage/journey/view` 等检查行程接口。患者按服务端返回的 `task_id`、`location_id` 和计划版本导航、确认到达；正式任务由检验科 `/lab/exam-orders/{id}/perform` 确认完成采样，通过 outbox 同步结束导航任务与队列并重新规划下一项；患者 `/journey/completions` 必须拒绝正式任务，报告发布独立流转。
+
+#### 患者检查单与行程进度
+
+- 检查单列表和详情增加可空字段 `journey_status`（`PENDING`、`WAITING`、`COMPLETED`、`CANCELLED`）和 `journey_completed_at_ms`，从同库中归属当前患者的正式导航任务读取，不改变原检查单 `status` 或报告字段。任务尚未同步时字段为空。
+- 患者列表、详情、账单和首页按关联行程状态展示待检查、已报到候检、采样已完成；采样完成不等于报告已发布。已有报告仍按原报告字段展示。
+- 首页在可见时轮询本人检查申请，保留查看检查单与导航入口。新开未缴费检查的确认缴费和缴费成功后的导航询问由首页本次就诊组件统一处理，采用远端缴费接口；独立检查卡片只保留本次就诊入口，不再重复弹窗。叫号由 ExamCallDialog 统一展示；隐藏页面和退出账号停止轮询。
 
 #### 检验流程、正式任务同步与演示边界
 
 - Exam DTO 保留既有字段，并增加可为空的 `called_at_ms`、`performed_at_ms`，状态增加 `PERFORMED`。患者缴费后状态为 `PAID`，事务内写入 `TASK_SYNC(PENDING)` outbox，提交后在事务外同步调度服务。检验科 `POST /lab/exam-orders/{id}/call` 叫号时保持 `PAID`，只更新 `called_at_ms`，患者从本人检查详情直接看到叫号；`accept` 将状态改为 `ACCEPTED`，`perform` 完成采样并改为 `PERFORMED`，同时写入任务 `COMPLETED` 和队列 `COMPLETED` 事件；`publish` 发布报告并改为 `PUBLISHED`，原接诊医生 `review` 后为 `REVIEWED`。
-- 兼容历史检验客户端：`ACCEPTED` 仍可直接 `publish`，服务在同一本地事务补齐 `performed_at_ms` 并安排任务、队列完成事件。患者没有正式采样或完成接口。所有状态迁移和 outbox 写入均在短事务内完成，网络投递只能由提交后的后台任务执行，失败按租约和退避重试。
+- 兼容历史检验客户端：`ACCEPTED` 仍可直接 `publish`，服务在同一本地事务补齐 `performed_at_ms` 并安排任务、队列完成事件。患者没有正式采样接口；导航任务完成由检验科完成采样后同步。所有状态迁移和 outbox 写入均在短事务内完成，网络投递只能由提交后的后台任务执行，失败按租约和退避重试。
 - 正式任务固定映射为 `source_system=outpatient`，`task_id=exam_id=EXAM_...`，`source_order_item_id=exam_id`，`source_order_id=encounter_id`，`source_registration_id=appointment_id`，患者标识使用原始 `patient_id`。`exam_item_id` 保留 `CBC`、`URINE`、`GLU`、`CRP`、`LIVER`、`RENAL`，并映射 `CT→ct`、`US→ultrasound`；队列 `location_id` 对 CT、US 使用 `ct`、`ultrasound`，其余检验任务使用采血处 `blood`。该链路不依赖 `demo` 开关或演示数据。
 - 门诊服务通过 `POST /internal/v1/ai-triage/exam-tasks/sync` 投递任务，通过 `PUT /internal/v1/ai-triage/exam-queues/{taskId}` 投递队列快照，均携带 `X-Internal-Token` 和事件编号作为 `X-Request-ID`。队列条目编号固定为 `JQ_` 加 `UUID.nameUUIDFromBytes(taskId.getBytes(UTF_8)).toString().replace("-","")`，重试沿用同一编号。任务按 `source_system + source_order_item_id` 幂等，迟到事件不得覆盖已完成或已取消终态。
 - 原 `GET /v1/ai-triage/exam-queue` 与 `POST /exam-queue/{task_id}/join` 保留为虚构演示入口，不能作为正式检查任务、检验采样完成或患者完成正式任务的依据。演示地图、演示队列和 `journey/restart` 只服务显式启用的演示数据；正式来源必须使用真实任务同步和检查行程链路。

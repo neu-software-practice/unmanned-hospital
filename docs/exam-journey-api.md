@@ -30,7 +30,7 @@ X-Request-ID: exam-123
 
 所有写入请求均需 `X-Request-ID`；建议使用 1～64 位字母、数字、下划线或连字符。重试同一操作沿用原编号。完成操作还通过原方案、版本、任务归属与任务终态实现任务级幂等，不能把重试转换成下一项的完成请求。
 
-正式门诊检查任务由缴费后的 outbox 同步进入检查调度，固定使用 `source_system=outpatient`、`task_id=exam_id=EXAM_...`，来源单号和报到编号分别为 `encounter_id`、`appointment_id`。`CBC`、`URINE`、`GLU`、`CRP`、`LIVER`、`RENAL` 的 `exam_item_id` 保持目录代码，`CT` 映射为 `ct`，`US` 映射为 `ultrasound`；队列地点对应 `ct`、`ultrasound`，其余检验任务进入 `blood`。患者可使用正式任务规划路线并登记到达；完成状态只能由检验科 `perform` 或上游任务同步产生，患者端不得调用完成接口修改正式任务。`source_system=demo` 的任务仍保留演示完成流程。
+正式门诊检查任务由缴费后的 outbox 同步进入检查调度，固定使用 `source_system=outpatient`、`task_id=exam_id=EXAM_...`，来源单号和报到编号分别为 `encounter_id`、`appointment_id`。`CBC`、`URINE`、`GLU`、`CRP`、`LIVER`、`RENAL` 的 `exam_item_id` 保持目录代码，`CT` 映射为 `ct`，`US` 映射为 `ultrasound`；队列地点对应 `ct`、`ultrasound`，其余检验任务进入 `blood`。患者可使用正式任务规划路线并登记到达；正式任务登记到达后等待检验科完成采样，再经内部同步结束导航任务和候检队列，报告状态独立维护。`source_system=demo` 的任务仍保留演示完成流程。
 
 ## 2. 小程序统一登录
 
@@ -52,17 +52,17 @@ X-Request-ID: exam-123
 | 方法和路径 | 输入 | 成功 data |
 | --- | --- | --- |
 | GET /journey | 无 body | Journey |
-| GET /journey/view | 无 body，检查页使用 | Journey + 后端展示字段与地点目录，见第9节 |
+| GET /journey/view | query `appointment_id`：当前预约 ID，检查页使用 | Journey + 后端展示字段与地点目录，见第9节 |
 | GET /navigation/locations | 无 body | locations 与 navigation_cost_version |
 | POST /journey/start | `{"current_location":"lobby"}` | Journey |
 | POST /journey/arrivals | StepRequest | Journey |
-| POST /journey/completions | StepRequest | Journey；仅演示任务允许患者确认，正式任务返回状态冲突 |
+| POST /journey/completions | StepRequest | Journey；仅演示任务允许患者确认完成；正式任务拒绝患者完成请求 |
 | POST /journey/replan | 无业务 body | Journey |
 | POST /journey/restart | 无业务 body；写请求头同上 | Journey；随后读取 /journey/view |
 | GET /navigation/path | 查询参数 from、to，可选 navigation_cost_version、travel_mode（auto/elevator/stairs，默认 auto） | Route |
 | GET /exam-rooms/{location_id}/queue | 场所 ID | Queue |
 
-`start` 使用服务端已有待检查任务，包括已同步的正式门诊任务，不接受客户端任意指定检查单。重复进入页面先读取 Journey，不能每次进入都重新 start。正式任务的队列和叫号以检查业务为准；患者只提交真实到达，不能通过 Journey 完成采样。
+`start` 使用服务端已有待检查任务，包括已同步的正式门诊任务，不接受客户端任意指定检查单。重复进入页面先读取 Journey，不能每次进入都重新 start。患者登记真实到达后加入队列，检验科完成采样后退出队列并进入下一项导航；下一项到达报到后才入队。
 
 `StepRequest`：
 
@@ -122,11 +122,11 @@ Plan.exam_sequence 按 order 排列，前端不得另用局部最短路算法重
 | --- | --- |
 | EMPTY | 保留地图；tasks 无待检项目时显示暂无检查，有待检项目时允许选择真实起点并 start |
 | ACTIVE，未到达 | 获取当前路段；路线演示可选；患者实际到达后手动提交 arrivals |
-| ACTIVE，已到达 | 地图保留，展示本人候检位置；演示任务可在模拟结束后确认 completions，正式任务等待检验科采样和上游完成同步 |
+| ACTIVE，已到达 | 地图保留，展示本人候检位置；等待检验科完成采样，同步更新队列并导航至下一项 |
 | REPLAN_REQUIRED | 完成状态已保存，保留地图与进度，允许 replan 重试；不能再次完成其他项 |
 | COMPLETED | 保留地图，显示本次全部完成及返回首页入口 |
 
-模拟播放结束只改变前端演示提示，**不得自动调用 arrivals 或 completions**。正式任务不显示可自行完成的按钮，也不能把模拟播放当成检验采样完成。
+模拟播放结束只改变前端演示提示，**不得自动调用 arrivals 或 completions**。正式任务不显示患者手动完成按钮，不能把模拟播放当成检查完成。
 
 ## 5. 完成、重调度与恢复
 
@@ -137,7 +137,7 @@ Plan.exam_sequence 按 order 排列，前端不得另用局部最短路算法重
 `POST /journey/restart` 仅在短事务中重置当前患者的预置任务为 PENDING、清空完成时间并移除本人的队列条目，将 ACTIVE/COMPLETED 旧计划标记 SUPERSEDED。保留旧计划及其到达历史，不删除其他患者和背景队列。返回 EMPTY 后由患者重新选择起点再 start，不自动推进检查、改变正式检查结果或调用上游业务。刷新依然只读取状态，不执行重置。
 
 1. 登记到达：arrivals 只登记当前任务到达并更新检查室队列摘要，不代表完成检查。
-2. 完成本项：completions 仅允许 `source_system=demo` 的演示任务，更新任务与队列后以当前检查室为起点，读取最新队列并重新调度剩余任务。正式门诊任务由检验科 `perform` 写入任务 `COMPLETED`，再通过内部同步进入下一段计划；直接提交 completions 必须拒绝。
+2. 完成本项：正式任务由检验科 perform 完成采样后，事务内写入任务和队列完成 outbox，提交后同步到调度服务并重新规划剩余任务。患者 completions 不允许完成正式任务，演示任务仍保留原限制。
 3. 有剩余任务时返回最新 Journey，客户端以返回的 plan/revision/current_task 替换当前操作上下文，再读取下一段 Route。
 4. 无剩余任务时返回 COMPLETED，不再调用零任务优化。
 5. 完成已提交而重调度无法生成时，可能成功返回 REPLAN_REQUIRED；这表示检查已完成、下一段尚未生成，不应恢复成未完成。
@@ -209,6 +209,8 @@ from/to 为场所 ID，不是坐标或数据库节点 ID。检查导航传入 Pl
 
 新增 `GET /v1/ai-triage/journey/view` 作为检查页面的读取入口。它保留 Journey 原字段，另提供以下数据；所有名称、楼层、坐标均从后端导航及项目关联数据读取，前端不能再维护 ID 对照表。
 
+检查页必须传入当前业务上下文的 `appointment_id`，后端以登录患者 ID 与 `source_registration_id` 精确匹配，仅返回 `PENDING`、`COMPLETED` 有效任务，排除已取消/作废项。行程方案和当前任务也限制在该预约范围；缺少预约 ID 或该预约无有效任务时返回 `EMPTY`、空任务列表及空方案、空当前任务，不根据最新检查记录或日期回退到其他预约。历史检查通过检查单/报告入口查阅。
+
 | 位置 | 新增字段 |
 | --- | --- |
 | 顶层 | `locations: [{id,name,floor,x,z}]`、`current_location_name: string|null`、`navigation_cost_version: string|null` |
@@ -222,7 +224,7 @@ from/to 为场所 ID，不是坐标或数据库节点 ID。检查导航传入 Pl
 
 地点记录还可提供 `corrections: string[]`，列出人工确认的语音转写错词，缺省为空数组。该字段与正常别名分开维护，客户端只能据此显示待确认候选，不自动设置目的地。配置为 `navigation-voice.corrections.<location_id>`，不会创建新地点，不存储患者录音或自动收集转写历史。
 
-原 start、arrivals、completions、replan 写入响应保持兼容 Journey；正式任务只能执行 start、arrivals 和重新规划，completions 仅用于演示任务。操作后读取 `/journey/view` 获取展示元数据，不从旧响应或本地字典猜测名称。原 `GET /journey` 保留给已有客户端。
+原 start、arrivals、completions、replan 写入响应保持兼容 Journey；正式任务支持 start、arrivals 和重新规划；completions 仅保留演示用途。操作后读取 `/journey/view` 获取展示元数据，不从旧响应或本地字典猜测名称。原 `GET /journey` 保留给已有客户端。
 
 现有数据库没有独立的检查项目显示名称字段。后端按 `source_system + exam_item_id` 从 `exam-display.items` 配置取得 `exam_name`；`room_name` 单独读取所选地点名称。未配置项目名称时返回“未配置检查项目”，不再采用地点名称回退。正式来源须配置自身项目名称；内置 demo 配置不适用于其他来源。
 

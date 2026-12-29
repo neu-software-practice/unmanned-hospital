@@ -13,14 +13,25 @@
 
 department 与排班字段同为 VARCHAR(100)，演示数据保留 NULL，等双方统一科室字典后填充。
 zone_code 对应场景分区，location_id 保留当前前端 ID，例如 ct、ultrasound、blood 和 demo-1-05。
-数据中共有 77 个场所、354 个节点、710 条有向边和 5929 条成本记录（含对角线）。
+数据中共有 122 个场所、579 个节点、1932 条有向边和 14884 条成本记录（含对角线）。同楼层同坐标的入口路由点双向连通，1F 门诊大厅横向通行纳入图中，经过大厅的路线按实际边长度计算。
 楼层高度为 0、6、11 米。沿用此前 B → A 交付的门洞点或通行落点，将边上的落点拆为可路由节点，并复核两张矩阵。
-data/navigation/ 保留原三份 JSON，用于现阶段离线联调。心电图室等仅地图标注的地点等待实际通路接入后再纳入成本。
+导航资源目录保留场所、距离矩阵和时间矩阵 JSON，用于离线联调。v2 补接 41 个模型门洞入口，包括饮水间、儿童营养门诊和心电图室；v3 再补接咨询服务台、轮椅借用处、便民服务点的外侧通路；其余未接通地点继续仅显示位置。新增路径保存在 `navigation/model-connections.json`，普通房间终点为门洞，公共服务台可采用可达的外侧参考点，不直接穿墙连到房间中心。
 
 边的基础时间按步行 1.2、楼梯 0.65、电梯 1.5 米/秒计算。时间路线每次进电梯加 25 秒，其中候梯 20 秒、进出 5 秒。
 距离矩阵与时间矩阵分别求最小值。path 响应的距离和时间应反映实际返回的同一条路径。
 路线时间用于演示，不计入检查、排队或实时拥堵。通道或估时规则变化后，应在同一事务内发布完整的新成本快照。
 不可达先记录为成本表缺项，输出矩阵时用 null。快照种子可重复导入，覆盖同 ID 演示记录并启用演示边，请使用演示库。
+
+补接模型地点的离线工具位于 `scripts/`，需要 Python 的 numpy、scipy、shapely。生成器保留既有连接，新连接按 0.18 米网格搜索，并检查墙体、窗、柱和模型空间范围；门前路径至少保留 0.06 米几何间隙。该间隙仅用于模型碰撞检查，不是无障碍通行宽度标准。示例：
+
+```powershell
+python scripts/generate-navigation-connections.py --frontend-root ../yunnao-medical-v2/patient-frontend --output connections.json
+python scripts/publish-navigation-connections.py --frontend-root ../yunnao-medical-v2/patient-frontend --connections connections.json
+python scripts/generate-navigation-places.py --frontend-root ../yunnao-medical-v2/patient-frontend
+python scripts/verify-navigation-connections.py --frontend-root ../yunnao-medical-v2/patient-frontend
+```
+
+上述工具只生成或核验文件，不直接写入数据库。导入演示 SQL 时整批提交图与 v3 成本快照。已运行的库不会因替换资源文件自动覆盖导航数据，需要显式执行新种子；新地点的介绍可优先通过 `navigation-place-upgrade.sql` 从同名 `model:地点ID` 记录复制，保留管理员编辑内容。
 
 ## 接口
 
@@ -29,6 +40,18 @@ data/navigation/ 保留原三份 JSON，用于现阶段离线联调。心电图�
 检查队列响应中的 `queue.location_id` 可直接作为导航终点。当前演示 CT 房间编号为 `ct`，门诊大厅编号为 `lobby`。导航坐标及路径属于虚构演示地图。
 
 ## 语音确认起点和目的地
+
+### 地图地点介绍
+
+地点用途存储在独立表 `ai_triage_navigation_places` 的 `description VARCHAR(1000)` 中，包含地点编号、名称、楼层和编辑版本，不增加导航节点、边或检查室映射。由 ai-triage 提供 `GET /v1/ai-triage/navigation/place-descriptions`（患者）及 `GET /v1/admin/navigation-places`、`PUT /v1/admin/navigation-places`（排班管理员）。写入正文为 `{id, description, version}`；旧版本返回409，未知地点404，介绍最长1000字。管理员保存后患者重新进入导航页可读取。
+
+编号兼容导航目录原ID、`model:原模型房间ID` 和 `area:楼层:功能区ID`。这些预览编号仅用于显示内容，不作为路线终点。开放时间继续来自关联相同编号的已发布医院知识库条目。
+
+`navigation-place-schema.sql` 为可重复执行的新增表脚本；演示配置加载 `navigation-place-demo-data.sql`，共331条基于演示地图房间名称编写的通用用途说明，不承诺实际医院服务或开放时间。初始化使用不覆盖更新的插入，保留管理员修改。生成器为 `scripts/generate-navigation-places.py --frontend-root ../yunnao-medical-v2/patient-frontend`。
+
+现有本机数据库可依次执行上述建表、演示数据SQL（选择 `hospital_triage`），再部署更新后的 ai-triage 和网关；无需 ALTER 原导航地点表或重新生成路径成本。新增功能不修改冻结Thrift接口。
+
+### 语音说明
 
 当前检查行程导航目录由 `service/exam-scheduling` 的导航模块提供，完整契约见 [检查导航公共 API 契约](../exam-journey-api.md)。目录地点可附带 `aliases: string[]`，由该服务 `application.yml` 的 `navigation-voice.aliases` 配置维护。更换演示地图时，应同步调整地点 ID 对应的别名；未出现在实时目录的 ID 不会作为候选返回。
 

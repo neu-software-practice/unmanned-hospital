@@ -106,6 +106,7 @@ services:
       mysql:
         condition: service_healthy
     environment:
+      HOSPITAL_TEMPORARY_24H_CHECK_IN_UNTIL_MS: "${HOSPITAL_TEMPORARY_24H_CHECK_IN_UNTIL_MS:-0}"
       SPRING_PROFILES_ACTIVE: "${TRIAGE_SPRING_PROFILES:-demo}"
       TRIAGE_DB_URL: "${TRIAGE_DB_URL:-jdbc:mysql://mysql:3306/hospital_triage}"
       TRIAGE_DB_USER: "${TRIAGE_DB_USER:-triage}"

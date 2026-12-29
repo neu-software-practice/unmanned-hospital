@@ -38,6 +38,8 @@ class ExaminationRefundTest {
                         + ";MODE=MySQL;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=5000", "sa", "");
         runSql("schema.sql");
         runSql("lab-schema.sql");
+        runSql("navigation-schema.sql");
+        runSql("exam-scheduling-schema.sql");
         jdbc = JdbcClient.create(database);
         json = new ObjectMapper().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
         exams = new ExaminationService(jdbc, new LabOutbox(jdbc, json));

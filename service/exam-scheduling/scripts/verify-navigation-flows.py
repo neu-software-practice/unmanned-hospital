@@ -49,7 +49,7 @@ try:
     prefix = "/v1/ai-triage"
     directory = call(prefix + "/navigation/locations", token=token)
     version = directory["navigation_cost_version"]
-    assert len(directory["locations"]) == 77
+    assert len(directory["locations"]) == 121
     for mode in ("auto", "stairs", "elevator"):
         query = urllib.parse.urlencode({"from": "lobby", "to": "ct", "travel_mode": mode, "navigation_cost_version": version})
         route = call(prefix + "/navigation/path?" + query, token=token)

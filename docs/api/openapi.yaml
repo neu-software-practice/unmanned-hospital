@@ -2425,6 +2425,55 @@ paths:
                         items: {$ref: "#/components/schemas/TriageFeedbackCandidate"}
                     required: [data]
         default: {$ref: "#/components/responses/Failure"}
+  /v1/ai-triage/navigation/place-descriptions:
+    get:
+      summary: "读取地图地点用途介绍（不创建导航终点）"
+      operationId: listNavigationPlaceDescriptions
+      tags: ["ai-triage"]
+      security: [{"Patient":[]}]
+      responses:
+        "200":
+          description: "地点资料；data.items包含id、name、floor、description、version"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Success"}
+        default: {$ref: "#/components/responses/Failure"}
+  /v1/admin/navigation-places:
+    get:
+      summary: "管理员查看地点介绍资料"
+      operationId: listManagedNavigationPlaces
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      responses:
+        "200":
+          description: "地点资料列表"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Success"}
+        default: {$ref: "#/components/responses/Failure"}
+    put:
+      summary: "按版本保存地点用途介绍"
+      operationId: updateNavigationPlaceDescription
+      tags: ["ai-triage"]
+      security: [{"ScheduleAdmin":[]}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, description, version]
+              properties:
+                id: {type: string, maxLength: 100}
+                description: {type: string, maxLength: 1000}
+                version: {type: integer, minimum: 0}
+      responses:
+        "200":
+          description: "介绍已保存；过期版本返回409，未知地点返回404"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Success"}
+        default: {$ref: "#/components/responses/Failure"}
   /v1/ai-triage/knowledge:
     get:
       summary: "检索已发布的就医指引"

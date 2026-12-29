@@ -61,11 +61,13 @@ class OutpatientEncounterHttpTest {
 
     @BeforeAll
     static void schema(@Autowired DataSource db) throws IOException {
-        for (String file : List.of("schema.sql", "care-schema.sql", "lab-schema.sql")) {
+        for (String file : List.of("schema.sql", "care-schema.sql", "lab-schema.sql", "navigation-schema.sql", "exam-scheduling-schema.sql")) {
             // MySQL parses strings bound to JSON columns. H2 would double-encode them.
             String sql = new ClassPathResource(file).getContentAsString(StandardCharsets.UTF_8)
                     .replace(" CHARACTER SET ascii COLLATE ascii_bin", "")
                     .replace(" DEFAULT CHARACTER SET utf8mb4", "")
+                    .replace("enabled IN (0,1)", "enabled IN (FALSE, TRUE)")
+                    .replace(" STORED", "")
                     .replace("body JSON", "body TEXT")
                     .replace("answers JSON", "answers TEXT");
             new ResourceDatabasePopulator(new ByteArrayResource(sql.getBytes(StandardCharsets.UTF_8))).execute(db);
@@ -108,6 +110,24 @@ class OutpatientEncounterHttpTest {
         ok(patient, post(ROOT + "/appointments/" + appointment + "/cancel"));
         assertThat(ok(doctor, get(QUEUE)).required("total").asInt()).isZero();
         rejected(doctor, post(QUEUE + "/" + appointment + "/start"), 40901);
+    }
+
+    @Test
+    void startingAPreloadedEncounterRepairsVisitStatusWithoutCreatingAnotherEncounter() throws Exception {
+        checkIn();
+        String start = QUEUE + "/" + appointment + "/start";
+        var original = ok(doctor, post(start));
+        String encounter = original.required("encounter_id").asText();
+        jdbc.sql("UPDATE ai_triage_appointment_visits SET status = NULL WHERE appointment_id = ?")
+                .param(appointment).update();
+        var resumed = ok(doctor, post(start));
+        assertThat(resumed.required("encounter_id").asText()).isEqualTo(encounter);
+        assertThat(resumed.required("status").asText()).isEqualTo("IN_PROGRESS");
+        assertThat(ok(doctor, get(QUEUE + "?scope=active")).at("/appointments/0/encounter_id").asText())
+                .isEqualTo(encounter);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ai_triage_encounters WHERE appointment_id = ?")
+                .param(appointment).query(Long.class).single()).isEqualTo(1L);
+        assertThat(ok(doctor, post(start))).isEqualTo(resumed);
     }
 
     @Test

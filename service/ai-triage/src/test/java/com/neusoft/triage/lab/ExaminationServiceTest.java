@@ -96,6 +96,19 @@ class ExaminationServiceTest {
     }
 
     @Test
+    void patientReadsNavigationCompletionWithoutChangingClinicalStatus() {
+        var order = exams.order(doctor, visit, "journey-status", "CBC", "");
+        insertTask(order.examId(), order.examId(), "outpatient", "CBC", "COMPLETED");
+        var detail = exams.patientExam(patient, order.examId());
+        assertThat(detail.status()).isEqualTo("UNPAID");
+        assertThat(detail.journeyStatus()).isEqualTo("COMPLETED");
+        assertThat(detail.journeyCompletedAtMs()).isEqualTo(5000L);
+        assertThat(exams.patientOrders(patient, visit, 20, 0).items().get(0).journeyStatus())
+                .isEqualTo("COMPLETED");
+        assertThat(exams.patientOrders("OTHER", null, 20, 0).items()).isEmpty();
+    }
+
+    @Test
     void paymentCallAcceptPerformAndPublishUseOrderedOutbox() throws Exception {
         var ct = exams.order(doctor, visit, UUID.randomUUID().toString(), "CT", "胸部");
         var us = exams.order(doctor, visit, UUID.randomUUID().toString(), "US", "腹部");

@@ -47,10 +47,12 @@ class LabOutboxWorkerTest {
         var database = new DriverManagerDataSource(
                 "jdbc:h2:mem:lab-" + UUID.randomUUID()
                         + ";MODE=MySQL;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=5000", "sa", "");
-        for (String file : List.of("schema.sql", "lab-schema.sql")) {
+        for (String file : List.of("schema.sql", "lab-schema.sql", "navigation-schema.sql", "exam-scheduling-schema.sql")) {
             String sql = new ClassPathResource(file).getContentAsString(StandardCharsets.UTF_8)
                     .replace(" CHARACTER SET ascii COLLATE ascii_bin", "")
-                    .replace(" DEFAULT CHARACTER SET utf8mb4", "");
+                    .replace(" DEFAULT CHARACTER SET utf8mb4", "")
+                    .replace("enabled IN (0,1)", "enabled IN (FALSE, TRUE)")
+                    .replace(" STORED", "");
             new ResourceDatabasePopulator(new ByteArrayResource(sql.getBytes(StandardCharsets.UTF_8)))
                     .execute(database);
         }

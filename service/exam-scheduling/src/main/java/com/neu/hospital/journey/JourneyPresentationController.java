@@ -20,8 +20,9 @@ public class JourneyPresentationController {
     }
     @GetMapping("/journey/view")
     public ApiEnvelope<?> read(@RequestHeader("X-Patient-Id") String patient,@RequestHeader("X-Internal-Token") String supplied,
+            @RequestParam(value="appointment_id",required=false) String appointmentId,
             @RequestHeader(value="X-Request-ID",required=false) String id) {
         trusted(supplied);
-        return ApiEnvelope.ok(presentation.read(patient),id==null?UUID.randomUUID().toString():id);
+        return ApiEnvelope.ok(presentation.read(patient,appointmentId),id==null?UUID.randomUUID().toString():id);
     }
 }

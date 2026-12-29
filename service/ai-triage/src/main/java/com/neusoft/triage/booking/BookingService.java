@@ -3,6 +3,7 @@ package com.neusoft.triage.booking;
 import com.neusoft.triage.ApiException;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Set;
@@ -37,9 +38,9 @@ public class BookingService {
 
     private final JdbcClient jdbc;
     private final Clock clock;
+    @Value("${hospital.temporary-24h-check-in-until-ms:0}")
+    private long temporary24HourUntil;
 
-    @Value("${TRIAGE_DEMO_ALL_DAY_APPOINTMENT_ID:}")
-    private String demoAllDayAppointmentId;
 
     @Autowired
     public BookingService(JdbcClient jdbc, Clock clock) {
@@ -55,12 +56,13 @@ public class BookingService {
                               String status, long createdAtMs, Long checkedInAtMs, String encounterId,
                               Integer registrationFeeCents) {}
 
-    private record LockedSlot(LocalDate date, int capacity, boolean published) {}
+    private record LockedSlot(LocalDate date, String timeSlot, int capacity, boolean published) {}
 
     private record BookingRequest(String slotId, String appointmentId) {}
 
     public List<Slot> availableSlots(String doctorId, String department, LocalDate date) {
-        LocalDate today = LocalDate.now(clock);
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDate today = now.toLocalDate();
         if (date != null && (date.isBefore(today) || date.isAfter(today.plusDays(60)))) {
             throw new ApiException(40001, "请选择未来 60 天内的就诊日期");
         }
@@ -90,7 +92,17 @@ public class BookingService {
                         rs.getObject("visit_date", LocalDate.class), rs.getString("time_slot"),
                         rs.getInt("capacity"), rs.getInt("remaining"),
                         rs.getObject("registration_fee_cents", Integer.class)))
-                .list();
+                .list().stream()
+                .filter(slot -> !slotExpired(slot.date(), slot.timeSlot(), now))
+                .toList();
+    }
+
+    private boolean slotExpired(LocalDate date, String timeSlot, LocalDateTime now) {
+        if (date.equals(now.toLocalDate()) && clock.millis() < temporary24HourUntil) {
+            return false;
+        }
+        LocalTime end = "AM".equals(timeSlot) ? LocalTime.of(12, 0) : LocalTime.of(17, 0);
+        return !now.isBefore(date.atTime(end));
     }
 
     public List<String> departments() {
@@ -187,7 +199,7 @@ public class BookingService {
         }
 
         LockedSlot slot = lockSlot(slotId);
-        if (!slot.published() || slot.date().isBefore(LocalDate.now(clock))) {
+        if (!slot.published() || slotExpired(slot.date(), slot.timeSlot(), LocalDateTime.now(clock))) {
             throw new ApiException(40401, "号源已停诊或过期，请重新选择");
         }
         if (bookedCount(slotId) >= slot.capacity()) {
@@ -305,8 +317,8 @@ public class BookingService {
         if (!"BOOKED".equals(appointment.status()) || !appointment.date().equals(LocalDate.now(clock))) {
             throw new ApiException(40901, "仅可在就诊当天为待就诊预约报到");
         }
-        String windowError = checkInWindowError(appointment.timeSlot(), LocalTime.now(clock));
-        if (windowError != null && !appointment.appointmentId().equals(demoAllDayAppointmentId)) {
+        String windowError = checkInWindowError(appointment.timeSlot(), LocalTime.now(clock), clock.millis(), temporary24HourUntil);
+        if (windowError != null) {
             throw new ApiException(40901, windowError);
         }
         jdbc.sql("INSERT INTO ai_triage_appointment_visits (appointment_id, checked_in_at_ms) VALUES (:id, :now)")
@@ -317,9 +329,29 @@ public class BookingService {
     }
 
     static String checkInWindowError(String timeSlot, LocalTime now) {
-        // The local demo hospital is temporarily open 24/7; check-in still requires
-        // a valid appointment slot and the caller enforces the appointment date.
-        if ("AM".equals(timeSlot) || "PM".equals(timeSlot)) return null;
+        return checkInWindowError(timeSlot, now, 0, 0);
+    }
+
+    static String checkInWindowError(String timeSlot, LocalTime now, long nowMs, long temporaryUntil) {
+        if (("AM".equals(timeSlot) || "PM".equals(timeSlot)) && nowMs < temporaryUntil) return null;
+        if ("AM".equals(timeSlot)) {
+            if (now.isBefore(LocalTime.of(8, 0))) {
+                return "医院尚未开放，开放时间为 08:00—17:00。本次报到窗口为 08:00—12:00。";
+            }
+            if (!now.isBefore(LocalTime.of(12, 0))) {
+                return "已过上午报到窗口，请联系分诊台，不会自动改报下午。";
+            }
+            return null;
+        }
+        if ("PM".equals(timeSlot)) {
+            if (now.isBefore(LocalTime.of(13, 30))) {
+                return "本次预约为下午就诊，13:30 起可报到。";
+            }
+            if (!now.isBefore(LocalTime.of(17, 0))) {
+                return "已结束新增自助报到，请联系分诊台确认能否接诊。";
+            }
+            return null;
+        }
         return "预约时段无效，暂无法办理报到。";
     }
 
@@ -392,7 +424,11 @@ public class BookingService {
             throw new ApiException(40901, "当前预约不能切换到该就诊状态");
         }
         if (appointment.encounterId() != null) {
-            return appointment;
+            if (!resume) {
+                jdbc.sql("UPDATE ai_triage_appointment_visits SET status = 'IN_PROGRESS' WHERE appointment_id = :id")
+                        .param("id", id).update();
+            }
+            return doctorAppointment(doctorId, id);
         }
         // An in-progress visit from before the rollout can be resumed on a later day.
         jdbc.sql("""
@@ -422,11 +458,11 @@ public class BookingService {
 
     private LockedSlot lockSlot(String slotId) {
         return jdbc.sql("""
-                SELECT visit_date, capacity, published FROM ai_triage_slots WHERE slot_id = :slotId FOR UPDATE
+                SELECT visit_date, time_slot, capacity, published FROM ai_triage_slots WHERE slot_id = :slotId FOR UPDATE
                 """)
                 .param("slotId", slotId)
                 .query((rs, row) -> new LockedSlot(rs.getObject("visit_date", LocalDate.class),
-                        rs.getInt("capacity"), rs.getBoolean("published")))
+                        rs.getString("time_slot"), rs.getInt("capacity"), rs.getBoolean("published")))
                 .optional()
                 .orElseThrow(() -> new ApiException(40401, "号源不存在"));
     }

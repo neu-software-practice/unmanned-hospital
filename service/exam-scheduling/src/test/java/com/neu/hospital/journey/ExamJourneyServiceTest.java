@@ -22,6 +22,41 @@ class ExamJourneyServiceTest {
         when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         return spy(new ExamJourneyService(jdbc,scheduling,manager,enabled));
     }
+    private PlanDtos.Plan stalePlan(Long arrived) {
+        when(jdbc.queryForList(startsWith("SELECT task_id,exam_item_id,status,source_system"),eq("P")))
+                .thenReturn(List.of(Map.of("task_id","TASK","exam_item_id","CT","status","PENDING","source_system","demo")));
+        when(jdbc.queryForList(startsWith("SELECT plan_id,revision,status,start_location_id"),eq("P")))
+                .thenReturn(List.of(Map.of("plan_id","PLAN","revision",1,"status","ACTIVE","start_location_id","lobby")));
+        var item=new PlanDtos.PlanItem(1,"TASK","CT","ct",0,0,10,null,null,arrived);
+        var plan=new PlanDtos.Plan("PLAN",1,"P","lobby","v1","ACTIVE",0,null,null,null,null,List.of(item));
+        when(scheduling.getActivePlan("P","PLAN")).thenReturn(plan);
+        when(jdbc.queryForList("SELECT DISTINCT calculation_version FROM ai_triage_navigation_costs",String.class)).thenReturn(List.of("v3"));
+        return plan;
+    }
+    @Test void staleUnarrivedPlanRequiresExplicitReplanningWithTheCurrentSnapshot() {
+        var plan=stalePlan(null);
+        var service=service();
+        assertEquals("REPLAN_REQUIRED",service.read("P").status());
+        verify(scheduling,never()).optimize(anyString(),any());
+        var updated=new PlanDtos.Plan("PLAN",2,"P","lobby","v3","ACTIVE",0,null,null,null,null,plan.exam_sequence());
+        when(scheduling.optimize(eq("P"),any())).thenAnswer(call->{when(scheduling.getActivePlan("P","PLAN")).thenReturn(updated);return updated;});
+        var journey=service.replan("P");
+        assertEquals("ACTIVE",journey.status());
+        assertEquals("v3",journey.plan().navigation_cost_version());
+        assertEquals(2,journey.plan().revision());
+    }
+    @Test void mapPublicationPreservesAnExistingArrivalAndQueue() {
+        stalePlan(100L);
+        when(jdbc.queryForList(startsWith("SELECT q.queue_entry_id,q.status,t.patient_id"),eq("ct"),eq(true),eq(true)))
+                .thenReturn(List.of(Map.of("queue_entry_id","Q","status","WAITING","patient_id","P")));
+        var journey=service().read("P");
+        assertEquals("ACTIVE",journey.status());
+        assertEquals("ct",journey.current_location());
+        assertEquals(100L,journey.current_task().arrived_at_ms());
+        assertEquals(1,journey.queue().get("my_position"));
+        assertEquals("v1",journey.plan().navigation_cost_version());
+        verify(scheduling,never()).optimize(anyString(),any());
+    }
     @Test void demoWritesAreDisabledByDefaultConfiguration() {
         var service=new ExamJourneyService(jdbc,scheduling,manager,false);
         assertThrows(org.springframework.web.server.ResponseStatusException.class,()->service.start("P","blood"));
@@ -94,7 +129,7 @@ class ExamJourneyServiceTest {
         verifyNoInteractions(scheduling);
     }
     @Test void formalTaskCannotBeCompletedByPatient() {
-        var service=service();
+        var service=service(false);
         when(jdbc.queryForList(contains("FOR UPDATE"),eq("P"))).thenReturn(List.of(Map.of("task_id","TASK","plan_id","PLAN","revision",1)));
         when(jdbc.queryForList(startsWith("SELECT t.status,t.source_system,i.arrived_at_ms"),eq("P"),eq("P"),eq("PLAN"),eq(1),eq("TASK")))
                 .thenReturn(List.of(Map.of("status","PENDING","source_system","outpatient","arrived_at_ms",1L)));

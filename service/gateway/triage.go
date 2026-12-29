@@ -172,6 +172,7 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz, examJourneyEnabled bool
 	patient.POST("/profile/wechat", jsonLimit, g.triage.forward(8*time.Second))
 
 	patient.GET("/navigation/clinic-locations", read)
+	patient.GET("/navigation/place-descriptions", read)
 	if !examJourneyEnabled {
 		patient.GET("/navigation/locations", read)
 	}

@@ -186,6 +186,10 @@ func TestScheduleAdminModelLimitOnlyAppliesToDraftGeneration(t *testing.T) {
 				r.Header.Get("X-Schedule-Admin-ID") != "scheduler" {
 				t.Error("missing analytics period or trusted administrator identity")
 			}
+		case "GET /v1/admin/exam-rooms":
+			if r.Header.Get("X-Schedule-Admin-ID") != "scheduler" {
+				t.Error("missing administrator identity")
+			}
 		case "GET /v1/admin/qa-quality/overview":
 			if r.URL.Query().Get("from") != "2026-12-14" || r.URL.Query().Get("to") != "2026-12-21" ||
 				r.Header.Get("X-Schedule-Admin-ID") != "scheduler" {
@@ -227,9 +231,12 @@ func TestScheduleAdminModelLimitOnlyAppliesToDraftGeneration(t *testing.T) {
 	if r := send(h, "POST", "/v1/admin/schedules/draft", token, `{}`); r.Code != 429 {
 		t.Fatal(r.Code, r.Body.String())
 	}
+	// Start a fresh request bucket while keeping all model slots occupied.
+	g.limits.Delete(roleScheduleAdmin + ":scheduler")
 	for _, request := range []struct{ method, path, body string }{
 		{"GET", "/v1/admin/schedules?week_start=2026-12-21", ""},
 		{"GET", "/v1/admin/schedules/analytics?week_start=2026-12-21&history_weeks=4", ""},
+		{"GET", "/v1/admin/exam-rooms", ""},
 		{"GET", "/v1/admin/qa-quality/overview?from=2026-12-14&to=2026-12-21", ""},
 		{"GET", "/v1/admin/schedules/revisions?week_start=2026-12-21&department=%E5%85%A8%E7%A7%91", ""},
 		{"GET", "/v1/admin/schedules/revisions/2?week_start=2026-12-21&department=%E5%85%A8%E7%A7%91", ""},

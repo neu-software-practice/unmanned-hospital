@@ -55,6 +55,7 @@ class BookingServiceTest {
         jdbc.sql("DELETE FROM ai_triage_appointment_visits").update();
         jdbc.sql("DELETE FROM ai_triage_booking_requests").update();
         jdbc.sql("DELETE FROM ai_triage_appointments").update();
+        org.springframework.test.util.ReflectionTestUtils.setField(booking, "temporary24HourUntil", 0L);
         jdbc.sql("DELETE FROM ai_triage_slots").update();
         jdbc.sql("DELETE FROM ai_triage_registration_rates").update();
         LocalDate date = LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(1);
@@ -63,18 +64,79 @@ class BookingServiceTest {
     }
 
     @Test
-    void outpatientCheckInIsAvailableAtAnyHourOnTheAppointmentDate() {
-        assertThat(BookingService.checkInWindowError("AM", LocalTime.MIDNIGHT)).isNull();
-        assertThat(BookingService.checkInWindowError("AM", LocalTime.NOON)).isNull();
-        assertThat(BookingService.checkInWindowError("AM", LocalTime.MAX)).isNull();
-        assertThat(BookingService.checkInWindowError("PM", LocalTime.MIDNIGHT)).isNull();
-        assertThat(BookingService.checkInWindowError("PM", LocalTime.NOON)).isNull();
-        assertThat(BookingService.checkInWindowError("PM", LocalTime.MAX)).isNull();
+    void expiredPeriodsDisappearAndRejectManualAndTriageBookings() {
+        LocalDate today = LocalDate.now(clock);
+        insertSlot("TODAY_AM", today, "AM", true);
+        insertSlot("TODAY_PM", today, "PM", true);
+        clock.set(LocalTime.of(11, 59, 59));
+        assertThat(booking.availableSlots(null, null, today))
+                .extracting(BookingService.Slot::slotId).containsExactly("TODAY_AM", "TODAY_PM");
+
+        clock.set(LocalTime.NOON);
+        assertThat(booking.availableSlots(null, null, today))
+                .extracting(BookingService.Slot::slotId).containsExactly("TODAY_PM");
+        assertThatThrownBy(() -> booking.book(FIRST_PATIENT, "TODAY_AM", "expired-am"))
+                .isInstanceOf(ApiException.class).hasMessage("号源已停诊或过期，请重新选择");
+        assertThatThrownBy(() -> booking.bookFromTriage(FIRST_PATIENT, "TODAY_AM", "expired-triage"))
+                .isInstanceOf(ApiException.class).hasMessage("号源已停诊或过期，请重新选择");
+
+        clock.set(LocalTime.of(16, 59, 59));
+        assertThat(booking.availableSlots(null, null, today)).hasSize(1);
+        clock.set(LocalTime.of(17, 0));
+        assertThat(booking.availableSlots(null, null, today)).isEmpty();
+        assertThatThrownBy(() -> booking.book(FIRST_PATIENT, "TODAY_PM", "expired-pm"))
+                .isInstanceOf(ApiException.class).hasMessage("号源已停诊或过期，请重新选择");
+        assertThat(booking.availableSlots(null, null, null))
+                .extracting(BookingService.Slot::slotId).containsExactly(MORNING_SLOT);
+        assertThat(booking.book(FIRST_PATIENT, MORNING_SLOT, "future-am").status()).isEqualTo("BOOKED");
+    }
+
+    @Test
+    void bookingRetriesStillReturnExistingAppointmentAfterPeriodEnds() {
+        insertSlot("TODAY_AM", LocalDate.now(clock), "AM", true);
+        var appointment = booking.book(FIRST_PATIENT, "TODAY_AM", "retry-after-noon");
+        clock.set(LocalTime.NOON);
+        assertThat(booking.book(FIRST_PATIENT, "TODAY_AM", "retry-after-noon")).isEqualTo(appointment);
+    }
+
+    @Test
+    void temporary24HourOpeningKeepsTodayPeriodsBookableAfterNormalHours() {
+        LocalDate today = LocalDate.now(clock);
+        insertSlot("TODAY_AM_24H", today, "AM", true);
+        insertSlot("TODAY_PM_24H", today, "PM", true);
+        clock.set(LocalTime.of(17, 20));
+        org.springframework.test.util.ReflectionTestUtils.setField(booking, "temporary24HourUntil", clock.millis() + 60_000);
+        assertThat(booking.availableSlots(null, null, today))
+                .extracting(BookingService.Slot::slotId)
+                .containsExactly("TODAY_AM_24H", "TODAY_PM_24H");
+        assertThat(booking.book(FIRST_PATIENT, "TODAY_PM_24H", "temporary-pm").status()).isEqualTo("BOOKED");
+    }
+
+    @Test
+    void temporary24HourCheckInExpiresAndKeepsInvalidPeriodsRejected() {
+        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(23, 0), 1000, 2000)).isNull();
+        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(1, 0), 1000, 2000)).isNull();
+        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(23, 0), 2000, 2000)).isNotNull();
+        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(1, 0), 1000, 0)).isNotNull();
+        assertThat(BookingService.checkInWindowError("UNKNOWN", LocalTime.of(1, 0), 1000, 2000)).isNotNull();
+    }
+
+    @Test
+    void outpatientCheckInWindowMatchesThePatientAppBoundaries() {
+        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(7, 59))).isNotNull();
+        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(8, 0))).isNull();
+        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(11, 59))).isNull();
+        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(12, 0))).isNotNull();
+        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(13, 29))).isNotNull();
+        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(13, 30))).isNull();
+        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(16, 59))).isNull();
+        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(17, 0))).isNotNull();
         assertThat(BookingService.checkInWindowError("unknown", LocalTime.of(10, 0))).isNotNull();
     }
 
     @Test
-    void checkInAllowsAnyTimeOnTheAppointmentDate() {
+    void checkInAllowsAnyTimeOnlyDuringTemporaryOpening() {
+        org.springframework.test.util.ReflectionTestUtils.setField(booking, "temporary24HourUntil", clock.millis() + 86_400_000L);
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
         insertSlot("SLOT_CHECKIN_AM", today, "AM", true);
         insertSlot("SLOT_CHECKIN_PM", today, "PM", true);

@@ -47,7 +47,7 @@
 在已初始化的 hospital_triage 数据库中操作，保持原导诊、排班和报告表不变。相对 service/exam-scheduling/src/main/resources：
 
 1. 容器方式由 navigation-db-init 执行 db/handoff/navigation-schema.sql，再由 exam-scheduling-db-init 执行 db/migration/V1__exam_scheduling.sql。两个入口只执行 CREATE TABLE IF NOT EXISTS 并核对既有字段，不删除、截断或自动改写已有表；已有兼容的表直接复用。
-2. 默认 `EXAM_INIT_NAVIGATION_DEMO=auto` 时，navigation-demo-seed 仅在 ai_triage_navigation_locations 为空时执行 db/handoff/navigation-demo-data.sql，提供 77 场所、354 节点、710 有向边、5929 成本记录；已有正式数据或原 ai-triage demo 已导入时直接跳过。显式设为 `true` 才强制幂等 upsert，设为 `false` 完全关闭。脚本不含 DROP、TRUNCATE 或 DELETE，也不会导入患者检查任务。
+2. 默认 demo profile 下，ai-triage 每次启动会幂等 upsert 完整导航演示数据和成本快照，当前为 122 场所、579 节点、1932 有向边、14884 条成本记录。独立 navigation-demo-seed 容器的 `auto` 模式仅在地点表为空时执行；已有数据时跳过。非 demo profile 如需更新演示图，可将 `EXAM_INIT_NAVIGATION_DEMO=true` 强制 upsert，`false` 关闭独立容器。SQL 不含 DROP、TRUNCATE 或 DELETE，也不会导入患者检查任务。
 3. 非容器运行仍可按导航 schema → A 六表的顺序手工执行同一 SQL。
 4. `db/demo-exams.sql` 不随 `make up` 执行。仅演示需要时手工导入，先将 @demo_patient 改为 Go 网关登录返回的专用演示患者 patient_id。
 
@@ -74,7 +74,7 @@ docker compose --env-file deploy/.env.local --env-file deploy/.env.local.triage 
 docker compose --env-file deploy/.env.local --env-file deploy/.env.local.triage -f deploy/docker-compose.yml -f deploy/docker-compose.exam.yml logs navigation-db-init navigation-demo-seed exam-scheduling-db-init
 ```
 
-Compose 默认 `EXAM_INIT_NAVIGATION_DEMO=auto`，因此空库首次启动会导入导航场所和成本，已有导航数据则不会被覆盖。在 `deploy/.env` 中可以显式关闭或强制刷新演示数据：
+Compose 的独立导航 seed 容器默认 `EXAM_INIT_NAVIGATION_DEMO=auto`，因此空库首次启动会导入导航场所和成本，已有导航数据则跳过。默认 demo profile 的 ai-triage 启动仍会幂等更新演示图；非 demo profile 可在 `deploy/.env` 中显式关闭或强制刷新独立 seed：
 
 ```dotenv
 EXAM_INIT_NAVIGATION_DEMO=false

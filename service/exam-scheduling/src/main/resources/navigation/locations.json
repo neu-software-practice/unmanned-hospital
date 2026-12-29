@@ -1429,5 +1429,860 @@
       "y": 11,
       "z": 11.8
     }
+  },
+  {
+    "id": "demo-1-35",
+    "name": "外科分诊台",
+    "floor": 1,
+    "position": {
+      "x": 29.9575,
+      "y": 0,
+      "z": 15.0875
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-35",
+    "zone": "surgery",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 33.79,
+      "y": 0,
+      "z": 16.88
+    }
+  },
+  {
+    "id": "demo-1-49",
+    "name": "门诊手术室",
+    "floor": 1,
+    "position": {
+      "x": 41.85906,
+      "y": 0,
+      "z": 25.90549
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-49",
+    "zone": "surgery",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 46.63,
+      "y": 0,
+      "z": 27.46
+    }
+  },
+  {
+    "id": "demo-1-55",
+    "name": "术后观察室",
+    "floor": 1,
+    "position": {
+      "x": 37.0195,
+      "y": 0,
+      "z": 29.0685
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-55",
+    "zone": "surgery",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 35.64,
+      "y": 0,
+      "z": 30.82
+    }
+  },
+  {
+    "id": "demo-1-66",
+    "name": "儿科清洁间",
+    "floor": 1,
+    "position": {
+      "x": -29.2605,
+      "y": 0,
+      "z": 46.994
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-66",
+    "zone": "pediatrics",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -28.06,
+      "y": 0,
+      "z": 48.3
+    }
+  },
+  {
+    "id": "demo-1-68",
+    "name": "母婴室",
+    "floor": 1,
+    "position": {
+      "x": -30.46688,
+      "y": 0,
+      "z": 51.49748
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-68",
+    "zone": "pediatrics",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -28.68,
+      "y": 0,
+      "z": 50.63
+    }
+  },
+  {
+    "id": "demo-1-69",
+    "name": "饮水间",
+    "floor": 1,
+    "position": {
+      "x": -3.6005,
+      "y": 0,
+      "z": 53.0245
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-69",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -2.1,
+      "y": 0,
+      "z": 54.27
+    }
+  },
+  {
+    "id": "demo-1-71",
+    "name": "儿科候诊区",
+    "floor": 1,
+    "position": {
+      "x": -31.03206,
+      "y": 0,
+      "z": 53.60749
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-71",
+    "zone": "pediatrics",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -24.05,
+      "y": 0,
+      "z": 56.56
+    }
+  },
+  {
+    "id": "demo-1-72",
+    "name": "儿童康复训练室",
+    "floor": 1,
+    "position": {
+      "x": -11.669,
+      "y": 0,
+      "z": 52.4055
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-72",
+    "zone": "pediatrics",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -11.42,
+      "y": 0,
+      "z": 54.64
+    }
+  },
+  {
+    "id": "demo-1-73",
+    "name": "儿科库房",
+    "floor": 1,
+    "position": {
+      "x": -4.551,
+      "y": 0,
+      "z": 60.4485
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-73",
+    "zone": "pediatrics",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -4.55,
+      "y": 0,
+      "z": 57.05
+    }
+  },
+  {
+    "id": "demo-1-74",
+    "name": "儿童卫生间",
+    "floor": 1,
+    "position": {
+      "x": -3.6005,
+      "y": 0,
+      "z": 55.7055
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-74",
+    "zone": "pediatrics",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -2.1,
+      "y": 0,
+      "z": 56.95
+    }
+  },
+  {
+    "id": "demo-1-75",
+    "name": "儿童疫苗接种室",
+    "floor": 1,
+    "position": {
+      "x": -32.755,
+      "y": 0,
+      "z": 59.4875
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-75",
+    "zone": "pediatrics",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -35.71,
+      "y": 0,
+      "z": 60.52
+    }
+  },
+  {
+    "id": "demo-1-76",
+    "name": "接种登记室",
+    "floor": 1,
+    "position": {
+      "x": -31.43749,
+      "y": 0,
+      "z": 59.87432
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-76",
+    "zone": "pediatrics",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -30.54,
+      "y": 0,
+      "z": 61.51
+    }
+  },
+  {
+    "id": "demo-1-78",
+    "name": "配奶间",
+    "floor": 1,
+    "position": {
+      "x": -3.6005,
+      "y": 0,
+      "z": 58.3865
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-78",
+    "zone": "pediatrics",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -2.1,
+      "y": 0,
+      "z": 59.63
+    }
+  },
+  {
+    "id": "demo-1-83",
+    "name": "儿童发热门诊",
+    "floor": 1,
+    "position": {
+      "x": -27.918,
+      "y": 0,
+      "z": 60.33768
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-83",
+    "zone": "pediatrics",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -26.95,
+      "y": 0,
+      "z": 62.06
+    }
+  },
+  {
+    "id": "demo-1-84",
+    "name": "儿童隔离诊室",
+    "floor": 1,
+    "position": {
+      "x": -24.345,
+      "y": 0,
+      "z": 60.80832
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-84",
+    "zone": "pediatrics",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -23.48,
+      "y": 0,
+      "z": 62.68
+    }
+  },
+  {
+    "id": "demo-1-85",
+    "name": "儿科预检室",
+    "floor": 1,
+    "position": {
+      "x": -20.95269,
+      "y": 0,
+      "z": 61.25468
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-85",
+    "zone": "pediatrics",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -20.1,
+      "y": 0,
+      "z": 63.18
+    }
+  },
+  {
+    "id": "demo-1-86",
+    "name": "儿童营养门诊",
+    "floor": 1,
+    "position": {
+      "x": -17.4605,
+      "y": 0,
+      "z": 61.7145
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-86",
+    "zone": "pediatrics",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -16.66,
+      "y": 0,
+      "z": 62.96
+    }
+  },
+  {
+    "id": "demo-1-87",
+    "name": "门诊清洁用品间",
+    "floor": 1,
+    "position": {
+      "x": -10.8005,
+      "y": 0,
+      "z": -0.3295
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-87",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -9.92,
+      "y": 0,
+      "z": 0.62
+    }
+  },
+  {
+    "id": "demo-1-88",
+    "name": "门诊耗材间",
+    "floor": 1,
+    "position": {
+      "x": -6.0385,
+      "y": 0,
+      "z": -0.3295
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-88",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -6.92,
+      "y": 0,
+      "z": 0.62
+    }
+  },
+  {
+    "id": "demo-1-89",
+    "name": "急诊无障碍卫生间",
+    "floor": 1,
+    "position": {
+      "x": -18.4525,
+      "y": 0,
+      "z": 12.217
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-89",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -17.36,
+      "y": 0,
+      "z": 10.4
+    }
+  },
+  {
+    "id": "demo-1-90",
+    "name": "急诊污物间",
+    "floor": 1,
+    "position": {
+      "x": -13.7665,
+      "y": 0,
+      "z": 11.7645
+    },
+    "positionType": "ifc_door_center",
+    "code": "1-90",
+    "zone": "emergency",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -15.27,
+      "y": 0,
+      "z": 12.15
+    }
+  },
+  {
+    "id": "demo-2-10",
+    "name": "公共卫生间",
+    "floor": 2,
+    "position": {
+      "x": 24.2335,
+      "y": 6,
+      "z": 7.437
+    },
+    "positionType": "ifc_door_center",
+    "code": "2-10",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 21.23,
+      "y": 6,
+      "z": 4.72
+    }
+  },
+  {
+    "id": "demo-2-11",
+    "name": "心电图室",
+    "floor": 2,
+    "position": {
+      "x": 26.1525,
+      "y": 6,
+      "z": 6.2425
+    },
+    "positionType": "ifc_door_center",
+    "code": "2-11",
+    "zone": "functional",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 27.23,
+      "y": 6,
+      "z": 4.55
+    }
+  },
+  {
+    "id": "demo-2-12",
+    "name": "医学检验室",
+    "floor": 2,
+    "position": {
+      "x": 30.2335,
+      "y": 6,
+      "z": 7.437
+    },
+    "positionType": "ifc_door_center",
+    "code": "2-12",
+    "zone": "lab",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 33.23,
+      "y": 6,
+      "z": 4.72
+    }
+  },
+  {
+    "id": "demo-2-14",
+    "name": "血液学检验室",
+    "floor": 2,
+    "position": {
+      "x": -20.4495,
+      "y": 6,
+      "z": 10.01
+    },
+    "positionType": "ifc_door_center",
+    "code": "2-14",
+    "zone": "lab",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -22.68,
+      "y": 6,
+      "z": 8.29
+    }
+  },
+  {
+    "id": "demo-2-16",
+    "name": "体液检验室",
+    "floor": 2,
+    "position": {
+      "x": -21.35786,
+      "y": 6,
+      "z": 13.4011
+    },
+    "positionType": "ifc_door_center",
+    "code": "2-16",
+    "zone": "lab",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -23.52,
+      "y": 6,
+      "z": 11.66
+    }
+  },
+  {
+    "id": "demo-2-19",
+    "name": "影像登记室",
+    "floor": 2,
+    "position": {
+      "x": 24.2335,
+      "y": 6,
+      "z": 9.913
+    },
+    "positionType": "ifc_door_center",
+    "code": "2-19",
+    "zone": "imaging",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 21.23,
+      "y": 6,
+      "z": 12.63
+    }
+  },
+  {
+    "id": "demo-2-20",
+    "name": "急诊检验室",
+    "floor": 2,
+    "position": {
+      "x": 30.2335,
+      "y": 6,
+      "z": 9.913
+    },
+    "positionType": "ifc_door_center",
+    "code": "2-20",
+    "zone": "lab",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 33.23,
+      "y": 6,
+      "z": 12.63
+    }
+  },
+  {
+    "id": "demo-2-22",
+    "name": "临床化学检验室",
+    "floor": 2,
+    "position": {
+      "x": -23.03714,
+      "y": 6,
+      "z": 19.6669
+    },
+    "positionType": "ifc_door_center",
+    "code": "2-22",
+    "zone": "lab",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -24.68,
+      "y": 6,
+      "z": 16.12
+    }
+  },
+  {
+    "id": "demo-2-23",
+    "name": "影像介入室",
+    "floor": 2,
+    "position": {
+      "x": 30.2335,
+      "y": 6,
+      "z": 17.492
+    },
+    "positionType": "ifc_door_center",
+    "code": "2-23",
+    "zone": "imaging",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 33.25,
+      "y": 6,
+      "z": 17.49
+    }
+  },
+  {
+    "id": "demo-2-24",
+    "name": "免疫检验室",
+    "floor": 2,
+    "position": {
+      "x": -19.44306,
+      "y": 6,
+      "z": 15.91449
+    },
+    "positionType": "ifc_door_center",
+    "code": "2-24",
+    "zone": "lab",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -16.31,
+      "y": 6,
+      "z": 20.73
+    }
+  },
+  {
+    "id": "demo-2-27",
+    "name": "检验器材库",
+    "floor": 2,
+    "position": {
+      "x": -12.634,
+      "y": 6,
+      "z": 25.8315
+    },
+    "positionType": "ifc_door_center",
+    "code": "2-27",
+    "zone": "lab",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -13.49,
+      "y": 6,
+      "z": 28.55
+    }
+  },
+  {
+    "id": "demo-2-30",
+    "name": "影像设备控制室",
+    "floor": 2,
+    "position": {
+      "x": 21.8335,
+      "y": 6,
+      "z": 27.0875
+    },
+    "positionType": "ifc_door_center",
+    "code": "2-30",
+    "zone": "imaging",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 20.03,
+      "y": 6,
+      "z": 28.89
+    }
+  },
+  {
+    "id": "demo-2-32",
+    "name": "影像质控室",
+    "floor": 2,
+    "position": {
+      "x": 22.4525,
+      "y": 6,
+      "z": 30.2685
+    },
+    "positionType": "ifc_door_center",
+    "code": "2-32",
+    "zone": "imaging",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 21.23,
+      "y": 6,
+      "z": 32.11
+    }
+  },
+  {
+    "id": "demo-3-36",
+    "name": "外科病区更衣室",
+    "floor": 3,
+    "position": {
+      "x": 40.1135,
+      "y": 11,
+      "z": -0.6885
+    },
+    "positionType": "ifc_door_center",
+    "code": "3-36",
+    "zone": "surgicalWard",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 38.73,
+      "y": 11,
+      "z": -0.83
+    }
+  },
+  {
+    "id": "demo-3-37",
+    "name": "外科病区备药间",
+    "floor": 3,
+    "position": {
+      "x": 23.7825,
+      "y": 11,
+      "z": 1.8115
+    },
+    "positionType": "ifc_door_center",
+    "code": "3-37",
+    "zone": "surgicalWard",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 22.48,
+      "y": 11,
+      "z": 1.24
+    }
+  },
+  {
+    "id": "demo-3-38",
+    "name": "外科病区清洁间",
+    "floor": 3,
+    "position": {
+      "x": 37.93814,
+      "y": 11,
+      "z": 1.2059
+    },
+    "positionType": "ifc_door_center",
+    "code": "3-38",
+    "zone": "surgicalWard",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 39.33,
+      "y": 11,
+      "z": 1.34
+    }
+  },
+  {
+    "id": "demo-3-39",
+    "name": "外科病区污物间",
+    "floor": 3,
+    "position": {
+      "x": 29.59668,
+      "y": 11,
+      "z": 2.71
+    },
+    "positionType": "ifc_door_center",
+    "code": "3-39",
+    "zone": "surgicalWard",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 30.95,
+      "y": 11,
+      "z": 3.03
+    }
+  },
+  {
+    "id": "demo-3-40",
+    "name": "外科病区耗材间",
+    "floor": 3,
+    "position": {
+      "x": 21.1905,
+      "y": 11,
+      "z": 3.0785
+    },
+    "positionType": "ifc_door_center",
+    "code": "3-40",
+    "zone": "surgicalWard",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 22.49,
+      "y": 11,
+      "z": 3.65
+    }
+  },
+  {
+    "id": "demo-3-42",
+    "name": "呼吸病房卫生间",
+    "floor": 3,
+    "position": {
+      "x": -21.72252,
+      "y": 11,
+      "z": 9.09238
+    },
+    "positionType": "ifc_door_center",
+    "code": "3-42",
+    "zone": "medicalWard",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -20.34,
+      "y": 11,
+      "z": 8.96
+    }
+  },
+  {
+    "id": "demo-3-43",
+    "name": "心内病房卫生间",
+    "floor": 3,
+    "position": {
+      "x": -12.84132,
+      "y": 11,
+      "z": 11.044
+    },
+    "positionType": "ifc_door_center",
+    "code": "3-43",
+    "zone": "medicalWard",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -11.48,
+      "y": 11,
+      "z": 10.73
+    }
+  },
+  {
+    "id": "demo-1-07",
+    "name": "咨询服务台",
+    "floor": 1,
+    "position": {
+      "x": 13.7042,
+      "y": 0,
+      "z": -3.47
+    },
+    "positionType": "routed_approach",
+    "code": "1-07",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 14.01,
+      "y": 0,
+      "z": -0.18
+    }
+  },
+  {
+    "id": "demo-1-48",
+    "name": "轮椅借用处",
+    "floor": 1,
+    "position": {
+      "x": -1.58,
+      "y": 0,
+      "z": 22.96
+    },
+    "positionType": "routed_approach",
+    "code": "1-48",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 0.23,
+      "y": 0,
+      "z": 25.93
+    }
+  },
+  {
+    "id": "demo-1-50",
+    "name": "便民服务点",
+    "floor": 1,
+    "position": {
+      "x": 1.79066,
+      "y": 0,
+      "z": 36.69
+    },
+    "positionType": "routed_approach",
+    "code": "1-50",
+    "zone": "service",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": 0.23,
+      "y": 0,
+      "z": 33.72
+    }
+  },
+  {
+    "id": "demo-3-44",
+    "name": "内科清洁用品间",
+    "floor": 3,
+    "position": {
+      "x": -1.0875,
+      "y": 11,
+      "z": 13.0785
+    },
+    "positionType": "ifc_door_center",
+    "code": "3-44",
+    "zone": "medicalWard",
+    "aliases": [],
+    "projectTargetPosition": {
+      "x": -2.39,
+      "y": 11,
+      "z": 13.65
+    }
   }
 ]

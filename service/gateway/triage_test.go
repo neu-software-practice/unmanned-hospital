@@ -89,7 +89,7 @@ func TestPatientTriageUsesGatewayIdentity(t *testing.T) {
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/ai-triage/appointments/APPT_123/cancel" ||
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/ai-triage/appointments/APPT_123/check-in" ||
 			r.Header.Get("X-Patient-ID") != "P10001" || r.Header.Get("X-Request-ID") != "try-123" ||
 			r.Header.Get("X-Triage-Token") != "internal-test-only" || r.Header.Get("traceparent") == "" ||
 			r.Header.Get("Authorization") != "" {
@@ -109,7 +109,7 @@ func TestPatientTriageUsesGatewayIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const path = "/v1/ai-triage/appointments/APPT_123/cancel"
+	const path = "/v1/ai-triage/appointments/APPT_123/check-in"
 	if recorder := send(h, "POST", path, doctor, ""); recorder.Code != 401 || calls.Load() != 0 {
 		t.Fatal("doctor role unexpectedly reached patient scheduling API")
 	}
@@ -166,7 +166,7 @@ func TestPatientTriageBookingRequiresCallerRequestID(t *testing.T) {
 	defer upstream.Close()
 
 	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test-only", TriageHTTPURL: upstream.URL, TriageInternalToken: "internal-test-only"})
-	patient, err := g.sign(rolePatient, "P10001")
+	patient, err := g.sign(rolePatient, "P1")
 	if err != nil {
 		t.Fatal(err)
 	}

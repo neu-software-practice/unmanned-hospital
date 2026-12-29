@@ -34,7 +34,8 @@ class ExaminationService implements EncounterSignGuard {
                 long priceCents, String note, String status, long createdAtMs, String receiptNo,
                 Long paidAtMs, Long acceptedAtMs, Long calledAtMs, Long performedAtMs,
                 Long publishedAtMs, Long reviewedAtMs, Long cancelledAtMs, String summary,
-                String reportText, String labId, String orderNo, String billingStatus) {}
+                String reportText, String labId, String orderNo, String billingStatus,
+                String journeyStatus, Long journeyCompletedAtMs) {}
     record Page(List<Exam> items, long total) {}
     record Task(String examId, String patientId, String encounterId, String leaseId,
                 String orderNo, String name, long priceCents, String action, boolean autoPayEligible) {}
@@ -53,13 +54,19 @@ class ExaminationService implements EncounterSignGuard {
 
     private static final String FIELDS = "SELECT x.*, e.appointment_id, a.patient_id, e.doctor_id, "
             + "e.doctor_name, e.department, s.called_at_ms, s.performed_at_ms, "
-            + "t.order_no AS billing_order_no, t.billing_status AS billing_status ";
+            + "t.order_no AS billing_order_no, t.billing_status AS billing_status, "
+            + "CASE WHEN j.status IN ('COMPLETED','CANCELLED') THEN j.status "
+            + "WHEN EXISTS (SELECT 1 FROM ai_triage_exam_queue_entries q WHERE q.task_id=j.task_id "
+            + "AND q.status IN ('WAITING','IN_SERVICE')) THEN 'WAITING' ELSE j.status END AS journey_status, "
+            + "j.completed_at_ms AS journey_completed_at_ms ";
     private static final String FROM = """
               FROM ai_triage_exam_orders x
               JOIN ai_triage_encounters e ON x.encounter_id = e.encounter_id
               JOIN ai_triage_appointments a ON a.appointment_id = e.appointment_id
               LEFT JOIN ai_triage_lab_states s ON s.exam_id = x.exam_id
               LEFT JOIN ai_triage_exam_settlements t ON t.exam_id = x.exam_id
+              LEFT JOIN ai_triage_exam_tasks j ON j.task_id=x.exam_id
+                   AND j.patient_id=a.patient_id AND j.source_system='outpatient'
              WHERE
             """;
     private static final String DETAIL = FIELDS + FROM + " x.exam_id = :id";
@@ -86,7 +93,8 @@ class ExaminationService implements EncounterSignGuard {
                 rs.getObject("called_at_ms", Long.class), performedAt,
                 rs.getObject("published_at_ms", Long.class), rs.getObject("reviewed_at_ms", Long.class),
                 rs.getObject("cancelled_at_ms", Long.class), rs.getString("summary"), rs.getString("report_text"),
-                rs.getString("lab_id"), rs.getString("billing_order_no"), rs.getString("billing_status"));
+                rs.getString("lab_id"), rs.getString("billing_order_no"), rs.getString("billing_status"),
+                rs.getString("journey_status"), rs.getObject("journey_completed_at_ms", Long.class));
     }
 
     private Page page(String filter, Map<String, ?> params, int limit, int offset) {

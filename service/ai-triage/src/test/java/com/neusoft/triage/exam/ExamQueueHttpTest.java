@@ -118,6 +118,22 @@ class ExamQueueHttpTest {
                 .andExpect(status().isConflict());
     }
 
+    @Test
+    void adminSeesOnlyFormalWaitingCounts() throws Exception {
+        String path = "/v1/admin/exam-rooms";
+        http.perform(get(path).headers(gateway("P1"))).andExpect(status().is4xxClientError());
+        var headers = gateway("P1");
+        headers.remove("X-Patient-ID");
+        headers.set("X-Schedule-Admin-ID", "scheduler");
+        http.perform(post(JOIN).headers(gateway("P1"))).andExpect(status().isOk());
+        http.perform(get(path).headers(headers)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value("ct"))
+                .andExpect(jsonPath("$.data[0].waiting_count").value(1))
+                .andExpect(jsonPath("$.data[0].patient_id").doesNotExist());
+        jdbc.sql("UPDATE ai_triage_exam_tasks SET source_system = 'demo'").update();
+        http.perform(get(path).headers(headers)).andExpect(jsonPath("$.data[0].waiting_count").value(0));
+    }
+
     private static HttpHeaders gateway(String patient) {
         var headers = new HttpHeaders();
         headers.set("X-Triage-Token", "exam-queue-fixture");
