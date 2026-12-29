@@ -154,9 +154,18 @@ func TestCitationQuotePreservesUTF8Boundaries(t *testing.T) {
 		{name: "ellipsis without punctuation", prefix: "……生命体征平稳", want: "……生命体征平稳"},
 		{name: "quotes without punctuation", prefix: "他说“生命体征平稳”", want: "他说“生命体征平稳”"},
 		{name: "text after chinese full stop", prefix: "……生命体征平稳。查体无异常", want: "查体无异常"},
-		{name: "repeated punctuation", prefix: "第一句。第二句。", want: ""},
-		{name: "marker immediately after chinese full stop", prefix: "……生命体征平稳。", want: ""},
-		{name: "marker immediately after english exclamation", prefix: "stable!", want: ""},
+		{name: "repeated punctuation", prefix: "第一句。第二句。", want: "第二句"},
+		{name: "multi sentence after chinese full stop", prefix: "患者咳嗽咳痰较前好转，无发热，生命体征平稳。", want: "患者咳嗽咳痰较前好转，无发热，生命体征平稳"},
+		{name: "multi sentence after chinese exclamation", prefix: "第一句。第二句！", want: "第二句"},
+		{name: "continuous punctuation", prefix: "第一句。第二句。！？", want: "第二句"},
+		{name: "marker after chinese full stop", prefix: "……生命体征平稳。", want: "……生命体征平稳"},
+		{name: "marker after chinese semicolon", prefix: "第一句；第二句；", want: "第二句"},
+		{name: "marker after english semicolon", prefix: "first; second;", want: "second"},
+		{name: "marker after english exclamation", prefix: "stable!", want: "stable"},
+		{name: "marker after newline", prefix: "line one\nline two\n", want: "line two"},
+		{name: "only trailing punctuation", prefix: "。", want: ""},
+		{name: "only whitespace", prefix: "   ", want: ""},
+		{name: "english period after marker preserved", prefix: "first sentence. second sentence.", want: "first sentence. second sentence."},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -199,10 +208,47 @@ func TestGeneratedDraftCitationQuoteAfterChinesePunctuationIsValidUTF8(t *testin
 		t.Fatalf("citations = %+v", draft.Citations)
 	}
 
-	// A marker immediately after sentence-ending punctuation has no trailing
-	// factual text; it must be rejected instead of storing malformed UTF-8 bytes.
-	bodyAfterPeriod := `{"sections":{"plan":"……生命体征平稳。[EV:NOTE_1]"},"missing_information":[],"safety_flags":[]}`
-	if _, err := ValidateGeneratedDraft(bodyAfterPeriod, []string{"plan"}, evidence); err == nil {
-		t.Fatal("marker immediately after sentence punctuation must be rejected")
+	bodyAfterPeriod := `{"sections":{"plan":"患者咳嗽咳痰较前好转，无发热，……生命体征平稳。[EV:NOTE_1]"},"missing_information":[],"safety_flags":[]}`
+	afterDraft, err := ValidateGeneratedDraft(bodyAfterPeriod, []string{"plan"}, evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterDraft.Citations) != 1 ||
+		afterDraft.Citations[0].Quote != "患者咳嗽咳痰较前好转，无发热，……生命体征平稳" ||
+		!utf8.ValidString(afterDraft.Citations[0].Quote) ||
+		strings.ContainsRune(afterDraft.Citations[0].Quote, utf8.RuneError) {
+		t.Fatalf("citations after period = %+v", afterDraft.Citations)
+	}
+
+	punctuationOnly := `{"sections":{"plan":"。[EV:NOTE_1]"},"missing_information":[],"safety_flags":[]}`
+	if _, err := ValidateGeneratedDraft(punctuationOnly, []string{"plan"}, evidence); err == nil {
+		t.Fatal("marker with only punctuation before it must be rejected")
+	}
+}
+
+func TestCitationQuoteTruncatesLongTextAsValidUTF8(t *testing.T) {
+	prefix := strings.Repeat("生命体征平稳", 100) + "。"
+	section := prefix + "[EV:NOTE_1]"
+	quote := citationQuote(section, strings.Index(section, "[EV:NOTE_1]"))
+	if !utf8.ValidString(quote) || strings.ContainsRune(quote, utf8.RuneError) {
+		t.Fatalf("truncated quote is not valid UTF-8: %q", quote)
+	}
+	if utf8.RuneCountInString(quote) != 500 {
+		t.Fatalf("truncated quote rune count = %d, want 500", utf8.RuneCountInString(quote))
+	}
+	if !strings.HasPrefix(quote, "生命体征平稳") {
+		t.Fatalf("truncated quote lost sentence content: %q", quote)
+	}
+}
+
+func TestPromptRequiresCitationMarkerBeforeSentencePunctuation(t *testing.T) {
+	prompt, err := BuildPrompt(promptFixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"事实[EV:证据ID]。", "句末标点之前"} {
+		if !strings.Contains(prompt.System, want) {
+			t.Fatalf("system prompt missing %q", want)
+		}
 	}
 }
