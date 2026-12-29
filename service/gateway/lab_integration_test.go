@@ -20,6 +20,8 @@ type labMRA struct {
 	transition     *mra.TransitionInpatientRecordReq
 	result         *mra.PublishClinicalResultReq
 	records        []*mra.InpatientRecordDTO
+	results        []*mra.ClinicalResultDTO
+	listClinical   *mra.ListClinicalResultsReq
 	transitionMeta string
 	publishMeta    string
 	listMeta       string
@@ -35,12 +37,28 @@ func (c *labMRA) TransitionInpatientRecord(
 ) (*mra.TransitionInpatientRecordResp, error) {
 	c.transitionMeta = labStaffMeta(ctx)
 	c.transition = req
+	status := "ACCEPTED"
+	switch req.Action {
+	case "CALL":
+		status = "REQUESTED"
+	case "START":
+		status = "IN_PROGRESS"
+	}
 	return &mra.TransitionInpatientRecordResp{
 		Base: errno.OkBaseResp(),
 		Record: &mra.InpatientRecordDTO{
 			RecordId: req.RecordId, ResourceType: "CLINICAL_REQUEST",
-			Status: "ACCEPTED", Version: 2,
+			Status: status, Version: 2, DataJson: req.DataJson,
 		},
+	}, nil
+}
+
+func (c *labMRA) ListClinicalResults(
+	ctx context.Context, req *mra.ListClinicalResultsReq, _ ...callopt.Option,
+) (*mra.ListClinicalResultsResp, error) {
+	c.listClinical = req
+	return &mra.ListClinicalResultsResp{
+		Base: errno.OkBaseResp(), Results: c.results,
 	}, nil
 }
 
@@ -114,6 +132,24 @@ func TestLabStationRoutesInpatientMutationsToMedicalRecordAssistant(t *testing.T
 		calls.result.Summary != "结果正常" ||
 		calls.result.OperatorId != "LAB_001" {
 		t.Fatalf("publish response=%s result=%+v", publish.Body.String(), calls.result)
+	}
+	var published struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(publish.Body.Bytes(), &published); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]any{
+		"exam_id": "IREC_1", "encounter_id": "ENC_1", "patient_id": "P1",
+		"code": "CBC", "name": "血常规", "status": "PUBLISHED", "source": "INPATIENT",
+		"summary": "结果正常", "report_text": "血红蛋白正常",
+	} {
+		if got := published.Data[key]; got != want {
+			t.Fatalf("publish data[%s]=%v, want %v; body=%s", key, got, want, publish.Body.String())
+		}
+	}
+	if publishedAt, ok := published.Data["published_at_ms"].(float64); !ok || publishedAt <= 0 {
+		t.Fatalf("publish data missing published_at_ms: %s", publish.Body.String())
 	}
 	if calls.transitionMeta != "LAB_001" || calls.publishMeta != "LAB_001" ||
 		calls.listMeta != "LAB_001" {

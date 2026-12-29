@@ -747,7 +747,7 @@ func nextRecordStatus(resourceType, current, action string) (string, error) {
 	case "CLINICAL_REQUEST":
 		transitions := map[string]map[string]string{
 			"REQUESTED": {
-				"ASSIGN": "REQUESTED", "ACCEPT": "ACCEPTED", "REJECT": "REJECTED",
+				"ASSIGN": "REQUESTED", "CALL": "REQUESTED", "ACCEPT": "ACCEPTED", "REJECT": "REJECTED",
 				"CANCEL": "CANCELLED", "SCHEDULE": "SCHEDULED",
 				"ADD_ON": "SCHEDULED", "EMERGENCY_INSERT": "SCHEDULED",
 				"CROSSMATCH": "CROSSMATCHED",
