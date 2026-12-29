@@ -23,7 +23,7 @@ var inpatientRecordTypes = []string{
 	"MEDICATION_DISPENSE", "BLOOD_PRODUCT_CHECK", "SURGERY_SAFETY_CHECK",
 	"CLINICAL_REQUEST", "SPECIMEN", "CRITICAL_VALUE", "SAFETY_EVENT", "ISOLATION",
 	"OCCUPATIONAL_EXPOSURE", "ADVERSE_EVENT", "CONSUMABLE_USAGE", "IMPLANT_USAGE",
-	"PRICE_ITEM", "CHARGE", "SETTLEMENT", "PAYMENT", "REFUND", "DISCHARGE_APPLICATION",
+	"DISCHARGE_APPLICATION",
 	"PATIENT_SERVICE", "PATIENT_CONFIRMATION", "FOLLOW_UP", "COMPLAINT", "RESCUE", "TRANSFER",
 	"MDT", "MEDICATION_RECONCILIATION", "PHARMACIST_REVIEW", "MEDICATION_RETURN",
 	"INFORMED_CONSENT",
@@ -51,14 +51,6 @@ func initialRecordStatus(resourceType string) (string, error) {
 		return "OPEN", nil
 	case "CONSUMABLE_USAGE", "IMPLANT_USAGE":
 		return "RECORDED", nil
-	case "PRICE_ITEM":
-		return "DRAFT", nil
-	case "CHARGE":
-		return "ACTIVE", nil
-	case "SETTLEMENT":
-		return "OPEN", nil
-	case "PAYMENT", "REFUND":
-		return "PENDING", nil
 	case "PATIENT_SERVICE", "PATIENT_CONFIRMATION":
 		return "DRAFT", nil
 	case "INFORMED_CONSENT":
@@ -86,9 +78,6 @@ func (s *Service) authorizeClinicalActor(
 		}
 	}
 	if isAdminActor(actorID) {
-		if resourceType == "PRICE_ITEM" {
-			return nil
-		}
 		return errno.ErrForbidden
 	}
 	if !doctorAction && doctorOnlyClinicalAction(resourceType) {
@@ -97,10 +86,6 @@ func (s *Service) authorizeClinicalActor(
 	staffAction := action
 	requiredKind := ""
 	switch resourceType {
-	case "PRICE_ITEM":
-		staffAction = "PRICE_MANAGE"
-	case "CHARGE", "SETTLEMENT", "PAYMENT", "REFUND":
-		staffAction = "BILLING_MANAGE"
 	case "ORDER", "ORDER_GROUP", "ORDER_SET", "MEDICATION_ORDER",
 		"MEDICATION_ADMINISTRATION":
 		if resourceType == "MEDICATION_ADMINISTRATION" {
@@ -186,12 +171,6 @@ func (s *Service) CreateInpatientRecord(
 	if err != nil {
 		return nil, err
 	}
-	if slices.Contains([]string{"PRICE_ITEM", "CHARGE", "SETTLEMENT", "PAYMENT", "REFUND"},
-		req.ResourceType) {
-		return nil, errno.ErrInvalidParam.WithMsg(
-			"inpatient price and financial records are owned by billing; use the inpatient billing commands",
-		)
-	}
 	if req.ResourceType == "RESCUE" {
 		return nil, errno.ErrInvalidParam.WithMsg(
 			"rescue must use the dedicated start, append and completion commands",
@@ -215,40 +194,12 @@ func (s *Service) CreateInpatientRecord(
 			return nil, err
 		}
 		wardID = encounter.WardId
-	} else if req.ResourceType != "PRICE_ITEM" && req.ResourceType != "OCCUPATIONAL_EXPOSURE" {
+	} else if req.ResourceType != "OCCUPATIONAL_EXPOSURE" {
 		return nil, errno.ErrInvalidParam.WithMsg("encounter_no is required for this record type")
 	}
 	if err := s.authorizeClinicalActor(ctx, req.DoctorId, req.ResourceType,
 		req.EncounterNo, wardID, "INPATIENT_RECORD_CREATE"); err != nil {
 		return nil, err
-	}
-	if req.ResourceType == "CHARGE" &&
-		(!validText(req.SourceType, 40) || !validText(req.SourceId, 64) ||
-			req.AmountCents <= 0) {
-		return nil, errno.ErrInvalidParam.WithMsg("charge requires a positive amount and traceable source")
-	}
-	if req.ResourceType == "PRICE_ITEM" &&
-		(req.SourceType != "VERSION" || req.SourceId == "" || !validText(req.DataJson, 8192)) {
-		return nil, errno.ErrInvalidParam.WithMsg("price item requires a versioned source")
-	}
-	if req.ResourceType == "PRICE_ITEM" {
-		priceData := map[string]any{}
-		if err := json.Unmarshal([]byte(req.DataJson), &priceData); err != nil {
-			return nil, errno.ErrInvalidParam.WithMsg("price item data must be a JSON object")
-		}
-		if !validText(stringValue(priceData["item_code"]), 64) ||
-			!validText(stringValue(priceData["category"]), 64) ||
-			!validText(stringValue(priceData["billing_mode"]), 64) ||
-			int64Value(priceData["price_cents"]) <= 0 {
-			return nil, errno.ErrInvalidParam.WithMsg(
-				"price item requires item_code, category, billing_mode and positive price_cents",
-			)
-		}
-	}
-	if req.ResourceType == "PAYMENT" || req.ResourceType == "REFUND" {
-		if req.AmountCents <= 0 || req.SourceType != "SETTLEMENT" || req.SourceId == "" {
-			return nil, errno.ErrInvalidParam.WithMsg("financial transaction requires amount and settlement")
-		}
 	}
 	if slices.Contains([]string{"SURGERY_SAFETY_CHECK", "BLOOD_PRODUCT_CHECK"},
 		req.ResourceType) {
@@ -316,9 +267,6 @@ func (s *Service) CreateInpatientRecord(
 		}
 	}
 	dedupeKey := ""
-	if req.ResourceType == "CHARGE" {
-		dedupeKey = recordDedupeKey(req.SourceType, req.SourceId, req.BusinessNo)
-	}
 	if req.EffectiveAtMs == 0 {
 		req.EffectiveAtMs = s.now().UnixMilli()
 	}
@@ -916,48 +864,6 @@ func nextRecordStatus(resourceType, current, action string) (string, error) {
 				return "RETIRED", nil
 			}
 		}
-	case "PRICE_ITEM":
-		if current == "DRAFT" && action == "PUBLISH" {
-			return "PUBLISHED", nil
-		}
-	case "CHARGE":
-		if current == "ACTIVE" {
-			if action == "VOID" {
-				return "VOIDED", nil
-			}
-			if action == "REVERSE" {
-				return "REVERSED", nil
-			}
-		}
-	case "SETTLEMENT":
-		transitions := map[string]map[string]string{
-			"OPEN":               {"PRE_SETTLE": "PRE_SETTLED", "CANCEL": "OPEN"},
-			"PRE_SETTLED":        {"SETTLE": "SETTLED", "REOPEN": "OPEN", "ADJUST": "ADJUSTMENT_PENDING"},
-			"SETTLED":            {"ADJUST": "ADJUSTMENT_PENDING"},
-			"ADJUSTMENT_PENDING": {"CONFIRM_ADJUSTMENT": "SETTLED"},
-		}
-		if next := transitions[current][action]; next != "" {
-			return next, nil
-		}
-	case "PAYMENT", "REFUND":
-		if current == "PENDING" && slices.Contains([]string{"SUCCEED", "FAIL", "MARK_UNKNOWN"}, action) {
-			switch action {
-			case "SUCCEED":
-				return "SUCCEEDED", nil
-			case "FAIL":
-				return "FAILED", nil
-			default:
-				return "UNKNOWN", nil
-			}
-		}
-		if current == "UNKNOWN" {
-			if action == "SUCCEED" {
-				return "SUCCEEDED", nil
-			}
-			if action == "FAIL" {
-				return "FAILED", nil
-			}
-		}
 	case "DISCHARGE_APPLICATION":
 		if current == "REQUESTED" {
 			if action == "CONFIRM" {
@@ -1257,10 +1163,6 @@ func validateRecordTransitionSafety(
 				record.ResourceType == "OCCUPATIONAL_EXPOSURE" {
 				requireDouble = true
 			}
-		}
-	case "CHARGE":
-		if action == "VOID" || action == "REVERSE" {
-			requireDouble = true
 		}
 	case "DISCHARGE_APPLICATION":
 		if action == "CONFIRM" {

@@ -28,6 +28,13 @@
 迁移 `000038` 建立 `inpatient_staff`、`inpatient_staff_ward_assignments` 和
 `inpatient_staff_patient_grants` 三个统一读视图，覆盖员工、病区授权、临时覆盖和患者例外。写路径暂时继续写原表，保证智能体、历史迁移和现有管理接口在结构重构期间兼容。
 
+## 结构收敛
+
+- 删除不可达的 `DISCHARGE_PENDING` 状态及其代码分支，在院周期只能从 `ADMITTED/IN_HOSPITAL` 进入真实终态。
+- 通用住院记录不再允许新建 `PRICE_ITEM`、`CHARGE`、`SETTLEMENT`、`PAYMENT`、`REFUND` 变体；价格、收费项、调账、结算和退款分别由专用住院计费模型及 billing 总账单处理。
+- 出院确认的费用门禁改为只读取 billing 桥接，不再同时读取通用记录表和专用计费表。
+- 质控、纠错等内部工作流对费用影响和调账的读取也已切换到专用 `inpatient_charges`。
+
 ## 演示收起范围
 
 ### 1. 预入院与床位调度

@@ -527,7 +527,7 @@ func (s *Store) DischargeEncounter(
 		if row.Version != expectedVersion {
 			return errno.ErrSessionBusy.WithMsg("encounter version conflict")
 		}
-		if row.Status != "ADMITTED" && row.Status != "IN_HOSPITAL" && row.Status != "DISCHARGE_PENDING" {
+		if row.Status != "ADMITTED" && row.Status != "IN_HOSPITAL" {
 			return errno.ErrInvalidParam.WithMsg("encounter cannot be discharged")
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_encounters SET

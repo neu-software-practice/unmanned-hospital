@@ -76,12 +76,11 @@ func TestPatientRecordFilterNeverExposesClinicalOrDraftDischargeRecords(t *testi
 		{ResourceType: "INFORMED_CONSENT", Status: "CONFIRMED"},
 		{ResourceType: "DISCHARGE_APPLICATION", Status: "REQUESTED"},
 		{ResourceType: "DISCHARGE_APPLICATION", Status: "CONFIRMED"},
-		{ResourceType: "CHARGE", Status: "ACTIVE"},
 		{ResourceType: "PATIENT_SERVICE", Status: "PUBLISHED"},
 	}
 	filtered := service.filterPatientVisibleRecords(records)
-	if len(filtered) != 6 {
-		t.Fatalf("filtered records=%+v, want 6 patient-visible records", filtered)
+	if len(filtered) != 5 {
+		t.Fatalf("filtered records=%+v, want 5 patient-visible records", filtered)
 	}
 	for _, record := range filtered {
 		if record.ResourceType == "ORDER" ||

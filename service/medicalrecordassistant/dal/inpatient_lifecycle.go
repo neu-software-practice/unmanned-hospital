@@ -169,7 +169,7 @@ func (s *Store) CreatePreAdmission(
 		}
 		var active int
 		if err := sqlx.GetContext(ctx, tx, &active, `SELECT COUNT(*) FROM inpatient_encounters
- WHERE patient_id=? AND status IN ('ADMITTED','IN_HOSPITAL','DISCHARGE_PENDING')`, caseItem.PatientId); err != nil {
+ WHERE patient_id=? AND status IN ('ADMITTED','IN_HOSPITAL')`, caseItem.PatientId); err != nil {
 			return err
 		}
 		if active > 0 {
@@ -650,7 +650,7 @@ func (s *Store) AdmitPreAdmission(
 		}
 		var active int
 		if err := sqlx.GetContext(ctx, tx, &active, `SELECT COUNT(*) FROM inpatient_encounters
- WHERE patient_id=? AND status IN ('ADMITTED','IN_HOSPITAL','DISCHARGE_PENDING')`, row.PatientId); err != nil {
+ WHERE patient_id=? AND status IN ('ADMITTED','IN_HOSPITAL')`, row.PatientId); err != nil {
 			return err
 		}
 		if active > 0 {
