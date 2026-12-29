@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 
 	"github.com/jmoiron/sqlx"
@@ -206,6 +207,14 @@ func (s *Store) GetEncounter(
 ) (*mra.EncounterDTO, error) {
 	row, err := getEncounterBy(ctx, s.db, "encounter_no=?", encounterNo, false)
 	if err != nil {
+		preAdmission, preErr := getPreAdmissionBy(
+			ctx, s.db, "p.pre_admission_no=?", encounterNo, false,
+		)
+		if preErr == nil {
+			if encounter, ok := preAdmissionEncounterDTO(preAdmission); ok {
+				return encounter, nil
+			}
+		}
 		return nil, notFound(err)
 	}
 	return row.dto(), nil
@@ -214,6 +223,11 @@ func (s *Store) GetEncounter(
 func (s *Store) ListEncounters(
 	ctx context.Context, caseNo, wardID, status string, limit, offset int32,
 ) ([]*mra.EncounterDTO, error) {
+	includePreAdmissions := status == "" || status == "PRE_ADMISSION"
+	fetchLimit := limit + offset
+	if fetchLimit <= 0 {
+		fetchLimit = 20
+	}
 	query := encounterSelect + " WHERE 1=1"
 	args := []any{}
 	if caseNo != "" {
@@ -224,21 +238,117 @@ func (s *Store) ListEncounters(
 		query += " AND ward_id=?"
 		args = append(args, wardID)
 	}
-	if status != "" {
+	if status != "" && status != "PRE_ADMISSION" {
 		query += " AND status=?"
 		args = append(args, status)
 	}
-	query += " ORDER BY admitted_at_ms DESC,encounter_no DESC LIMIT ? OFFSET ?"
-	args = append(args, limit, offset)
-	var rows []encounterRow
+	out := make([]*mra.EncounterDTO, 0, fetchLimit)
+	if status != "PRE_ADMISSION" {
+		query += " ORDER BY admitted_at_ms DESC,encounter_no DESC"
+		if includePreAdmissions {
+			query += " LIMIT ?"
+			args = append(args, fetchLimit)
+		} else {
+			query += " LIMIT ? OFFSET ?"
+			args = append(args, limit, offset)
+		}
+		var rows []encounterRow
+		if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			out = append(out, row.dto())
+		}
+	}
+	if includePreAdmissions {
+		preAdmissions, err := s.listPreAdmissionEncounterDTOs(
+			ctx, caseNo, wardID, fetchLimit,
+		)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, preAdmissions...)
+		if len(preAdmissions) > 0 {
+			sort.SliceStable(out, func(i, j int) bool {
+				if out[i].UpdatedAtMs == out[j].UpdatedAtMs {
+					return out[i].EncounterNo > out[j].EncounterNo
+				}
+				return out[i].UpdatedAtMs > out[j].UpdatedAtMs
+			})
+		}
+		start := int(offset)
+		if start >= len(out) {
+			return []*mra.EncounterDTO{}, nil
+		}
+		end := start + int(limit)
+		if end > len(out) {
+			end = len(out)
+		}
+		out = out[start:end]
+	}
+	return out, nil
+}
+
+func (s *Store) listPreAdmissionEncounterDTOs(
+	ctx context.Context, caseNo, wardID string, limit int32,
+) ([]*mra.EncounterDTO, error) {
+	query := preAdmissionSelect + ` WHERE p.encounter_no=''
+ AND p.status IN (?,?,?)`
+	args := []any{
+		preAdmissionPending, preAdmissionWaiting, preAdmissionReserved,
+	}
+	if caseNo != "" {
+		query += " AND p.case_no=?"
+		args = append(args, caseNo)
+	}
+	if wardID != "" {
+		query += " AND p.preferred_ward_id=?"
+		args = append(args, wardID)
+	}
+	query += " ORDER BY p.updated_at_ms DESC,p.pre_admission_no DESC LIMIT ?"
+	args = append(args, limit)
+	var rows []preAdmissionRow
 	if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
 		return nil, err
 	}
 	out := make([]*mra.EncounterDTO, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, row.dto())
+	for index := range rows {
+		if encounter, ok := preAdmissionEncounterDTO(&rows[index]); ok {
+			out = append(out, encounter)
+		}
 	}
 	return out, nil
+}
+
+func preAdmissionEncounterDTO(row *preAdmissionRow) (*mra.EncounterDTO, bool) {
+	if row == nil || row.EncounterNo != "" {
+		return nil, false
+	}
+	switch row.Status {
+	case preAdmissionPending, preAdmissionWaiting, preAdmissionReserved:
+	default:
+		return nil, false
+	}
+	bedID := row.ReservedBedId
+	if bedID == "" {
+		bedID = row.PreferredBedId
+	}
+	return &mra.EncounterDTO{
+		EncounterNo:                row.PreAdmissionNo,
+		CaseNo:                     row.CaseNo,
+		PatientId:                  row.PatientId,
+		Department:                 row.Department,
+		WardId:                     row.PreferredWardId,
+		BedId:                      bedID,
+		ResponsibleNursingResource: row.Attention,
+		ChiefComplaint:             row.AdmissionReason,
+		AdmissionDiagnosis:         row.PreliminaryDiagnosis,
+		Status:                     "PRE_ADMISSION",
+		Version:                    row.Version,
+		Demo:                       row.Demo,
+		RecordedAtMs:               row.CreatedAtMs,
+		UpdatedAtMs:                row.UpdatedAtMs,
+	}, true
 }
 
 func (s *Store) UpdateEncounter(

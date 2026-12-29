@@ -115,6 +115,25 @@ func TestMySQLLifecycleReservationExpiryAdmissionAndCleaning(t *testing.T) {
 	if created.Status != preAdmissionWaiting {
 		t.Fatalf("empty-bed pre-admission status=%q, want WAITING", created.Status)
 	}
+	activeEncounter, err := store.GetEncounter(ctx, first)
+	if err != nil || activeEncounter.Status != "PRE_ADMISSION" ||
+		activeEncounter.WardId != wardID {
+		t.Fatalf("pre-admission encounter adapter=%+v err=%v", activeEncounter, err)
+	}
+	activeEncounters, err := store.ListEncounters(ctx, caseNo, wardID, "", 20, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundPreAdmission := false
+	for _, item := range activeEncounters {
+		if item.EncounterNo == first && item.Status == "PRE_ADMISSION" {
+			foundPreAdmission = true
+			break
+		}
+	}
+	if !foundPreAdmission {
+		t.Fatalf("unified encounter list omitted pre-admission: %+v", activeEncounters)
+	}
 	waitlist, err := store.ListBedWaitlist(ctx, wardID, "WAITING", 20, 0)
 	if err != nil || len(waitlist) != 1 || waitlist[0].PreAdmissionNo != first {
 		t.Fatalf("initial waitlist=%+v err=%v", waitlist, err)

@@ -31,6 +31,7 @@
 ## 结构收敛
 
 - 删除不可达的 `DISCHARGE_PENDING` 状态及其代码分支，在院周期只能从 `ADMITTED/IN_HOSPITAL` 进入真实终态。
+- 预入院通过 Encounter 兼容适配层读取：`GetEncounter` 和 `ListEncounters` 会把尚未正式入院的预入院映射为唯一住院号下的 `PRE_ADMISSION` 周期，旧预入院接口继续作为写入适配器，前端无需一次切换全部调用。
 - 通用住院记录不再允许新建 `PRICE_ITEM`、`CHARGE`、`SETTLEMENT`、`PAYMENT`、`REFUND` 变体；价格、收费项、调账、结算和退款分别由专用住院计费模型及 billing 总账单处理。
 - 出院确认的费用门禁改为只读取 billing 桥接，不再同时读取通用记录表和专用计费表。
 - 质控、纠错等内部工作流对费用影响和调账的读取也已切换到专用 `inpatient_charges`。
