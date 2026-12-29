@@ -5594,7 +5594,7 @@ type EventPublisher interface {
 
 ## 6. 统一错误码（`pkg/errno`）与第 7 节标准枚举
 
-- 错误码保持 10 个核心常量不变：`0(OK)`、`40001(ErrInvalidParam)`、`40101(ErrUnauthorized)`、`40401(ErrNotFound)`、`40901(ErrSessionBusy)`、`40902(ErrInsufficientStock)`、`42901(ErrRateLimited)`、`50001(ErrInternal)`、`50301(ErrCacheUnavailable)`、`50401(ErrUpstreamTimeout)`。
+- 错误码使用 11 个核心常量：`0(OK)`、`40001(ErrInvalidParam)`、`40101(ErrUnauthorized)`、`40301(ErrForbidden)`、`40401(ErrNotFound)`、`40901(ErrSessionBusy)`、`40902(ErrInsufficientStock)`、`42901(ErrRateLimited)`、`50001(ErrInternal)`、`50301(ErrCacheUnavailable)`、`50401(ErrUpstreamTimeout)`。`40301` 仅用于身份有效但没有动作或数据范围权限；对象不存在仍返回 `40401`。
 - 标准枚举：
   - **`consult_mode`**：`AI`、`HUMAN`
   - **`fsm_state`**：`S0_LOAD_RECORD`、`S1_CONSULTING`、`S_WAIT_DOCTOR`、`S_WAIT_EXAM`、`S2_QUERY_DRUG`、`S3_PRESCRIBE`、`S4_WAIT_PAY`、`S4_COMPLETED`、`S5_PAID_DISPENSED`、`S_BUSY`、`S_EMERGENCY`

@@ -80,6 +80,9 @@ func TestStaffPermissionDoesNotAuthorizePhysicianOrderCreation(t *testing.T) {
 	if errno.CodeOf(err) == 0 {
 		t.Fatal("staff permission authorized physician order creation")
 	}
+	if errno.CodeOf(err) != errno.ErrForbidden.Code {
+		t.Fatalf("denied clinical action code=%d, want %d", errno.CodeOf(err), errno.ErrForbidden.Code)
+	}
 }
 
 type denyEncounterAccess struct {

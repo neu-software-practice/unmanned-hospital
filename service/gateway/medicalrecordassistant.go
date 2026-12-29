@@ -21,10 +21,6 @@ func (g *Gateway) registerMedicalRecordAssistant(
 	g.registerMedicalRecordAssistantRoutes(
 		h, doctorRole, staffRole, patientRole, "medical-record-assistant",
 	)
-	// Keep the pre-rename HTTP surface available while clients migrate.
-	g.registerMedicalRecordAssistantRoutes(
-		h, doctorRole, staffRole, patientRole, "case-assistant",
-	)
 }
 
 func (g *Gateway) registerMedicalRecordAssistantRoutes(

@@ -89,10 +89,10 @@ func (s *Service) authorizeClinicalActor(
 		if resourceType == "PRICE_ITEM" {
 			return nil
 		}
-		return errno.ErrNotFound
+		return errno.ErrForbidden
 	}
 	if !doctorAction && doctorOnlyClinicalAction(resourceType) {
-		return errno.ErrNotFound
+		return errno.ErrForbidden
 	}
 	staffAction := action
 	requiredKind := ""
@@ -106,14 +106,14 @@ func (s *Service) authorizeClinicalActor(
 		if resourceType == "MEDICATION_ADMINISTRATION" {
 			staffAction, requiredKind = "ORDER_EXECUTE", "NURSE"
 		} else {
-			return errno.ErrNotFound
+			return errno.ErrForbidden
 		}
 	case "MEDICATION_DISPENSE":
 		staffAction, requiredKind = "ORDER_EXECUTE", "PHARMACIST"
 	case "CLINICAL_REQUEST", "SPECIMEN":
 		staffAction = "CLINICAL_REQUEST_EXECUTE"
 	case "MDT":
-		return errno.ErrNotFound
+		return errno.ErrForbidden
 	case "CRITICAL_VALUE", "SAFETY_EVENT", "ISOLATION", "OCCUPATIONAL_EXPOSURE",
 		"ADVERSE_EVENT", "COMPLAINT":
 		staffAction = "SAFETY_EVENT_MANAGE"

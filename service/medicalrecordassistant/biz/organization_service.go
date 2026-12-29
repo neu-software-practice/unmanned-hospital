@@ -30,19 +30,19 @@ func (s *Service) authorizeStaff(
 		return nil
 	}
 	if s.organization == nil {
-		return errno.ErrNotFound
+		return errno.ErrForbidden
 	}
 	allowed, _, _, err := s.organization.GetStaffAuthorization(
 		ctx, actorID, kind, wardID, action, s.now().UnixMilli(),
 	)
 	if err != nil {
 		if errno.CodeOf(err) == errno.ErrNotFound.Code {
-			return errno.ErrNotFound
+			return errno.ErrForbidden
 		}
 		return err
 	}
 	if !allowed {
-		return errno.ErrNotFound
+		return errno.ErrForbidden
 	}
 	return nil
 }
@@ -51,7 +51,7 @@ func (s *Service) authorizeClinicalStaff(
 	ctx context.Context, actorID, kind, wardID, action string,
 ) error {
 	if actorID == "TECH_ADMIN" {
-		return errno.ErrNotFound
+		return errno.ErrForbidden
 	}
 	return s.authorizeStaff(ctx, actorID, kind, wardID, action)
 }

@@ -68,7 +68,7 @@ func (s *Service) authorizeAdmissionActor(
 		) == nil {
 		return nil
 	}
-	return errno.ErrNotFound
+	return errno.ErrForbidden
 }
 
 func (s *Service) requireDocumentAccess(ctx context.Context, doctorID, documentID string) error {
