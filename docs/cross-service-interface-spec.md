@@ -97,7 +97,7 @@
 
 - 患者通过 `GET /v1/ai-triage/appointments/{id}/queue` 读取本人已报到预约的叫号状态，医生通过 `GET /v1/ai-triage/doctor/call-queue` 读取本人北京时间当天已报到患者。队列项统一为 `appointment_id`、`queue_no`、`current_no`、`ahead_count`、`estimated_minutes`、`queue_status`、`called_at_ms`、`location_id`、`location_name`，字段使用 `snake_case`，时间为 Unix 毫秒。`queue_status` 为 `WAITING`、`CALLED`、`SKIPPED`、`IN_PROGRESS` 或 `COMPLETED`。
 - 医生可调用 `POST /doctor/appointments/{id}/call` 叫号或重呼、`/skip` 过号、`/requeue` 将过号患者追加到当前时段末尾；三者均无请求体并返回单个队列项。`POST /doctor/call-next` 无请求体且必须携带 `X-Request-ID`，按上下午时段内的报到先后叫下一位；同一请求编号重试返回同一队列项，不重复叫下一位。单医生同一时刻至多一人 `CALLED`，换人必须先过号或开始接诊。叫号可选，开始接诊、保存草稿和签署病历保持原流程。
-- 诊室导航只在存在映射时返回目标：`DOC_001` 对应 `demo-1-10` 呼吸内科诊室，`DOC_004` 对应 `demo-1-11` 消化内科诊室，其他医生返回 `location_id=null`、`location_name=null`。患者端直接查看叫号，不建设独立叫号屏；点击导航时进入 `/pages/exam-journey/index?mode=normal&target=<location_id>`，前端须支持 `target` 作为初始导航目标。
+- 诊室导航只在存在映射时返回目标：`DOC_001` 对应 `demo-1-10` 呼吸内科诊室，`DOC_004` 对应 `demo-1-11` 消化内科诊室，`DOC_DEMO_021` 对应 `demo-1-17` 肾内科诊室，其他医生返回 `location_id=null`、`location_name=null`。患者端直接查看叫号，不建设独立叫号屏；点击导航时进入 `/pages/exam-journey/index?mode=normal&target=<location_id>`，前端须支持 `target` 作为初始导航目标。
 - 正式检查任务同样进入 `/v1/ai-triage/journey/view` 等检查行程接口。患者按服务端返回的 `task_id`、`location_id` 和计划版本导航、确认到达；正式任务不得由患者通过 `/journey/completions` 自行完成。完成状态只由检验科 `perform` 或上游任务同步写入。
 
 #### 检验流程、正式任务同步与演示边界

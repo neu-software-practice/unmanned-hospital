@@ -189,7 +189,7 @@ Content-Type: application/json
 
 正式任务通过 `/v1/ai-triage/journey/view`、`/journey/start`、`/journey/arrivals` 等检查行程接口规划。患者按服务端返回的任务和位置导航，正式任务完成状态只来自检验科采样或上游同步，患者不能通过 `/journey/completions` 自行完成。
 
-叫号队列存在诊室映射时返回导航目标：`DOC_001 → demo-1-10` 呼吸内科诊室，`DOC_004 → demo-1-11` 消化内科诊室，无匹配时 `location_id` 和 `location_name` 均为 `null`。患者端进入 `/pages/exam-journey/index?mode=normal&target=<location_id>`，前端必须支持 `target` 初始目标；本项目不做独立叫号屏。
+叫号队列存在诊室映射时返回导航目标：`DOC_001 → demo-1-10` 呼吸内科诊室，`DOC_004 → demo-1-11` 消化内科诊室，`DOC_DEMO_021 → demo-1-17` 肾内科诊室，无匹配时 `location_id` 和 `location_name` 均为 `null`。患者端进入 `/pages/exam-journey/index?mode=normal&target=<location_id>`，前端必须支持 `target` 初始目标；本项目不做独立叫号屏。
 
 原 `GET /v1/ai-triage/exam-queue` 和 `POST /v1/ai-triage/exam-queue/{task_id}/join` 仅保留用于虚构演示任务，不代表正式任务已同步，也不能让患者完成正式检查。正式任务链路不依赖 `demo` 开关或演示种子。
 

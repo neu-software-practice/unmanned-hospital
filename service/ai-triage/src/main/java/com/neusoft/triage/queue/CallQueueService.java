@@ -25,7 +25,8 @@ class CallQueueService {
     private static final int ESTIMATED_MINUTES_PER_PATIENT = 5;
     private static final Map<String, String> DOCTOR_ROOMS = Map.of(
             "DOC_001", "demo-1-10",
-            "DOC_004", "demo-1-11");
+            "DOC_004", "demo-1-11",
+            "DOC_DEMO_021", "demo-1-17");
 
     record QueueView(String appointmentId, String queueNo, String currentNo, int aheadCount,
                      int estimatedMinutes, String queueStatus, Long calledAtMs,

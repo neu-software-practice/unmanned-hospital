@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -36,6 +37,9 @@ public class BookingService {
 
     private final JdbcClient jdbc;
     private final Clock clock;
+
+    @Value("${TRIAGE_DEMO_ALL_DAY_APPOINTMENT_ID:}")
+    private String demoAllDayAppointmentId;
 
     @Autowired
     public BookingService(JdbcClient jdbc, Clock clock) {
@@ -302,7 +306,7 @@ public class BookingService {
             throw new ApiException(40901, "仅可在就诊当天为待就诊预约报到");
         }
         String windowError = checkInWindowError(appointment.timeSlot(), LocalTime.now(clock));
-        if (windowError != null) {
+        if (windowError != null && !appointment.appointmentId().equals(demoAllDayAppointmentId)) {
             throw new ApiException(40901, windowError);
         }
         jdbc.sql("INSERT INTO ai_triage_appointment_visits (appointment_id, checked_in_at_ms) VALUES (:id, :now)")
