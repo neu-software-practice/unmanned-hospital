@@ -43,7 +43,6 @@ func TestMySQLCaseAdmissionFlow(t *testing.T) {
 		_, _ = db.ExecContext(cleanup, "DELETE FROM beds WHERE ward_id IN (SELECT ward_id FROM wards WHERE name=?)", "测试病区-"+suffix)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM wards WHERE name=?", "测试病区-"+suffix)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM case_import_candidates WHERE patient_id=?", patientID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM case_revisions WHERE case_no IN (SELECT case_no FROM inpatient_cases WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_cases WHERE patient_id=?", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM audit_events WHERE request_id LIKE ?", "%"+suffix+"%")
 	})
@@ -138,6 +137,11 @@ func TestMySQLCaseAdmissionFlow(t *testing.T) {
 	if err != nil || accepted.Version != 2 || accepted.Profile.Allergies[0] != "头孢" {
 		t.Fatalf("accept import = %+v, %v", accepted, err)
 	}
+	revisions, err := store.ListCaseRevisions(ctx, accepted.CaseNo, 10, 0)
+	if err != nil || len(revisions) != 2 ||
+		revisions[0].Version != 2 || revisions[1].Version != 1 {
+		t.Fatalf("case revisions = %+v, %v", revisions, err)
+	}
 
 	ward, err := store.CreateWard(ctx, &mra.WardDTO{
 		WardId:      "WARD_" + suffix,
@@ -192,7 +196,7 @@ func TestMySQLCaseAdmissionFlow(t *testing.T) {
 	for i := range 8 {
 		wg.Go(func() {
 			<-start
-			item, admitErr := store.AdmitPatient(ctx, &mra.EncounterDTO{
+			item, admitErr := store.admitPatientForFixture(ctx, &mra.EncounterDTO{
 				EncounterNo:        fmt.Sprintf("ENC_%s_%d", suffix, i),
 				CaseNo:             accepted.CaseNo,
 				WardId:             ward.WardId,
@@ -263,7 +267,16 @@ func TestMySQLCaseAdmissionFlow(t *testing.T) {
 		t.Fatalf("discharge = %+v, %v", discharged, err)
 	}
 	events, err := store.ListEncounterEvents(ctx, admitted.EncounterNo, "", 20, 0)
-	if err != nil || len(events) < 6 {
-		t.Fatalf("events = %d, %v; want admission, transfer, update, care and discharge events", len(events), err)
+	if err != nil || len(events) != 4 {
+		t.Fatalf("events = %d, %v; want admission, transfer, update and discharge events", len(events), err)
+	}
+	eventTypes := make(map[string]bool, len(events))
+	for _, event := range events {
+		eventTypes[event.EventType] = true
+	}
+	for _, eventType := range []string{"ADMISSION", "BED_TRANSFER", "ENCOUNTER_UPDATE", "DISCHARGE"} {
+		if !eventTypes[eventType] {
+			t.Fatalf("missing encounter event %s in %+v", eventType, eventTypes)
+		}
 	}
 }

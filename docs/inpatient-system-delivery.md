@@ -240,7 +240,7 @@ X-Request-ID: 7f65d2b3-8b83-4cc3-a783-f6d74b3b0c41
 | 更新住院周期 | `PATCH /encounters/{encounter_no}` |
 | 转床和事件时间线 | `POST /encounters/{encounter_no}/transfer-bed`、`GET /encounters/{encounter_no}/events` |
 
-`POST /encounters` 和 `POST /encounters/{encounter_no}/discharge` 已停用。正式入院必须经过预入院和有效床位预留；正式出院使用医生临床工作流中的 `DISCHARGE_APPLICATION`，由服务端重新执行全部出院门禁。
+`POST /encounters` 和 `POST /encounters/{encounter_no}/discharge` 已从演示收敛分支删除。正式入院必须经过预入院和有效床位预留；正式出院使用医生临床工作流中的 `DISCHARGE_APPLICATION`，由服务端重新执行全部出院门禁。
 
 ### 4.3 医嘱、护理和临床工作流
 
@@ -448,7 +448,7 @@ GET /v1/patient/medical-record-assistant/archives
 5. 调用归档接口，保存 `archive_id`、`snapshot_version` 和 `snapshot_hash`。
 6. 创建导出任务并轮询；`READY` 后再下载内容。
 
-不要再调用 `POST /v1/medical-record-assistant/encounters/{encounter_no}/discharge`。该接口已停用，不能绕过出院申请与双人确认。
+`POST /v1/medical-record-assistant/encounters/{encounter_no}/discharge` 已删除，客户端不能绕过出院申请与双人确认。
 
 ### 5.4 真实护理任务与观察
 
@@ -581,7 +581,7 @@ type Response<T> = {
 
 ### 8.4 普通住院与文书 AI 接口索引
 
-以下操作属于普通住院核心的 `medicalrecordassistant` 服务。`POST /encounters` 和直接 `discharge` 仅用于兼容旧客户端，前端不得作为正式流程调用。
+以下操作属于普通住院核心的 `medicalrecordassistant` 服务。旧 `POST /encounters` 和直接 `discharge` 已删除。
 
 | 方法 | 路径 | 用途 | `operationId` |
 | --- | --- | --- | --- |
@@ -599,11 +599,9 @@ type Response<T> = {
 | POST | `/v1/medical-record-assistant/beds` | 创建床位 | `createMedicalRecordAssistantBed` |
 | PATCH | `/v1/medical-record-assistant/beds/{bed_id}/status` | 更新空闲床位状态 | `updateMedicalRecordAssistantBedStatus` |
 | GET | `/v1/medical-record-assistant/encounters` | 查询住院周期 | `listMedicalRecordAssistantEncounters` |
-| POST | `/v1/medical-record-assistant/encounters` | **已停用**，正式入院走预入院流程 | `admitMedicalRecordAssistantPatient` |
 | GET | `/v1/medical-record-assistant/encounters/{encounter_no}` | 读取住院周期 | `getMedicalRecordAssistantEncounter` |
 | PATCH | `/v1/medical-record-assistant/encounters/{encounter_no}` | 更新医护分工、护理级别和病情 | `updateMedicalRecordAssistantEncounter` |
 | POST | `/v1/medical-record-assistant/encounters/{encounter_no}/transfer-bed` | 原子转床 | `transferMedicalRecordAssistantBed` |
-| POST | `/v1/medical-record-assistant/encounters/{encounter_no}/discharge` | **已停用**，正式出院走 `DISCHARGE_APPLICATION` | `dischargeMedicalRecordAssistantEncounter` |
 | GET | `/v1/medical-record-assistant/encounters/{encounter_no}/events` | 查询住院事件时间线 | `listMedicalRecordAssistantEncounterEvents` |
 | GET | `/v1/medical-record-assistant/document-templates` | 查询版本化文书模板 | `listMedicalRecordAssistantDocumentTemplates` |
 | POST | `/v1/medical-record-assistant/document-templates` | 创建不可变文书模板版本 | `createMedicalRecordAssistantDocumentTemplate` |
@@ -654,7 +652,9 @@ type Response<T> = {
 | 方法 | 路径 | 用途 | `operationId` |
 | --- | --- | --- | --- |
 | POST | `/admin/medical-record-assistant/doctor-ward-assignments` | 授权医生访问病区 | `upsertMedicalRecordAssistantDoctorWardAssignment` |
+| GET | `/admin/medical-record-assistant/doctor-ward-assignments` | 查询医生病区授权 | `listMedicalRecordAssistantDoctorWardAssignments` |
 | POST | `/admin/medical-record-assistant/doctor-patient-grants` | 授权医生处理指定患者 | `upsertMedicalRecordAssistantDoctorPatientGrant` |
+| GET | `/admin/medical-record-assistant/doctor-patient-grants` | 查询医生患者例外授权 | `listMedicalRecordAssistantDoctorPatientGrants` |
 | PATCH | `/admin/medical-record-assistant/document-templates/{template_id}/publish` | 发布或停用文书模板版本 | `setMedicalRecordAssistantTemplatePublished` |
 | POST | `/admin/medical-record-assistant/document-templates/rollback` | 回滚文书模板发布版本 | `rollbackMedicalRecordAssistantTemplate` |
 
@@ -669,6 +669,7 @@ type Response<T> = {
 | PATCH | `/v1/inpatient/admin/beds/{bed_id}/nurse-station` | 设置床位默认护士站 | `assignInpatientBedNurseStation` |
 | PUT | `/v1/inpatient/admin/staff-credentials/{staff_id}` | 更新医护岗位、职称、能级和权限 | `upsertInpatientStaffCredential` |
 | GET | `/v1/inpatient/admin/staff-credentials/{staff_id}/authorization` | 检查指定病区和时间的操作授权 | `getInpatientStaffAuthorization` |
+| GET | `/v1/inpatient/admin/staff` | 查询当前住院人员与角色 | `listInpatientStaff` |
 | GET | `/v1/inpatient/admin/coverage-assignments` | 查询临时覆盖授权 | `listInpatientCoverageAssignments` |
 | POST | `/v1/inpatient/admin/coverage-assignments` | 创建临时覆盖授权 | `createInpatientCoverageAssignment` |
 | POST | `/v1/inpatient/admin/coverage-assignments/{coverage_id}/cancel` | 取消临时覆盖授权 | `cancelInpatientCoverageAssignment` |
@@ -760,6 +761,8 @@ type Response<T> = {
 | POST | `/v1/patient/inpatient/requests` | 患者提交请求 | `submitPatientInpatientRequest` |
 | GET | `/v1/inpatient/admin/campuses` | 查询院区 | `listHospitalCampuses` |
 | POST | `/v1/inpatient/admin/campuses` | 创建院区 | `createHospitalCampus` |
+| POST | `/v1/inpatient/admin/wards` | 管理员创建病区 | `createHospitalWard` |
+| POST | `/v1/inpatient/admin/beds` | 管理员创建床位 | `createHospitalBed` |
 | GET | `/v1/inpatient/admin/departments` | 查询科室 | `listHospitalDepartments` |
 | POST | `/v1/inpatient/admin/departments` | 创建科室 | `createHospitalDepartment` |
 | PATCH | `/v1/inpatient/admin/departments/{department_id}/status` | 启停科室 | `setHospitalDepartmentDisabled` |

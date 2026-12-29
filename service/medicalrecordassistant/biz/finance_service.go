@@ -227,24 +227,8 @@ func (s *Service) CreateInpatientSettlement(
 	if err != nil {
 		return nil, err
 	}
-	status := settlement.Status
-	data, _ := json.Marshal(map[string]any{
-		"settlement_id":     settlement.SettlementId,
-		"billing_order_no":  settlement.BillingOrderNo,
-		"billing_authority": "medicalrecordassistant", "paid_cents": settlement.PaidCents,
-		"refunded_cents": settlement.RefundedCents, "net_due_cents": settlement.NetDueCents,
-	})
 	return &mra.CreateInpatientSettlementResp{
-		Base: errno.OkBaseResp(),
-		Settlement: &mra.InpatientRecordDTO{
-			RecordId: settlement.SettlementId, ResourceType: "SETTLEMENT",
-			BusinessNo: settlement.SettlementId, EncounterNo: settlement.EncounterNo,
-			PatientId: settlement.PatientId, WardId: encounter.WardId,
-			Status: status, Version: settlement.Version, Priority: "NORMAL",
-			EffectiveAtMs: settlement.CreatedAtMs,
-			AmountCents:   settlement.TotalChargeCents, DataJson: string(data),
-			CreatedAtMs: settlement.CreatedAtMs, UpdatedAtMs: settlement.UpdatedAtMs,
-		},
+		Base:   errno.OkBaseResp(),
 		Detail: settlement,
 	}, nil
 }

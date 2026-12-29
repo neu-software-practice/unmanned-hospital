@@ -183,14 +183,6 @@ func (s *Service) UpdateBedStatus(
 	return &mra.UpdateBedStatusResp{Base: errno.OkBaseResp(), Bed: bed}, nil
 }
 
-func (s *Service) AdmitPatient(
-	ctx context.Context, req *mra.AdmitPatientReq,
-) (*mra.AdmitPatientResp, error) {
-	return nil, errno.ErrInvalidParam.WithMsg(
-		"formal admission requires pre-admission registration, active reservation and admission confirmation",
-	)
-}
-
 func (s *Service) GetEncounter(
 	ctx context.Context, req *mra.GetEncounterReq,
 ) (*mra.GetEncounterResp, error) {
@@ -313,14 +305,6 @@ func (s *Service) TransferBed(
 		Base:      errno.OkBaseResp(),
 		Encounter: encounter,
 	}, nil
-}
-
-func (s *Service) DischargeEncounter(
-	ctx context.Context, req *mra.DischargeEncounterReq,
-) (*mra.DischargeEncounterResp, error) {
-	return nil, errno.ErrInvalidParam.WithMsg(
-		"formal discharge requires a discharge application and all safety, document and settlement gates",
-	)
 }
 
 func (s *Service) ListEncounterEvents(

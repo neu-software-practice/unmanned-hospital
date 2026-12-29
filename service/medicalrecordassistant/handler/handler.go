@@ -74,11 +74,6 @@ func dispatch[Q doctorRequest, P baseResponse](
 		return zero, nil
 	}
 	req.SetDoctorId(doctorID)
-	if err := service.CheckConvergence(req); err != nil {
-		zero = newResponse[P]()
-		zero.SetBase(errno.ToBaseResp(err))
-		return zero, nil
-	}
 	resp, err := fn(service, ctx, req)
 	if err == nil {
 		return resp, nil
@@ -110,11 +105,6 @@ func dispatchOperator[Q operatorRequest, P baseResponse](
 		return zero, nil
 	}
 	req.SetOperatorId(operatorID)
-	if err := service.CheckConvergence(req); err != nil {
-		zero = newResponse[P]()
-		zero.SetBase(errno.ToBaseResp(err))
-		return zero, nil
-	}
 	resp, err := fn(service, ctx, req)
 	if err == nil {
 		return resp, nil
@@ -143,11 +133,6 @@ func dispatchPatient[Q patientRequest, P baseResponse](
 		return zero, nil
 	}
 	req.SetPatientId(patientID)
-	if err := service.CheckConvergence(req); err != nil {
-		zero = newResponse[P]()
-		zero.SetBase(errno.ToBaseResp(err))
-		return zero, nil
-	}
 	resp, err := fn(service, ctx, req)
 	if err == nil {
 		return resp, nil
@@ -179,11 +164,6 @@ func dispatchActor[Q actorRequest, P baseResponse](
 		return zero, nil
 	}
 	req.SetActorId(actorID)
-	if err := service.CheckConvergence(req); err != nil {
-		zero = newResponse[P]()
-		zero.SetBase(errno.ToBaseResp(err))
-		return zero, nil
-	}
 	resp, err := fn(service, ctx, req)
 	if err == nil {
 		return resp, nil
@@ -275,9 +255,6 @@ func (h *Handler) ListBeds(ctx context.Context, req *mra.ListBedsReq) (*mra.List
 func (h *Handler) UpdateBedStatus(ctx context.Context, req *mra.UpdateBedStatusReq) (*mra.UpdateBedStatusResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).UpdateBedStatus)
 }
-func (h *Handler) AdmitPatient(ctx context.Context, req *mra.AdmitPatientReq) (*mra.AdmitPatientResp, error) {
-	return dispatch(ctx, h.service, req, (*biz.Service).AdmitPatient)
-}
 func (h *Handler) GetEncounter(ctx context.Context, req *mra.GetEncounterReq) (*mra.GetEncounterResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).GetEncounter)
 }
@@ -289,9 +266,6 @@ func (h *Handler) UpdateEncounter(ctx context.Context, req *mra.UpdateEncounterR
 }
 func (h *Handler) TransferBed(ctx context.Context, req *mra.TransferBedReq) (*mra.TransferBedResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).TransferBed)
-}
-func (h *Handler) DischargeEncounter(ctx context.Context, req *mra.DischargeEncounterReq) (*mra.DischargeEncounterResp, error) {
-	return dispatch(ctx, h.service, req, (*biz.Service).DischargeEncounter)
 }
 func (h *Handler) ListEncounterEvents(ctx context.Context, req *mra.ListEncounterEventsReq) (*mra.ListEncounterEventsResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).ListEncounterEvents)
@@ -722,8 +696,17 @@ func (h *Handler) GetExportContent(ctx context.Context, req *mra.GetExportConten
 func (h *Handler) UpsertDoctorWardAssignment(ctx context.Context, req *mra.UpsertDoctorWardAssignmentReq) (*mra.UpsertDoctorWardAssignmentResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).UpsertDoctorWardAssignment)
 }
+func (h *Handler) ListDoctorWardAssignments(ctx context.Context, req *mra.ListDoctorWardAssignmentsReq) (*mra.ListDoctorWardAssignmentsResp, error) {
+	return dispatchOperator(ctx, h.service, req, (*biz.Service).ListDoctorWardAssignments)
+}
 func (h *Handler) UpsertDoctorPatientGrant(ctx context.Context, req *mra.UpsertDoctorPatientGrantReq) (*mra.UpsertDoctorPatientGrantResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).UpsertDoctorPatientGrant)
+}
+func (h *Handler) ListDoctorPatientGrants(ctx context.Context, req *mra.ListDoctorPatientGrantsReq) (*mra.ListDoctorPatientGrantsResp, error) {
+	return dispatchOperator(ctx, h.service, req, (*biz.Service).ListDoctorPatientGrants)
+}
+func (h *Handler) ListInpatientStaff(ctx context.Context, req *mra.ListInpatientStaffReq) (*mra.ListInpatientStaffResp, error) {
+	return dispatchOperator(ctx, h.service, req, (*biz.Service).ListInpatientStaff)
 }
 func (h *Handler) SuggestTerminology(ctx context.Context, req *mra.SuggestTerminologyReq) (*mra.SuggestTerminologyResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).SuggestTerminology)

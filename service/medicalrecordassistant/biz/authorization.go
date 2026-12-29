@@ -25,11 +25,15 @@ type actorIdentity struct {
 }
 
 type authorizationRequest struct {
-	ActorID       string
-	RequiredKind  string
-	WardID        string
-	Action        string
-	DenyAdmin     bool
+	ActorID        string
+	RequiredKind   string
+	WardID         string
+	PatientID      string
+	CaseNo         string
+	EncounterNo    string
+	Action         string
+	DenyAdmin      bool
+	AllowScopeOnly bool
 }
 
 func actorFromContext(ctx context.Context, fallbackID string) (actorIdentity, error) {
@@ -63,8 +67,9 @@ func actorFromContext(ctx context.Context, fallbackID string) (actorIdentity, er
 }
 
 // authorize is the single decision point for inpatient staff and management
-// actions. Actor identity comes from authenticated metainfo; credentials remain
-// the source for role, validity and ward scope during the table migration.
+// actions. Actor identity comes from authenticated metainfo, action authority
+// comes from the static authz matrix, and data scope comes from the three
+// unified inpatient authorization tables.
 func (s *Service) authorize(ctx context.Context, request authorizationRequest) error {
 	actor, err := actorFromContext(ctx, request.ActorID)
 	if err != nil {
@@ -80,7 +85,39 @@ func (s *Service) authorize(ctx context.Context, request authorizationRequest) e
 		return nil
 	}
 	if actor.Kind == actorPatient {
+		if request.AllowScopeOnly && request.PatientID != "" &&
+			request.PatientID == actor.ID {
+			return nil
+		}
 		return errno.ErrForbidden
+	}
+	if request.AllowScopeOnly &&
+		(actor.Kind == actorDoctor || actor.Kind == actorUnknown) {
+		targetSpecified, scopeAllowed := false, true
+		if request.CaseNo != "" && request.WardID != "" {
+			targetSpecified = true
+			scopeAllowed = scopeAllowed &&
+				s.requireCaseAccess(ctx, actor.ID, request.CaseNo) == nil
+			scopeAllowed = scopeAllowed &&
+				s.requireWardAccess(ctx, actor.ID, request.WardID) == nil
+		} else if request.CaseNo != "" {
+			targetSpecified = true
+			scopeAllowed = s.requireCaseAccess(ctx, actor.ID, request.CaseNo) == nil
+		} else if request.EncounterNo != "" {
+			targetSpecified = true
+			scopeAllowed = s.requireEncounterAccess(
+				ctx, actor.ID, request.EncounterNo,
+			) == nil
+		} else if request.PatientID != "" {
+			targetSpecified = true
+			scopeAllowed = s.requirePatientAccess(ctx, actor.ID, request.PatientID) == nil
+		} else if request.WardID != "" {
+			targetSpecified = true
+			scopeAllowed = s.requireWardAccess(ctx, actor.ID, request.WardID) == nil
+		}
+		if targetSpecified && scopeAllowed {
+			return nil
+		}
 	}
 	if s.organization == nil {
 		return errno.ErrForbidden

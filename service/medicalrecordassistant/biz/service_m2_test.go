@@ -6,25 +6,13 @@ import (
 	"testing"
 
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
-	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
 type fakeEncounterStore struct {
-	admitCalls   int
-	admitted     *mra.EncounterDTO
 	getCalls     int
 	getEncounter *mra.EncounterDTO
 }
 
-func (s *fakeEncounterStore) AdmitPatient(
-	_ context.Context, item *mra.EncounterDTO, _, _, _ string,
-) (*mra.EncounterDTO, error) {
-	s.admitCalls++
-	out := *item
-	out.EncounterNo = "ENC_STORED"
-	s.admitted = &out
-	return &out, nil
-}
 func (s *fakeEncounterStore) GetEncounter(context.Context, string) (*mra.EncounterDTO, error) {
 	s.getCalls++
 	return s.getEncounter, nil
@@ -74,31 +62,7 @@ func (s *fakeEncounterAccess) AuditAccess(
 	return nil
 }
 
-func TestLegacyAdmissionCannotBypassPreAdmissionWorkflow(t *testing.T) {
-	store := &fakeEncounterStore{}
-	s := NewService(Dependencies{Encounters: store})
-
-	_, err := s.AdmitPatient(t.Context(), &mra.AdmitPatientReq{
-		CaseNo:                     "CASE_1",
-		WardId:                     "WARD_1",
-		BedId:                      "BED_1",
-		AttendingDoctorId:          "DOC_1",
-		ResponsibleNursingResource: "模拟护理员 A",
-		NursingLevel:               "LEVEL_2",
-		ConditionLevel:             "STABLE",
-		ChiefComplaint:             "胸闷",
-		AdmissionDiagnosis:         "待查",
-		EffectiveAdmittedAtMs:      1234,
-		Reason:                     "入院登记",
-		RequestId:                  "REQ_ADMIT",
-		DoctorId:                   "DOC_1",
-	})
-	if errno.CodeOf(err) != errno.ErrInvalidParam.Code || store.admitCalls != 0 {
-		t.Fatalf("legacy admission error=%v calls=%d, want invalid parameter and no write", err, store.admitCalls)
-	}
-}
-
-func TestTransferAndDischargeRequireVersionAndReason(t *testing.T) {
+func TestTransferRequiresVersionAndReason(t *testing.T) {
 	store := &fakeEncounterStore{}
 	s := NewService(Dependencies{Encounters: store})
 	if _, err := s.TransferBed(t.Context(), &mra.TransferBedReq{
@@ -108,14 +72,6 @@ func TestTransferAndDischargeRequireVersionAndReason(t *testing.T) {
 		DoctorId:    "DOC_1",
 	}); err == nil {
 		t.Fatal("transfer without version/reason was accepted")
-	}
-	if _, err := s.DischargeEncounter(t.Context(), &mra.DischargeEncounterReq{
-		EncounterNo:     "ENC_1",
-		ExpectedVersion: 1,
-		RequestId:       "REQ",
-		DoctorId:        "DOC_1",
-	}); err == nil {
-		t.Fatal("discharge without reason was accepted")
 	}
 }
 

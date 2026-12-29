@@ -92,19 +92,19 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM inpatient_charges WHERE patient_id=?`, patientID)
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM inpatient_price_rules WHERE request_id LIKE ?`, "%"+suffix+"%")
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM inpatient_records WHERE encounter_no=?`, encounterNo)
-		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM inpatient_lifecycle_events WHERE aggregate_id LIKE ?`, "%"+suffix+"%")
-		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM document_deadlines WHERE encounter_no=?`, encounterNo)
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM encounter_events WHERE encounter_no=?`, encounterNo)
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM bed_occupancy_history WHERE encounter_no=?`, encounterNo)
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM inpatient_encounters WHERE encounter_no=?`, encounterNo)
+		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM bed_reservations WHERE pre_admission_no=?`, "PRE_"+suffix)
+		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM nurse_stations WHERE ward_id=?`, wardID)
+		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM ward_standards WHERE ward_id=?`, wardID)
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM beds WHERE bed_id=?`, bedID)
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM wards WHERE ward_id=?`, wardID)
-		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM doctor_ward_assignments WHERE ward_id=?`, wardID)
-		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM case_revisions WHERE case_no=?`, caseNo)
+		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM inpatient_staff_ward_assignments WHERE source_kind='DOCTOR_WARD' AND ward_id=?`, wardID)
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM inpatient_cases WHERE case_no=?`, caseNo)
-		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM temporary_coverage_assignments
-			WHERE staff_id IN (?,?,?)`, staffID, priceStaffOne, priceStaffTwo)
-		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM inpatient_staff_credentials
+		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM inpatient_staff_ward_assignments WHERE source_kind='TEMPORARY_COVERAGE'
+			AND staff_id IN (?,?,?)`, staffID, priceStaffOne, priceStaffTwo)
+		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM inpatient_staff
 			WHERE staff_id IN (?,?,?)`, staffID, priceStaffOne, priceStaffTwo)
 		_, _ = caseSQL.ExecContext(cleanup, `DELETE FROM dual_control_approvals
 			WHERE resource_id LIKE ?`, "%"+suffix+"%")
@@ -134,10 +134,37 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 	}, "TECH_ADMIN", "E2E_WARD_"+suffix); err != nil {
 		t.Fatal(err)
 	}
+	wardStandard, err := caseStore.CreateWardStandard(ctx, &mra.WardStandardDTO{
+		StandardId: "STD_" + suffix, WardId: wardID, WardType: "GENERAL",
+		SupportedCareLevels: []string{"LEVEL_2"}, ConfigJson: "{}",
+		EffectiveFromMs: now, Reason: "收费闭环标准",
+	}, "TECH_ADMIN", "E2E_STANDARD_"+suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = caseStore.PublishWardStandard(
+		ctx, wardStandard.StandardId, wardStandard.Version,
+		"发布收费闭环标准", "TECH_ADMIN", "E2E_STANDARD_PUBLISH_"+suffix,
+	); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = caseStore.CreateBed(ctx, &mra.BedDTO{
 		BedId: bedID, WardId: wardID, RoomNo: "1", BedNo: "1",
 		Status: "AVAILABLE", AllowedGender: "ANY", Version: 1, UpdatedAtMs: now,
 	}, "TECH_ADMIN", "E2E_BED_"+suffix); err != nil {
+		t.Fatal(err)
+	}
+	station, err := caseStore.CreateNurseStation(ctx, &mra.NurseStationDTO{
+		NurseStationId: "NS_" + suffix, WardId: wardID, Name: "收费闭环护士站",
+		Enabled: true, CreatedAtMs: now, UpdatedAtMs: now,
+	}, "TECH_ADMIN", "E2E_NURSE_STATION_"+suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = caseStore.AssignBedNurseStation(
+		ctx, bedID, station.NurseStationId, 1,
+		"绑定床位", "TECH_ADMIN", "E2E_BED_STATION_"+suffix,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = caseStore.UpsertStaffCredential(ctx, &mra.StaffCredentialDTO{
@@ -174,13 +201,24 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err = caseStore.AdmitPatient(ctx, &mra.EncounterDTO{
+	preAdmission, err := caseStore.CreatePreAdmission(ctx, &mra.PreAdmissionDTO{
+		PreAdmissionNo: "PRE_" + suffix, CaseNo: caseNo, Source: "DIRECT",
+		Department: "内科", PreferredWardId: wardID, PreferredBedId: bedID,
+		AdmissionReason: "收费闭环", PreliminaryDiagnosis: "待查",
+		ExpectedAdmittedAtMs: now, Priority: "NORMAL", Attention: "演示",
+		Version: 1, CreatedAtMs: now, UpdatedAtMs: now,
+	}, bedID, now+3_600_000, "DOC_INP_E2E", "预入院", "E2E_PRE_"+suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = caseStore.AdmitPreAdmission(ctx, &mra.EncounterDTO{
 		EncounterNo: encounterNo, CaseNo: caseNo, WardId: wardID, BedId: bedID,
 		AttendingDoctorId: "DOC_INP_E2E", NursingLevel: "LEVEL_2", ConditionLevel: "STABLE",
 		ChiefComplaint: "收费闭环", AdmissionDiagnosis: "待查", Status: "IN_HOSPITAL",
 		AdmittedAtMs: now - 24*int64(time.Hour/time.Millisecond), RecordedAtMs: now,
 		Version: 1, UpdatedAtMs: now,
-	}, "DOC_INP_E2E", "入院", "E2E_ADMIT_"+suffix); err != nil {
+	}, preAdmission.PreAdmissionNo, preAdmission.Version,
+		"入院", "DOC_INP_E2E", "E2E_ADMIT_"+suffix); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = billingSQL.ExecContext(ctx, `INSERT INTO patient_accounts
@@ -402,30 +440,26 @@ func TestInpatientGatewayBillingMySQL(t *testing.T) {
 		base+"/v1/inpatient/staff/encounters/"+encounterNo+"/settlements",
 		staffToken, map[string]any{})
 	var settlementHTTP struct {
-		Settlement struct {
-			DataJSON string `json:"data_json"`
-		} `json:"settlement"`
+		Detail struct {
+			BillingOrderNo string `json:"billing_order_no"`
+		} `json:"detail"`
 	}
 	if err = json.Unmarshal(settlementRaw, &settlementHTTP); err != nil {
 		t.Fatal(err)
 	}
-	var settlementData struct {
-		BillingOrderNo string `json:"billing_order_no"`
-	}
-	if err = json.Unmarshal([]byte(settlementHTTP.Settlement.DataJSON), &settlementData); err != nil ||
-		settlementData.BillingOrderNo == "" {
-		t.Fatalf("settlement data=%s err=%v", settlementHTTP.Settlement.DataJSON, err)
+	if settlementHTTP.Detail.BillingOrderNo == "" {
+		t.Fatalf("settlement detail=%+v", settlementHTTP.Detail)
 	}
 	var settlementTotal int64
 	if err = caseSQL.QueryRowContext(ctx, `SELECT total_charge_cents
  FROM inpatient_settlements WHERE billing_order_no=?`,
-		settlementData.BillingOrderNo).Scan(&settlementTotal); err != nil || settlementTotal != 10_000 {
+		settlementHTTP.Detail.BillingOrderNo).Scan(&settlementTotal); err != nil || settlementTotal != 10_000 {
 		t.Fatalf("adjusted settlement total=%d err=%v", settlementTotal, err)
 	}
 	e2eJSONCall(t, hc, http.MethodPost,
-		base+"/v1/billing/orders/"+settlementData.BillingOrderNo+"/pay",
+		base+"/v1/billing/orders/"+settlementHTTP.Detail.BillingOrderNo+"/pay",
 		patientToken, map[string]any{"channel": "mockpay", "use_balance": false})
-	if _, ok := pay.ChargeAmount(settlementData.BillingOrderNo); !ok {
+	if _, ok := pay.ChargeAmount(settlementHTTP.Detail.BillingOrderNo); !ok {
 		t.Fatal("mockpay did not receive the inpatient settlement charge")
 	}
 	summaryRaw := e2eJSONCall(t, hc, http.MethodGet,

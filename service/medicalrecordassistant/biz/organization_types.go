@@ -37,6 +37,9 @@ type OrganizationStore interface {
 	GetStaffAuthorization(
 		context.Context, string, string, string, string, int64,
 	) (bool, []string, *mra.StaffCredentialDTO, error)
+	ListInpatientStaff(
+		context.Context, string, string, int32, int32,
+	) ([]*mra.StaffCredentialDTO, error)
 
 	CreateCoverageAssignment(
 		context.Context, *mra.CoverageAssignmentDTO, string, string,

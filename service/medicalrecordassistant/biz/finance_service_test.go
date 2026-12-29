@@ -343,8 +343,8 @@ func TestInpatientSettlementDelegatesToBillingOrder(t *testing.T) {
 		&mra.CreateInpatientSettlementReq{
 			EncounterNo: "ENC_1", RequestId: "SETTLE_REQ_1", OperatorId: "CASHIER_1",
 		})
-	if err != nil || response.Settlement.RecordId != "ISET_1" ||
-		response.Settlement.Status != "PRE_SETTLED" {
+	if err != nil || response.Detail.SettlementId != "ISET_1" ||
+		response.Detail.Status != "PRE_SETTLED" {
 		t.Fatalf("settlement response=%+v err=%v", response, err)
 	}
 	if billingClient.settlementReq == nil ||

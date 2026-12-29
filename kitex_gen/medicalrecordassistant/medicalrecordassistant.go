@@ -3739,199 +3739,6 @@ var fieldIDToName_EncounterDTO = map[int16]string{
 	20: "standard_id",
 }
 
-type AdmitPatientReq struct {
-	CaseNo                     string `thrift:"case_no,1" frugal:"1,default,string" json:"case_no"`
-	WardId                     string `thrift:"ward_id,2" frugal:"2,default,string" json:"ward_id"`
-	BedId                      string `thrift:"bed_id,3" frugal:"3,default,string" json:"bed_id"`
-	AttendingDoctorId          string `thrift:"attending_doctor_id,4" frugal:"4,default,string" json:"attending_doctor_id"`
-	ResponsibleNursingResource string `thrift:"responsible_nursing_resource,5" frugal:"5,default,string" json:"responsible_nursing_resource"`
-	NursingLevel               string `thrift:"nursing_level,6" frugal:"6,default,string" json:"nursing_level"`
-	ConditionLevel             string `thrift:"condition_level,7" frugal:"7,default,string" json:"condition_level"`
-	ChiefComplaint             string `thrift:"chief_complaint,8" frugal:"8,default,string" json:"chief_complaint"`
-	AdmissionDiagnosis         string `thrift:"admission_diagnosis,9" frugal:"9,default,string" json:"admission_diagnosis"`
-	EffectiveAdmittedAtMs      int64  `thrift:"effective_admitted_at_ms,10" frugal:"10,default,i64" json:"effective_admitted_at_ms"`
-	Reason                     string `thrift:"reason,11" frugal:"11,default,string" json:"reason"`
-	RequestId                  string `thrift:"request_id,12" frugal:"12,default,string" json:"request_id"`
-	DoctorId                   string `thrift:"doctor_id,13" frugal:"13,default,string" json:"doctor_id"`
-}
-
-func NewAdmitPatientReq() *AdmitPatientReq {
-	return &AdmitPatientReq{}
-}
-
-func (p *AdmitPatientReq) InitDefault() {
-}
-
-func (p *AdmitPatientReq) GetCaseNo() (v string) {
-	return p.CaseNo
-}
-
-func (p *AdmitPatientReq) GetWardId() (v string) {
-	return p.WardId
-}
-
-func (p *AdmitPatientReq) GetBedId() (v string) {
-	return p.BedId
-}
-
-func (p *AdmitPatientReq) GetAttendingDoctorId() (v string) {
-	return p.AttendingDoctorId
-}
-
-func (p *AdmitPatientReq) GetResponsibleNursingResource() (v string) {
-	return p.ResponsibleNursingResource
-}
-
-func (p *AdmitPatientReq) GetNursingLevel() (v string) {
-	return p.NursingLevel
-}
-
-func (p *AdmitPatientReq) GetConditionLevel() (v string) {
-	return p.ConditionLevel
-}
-
-func (p *AdmitPatientReq) GetChiefComplaint() (v string) {
-	return p.ChiefComplaint
-}
-
-func (p *AdmitPatientReq) GetAdmissionDiagnosis() (v string) {
-	return p.AdmissionDiagnosis
-}
-
-func (p *AdmitPatientReq) GetEffectiveAdmittedAtMs() (v int64) {
-	return p.EffectiveAdmittedAtMs
-}
-
-func (p *AdmitPatientReq) GetReason() (v string) {
-	return p.Reason
-}
-
-func (p *AdmitPatientReq) GetRequestId() (v string) {
-	return p.RequestId
-}
-
-func (p *AdmitPatientReq) GetDoctorId() (v string) {
-	return p.DoctorId
-}
-func (p *AdmitPatientReq) SetCaseNo(val string) {
-	p.CaseNo = val
-}
-func (p *AdmitPatientReq) SetWardId(val string) {
-	p.WardId = val
-}
-func (p *AdmitPatientReq) SetBedId(val string) {
-	p.BedId = val
-}
-func (p *AdmitPatientReq) SetAttendingDoctorId(val string) {
-	p.AttendingDoctorId = val
-}
-func (p *AdmitPatientReq) SetResponsibleNursingResource(val string) {
-	p.ResponsibleNursingResource = val
-}
-func (p *AdmitPatientReq) SetNursingLevel(val string) {
-	p.NursingLevel = val
-}
-func (p *AdmitPatientReq) SetConditionLevel(val string) {
-	p.ConditionLevel = val
-}
-func (p *AdmitPatientReq) SetChiefComplaint(val string) {
-	p.ChiefComplaint = val
-}
-func (p *AdmitPatientReq) SetAdmissionDiagnosis(val string) {
-	p.AdmissionDiagnosis = val
-}
-func (p *AdmitPatientReq) SetEffectiveAdmittedAtMs(val int64) {
-	p.EffectiveAdmittedAtMs = val
-}
-func (p *AdmitPatientReq) SetReason(val string) {
-	p.Reason = val
-}
-func (p *AdmitPatientReq) SetRequestId(val string) {
-	p.RequestId = val
-}
-func (p *AdmitPatientReq) SetDoctorId(val string) {
-	p.DoctorId = val
-}
-
-func (p *AdmitPatientReq) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("AdmitPatientReq(%+v)", *p)
-}
-
-var fieldIDToName_AdmitPatientReq = map[int16]string{
-	1:  "case_no",
-	2:  "ward_id",
-	3:  "bed_id",
-	4:  "attending_doctor_id",
-	5:  "responsible_nursing_resource",
-	6:  "nursing_level",
-	7:  "condition_level",
-	8:  "chief_complaint",
-	9:  "admission_diagnosis",
-	10: "effective_admitted_at_ms",
-	11: "reason",
-	12: "request_id",
-	13: "doctor_id",
-}
-
-type AdmitPatientResp struct {
-	Base      *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
-	Encounter *EncounterDTO  `thrift:"encounter,2" frugal:"2,default,EncounterDTO" json:"encounter"`
-}
-
-func NewAdmitPatientResp() *AdmitPatientResp {
-	return &AdmitPatientResp{}
-}
-
-func (p *AdmitPatientResp) InitDefault() {
-}
-
-var AdmitPatientResp_Base_DEFAULT *base.BaseResp
-
-func (p *AdmitPatientResp) GetBase() (v *base.BaseResp) {
-	if !p.IsSetBase() {
-		return AdmitPatientResp_Base_DEFAULT
-	}
-	return p.Base
-}
-
-var AdmitPatientResp_Encounter_DEFAULT *EncounterDTO
-
-func (p *AdmitPatientResp) GetEncounter() (v *EncounterDTO) {
-	if !p.IsSetEncounter() {
-		return AdmitPatientResp_Encounter_DEFAULT
-	}
-	return p.Encounter
-}
-func (p *AdmitPatientResp) SetBase(val *base.BaseResp) {
-	p.Base = val
-}
-func (p *AdmitPatientResp) SetEncounter(val *EncounterDTO) {
-	p.Encounter = val
-}
-
-func (p *AdmitPatientResp) IsSetBase() bool {
-	return p.Base != nil
-}
-
-func (p *AdmitPatientResp) IsSetEncounter() bool {
-	return p.Encounter != nil
-}
-
-func (p *AdmitPatientResp) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("AdmitPatientResp(%+v)", *p)
-}
-
-var fieldIDToName_AdmitPatientResp = map[int16]string{
-	1: "base",
-	2: "encounter",
-}
-
 type GetEncounterReq struct {
 	EncounterNo string `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
 	DoctorId    string `thrift:"doctor_id,2" frugal:"2,default,string" json:"doctor_id"`
@@ -4439,136 +4246,6 @@ func (p *TransferBedResp) String() string {
 }
 
 var fieldIDToName_TransferBedResp = map[int16]string{
-	1: "base",
-	2: "encounter",
-}
-
-type DischargeEncounterReq struct {
-	EncounterNo             string `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
-	Reason                  string `thrift:"reason,2" frugal:"2,default,string" json:"reason"`
-	EffectiveDischargedAtMs int64  `thrift:"effective_discharged_at_ms,3" frugal:"3,default,i64" json:"effective_discharged_at_ms"`
-	ExpectedVersion         int64  `thrift:"expected_version,4" frugal:"4,default,i64" json:"expected_version"`
-	RequestId               string `thrift:"request_id,5" frugal:"5,default,string" json:"request_id"`
-	DoctorId                string `thrift:"doctor_id,6" frugal:"6,default,string" json:"doctor_id"`
-}
-
-func NewDischargeEncounterReq() *DischargeEncounterReq {
-	return &DischargeEncounterReq{}
-}
-
-func (p *DischargeEncounterReq) InitDefault() {
-}
-
-func (p *DischargeEncounterReq) GetEncounterNo() (v string) {
-	return p.EncounterNo
-}
-
-func (p *DischargeEncounterReq) GetReason() (v string) {
-	return p.Reason
-}
-
-func (p *DischargeEncounterReq) GetEffectiveDischargedAtMs() (v int64) {
-	return p.EffectiveDischargedAtMs
-}
-
-func (p *DischargeEncounterReq) GetExpectedVersion() (v int64) {
-	return p.ExpectedVersion
-}
-
-func (p *DischargeEncounterReq) GetRequestId() (v string) {
-	return p.RequestId
-}
-
-func (p *DischargeEncounterReq) GetDoctorId() (v string) {
-	return p.DoctorId
-}
-func (p *DischargeEncounterReq) SetEncounterNo(val string) {
-	p.EncounterNo = val
-}
-func (p *DischargeEncounterReq) SetReason(val string) {
-	p.Reason = val
-}
-func (p *DischargeEncounterReq) SetEffectiveDischargedAtMs(val int64) {
-	p.EffectiveDischargedAtMs = val
-}
-func (p *DischargeEncounterReq) SetExpectedVersion(val int64) {
-	p.ExpectedVersion = val
-}
-func (p *DischargeEncounterReq) SetRequestId(val string) {
-	p.RequestId = val
-}
-func (p *DischargeEncounterReq) SetDoctorId(val string) {
-	p.DoctorId = val
-}
-
-func (p *DischargeEncounterReq) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("DischargeEncounterReq(%+v)", *p)
-}
-
-var fieldIDToName_DischargeEncounterReq = map[int16]string{
-	1: "encounter_no",
-	2: "reason",
-	3: "effective_discharged_at_ms",
-	4: "expected_version",
-	5: "request_id",
-	6: "doctor_id",
-}
-
-type DischargeEncounterResp struct {
-	Base      *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
-	Encounter *EncounterDTO  `thrift:"encounter,2" frugal:"2,default,EncounterDTO" json:"encounter"`
-}
-
-func NewDischargeEncounterResp() *DischargeEncounterResp {
-	return &DischargeEncounterResp{}
-}
-
-func (p *DischargeEncounterResp) InitDefault() {
-}
-
-var DischargeEncounterResp_Base_DEFAULT *base.BaseResp
-
-func (p *DischargeEncounterResp) GetBase() (v *base.BaseResp) {
-	if !p.IsSetBase() {
-		return DischargeEncounterResp_Base_DEFAULT
-	}
-	return p.Base
-}
-
-var DischargeEncounterResp_Encounter_DEFAULT *EncounterDTO
-
-func (p *DischargeEncounterResp) GetEncounter() (v *EncounterDTO) {
-	if !p.IsSetEncounter() {
-		return DischargeEncounterResp_Encounter_DEFAULT
-	}
-	return p.Encounter
-}
-func (p *DischargeEncounterResp) SetBase(val *base.BaseResp) {
-	p.Base = val
-}
-func (p *DischargeEncounterResp) SetEncounter(val *EncounterDTO) {
-	p.Encounter = val
-}
-
-func (p *DischargeEncounterResp) IsSetBase() bool {
-	return p.Base != nil
-}
-
-func (p *DischargeEncounterResp) IsSetEncounter() bool {
-	return p.Encounter != nil
-}
-
-func (p *DischargeEncounterResp) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("DischargeEncounterResp(%+v)", *p)
-}
-
-var fieldIDToName_DischargeEncounterResp = map[int16]string{
 	1: "base",
 	2: "encounter",
 }
@@ -10822,6 +10499,107 @@ var fieldIDToName_DoctorWardAssignmentDTO = map[int16]string{
 	11: "updated_at_ms",
 }
 
+type InpatientPatientGrantDTO struct {
+	GrantId      string `thrift:"grant_id,1" frugal:"1,default,string" json:"grant_id"`
+	DoctorId     string `thrift:"doctor_id,2" frugal:"2,default,string" json:"doctor_id"`
+	PatientId    string `thrift:"patient_id,3" frugal:"3,default,string" json:"patient_id"`
+	Active       bool   `thrift:"active,4" frugal:"4,default,bool" json:"active"`
+	ValidUntilMs int64  `thrift:"valid_until_ms,5" frugal:"5,default,i64" json:"valid_until_ms"`
+	Reason       string `thrift:"reason,6" frugal:"6,default,string" json:"reason"`
+	CreatedBy    string `thrift:"created_by,7" frugal:"7,default,string" json:"created_by"`
+	CreatedAtMs  int64  `thrift:"created_at_ms,8" frugal:"8,default,i64" json:"created_at_ms"`
+	UpdatedAtMs  int64  `thrift:"updated_at_ms,9" frugal:"9,default,i64" json:"updated_at_ms"`
+}
+
+func NewInpatientPatientGrantDTO() *InpatientPatientGrantDTO {
+	return &InpatientPatientGrantDTO{}
+}
+
+func (p *InpatientPatientGrantDTO) InitDefault() {
+}
+
+func (p *InpatientPatientGrantDTO) GetGrantId() (v string) {
+	return p.GrantId
+}
+
+func (p *InpatientPatientGrantDTO) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+
+func (p *InpatientPatientGrantDTO) GetPatientId() (v string) {
+	return p.PatientId
+}
+
+func (p *InpatientPatientGrantDTO) GetActive() (v bool) {
+	return p.Active
+}
+
+func (p *InpatientPatientGrantDTO) GetValidUntilMs() (v int64) {
+	return p.ValidUntilMs
+}
+
+func (p *InpatientPatientGrantDTO) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *InpatientPatientGrantDTO) GetCreatedBy() (v string) {
+	return p.CreatedBy
+}
+
+func (p *InpatientPatientGrantDTO) GetCreatedAtMs() (v int64) {
+	return p.CreatedAtMs
+}
+
+func (p *InpatientPatientGrantDTO) GetUpdatedAtMs() (v int64) {
+	return p.UpdatedAtMs
+}
+func (p *InpatientPatientGrantDTO) SetGrantId(val string) {
+	p.GrantId = val
+}
+func (p *InpatientPatientGrantDTO) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+func (p *InpatientPatientGrantDTO) SetPatientId(val string) {
+	p.PatientId = val
+}
+func (p *InpatientPatientGrantDTO) SetActive(val bool) {
+	p.Active = val
+}
+func (p *InpatientPatientGrantDTO) SetValidUntilMs(val int64) {
+	p.ValidUntilMs = val
+}
+func (p *InpatientPatientGrantDTO) SetReason(val string) {
+	p.Reason = val
+}
+func (p *InpatientPatientGrantDTO) SetCreatedBy(val string) {
+	p.CreatedBy = val
+}
+func (p *InpatientPatientGrantDTO) SetCreatedAtMs(val int64) {
+	p.CreatedAtMs = val
+}
+func (p *InpatientPatientGrantDTO) SetUpdatedAtMs(val int64) {
+	p.UpdatedAtMs = val
+}
+
+func (p *InpatientPatientGrantDTO) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("InpatientPatientGrantDTO(%+v)", *p)
+}
+
+var fieldIDToName_InpatientPatientGrantDTO = map[int16]string{
+	1: "grant_id",
+	2: "doctor_id",
+	3: "patient_id",
+	4: "active",
+	5: "valid_until_ms",
+	6: "reason",
+	7: "created_by",
+	8: "created_at_ms",
+	9: "updated_at_ms",
+}
+
 type UpsertDoctorWardAssignmentReq struct {
 	TargetDoctorId string `thrift:"target_doctor_id,1" frugal:"1,default,string" json:"target_doctor_id"`
 	WardId         string `thrift:"ward_id,2" frugal:"2,default,string" json:"ward_id"`
@@ -11125,6 +10903,248 @@ var fieldIDToName_UpsertDoctorPatientGrantResp = map[int16]string{
 	2: "target_doctor_id",
 	3: "patient_id",
 	4: "active",
+}
+
+type ListDoctorWardAssignmentsReq struct {
+	StaffId         string `thrift:"staff_id,1" frugal:"1,default,string" json:"staff_id"`
+	WardId          string `thrift:"ward_id,2" frugal:"2,default,string" json:"ward_id"`
+	IncludeDisabled bool   `thrift:"include_disabled,3" frugal:"3,default,bool" json:"include_disabled"`
+	Limit           int32  `thrift:"limit,4" frugal:"4,default,i32" json:"limit"`
+	Offset          int32  `thrift:"offset,5" frugal:"5,default,i32" json:"offset"`
+	OperatorId      string `thrift:"operator_id,6" frugal:"6,default,string" json:"operator_id"`
+}
+
+func NewListDoctorWardAssignmentsReq() *ListDoctorWardAssignmentsReq {
+	return &ListDoctorWardAssignmentsReq{}
+}
+
+func (p *ListDoctorWardAssignmentsReq) InitDefault() {
+}
+
+func (p *ListDoctorWardAssignmentsReq) GetStaffId() (v string) {
+	return p.StaffId
+}
+
+func (p *ListDoctorWardAssignmentsReq) GetWardId() (v string) {
+	return p.WardId
+}
+
+func (p *ListDoctorWardAssignmentsReq) GetIncludeDisabled() (v bool) {
+	return p.IncludeDisabled
+}
+
+func (p *ListDoctorWardAssignmentsReq) GetLimit() (v int32) {
+	return p.Limit
+}
+
+func (p *ListDoctorWardAssignmentsReq) GetOffset() (v int32) {
+	return p.Offset
+}
+
+func (p *ListDoctorWardAssignmentsReq) GetOperatorId() (v string) {
+	return p.OperatorId
+}
+func (p *ListDoctorWardAssignmentsReq) SetStaffId(val string) {
+	p.StaffId = val
+}
+func (p *ListDoctorWardAssignmentsReq) SetWardId(val string) {
+	p.WardId = val
+}
+func (p *ListDoctorWardAssignmentsReq) SetIncludeDisabled(val bool) {
+	p.IncludeDisabled = val
+}
+func (p *ListDoctorWardAssignmentsReq) SetLimit(val int32) {
+	p.Limit = val
+}
+func (p *ListDoctorWardAssignmentsReq) SetOffset(val int32) {
+	p.Offset = val
+}
+func (p *ListDoctorWardAssignmentsReq) SetOperatorId(val string) {
+	p.OperatorId = val
+}
+
+func (p *ListDoctorWardAssignmentsReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListDoctorWardAssignmentsReq(%+v)", *p)
+}
+
+var fieldIDToName_ListDoctorWardAssignmentsReq = map[int16]string{
+	1: "staff_id",
+	2: "ward_id",
+	3: "include_disabled",
+	4: "limit",
+	5: "offset",
+	6: "operator_id",
+}
+
+type ListDoctorWardAssignmentsResp struct {
+	Base        *base.BaseResp             `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Assignments []*DoctorWardAssignmentDTO `thrift:"assignments,2" frugal:"2,default,list<DoctorWardAssignmentDTO>" json:"assignments"`
+}
+
+func NewListDoctorWardAssignmentsResp() *ListDoctorWardAssignmentsResp {
+	return &ListDoctorWardAssignmentsResp{}
+}
+
+func (p *ListDoctorWardAssignmentsResp) InitDefault() {
+}
+
+var ListDoctorWardAssignmentsResp_Base_DEFAULT *base.BaseResp
+
+func (p *ListDoctorWardAssignmentsResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return ListDoctorWardAssignmentsResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *ListDoctorWardAssignmentsResp) GetAssignments() (v []*DoctorWardAssignmentDTO) {
+	return p.Assignments
+}
+func (p *ListDoctorWardAssignmentsResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *ListDoctorWardAssignmentsResp) SetAssignments(val []*DoctorWardAssignmentDTO) {
+	p.Assignments = val
+}
+
+func (p *ListDoctorWardAssignmentsResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *ListDoctorWardAssignmentsResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListDoctorWardAssignmentsResp(%+v)", *p)
+}
+
+var fieldIDToName_ListDoctorWardAssignmentsResp = map[int16]string{
+	1: "base",
+	2: "assignments",
+}
+
+type ListDoctorPatientGrantsReq struct {
+	StaffId         string `thrift:"staff_id,1" frugal:"1,default,string" json:"staff_id"`
+	PatientId       string `thrift:"patient_id,2" frugal:"2,default,string" json:"patient_id"`
+	IncludeDisabled bool   `thrift:"include_disabled,3" frugal:"3,default,bool" json:"include_disabled"`
+	Limit           int32  `thrift:"limit,4" frugal:"4,default,i32" json:"limit"`
+	Offset          int32  `thrift:"offset,5" frugal:"5,default,i32" json:"offset"`
+	OperatorId      string `thrift:"operator_id,6" frugal:"6,default,string" json:"operator_id"`
+}
+
+func NewListDoctorPatientGrantsReq() *ListDoctorPatientGrantsReq {
+	return &ListDoctorPatientGrantsReq{}
+}
+
+func (p *ListDoctorPatientGrantsReq) InitDefault() {
+}
+
+func (p *ListDoctorPatientGrantsReq) GetStaffId() (v string) {
+	return p.StaffId
+}
+
+func (p *ListDoctorPatientGrantsReq) GetPatientId() (v string) {
+	return p.PatientId
+}
+
+func (p *ListDoctorPatientGrantsReq) GetIncludeDisabled() (v bool) {
+	return p.IncludeDisabled
+}
+
+func (p *ListDoctorPatientGrantsReq) GetLimit() (v int32) {
+	return p.Limit
+}
+
+func (p *ListDoctorPatientGrantsReq) GetOffset() (v int32) {
+	return p.Offset
+}
+
+func (p *ListDoctorPatientGrantsReq) GetOperatorId() (v string) {
+	return p.OperatorId
+}
+func (p *ListDoctorPatientGrantsReq) SetStaffId(val string) {
+	p.StaffId = val
+}
+func (p *ListDoctorPatientGrantsReq) SetPatientId(val string) {
+	p.PatientId = val
+}
+func (p *ListDoctorPatientGrantsReq) SetIncludeDisabled(val bool) {
+	p.IncludeDisabled = val
+}
+func (p *ListDoctorPatientGrantsReq) SetLimit(val int32) {
+	p.Limit = val
+}
+func (p *ListDoctorPatientGrantsReq) SetOffset(val int32) {
+	p.Offset = val
+}
+func (p *ListDoctorPatientGrantsReq) SetOperatorId(val string) {
+	p.OperatorId = val
+}
+
+func (p *ListDoctorPatientGrantsReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListDoctorPatientGrantsReq(%+v)", *p)
+}
+
+var fieldIDToName_ListDoctorPatientGrantsReq = map[int16]string{
+	1: "staff_id",
+	2: "patient_id",
+	3: "include_disabled",
+	4: "limit",
+	5: "offset",
+	6: "operator_id",
+}
+
+type ListDoctorPatientGrantsResp struct {
+	Base   *base.BaseResp              `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Grants []*InpatientPatientGrantDTO `thrift:"grants,2" frugal:"2,default,list<InpatientPatientGrantDTO>" json:"grants"`
+}
+
+func NewListDoctorPatientGrantsResp() *ListDoctorPatientGrantsResp {
+	return &ListDoctorPatientGrantsResp{}
+}
+
+func (p *ListDoctorPatientGrantsResp) InitDefault() {
+}
+
+var ListDoctorPatientGrantsResp_Base_DEFAULT *base.BaseResp
+
+func (p *ListDoctorPatientGrantsResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return ListDoctorPatientGrantsResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *ListDoctorPatientGrantsResp) GetGrants() (v []*InpatientPatientGrantDTO) {
+	return p.Grants
+}
+func (p *ListDoctorPatientGrantsResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *ListDoctorPatientGrantsResp) SetGrants(val []*InpatientPatientGrantDTO) {
+	p.Grants = val
+}
+
+func (p *ListDoctorPatientGrantsResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *ListDoctorPatientGrantsResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListDoctorPatientGrantsResp(%+v)", *p)
+}
+
+var fieldIDToName_ListDoctorPatientGrantsResp = map[int16]string{
+	1: "base",
+	2: "grants",
 }
 
 type ListPatientArchivesReq struct {
@@ -13731,6 +13751,118 @@ var fieldIDToName_StaffCredentialDTO = map[int16]string{
 	11: "version",
 	12: "reason",
 	13: "updated_at_ms",
+}
+
+type ListInpatientStaffReq struct {
+	StaffKind  string `thrift:"staff_kind,1" frugal:"1,default,string" json:"staff_kind"`
+	Status     string `thrift:"status,2" frugal:"2,default,string" json:"status"`
+	Limit      int32  `thrift:"limit,3" frugal:"3,default,i32" json:"limit"`
+	Offset     int32  `thrift:"offset,4" frugal:"4,default,i32" json:"offset"`
+	OperatorId string `thrift:"operator_id,5" frugal:"5,default,string" json:"operator_id"`
+}
+
+func NewListInpatientStaffReq() *ListInpatientStaffReq {
+	return &ListInpatientStaffReq{}
+}
+
+func (p *ListInpatientStaffReq) InitDefault() {
+}
+
+func (p *ListInpatientStaffReq) GetStaffKind() (v string) {
+	return p.StaffKind
+}
+
+func (p *ListInpatientStaffReq) GetStatus() (v string) {
+	return p.Status
+}
+
+func (p *ListInpatientStaffReq) GetLimit() (v int32) {
+	return p.Limit
+}
+
+func (p *ListInpatientStaffReq) GetOffset() (v int32) {
+	return p.Offset
+}
+
+func (p *ListInpatientStaffReq) GetOperatorId() (v string) {
+	return p.OperatorId
+}
+func (p *ListInpatientStaffReq) SetStaffKind(val string) {
+	p.StaffKind = val
+}
+func (p *ListInpatientStaffReq) SetStatus(val string) {
+	p.Status = val
+}
+func (p *ListInpatientStaffReq) SetLimit(val int32) {
+	p.Limit = val
+}
+func (p *ListInpatientStaffReq) SetOffset(val int32) {
+	p.Offset = val
+}
+func (p *ListInpatientStaffReq) SetOperatorId(val string) {
+	p.OperatorId = val
+}
+
+func (p *ListInpatientStaffReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListInpatientStaffReq(%+v)", *p)
+}
+
+var fieldIDToName_ListInpatientStaffReq = map[int16]string{
+	1: "staff_kind",
+	2: "status",
+	3: "limit",
+	4: "offset",
+	5: "operator_id",
+}
+
+type ListInpatientStaffResp struct {
+	Base  *base.BaseResp        `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Staff []*StaffCredentialDTO `thrift:"staff,2" frugal:"2,default,list<StaffCredentialDTO>" json:"staff"`
+}
+
+func NewListInpatientStaffResp() *ListInpatientStaffResp {
+	return &ListInpatientStaffResp{}
+}
+
+func (p *ListInpatientStaffResp) InitDefault() {
+}
+
+var ListInpatientStaffResp_Base_DEFAULT *base.BaseResp
+
+func (p *ListInpatientStaffResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return ListInpatientStaffResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *ListInpatientStaffResp) GetStaff() (v []*StaffCredentialDTO) {
+	return p.Staff
+}
+func (p *ListInpatientStaffResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *ListInpatientStaffResp) SetStaff(val []*StaffCredentialDTO) {
+	p.Staff = val
+}
+
+func (p *ListInpatientStaffResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *ListInpatientStaffResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListInpatientStaffResp(%+v)", *p)
+}
+
+var fieldIDToName_ListInpatientStaffResp = map[int16]string{
+	1: "base",
+	2: "staff",
 }
 
 type UpsertStaffCredentialReq struct {
@@ -23796,9 +23928,8 @@ var fieldIDToName_CreateInpatientSettlementReq = map[int16]string{
 }
 
 type CreateInpatientSettlementResp struct {
-	Base       *base.BaseResp          `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
-	Settlement *InpatientRecordDTO     `thrift:"settlement,2" frugal:"2,default,InpatientRecordDTO" json:"settlement"`
-	Detail     *InpatientSettlementDTO `thrift:"detail,3" frugal:"3,default,InpatientSettlementDTO" json:"detail"`
+	Base   *base.BaseResp          `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Detail *InpatientSettlementDTO `thrift:"detail,3" frugal:"3,default,InpatientSettlementDTO" json:"detail"`
 }
 
 func NewCreateInpatientSettlementResp() *CreateInpatientSettlementResp {
@@ -23817,15 +23948,6 @@ func (p *CreateInpatientSettlementResp) GetBase() (v *base.BaseResp) {
 	return p.Base
 }
 
-var CreateInpatientSettlementResp_Settlement_DEFAULT *InpatientRecordDTO
-
-func (p *CreateInpatientSettlementResp) GetSettlement() (v *InpatientRecordDTO) {
-	if !p.IsSetSettlement() {
-		return CreateInpatientSettlementResp_Settlement_DEFAULT
-	}
-	return p.Settlement
-}
-
 var CreateInpatientSettlementResp_Detail_DEFAULT *InpatientSettlementDTO
 
 func (p *CreateInpatientSettlementResp) GetDetail() (v *InpatientSettlementDTO) {
@@ -23837,19 +23959,12 @@ func (p *CreateInpatientSettlementResp) GetDetail() (v *InpatientSettlementDTO) 
 func (p *CreateInpatientSettlementResp) SetBase(val *base.BaseResp) {
 	p.Base = val
 }
-func (p *CreateInpatientSettlementResp) SetSettlement(val *InpatientRecordDTO) {
-	p.Settlement = val
-}
 func (p *CreateInpatientSettlementResp) SetDetail(val *InpatientSettlementDTO) {
 	p.Detail = val
 }
 
 func (p *CreateInpatientSettlementResp) IsSetBase() bool {
 	return p.Base != nil
-}
-
-func (p *CreateInpatientSettlementResp) IsSetSettlement() bool {
-	return p.Settlement != nil
 }
 
 func (p *CreateInpatientSettlementResp) IsSetDetail() bool {
@@ -23865,7 +23980,6 @@ func (p *CreateInpatientSettlementResp) String() string {
 
 var fieldIDToName_CreateInpatientSettlementResp = map[int16]string{
 	1: "base",
-	2: "settlement",
 	3: "detail",
 }
 
@@ -34352,8 +34466,6 @@ type MedicalRecordAssistantService interface {
 
 	UpdateBedStatus(ctx context.Context, req *UpdateBedStatusReq) (r *UpdateBedStatusResp, err error)
 
-	AdmitPatient(ctx context.Context, req *AdmitPatientReq) (r *AdmitPatientResp, err error)
-
 	GetEncounter(ctx context.Context, req *GetEncounterReq) (r *GetEncounterResp, err error)
 
 	ListEncounters(ctx context.Context, req *ListEncountersReq) (r *ListEncountersResp, err error)
@@ -34361,8 +34473,6 @@ type MedicalRecordAssistantService interface {
 	UpdateEncounter(ctx context.Context, req *UpdateEncounterReq) (r *UpdateEncounterResp, err error)
 
 	TransferBed(ctx context.Context, req *TransferBedReq) (r *TransferBedResp, err error)
-
-	DischargeEncounter(ctx context.Context, req *DischargeEncounterReq) (r *DischargeEncounterResp, err error)
 
 	ListEncounterEvents(ctx context.Context, req *ListEncounterEventsReq) (r *ListEncounterEventsResp, err error)
 
@@ -34652,7 +34762,13 @@ type MedicalRecordAssistantService interface {
 
 	UpsertDoctorWardAssignment(ctx context.Context, req *UpsertDoctorWardAssignmentReq) (r *UpsertDoctorWardAssignmentResp, err error)
 
+	ListDoctorWardAssignments(ctx context.Context, req *ListDoctorWardAssignmentsReq) (r *ListDoctorWardAssignmentsResp, err error)
+
 	UpsertDoctorPatientGrant(ctx context.Context, req *UpsertDoctorPatientGrantReq) (r *UpsertDoctorPatientGrantResp, err error)
+
+	ListDoctorPatientGrants(ctx context.Context, req *ListDoctorPatientGrantsReq) (r *ListDoctorPatientGrantsResp, err error)
+
+	ListInpatientStaff(ctx context.Context, req *ListInpatientStaffReq) (r *ListInpatientStaffResp, err error)
 
 	ListPatientArchives(ctx context.Context, req *ListPatientArchivesReq) (r *ListPatientArchivesResp, err error)
 
@@ -36281,82 +36397,6 @@ var fieldIDToName_MedicalRecordAssistantServiceUpdateBedStatusResult = map[int16
 	0: "success",
 }
 
-type MedicalRecordAssistantServiceAdmitPatientArgs struct {
-	Req *AdmitPatientReq `thrift:"req,1" frugal:"1,default,AdmitPatientReq" json:"req"`
-}
-
-func NewMedicalRecordAssistantServiceAdmitPatientArgs() *MedicalRecordAssistantServiceAdmitPatientArgs {
-	return &MedicalRecordAssistantServiceAdmitPatientArgs{}
-}
-
-func (p *MedicalRecordAssistantServiceAdmitPatientArgs) InitDefault() {
-}
-
-var MedicalRecordAssistantServiceAdmitPatientArgs_Req_DEFAULT *AdmitPatientReq
-
-func (p *MedicalRecordAssistantServiceAdmitPatientArgs) GetReq() (v *AdmitPatientReq) {
-	if !p.IsSetReq() {
-		return MedicalRecordAssistantServiceAdmitPatientArgs_Req_DEFAULT
-	}
-	return p.Req
-}
-func (p *MedicalRecordAssistantServiceAdmitPatientArgs) SetReq(val *AdmitPatientReq) {
-	p.Req = val
-}
-
-func (p *MedicalRecordAssistantServiceAdmitPatientArgs) IsSetReq() bool {
-	return p.Req != nil
-}
-
-func (p *MedicalRecordAssistantServiceAdmitPatientArgs) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("MedicalRecordAssistantServiceAdmitPatientArgs(%+v)", *p)
-}
-
-var fieldIDToName_MedicalRecordAssistantServiceAdmitPatientArgs = map[int16]string{
-	1: "req",
-}
-
-type MedicalRecordAssistantServiceAdmitPatientResult struct {
-	Success *AdmitPatientResp `thrift:"success,0,optional" frugal:"0,optional,AdmitPatientResp" json:"success,omitempty"`
-}
-
-func NewMedicalRecordAssistantServiceAdmitPatientResult() *MedicalRecordAssistantServiceAdmitPatientResult {
-	return &MedicalRecordAssistantServiceAdmitPatientResult{}
-}
-
-func (p *MedicalRecordAssistantServiceAdmitPatientResult) InitDefault() {
-}
-
-var MedicalRecordAssistantServiceAdmitPatientResult_Success_DEFAULT *AdmitPatientResp
-
-func (p *MedicalRecordAssistantServiceAdmitPatientResult) GetSuccess() (v *AdmitPatientResp) {
-	if !p.IsSetSuccess() {
-		return MedicalRecordAssistantServiceAdmitPatientResult_Success_DEFAULT
-	}
-	return p.Success
-}
-func (p *MedicalRecordAssistantServiceAdmitPatientResult) SetSuccess(x interface{}) {
-	p.Success = x.(*AdmitPatientResp)
-}
-
-func (p *MedicalRecordAssistantServiceAdmitPatientResult) IsSetSuccess() bool {
-	return p.Success != nil
-}
-
-func (p *MedicalRecordAssistantServiceAdmitPatientResult) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("MedicalRecordAssistantServiceAdmitPatientResult(%+v)", *p)
-}
-
-var fieldIDToName_MedicalRecordAssistantServiceAdmitPatientResult = map[int16]string{
-	0: "success",
-}
-
 type MedicalRecordAssistantServiceGetEncounterArgs struct {
 	Req *GetEncounterReq `thrift:"req,1" frugal:"1,default,GetEncounterReq" json:"req"`
 }
@@ -36658,82 +36698,6 @@ func (p *MedicalRecordAssistantServiceTransferBedResult) String() string {
 }
 
 var fieldIDToName_MedicalRecordAssistantServiceTransferBedResult = map[int16]string{
-	0: "success",
-}
-
-type MedicalRecordAssistantServiceDischargeEncounterArgs struct {
-	Req *DischargeEncounterReq `thrift:"req,1" frugal:"1,default,DischargeEncounterReq" json:"req"`
-}
-
-func NewMedicalRecordAssistantServiceDischargeEncounterArgs() *MedicalRecordAssistantServiceDischargeEncounterArgs {
-	return &MedicalRecordAssistantServiceDischargeEncounterArgs{}
-}
-
-func (p *MedicalRecordAssistantServiceDischargeEncounterArgs) InitDefault() {
-}
-
-var MedicalRecordAssistantServiceDischargeEncounterArgs_Req_DEFAULT *DischargeEncounterReq
-
-func (p *MedicalRecordAssistantServiceDischargeEncounterArgs) GetReq() (v *DischargeEncounterReq) {
-	if !p.IsSetReq() {
-		return MedicalRecordAssistantServiceDischargeEncounterArgs_Req_DEFAULT
-	}
-	return p.Req
-}
-func (p *MedicalRecordAssistantServiceDischargeEncounterArgs) SetReq(val *DischargeEncounterReq) {
-	p.Req = val
-}
-
-func (p *MedicalRecordAssistantServiceDischargeEncounterArgs) IsSetReq() bool {
-	return p.Req != nil
-}
-
-func (p *MedicalRecordAssistantServiceDischargeEncounterArgs) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("MedicalRecordAssistantServiceDischargeEncounterArgs(%+v)", *p)
-}
-
-var fieldIDToName_MedicalRecordAssistantServiceDischargeEncounterArgs = map[int16]string{
-	1: "req",
-}
-
-type MedicalRecordAssistantServiceDischargeEncounterResult struct {
-	Success *DischargeEncounterResp `thrift:"success,0,optional" frugal:"0,optional,DischargeEncounterResp" json:"success,omitempty"`
-}
-
-func NewMedicalRecordAssistantServiceDischargeEncounterResult() *MedicalRecordAssistantServiceDischargeEncounterResult {
-	return &MedicalRecordAssistantServiceDischargeEncounterResult{}
-}
-
-func (p *MedicalRecordAssistantServiceDischargeEncounterResult) InitDefault() {
-}
-
-var MedicalRecordAssistantServiceDischargeEncounterResult_Success_DEFAULT *DischargeEncounterResp
-
-func (p *MedicalRecordAssistantServiceDischargeEncounterResult) GetSuccess() (v *DischargeEncounterResp) {
-	if !p.IsSetSuccess() {
-		return MedicalRecordAssistantServiceDischargeEncounterResult_Success_DEFAULT
-	}
-	return p.Success
-}
-func (p *MedicalRecordAssistantServiceDischargeEncounterResult) SetSuccess(x interface{}) {
-	p.Success = x.(*DischargeEncounterResp)
-}
-
-func (p *MedicalRecordAssistantServiceDischargeEncounterResult) IsSetSuccess() bool {
-	return p.Success != nil
-}
-
-func (p *MedicalRecordAssistantServiceDischargeEncounterResult) String() string {
-	if p == nil {
-		return "<nil>"
-	}
-	return fmt.Sprintf("MedicalRecordAssistantServiceDischargeEncounterResult(%+v)", *p)
-}
-
-var fieldIDToName_MedicalRecordAssistantServiceDischargeEncounterResult = map[int16]string{
 	0: "success",
 }
 
@@ -47681,6 +47645,82 @@ var fieldIDToName_MedicalRecordAssistantServiceUpsertDoctorWardAssignmentResult 
 	0: "success",
 }
 
+type MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs struct {
+	Req *ListDoctorWardAssignmentsReq `thrift:"req,1" frugal:"1,default,ListDoctorWardAssignmentsReq" json:"req"`
+}
+
+func NewMedicalRecordAssistantServiceListDoctorWardAssignmentsArgs() *MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs {
+	return &MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs{}
+}
+
+func (p *MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs_Req_DEFAULT *ListDoctorWardAssignmentsReq
+
+func (p *MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs) GetReq() (v *ListDoctorWardAssignmentsReq) {
+	if !p.IsSetReq() {
+		return MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs) SetReq(val *ListDoctorWardAssignmentsReq) {
+	p.Req = val
+}
+
+func (p *MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs = map[int16]string{
+	1: "req",
+}
+
+type MedicalRecordAssistantServiceListDoctorWardAssignmentsResult struct {
+	Success *ListDoctorWardAssignmentsResp `thrift:"success,0,optional" frugal:"0,optional,ListDoctorWardAssignmentsResp" json:"success,omitempty"`
+}
+
+func NewMedicalRecordAssistantServiceListDoctorWardAssignmentsResult() *MedicalRecordAssistantServiceListDoctorWardAssignmentsResult {
+	return &MedicalRecordAssistantServiceListDoctorWardAssignmentsResult{}
+}
+
+func (p *MedicalRecordAssistantServiceListDoctorWardAssignmentsResult) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceListDoctorWardAssignmentsResult_Success_DEFAULT *ListDoctorWardAssignmentsResp
+
+func (p *MedicalRecordAssistantServiceListDoctorWardAssignmentsResult) GetSuccess() (v *ListDoctorWardAssignmentsResp) {
+	if !p.IsSetSuccess() {
+		return MedicalRecordAssistantServiceListDoctorWardAssignmentsResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *MedicalRecordAssistantServiceListDoctorWardAssignmentsResult) SetSuccess(x interface{}) {
+	p.Success = x.(*ListDoctorWardAssignmentsResp)
+}
+
+func (p *MedicalRecordAssistantServiceListDoctorWardAssignmentsResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *MedicalRecordAssistantServiceListDoctorWardAssignmentsResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceListDoctorWardAssignmentsResult(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceListDoctorWardAssignmentsResult = map[int16]string{
+	0: "success",
+}
+
 type MedicalRecordAssistantServiceUpsertDoctorPatientGrantArgs struct {
 	Req *UpsertDoctorPatientGrantReq `thrift:"req,1" frugal:"1,default,UpsertDoctorPatientGrantReq" json:"req"`
 }
@@ -47754,6 +47794,158 @@ func (p *MedicalRecordAssistantServiceUpsertDoctorPatientGrantResult) String() s
 }
 
 var fieldIDToName_MedicalRecordAssistantServiceUpsertDoctorPatientGrantResult = map[int16]string{
+	0: "success",
+}
+
+type MedicalRecordAssistantServiceListDoctorPatientGrantsArgs struct {
+	Req *ListDoctorPatientGrantsReq `thrift:"req,1" frugal:"1,default,ListDoctorPatientGrantsReq" json:"req"`
+}
+
+func NewMedicalRecordAssistantServiceListDoctorPatientGrantsArgs() *MedicalRecordAssistantServiceListDoctorPatientGrantsArgs {
+	return &MedicalRecordAssistantServiceListDoctorPatientGrantsArgs{}
+}
+
+func (p *MedicalRecordAssistantServiceListDoctorPatientGrantsArgs) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceListDoctorPatientGrantsArgs_Req_DEFAULT *ListDoctorPatientGrantsReq
+
+func (p *MedicalRecordAssistantServiceListDoctorPatientGrantsArgs) GetReq() (v *ListDoctorPatientGrantsReq) {
+	if !p.IsSetReq() {
+		return MedicalRecordAssistantServiceListDoctorPatientGrantsArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *MedicalRecordAssistantServiceListDoctorPatientGrantsArgs) SetReq(val *ListDoctorPatientGrantsReq) {
+	p.Req = val
+}
+
+func (p *MedicalRecordAssistantServiceListDoctorPatientGrantsArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *MedicalRecordAssistantServiceListDoctorPatientGrantsArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceListDoctorPatientGrantsArgs(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceListDoctorPatientGrantsArgs = map[int16]string{
+	1: "req",
+}
+
+type MedicalRecordAssistantServiceListDoctorPatientGrantsResult struct {
+	Success *ListDoctorPatientGrantsResp `thrift:"success,0,optional" frugal:"0,optional,ListDoctorPatientGrantsResp" json:"success,omitempty"`
+}
+
+func NewMedicalRecordAssistantServiceListDoctorPatientGrantsResult() *MedicalRecordAssistantServiceListDoctorPatientGrantsResult {
+	return &MedicalRecordAssistantServiceListDoctorPatientGrantsResult{}
+}
+
+func (p *MedicalRecordAssistantServiceListDoctorPatientGrantsResult) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceListDoctorPatientGrantsResult_Success_DEFAULT *ListDoctorPatientGrantsResp
+
+func (p *MedicalRecordAssistantServiceListDoctorPatientGrantsResult) GetSuccess() (v *ListDoctorPatientGrantsResp) {
+	if !p.IsSetSuccess() {
+		return MedicalRecordAssistantServiceListDoctorPatientGrantsResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *MedicalRecordAssistantServiceListDoctorPatientGrantsResult) SetSuccess(x interface{}) {
+	p.Success = x.(*ListDoctorPatientGrantsResp)
+}
+
+func (p *MedicalRecordAssistantServiceListDoctorPatientGrantsResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *MedicalRecordAssistantServiceListDoctorPatientGrantsResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceListDoctorPatientGrantsResult(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceListDoctorPatientGrantsResult = map[int16]string{
+	0: "success",
+}
+
+type MedicalRecordAssistantServiceListInpatientStaffArgs struct {
+	Req *ListInpatientStaffReq `thrift:"req,1" frugal:"1,default,ListInpatientStaffReq" json:"req"`
+}
+
+func NewMedicalRecordAssistantServiceListInpatientStaffArgs() *MedicalRecordAssistantServiceListInpatientStaffArgs {
+	return &MedicalRecordAssistantServiceListInpatientStaffArgs{}
+}
+
+func (p *MedicalRecordAssistantServiceListInpatientStaffArgs) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceListInpatientStaffArgs_Req_DEFAULT *ListInpatientStaffReq
+
+func (p *MedicalRecordAssistantServiceListInpatientStaffArgs) GetReq() (v *ListInpatientStaffReq) {
+	if !p.IsSetReq() {
+		return MedicalRecordAssistantServiceListInpatientStaffArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *MedicalRecordAssistantServiceListInpatientStaffArgs) SetReq(val *ListInpatientStaffReq) {
+	p.Req = val
+}
+
+func (p *MedicalRecordAssistantServiceListInpatientStaffArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *MedicalRecordAssistantServiceListInpatientStaffArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceListInpatientStaffArgs(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceListInpatientStaffArgs = map[int16]string{
+	1: "req",
+}
+
+type MedicalRecordAssistantServiceListInpatientStaffResult struct {
+	Success *ListInpatientStaffResp `thrift:"success,0,optional" frugal:"0,optional,ListInpatientStaffResp" json:"success,omitempty"`
+}
+
+func NewMedicalRecordAssistantServiceListInpatientStaffResult() *MedicalRecordAssistantServiceListInpatientStaffResult {
+	return &MedicalRecordAssistantServiceListInpatientStaffResult{}
+}
+
+func (p *MedicalRecordAssistantServiceListInpatientStaffResult) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceListInpatientStaffResult_Success_DEFAULT *ListInpatientStaffResp
+
+func (p *MedicalRecordAssistantServiceListInpatientStaffResult) GetSuccess() (v *ListInpatientStaffResp) {
+	if !p.IsSetSuccess() {
+		return MedicalRecordAssistantServiceListInpatientStaffResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *MedicalRecordAssistantServiceListInpatientStaffResult) SetSuccess(x interface{}) {
+	p.Success = x.(*ListInpatientStaffResp)
+}
+
+func (p *MedicalRecordAssistantServiceListInpatientStaffResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *MedicalRecordAssistantServiceListInpatientStaffResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceListInpatientStaffResult(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceListInpatientStaffResult = map[int16]string{
 	0: "success",
 }
 

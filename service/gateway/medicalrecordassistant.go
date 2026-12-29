@@ -75,6 +75,42 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 			return requireRequestIDHeader(c, &q.RequestId)
 		}, clients.MedicalRecordAssistant.UpsertDoctorPatientGrant),
 	)
+	h.GET(
+		adminPrefix+"/doctor-ward-assignments",
+		g.requireAdmin, adminActor,
+		route(g, read, 1, func(c *app.RequestContext, q *mra.ListDoctorWardAssignmentsReq) errno.Errno {
+			limit, err := parseQueryInt(c.Query("limit"))
+			if err != nil {
+				return errno.ErrInvalidParam
+			}
+			offset, err := parseQueryInt(c.Query("offset"))
+			if err != nil {
+				return errno.ErrInvalidParam
+			}
+			q.StaffId, q.WardId = c.Query("staff_id"), c.Query("ward_id")
+			q.IncludeDisabled = c.Query("include_disabled") == "true"
+			q.OperatorId, q.Limit, q.Offset = "TECH_ADMIN", limit, offset
+			return errno.OK
+		}, clients.MedicalRecordAssistant.ListDoctorWardAssignments),
+	)
+	h.GET(
+		adminPrefix+"/doctor-patient-grants",
+		g.requireAdmin, adminActor,
+		route(g, read, 1, func(c *app.RequestContext, q *mra.ListDoctorPatientGrantsReq) errno.Errno {
+			limit, err := parseQueryInt(c.Query("limit"))
+			if err != nil {
+				return errno.ErrInvalidParam
+			}
+			offset, err := parseQueryInt(c.Query("offset"))
+			if err != nil {
+				return errno.ErrInvalidParam
+			}
+			q.StaffId, q.PatientId = c.Query("staff_id"), c.Query("patient_id")
+			q.IncludeDisabled = c.Query("include_disabled") == "true"
+			q.OperatorId, q.Limit, q.Offset = "TECH_ADMIN", limit, offset
+			return errno.OK
+		}, clients.MedicalRecordAssistant.ListDoctorPatientGrants),
+	)
 	governanceActor := func(c *app.RequestContext) (string, errno.Errno) {
 		actorID := strings.TrimSpace(string(c.GetHeader("X-Admin-ID")))
 		if actorID == "" || !agentAdminID.MatchString(actorID) {
@@ -289,13 +325,6 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.MedicalRecordAssistant.UpdateBedStatus))
 
-	assistant.POST("/encounters", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.AdmitPatientReq) errno.Errno {
-		if err := bindJSON(c, q, "case_no", "ward_id", "bed_id", "attending_doctor_id", "nursing_level", "condition_level", "chief_complaint", "admission_diagnosis", "reason"); err.Code != 0 {
-			return err
-		}
-		q.DoctorId = c.GetString("sub")
-		return requireRequestIDHeader(c, &q.RequestId)
-	}, clients.MedicalRecordAssistant.AdmitPatient))
 	assistant.GET("/encounters/:encounter_no", route(g, read, 1, func(c *app.RequestContext, q *mra.GetEncounterReq) errno.Errno {
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
 		return errno.OK
@@ -327,13 +356,6 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
 		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.MedicalRecordAssistant.TransferBed))
-	assistant.POST("/encounters/:encounter_no/discharge", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.DischargeEncounterReq) errno.Errno {
-		if err := bindJSON(c, q, "reason", "expected_version"); err.Code != 0 {
-			return err
-		}
-		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
-		return requireRequestIDHeader(c, &q.RequestId)
-	}, clients.MedicalRecordAssistant.DischargeEncounter))
 	assistant.GET("/encounters/:encounter_no/events", route(g, fast, 1, func(c *app.RequestContext, q *mra.ListEncounterEventsReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))
 		if err != nil {

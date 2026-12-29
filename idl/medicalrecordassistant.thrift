@@ -418,27 +418,6 @@ struct EncounterDTO {
     20: string standard_id
 }
 
-struct AdmitPatientReq {
-    1: string case_no
-    2: string ward_id
-    3: string bed_id
-    4: string attending_doctor_id
-    5: string responsible_nursing_resource
-    6: string nursing_level
-    7: string condition_level
-    8: string chief_complaint
-    9: string admission_diagnosis
-    10: i64 effective_admitted_at_ms
-    11: string reason
-    12: string request_id
-    13: string doctor_id
-}
-
-struct AdmitPatientResp {
-    1: base.BaseResp base
-    2: EncounterDTO encounter
-}
-
 struct GetEncounterReq {
     1: string encounter_no
     2: string doctor_id
@@ -491,20 +470,6 @@ struct TransferBedReq {
 }
 
 struct TransferBedResp {
-    1: base.BaseResp base
-    2: EncounterDTO encounter
-}
-
-struct DischargeEncounterReq {
-    1: string encounter_no
-    2: string reason
-    3: i64 effective_discharged_at_ms
-    4: i64 expected_version
-    5: string request_id
-    6: string doctor_id
-}
-
-struct DischargeEncounterResp {
     1: base.BaseResp base
     2: EncounterDTO encounter
 }
@@ -1209,6 +1174,18 @@ struct DoctorWardAssignmentDTO {
     11: i64 updated_at_ms
 }
 
+struct InpatientPatientGrantDTO {
+    1: string grant_id
+    2: string doctor_id
+    3: string patient_id
+    4: bool active
+    5: i64 valid_until_ms
+    6: string reason
+    7: string created_by
+    8: i64 created_at_ms
+    9: i64 updated_at_ms
+}
+
 struct UpsertDoctorWardAssignmentReq {
     1: string target_doctor_id
     2: string ward_id
@@ -1241,6 +1218,34 @@ struct UpsertDoctorPatientGrantResp {
     2: string target_doctor_id
     3: string patient_id
     4: bool active
+}
+
+struct ListDoctorWardAssignmentsReq {
+    1: string staff_id
+    2: string ward_id
+    3: bool include_disabled
+    4: i32 limit
+    5: i32 offset
+    6: string operator_id
+}
+
+struct ListDoctorWardAssignmentsResp {
+    1: base.BaseResp base
+    2: list<DoctorWardAssignmentDTO> assignments
+}
+
+struct ListDoctorPatientGrantsReq {
+    1: string staff_id
+    2: string patient_id
+    3: bool include_disabled
+    4: i32 limit
+    5: i32 offset
+    6: string operator_id
+}
+
+struct ListDoctorPatientGrantsResp {
+    1: base.BaseResp base
+    2: list<InpatientPatientGrantDTO> grants
 }
 
 struct ListPatientArchivesReq {
@@ -1533,6 +1538,19 @@ struct StaffCredentialDTO {
     11: i64 version
     12: string reason
     13: i64 updated_at_ms
+}
+
+struct ListInpatientStaffReq {
+    1: string staff_kind
+    2: string status
+    3: i32 limit
+    4: i32 offset
+    5: string operator_id
+}
+
+struct ListInpatientStaffResp {
+    1: base.BaseResp base
+    2: list<StaffCredentialDTO> staff
 }
 
 struct UpsertStaffCredentialReq {
@@ -2663,7 +2681,6 @@ struct CreateInpatientSettlementReq {
 
 struct CreateInpatientSettlementResp {
     1: base.BaseResp base
-    2: InpatientRecordDTO settlement
     3: InpatientSettlementDTO detail
 }
 
@@ -3846,12 +3863,10 @@ service MedicalRecordAssistantService {
     CreateBedResp CreateBed(1: CreateBedReq req)
     ListBedsResp ListBeds(1: ListBedsReq req)
     UpdateBedStatusResp UpdateBedStatus(1: UpdateBedStatusReq req)
-    AdmitPatientResp AdmitPatient(1: AdmitPatientReq req)
     GetEncounterResp GetEncounter(1: GetEncounterReq req)
     ListEncountersResp ListEncounters(1: ListEncountersReq req)
     UpdateEncounterResp UpdateEncounter(1: UpdateEncounterReq req)
     TransferBedResp TransferBed(1: TransferBedReq req)
-    DischargeEncounterResp DischargeEncounter(1: DischargeEncounterReq req)
     ListEncounterEventsResp ListEncounterEvents(1: ListEncounterEventsReq req)
     CreatePreAdmissionResp CreatePreAdmission(1: CreatePreAdmissionReq req)
     GetPreAdmissionResp GetPreAdmission(1: GetPreAdmissionReq req)
@@ -4002,7 +4017,10 @@ service MedicalRecordAssistantService {
     GetExportContentResp GetExportContent(1: GetExportContentReq req)
 
     UpsertDoctorWardAssignmentResp UpsertDoctorWardAssignment(1: UpsertDoctorWardAssignmentReq req)
+    ListDoctorWardAssignmentsResp ListDoctorWardAssignments(1: ListDoctorWardAssignmentsReq req)
     UpsertDoctorPatientGrantResp UpsertDoctorPatientGrant(1: UpsertDoctorPatientGrantReq req)
+    ListDoctorPatientGrantsResp ListDoctorPatientGrants(1: ListDoctorPatientGrantsReq req)
+    ListInpatientStaffResp ListInpatientStaff(1: ListInpatientStaffReq req)
     ListPatientArchivesResp ListPatientArchives(1: ListPatientArchivesReq req)
 
     CreateDualControlApprovalResp CreateDualControlApproval(1: CreateDualControlApprovalReq req)

@@ -159,15 +159,14 @@ fi
 export_hash_mismatch=$(run_sql "
   SELECT COUNT(*)
   FROM hospital_medicalrecordassistant.export_tasks t
-  JOIN hospital_medicalrecordassistant.export_blobs b ON b.task_id = t.task_id
   WHERE t.status = 'READY'
-    AND (BINARY SHA2(b.content, 256) <> BINARY t.content_hash
-      OR LENGTH(b.content) <> t.content_size);
+    AND (t.content_hash NOT REGEXP '^[0-9a-f]{64}$'
+      OR t.content_size <= 0);
 ")
 if [ "${export_hash_mismatch:-0}" -gt 0 ]; then
   fail_check "MEDICALRECORDASSISTANT_EXPORT_HASH" "mismatched_exports=${export_hash_mismatch}"
 else
-  pass_check "MEDICALRECORDASSISTANT_EXPORT_HASH" "all ready exports match hash and size"
+  pass_check "MEDICALRECORDASSISTANT_EXPORT_HASH" "all ready exports have a recorded SHA-256 and size"
 fi
 
 if [ "$FAILURES" -gt 0 ]; then

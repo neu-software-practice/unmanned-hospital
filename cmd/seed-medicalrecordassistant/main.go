@@ -82,7 +82,25 @@ func main() {
 		UpdatedAtMs: now,
 	}, "DEMO_SYSTEM", "初始化演示住院病案", "SEED_CASE_DEMO_01")
 	must(err)
-	encounter, err := store.AdmitPatient(ctx, &mra.EncounterDTO{
+	preAdmission, err := store.CreatePreAdmission(ctx, &mra.PreAdmissionDTO{
+		PreAdmissionNo:       "PRE_DEMO_01",
+		CaseNo:               inpatientCase.CaseNo,
+		Source:               "DIRECT",
+		Department:           ward.Department,
+		PreferredWardId:      ward.WardId,
+		PreferredBedId:       bed.BedId,
+		AdmissionReason:      "胸闷伴乏力",
+		PreliminaryDiagnosis: "胸闷待查",
+		ExpectedAdmittedAtMs: now,
+		Priority:             "NORMAL",
+		Attention:            "演示留观",
+		Version:              1,
+		Demo:                 true,
+		CreatedAtMs:          now,
+		UpdatedAtMs:          now,
+	}, bed.BedId, now+24*60*60*1000, "DEMO_SYSTEM", "初始化演示预入院", "SEED_PRE_DEMO_01")
+	must(err)
+	encounter, admitted, err := store.AdmitPreAdmission(ctx, &mra.EncounterDTO{
 		EncounterNo:                "ENC_DEMO_01",
 		CaseNo:                     inpatientCase.CaseNo,
 		WardId:                     ward.WardId,
@@ -99,8 +117,12 @@ func main() {
 		Version:                    1,
 		Demo:                       true,
 		UpdatedAtMs:                now,
-	}, "DEMO_SYSTEM", "初始化演示住院", "SEED_ADMIT_DEMO_01")
+	}, preAdmission.PreAdmissionNo, preAdmission.Version,
+		"初始化演示住院", "DEMO_SYSTEM", "SEED_ADMIT_DEMO_01")
 	must(err)
+	if admitted == nil || encounter == nil {
+		log.Fatal("medicalrecordassistant demo seed admission returned no encounter")
+	}
 
 	log.Printf("medicalrecordassistant demo seed ready: case=%s encounter=%s",
 		inpatientCase.CaseNo, encounter.EncounterNo)

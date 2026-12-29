@@ -331,25 +331,11 @@ func (s *Store) loadQualityInput(
 			Version:  version,
 		})
 	}
-	var deadlineRows []deadlineRow
-	if err := sqlx.SelectContext(ctx, q, &deadlineRows, `SELECT deadline_id,encounter_no,doc_type,
- template_id,template_version,due_at_ms,status,completed_at_ms,completed_document_id,completed_version
- FROM document_deadlines WHERE encounter_no=? ORDER BY due_at_ms,deadline_id`, encounterNo); err != nil {
+	deadlineRows, err := decodeDocumentDeadlines(encounter.DocumentDeadlinesJSON)
+	if err != nil {
 		return nil, err
 	}
-	deadlines := make([]*mra.DocumentDeadlineDTO, 0, len(deadlineRows))
-	for _, row := range deadlineRows {
-		state := row.Status
-		if state == "PENDING" && nowMS > row.DueAtMs {
-			state = "OVERDUE"
-		}
-		deadlines = append(deadlines, &mra.DocumentDeadlineDTO{
-			DeadlineId: row.DeadlineId, EncounterNo: row.EncounterNo, DocType: row.DocType,
-			TemplateId: row.TemplateId, TemplateVersion: row.TemplateVersion,
-			DueAtMs: row.DueAtMs, Status: state, CompletedAtMs: row.CompletedAtMs,
-			CompletedDocumentId: row.CompletedDocumentId, CompletedVersion: row.CompletedVersion,
-		})
-	}
+	deadlines := documentDeadlineDTOs(deadlineRows, "", nowMS)
 	homepage, err := getHomepageBy(ctx, q, encounterNo)
 	if err != nil && !errors.Is(err, errno.ErrNotFound) {
 		return nil, err

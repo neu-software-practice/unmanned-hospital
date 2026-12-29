@@ -197,10 +197,9 @@ func (s *Store) validateArchiveGate(
 			SignatureHash string `db:"signature_hash"`
 		}
 		if err := sqlx.GetContext(ctx, q, &document, `SELECT d.document_id,v.version_id,v.source_type,
- v.sections_json,v.narrative,s.content_hash AS signature_hash FROM inpatient_documents d
+ v.sections_json,v.narrative,v.signature_content_hash AS signature_hash FROM inpatient_documents d
  JOIN document_versions v ON v.document_id=d.document_id AND v.version_no=d.current_version
- JOIN document_signatures s ON s.version_id=v.version_id
- WHERE d.encounter_no=? AND d.doc_type=? AND d.status='SIGNED'`,
+ WHERE d.encounter_no=? AND d.doc_type=? AND d.status='SIGNED' AND v.signed=1`,
 			encounter.EncounterNo, docType); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return errno.ErrInvalidParam.WithMsg("required signed document is missing: " + docType)
@@ -221,14 +220,14 @@ func (s *Store) validateArchiveGate(
 		}
 	}
 	now := s.now().UnixMilli()
-	var overdue int
-	if err := sqlx.GetContext(ctx, q, &overdue, `SELECT COUNT(*) FROM document_deadlines
- WHERE encounter_no=? AND status='PENDING' AND due_at_ms<?`,
-		encounter.EncounterNo, now); err != nil {
+	deadlines, err := decodeDocumentDeadlines(encounter.DocumentDeadlinesJSON)
+	if err != nil {
 		return err
 	}
-	if overdue > 0 {
-		return errno.ErrInvalidParam.WithMsg("required document deadline is overdue")
+	for _, deadline := range deadlines {
+		if deadline.Status == "PENDING" && deadline.DueAtMs < now {
+			return errno.ErrInvalidParam.WithMsg("required document deadline is overdue")
+		}
 	}
 	homepage, err := getHomepageBy(ctx, q, encounter.EncounterNo)
 	if err != nil {
@@ -251,7 +250,6 @@ type archiveSnapshot struct {
 	Case             *mra.InpatientCaseDTO     `json:"case"`
 	Encounter        *mra.EncounterDTO         `json:"encounter"`
 	Documents        []*mra.DocumentDTO        `json:"documents"`
-	Homepage         *mra.HomepageDTO          `json:"homepage"`
 	Defects          []*mra.QualityDefectDTO   `json:"defects"`
 	ICDMappings      []*mra.IcdSuggestionDTO   `json:"icd_mappings"`
 	StandardPackages []*mra.StandardPackageDTO `json:"standard_packages"`
@@ -292,10 +290,6 @@ func (s *Store) buildArchiveSnapshot(
 		}
 		documents = append(documents, document)
 	}
-	homepage, err := getHomepageByLock(ctx, tx, encounter.EncounterNo, true)
-	if err != nil {
-		return nil, nil, err
-	}
 	var defectRows []qualityDefectRow
 	if err := sqlx.SelectContext(ctx, tx, &defectRows,
 		qualityDefectSelect+" WHERE encounter_no=? ORDER BY created_at_ms,defect_id LIMIT 1000",
@@ -327,7 +321,7 @@ func (s *Store) buildArchiveSnapshot(
 		ArchiveVersion: 2, ArchivedAtMs: s.now().UnixMilli(),
 		StandardProfile: "DEMO_CASE_V1", WardName: wardName,
 		Case: caseDTO, Encounter: encounter.dto(),
-		Documents: documents, Homepage: homepage, Defects: defects,
+		Documents: documents, Defects: defects,
 		ICDMappings: icdMappings, StandardPackages: packages,
 	}, documents, nil
 }
@@ -743,12 +737,6 @@ func renderArchivePDF(label, encounterNo, manifest, snapshotJSON string) []byte 
 				} `json:"signature"`
 			} `json:"current"`
 		} `json:"documents"`
-		Homepage struct {
-			Version   int32             `json:"version"`
-			Status    string            `json:"status"`
-			Fields    map[string]string `json:"fields"`
-			Diagnoses []string          `json:"diagnoses"`
-		} `json:"homepage"`
 		ICDMappings []struct {
 			Diagnosis      string `json:"diagnosis"`
 			DiagnosisRole  string `json:"diagnosis_role"`
@@ -781,20 +769,6 @@ func renderArchivePDF(label, encounterNo, manifest, snapshotJSON string) []byte 
 				lines = append(lines, fmt.Sprintf("Signature: signer=%s at_ms=%d",
 					document.Current.Signature.SignerId, document.Current.Signature.SignedAtMs))
 			}
-		}
-		lines = append(lines, "",
-			fmt.Sprintf("=== HOMEPAGE v%d %s ===", snapshot.Homepage.Version, snapshot.Homepage.Status),
-		)
-		fields := make([]string, 0, len(snapshot.Homepage.Fields))
-		for field := range snapshot.Homepage.Fields {
-			fields = append(fields, field)
-		}
-		sort.Strings(fields)
-		for _, field := range fields {
-			lines = append(lines, "["+field+"] "+snapshot.Homepage.Fields[field])
-		}
-		if len(snapshot.Homepage.Diagnoses) > 0 {
-			lines = append(lines, "Diagnoses: "+strings.Join(snapshot.Homepage.Diagnoses, "；"))
 		}
 		if len(snapshot.ICDMappings) > 0 {
 			lines = append(lines, "", "=== ICD-10 MAPPINGS ===")

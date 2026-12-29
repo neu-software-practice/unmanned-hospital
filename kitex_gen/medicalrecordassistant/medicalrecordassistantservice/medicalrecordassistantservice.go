@@ -160,13 +160,6 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
-	"AdmitPatient": kitex.NewMethodInfo(
-		admitPatientHandler,
-		newMedicalRecordAssistantServiceAdmitPatientArgs,
-		newMedicalRecordAssistantServiceAdmitPatientResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
 	"GetEncounter": kitex.NewMethodInfo(
 		getEncounterHandler,
 		newMedicalRecordAssistantServiceGetEncounterArgs,
@@ -192,13 +185,6 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		transferBedHandler,
 		newMedicalRecordAssistantServiceTransferBedArgs,
 		newMedicalRecordAssistantServiceTransferBedResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
-	"DischargeEncounter": kitex.NewMethodInfo(
-		dischargeEncounterHandler,
-		newMedicalRecordAssistantServiceDischargeEncounterArgs,
-		newMedicalRecordAssistantServiceDischargeEncounterResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
@@ -1210,10 +1196,31 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"ListDoctorWardAssignments": kitex.NewMethodInfo(
+		listDoctorWardAssignmentsHandler,
+		newMedicalRecordAssistantServiceListDoctorWardAssignmentsArgs,
+		newMedicalRecordAssistantServiceListDoctorWardAssignmentsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 	"UpsertDoctorPatientGrant": kitex.NewMethodInfo(
 		upsertDoctorPatientGrantHandler,
 		newMedicalRecordAssistantServiceUpsertDoctorPatientGrantArgs,
 		newMedicalRecordAssistantServiceUpsertDoctorPatientGrantResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListDoctorPatientGrants": kitex.NewMethodInfo(
+		listDoctorPatientGrantsHandler,
+		newMedicalRecordAssistantServiceListDoctorPatientGrantsArgs,
+		newMedicalRecordAssistantServiceListDoctorPatientGrantsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListInpatientStaff": kitex.NewMethodInfo(
+		listInpatientStaffHandler,
+		newMedicalRecordAssistantServiceListInpatientStaffArgs,
+		newMedicalRecordAssistantServiceListInpatientStaffResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
@@ -1766,24 +1773,6 @@ func newMedicalRecordAssistantServiceUpdateBedStatusResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceUpdateBedStatusResult()
 }
 
-func admitPatientHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceAdmitPatientArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceAdmitPatientResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).AdmitPatient(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceAdmitPatientArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceAdmitPatientArgs()
-}
-
-func newMedicalRecordAssistantServiceAdmitPatientResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceAdmitPatientResult()
-}
-
 func getEncounterHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceGetEncounterArgs)
 	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceGetEncounterResult)
@@ -1854,24 +1843,6 @@ func newMedicalRecordAssistantServiceTransferBedArgs() interface{} {
 
 func newMedicalRecordAssistantServiceTransferBedResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceTransferBedResult()
-}
-
-func dischargeEncounterHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceDischargeEncounterArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceDischargeEncounterResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).DischargeEncounter(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceDischargeEncounterArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceDischargeEncounterArgs()
-}
-
-func newMedicalRecordAssistantServiceDischargeEncounterResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceDischargeEncounterResult()
 }
 
 func listEncounterEventsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
@@ -4466,6 +4437,24 @@ func newMedicalRecordAssistantServiceUpsertDoctorWardAssignmentResult() interfac
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceUpsertDoctorWardAssignmentResult()
 }
 
+func listDoctorWardAssignmentsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListDoctorWardAssignmentsResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).ListDoctorWardAssignments(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceListDoctorWardAssignmentsArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListDoctorWardAssignmentsArgs()
+}
+
+func newMedicalRecordAssistantServiceListDoctorWardAssignmentsResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListDoctorWardAssignmentsResult()
+}
+
 func upsertDoctorPatientGrantHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceUpsertDoctorPatientGrantArgs)
 	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceUpsertDoctorPatientGrantResult)
@@ -4482,6 +4471,42 @@ func newMedicalRecordAssistantServiceUpsertDoctorPatientGrantArgs() interface{} 
 
 func newMedicalRecordAssistantServiceUpsertDoctorPatientGrantResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceUpsertDoctorPatientGrantResult()
+}
+
+func listDoctorPatientGrantsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListDoctorPatientGrantsArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListDoctorPatientGrantsResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).ListDoctorPatientGrants(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceListDoctorPatientGrantsArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListDoctorPatientGrantsArgs()
+}
+
+func newMedicalRecordAssistantServiceListDoctorPatientGrantsResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListDoctorPatientGrantsResult()
+}
+
+func listInpatientStaffHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListInpatientStaffArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListInpatientStaffResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).ListInpatientStaff(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceListInpatientStaffArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListInpatientStaffArgs()
+}
+
+func newMedicalRecordAssistantServiceListInpatientStaffResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListInpatientStaffResult()
 }
 
 func listPatientArchivesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
@@ -4974,16 +4999,6 @@ func (p *kClient) UpdateBedStatus(ctx context.Context, req *medicalrecordassista
 	return _result.GetSuccess(), nil
 }
 
-func (p *kClient) AdmitPatient(ctx context.Context, req *medicalrecordassistant.AdmitPatientReq) (r *medicalrecordassistant.AdmitPatientResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceAdmitPatientArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceAdmitPatientResult
-	if err = p.c.Call(ctx, "AdmitPatient", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
 func (p *kClient) GetEncounter(ctx context.Context, req *medicalrecordassistant.GetEncounterReq) (r *medicalrecordassistant.GetEncounterResp, err error) {
 	var _args medicalrecordassistant.MedicalRecordAssistantServiceGetEncounterArgs
 	_args.Req = req
@@ -5019,16 +5034,6 @@ func (p *kClient) TransferBed(ctx context.Context, req *medicalrecordassistant.T
 	_args.Req = req
 	var _result medicalrecordassistant.MedicalRecordAssistantServiceTransferBedResult
 	if err = p.c.Call(ctx, "TransferBed", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
-func (p *kClient) DischargeEncounter(ctx context.Context, req *medicalrecordassistant.DischargeEncounterReq) (r *medicalrecordassistant.DischargeEncounterResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceDischargeEncounterArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceDischargeEncounterResult
-	if err = p.c.Call(ctx, "DischargeEncounter", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil
@@ -6474,11 +6479,41 @@ func (p *kClient) UpsertDoctorWardAssignment(ctx context.Context, req *medicalre
 	return _result.GetSuccess(), nil
 }
 
+func (p *kClient) ListDoctorWardAssignments(ctx context.Context, req *medicalrecordassistant.ListDoctorWardAssignmentsReq) (r *medicalrecordassistant.ListDoctorWardAssignmentsResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs
+	_args.Req = req
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceListDoctorWardAssignmentsResult
+	if err = p.c.Call(ctx, "ListDoctorWardAssignments", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
 func (p *kClient) UpsertDoctorPatientGrant(ctx context.Context, req *medicalrecordassistant.UpsertDoctorPatientGrantReq) (r *medicalrecordassistant.UpsertDoctorPatientGrantResp, err error) {
 	var _args medicalrecordassistant.MedicalRecordAssistantServiceUpsertDoctorPatientGrantArgs
 	_args.Req = req
 	var _result medicalrecordassistant.MedicalRecordAssistantServiceUpsertDoctorPatientGrantResult
 	if err = p.c.Call(ctx, "UpsertDoctorPatientGrant", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListDoctorPatientGrants(ctx context.Context, req *medicalrecordassistant.ListDoctorPatientGrantsReq) (r *medicalrecordassistant.ListDoctorPatientGrantsResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceListDoctorPatientGrantsArgs
+	_args.Req = req
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceListDoctorPatientGrantsResult
+	if err = p.c.Call(ctx, "ListDoctorPatientGrants", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListInpatientStaff(ctx context.Context, req *medicalrecordassistant.ListInpatientStaffReq) (r *medicalrecordassistant.ListInpatientStaffResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceListInpatientStaffArgs
+	_args.Req = req
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceListInpatientStaffResult
+	if err = p.c.Call(ctx, "ListInpatientStaff", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

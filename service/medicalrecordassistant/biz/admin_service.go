@@ -38,6 +38,24 @@ func (s *Service) UpsertDoctorWardAssignment(
 	}, nil
 }
 
+func (s *Service) ListDoctorWardAssignments(
+	ctx context.Context, req *mra.ListDoctorWardAssignmentsReq,
+) (*mra.ListDoctorWardAssignmentsResp, error) {
+	if req == nil || !isAdminActor(req.OperatorId) || req.Offset < 0 {
+		return nil, errno.ErrInvalidParam
+	}
+	items, err := s.access.ListDoctorWardAssignments(
+		ctx, req.StaffId, req.WardId, req.IncludeDisabled,
+		normalizedLimit(req.Limit), req.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &mra.ListDoctorWardAssignmentsResp{
+		Base: errno.OkBaseResp(), Assignments: items,
+	}, nil
+}
+
 func (s *Service) UpsertDoctorPatientGrant(
 	ctx context.Context, req *mra.UpsertDoctorPatientGrantReq,
 ) (*mra.UpsertDoctorPatientGrantResp, error) {
@@ -62,6 +80,24 @@ func (s *Service) UpsertDoctorPatientGrant(
 	return &mra.UpsertDoctorPatientGrantResp{
 		Base: errno.OkBaseResp(), TargetDoctorId: req.TargetDoctorId,
 		PatientId: req.PatientId, Active: req.Active,
+	}, nil
+}
+
+func (s *Service) ListDoctorPatientGrants(
+	ctx context.Context, req *mra.ListDoctorPatientGrantsReq,
+) (*mra.ListDoctorPatientGrantsResp, error) {
+	if req == nil || !isAdminActor(req.OperatorId) || req.Offset < 0 {
+		return nil, errno.ErrInvalidParam
+	}
+	items, err := s.access.ListDoctorPatientGrants(
+		ctx, req.StaffId, req.PatientId, req.IncludeDisabled,
+		normalizedLimit(req.Limit), req.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &mra.ListDoctorPatientGrantsResp{
+		Base: errno.OkBaseResp(), Grants: items,
 	}, nil
 }
 

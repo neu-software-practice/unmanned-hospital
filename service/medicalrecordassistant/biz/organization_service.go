@@ -185,6 +185,25 @@ func (s *Service) GetStaffAuthorization(
 	}, nil
 }
 
+func (s *Service) ListInpatientStaff(
+	ctx context.Context, req *mra.ListInpatientStaffReq,
+) (*mra.ListInpatientStaffResp, error) {
+	if req == nil || !isAdminActor(req.OperatorId) ||
+		(req.StaffKind != "" && !slices.Contains(staffKinds, req.StaffKind)) ||
+		req.Offset < 0 {
+		return nil, errno.ErrInvalidParam
+	}
+	items, err := s.organization.ListInpatientStaff(
+		ctx, req.StaffKind, req.Status, normalizedLimit(req.Limit), req.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &mra.ListInpatientStaffResp{
+		Base: errno.OkBaseResp(), Staff: items,
+	}, nil
+}
+
 func (s *Service) CreateCoverageAssignment(
 	ctx context.Context, req *mra.CreateCoverageAssignmentReq,
 ) (*mra.CreateCoverageAssignmentResp, error) {
@@ -439,10 +458,11 @@ func (s *Service) requireNursingTaskActor(
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requireEncounterAccess(ctx, actorID, task.EncounterNo); err == nil {
-		return task, nil
-	}
-	if err := s.authorizeStaff(ctx, actorID, "NURSE", task.WardId, action); err != nil {
+	if err := s.authorize(ctx, authorizationRequest{
+		ActorID: actorID, RequiredKind: "NURSE", WardID: task.WardId,
+		EncounterNo: task.EncounterNo, Action: action,
+		DenyAdmin: true, AllowScopeOnly: true,
+	}); err != nil {
 		return nil, err
 	}
 	return task, nil
@@ -516,23 +536,12 @@ func (s *Service) ListNursingTasks(
 			!slices.Contains([]string{"PENDING", "IN_PROGRESS", "COMPLETED", "SKIPPED", "REFUSED", "CANCELLED"}, req.Status)) {
 		return nil, errno.ErrInvalidParam
 	}
-	accessible := false
-	if req.EncounterNo != "" {
-		if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err == nil {
-			accessible = true
-		}
-	}
-	if !accessible && req.WardId != "" {
-		if err := s.authorizeStaff(ctx, req.DoctorId, "NURSE", req.WardId,
-			"NURSE_STATION_VIEW"); err == nil {
-			accessible = true
-		}
-	}
-	if !accessible {
-		if err := s.authorizeStaff(ctx, req.DoctorId, "", "",
-			"NURSING_TASK_VIEW"); err != nil {
-			return nil, err
-		}
+	if err := s.authorize(ctx, authorizationRequest{
+		ActorID: req.DoctorId, RequiredKind: "NURSE", WardID: req.WardId,
+		EncounterNo: req.EncounterNo, Action: "NURSING_TASK_VIEW",
+		DenyAdmin: true, AllowScopeOnly: true,
+	}); err != nil {
+		return nil, err
 	}
 	items, err := s.organization.ListNursingTasks(ctx,
 		req.EncounterNo, req.WardId, req.NurseStationId, req.AssignedStaffId,

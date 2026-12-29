@@ -49,8 +49,6 @@ func TestMySQLOrgMasterStandardBindingMergeQueueAndRecordBatch(t *testing.T) {
 		_, _ = db.ExecContext(cleanup, `DELETE FROM patient_merge_aliases WHERE candidate_id=?`, candidateID)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM patient_merge_candidates WHERE candidate_id=?`, candidateID)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_records WHERE encounter_no=?`, encounterNo)
-		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_lifecycle_events WHERE aggregate_id LIKE ?`, "%"+suffix+"%")
-		_, _ = db.ExecContext(cleanup, `DELETE FROM document_deadlines WHERE encounter_no=?`, encounterNo)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM encounter_events WHERE encounter_no=?`, encounterNo)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM bed_occupancy_history WHERE encounter_no=?`, encounterNo)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_encounters WHERE encounter_no=?`, encounterNo)
@@ -58,7 +56,6 @@ func TestMySQLOrgMasterStandardBindingMergeQueueAndRecordBatch(t *testing.T) {
 		_, _ = db.ExecContext(cleanup, `DELETE FROM ward_standards WHERE ward_id=?`, wardID)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM wards WHERE ward_id=?`, wardID)
 		for _, caseNo := range []string{sourceCase, targetCase, encounterCase} {
-			_, _ = db.ExecContext(cleanup, `DELETE FROM case_revisions WHERE case_no=?`, caseNo)
 			_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_cases WHERE case_no=?`, caseNo)
 		}
 		_, _ = db.ExecContext(cleanup, `DELETE FROM hospital_departments WHERE department_id=?`, departmentID)
@@ -150,7 +147,7 @@ func TestMySQLOrgMasterStandardBindingMergeQueueAndRecordBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	encounter, err := store.AdmitPatient(ctx, &mra.EncounterDTO{
+	encounter, err := store.admitPatientForFixture(ctx, &mra.EncounterDTO{
 		EncounterNo: encounterNo, CaseNo: encounterCase, WardId: wardID, BedId: bedID,
 		AttendingDoctorId: "DOC_CLOSE", NursingLevel: "LEVEL_2", ConditionLevel: "STABLE",
 		ChiefComplaint: "测试", AdmissionDiagnosis: "待查", Status: "IN_HOSPITAL",

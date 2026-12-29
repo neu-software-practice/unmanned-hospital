@@ -32,12 +32,10 @@ type Client interface {
 	CreateBed(ctx context.Context, req *medicalrecordassistant.CreateBedReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateBedResp, err error)
 	ListBeds(ctx context.Context, req *medicalrecordassistant.ListBedsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListBedsResp, err error)
 	UpdateBedStatus(ctx context.Context, req *medicalrecordassistant.UpdateBedStatusReq, callOptions ...callopt.Option) (r *medicalrecordassistant.UpdateBedStatusResp, err error)
-	AdmitPatient(ctx context.Context, req *medicalrecordassistant.AdmitPatientReq, callOptions ...callopt.Option) (r *medicalrecordassistant.AdmitPatientResp, err error)
 	GetEncounter(ctx context.Context, req *medicalrecordassistant.GetEncounterReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetEncounterResp, err error)
 	ListEncounters(ctx context.Context, req *medicalrecordassistant.ListEncountersReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListEncountersResp, err error)
 	UpdateEncounter(ctx context.Context, req *medicalrecordassistant.UpdateEncounterReq, callOptions ...callopt.Option) (r *medicalrecordassistant.UpdateEncounterResp, err error)
 	TransferBed(ctx context.Context, req *medicalrecordassistant.TransferBedReq, callOptions ...callopt.Option) (r *medicalrecordassistant.TransferBedResp, err error)
-	DischargeEncounter(ctx context.Context, req *medicalrecordassistant.DischargeEncounterReq, callOptions ...callopt.Option) (r *medicalrecordassistant.DischargeEncounterResp, err error)
 	ListEncounterEvents(ctx context.Context, req *medicalrecordassistant.ListEncounterEventsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListEncounterEventsResp, err error)
 	CreatePreAdmission(ctx context.Context, req *medicalrecordassistant.CreatePreAdmissionReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreatePreAdmissionResp, err error)
 	GetPreAdmission(ctx context.Context, req *medicalrecordassistant.GetPreAdmissionReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetPreAdmissionResp, err error)
@@ -182,7 +180,10 @@ type Client interface {
 	GetExportTask(ctx context.Context, req *medicalrecordassistant.GetExportTaskReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetExportTaskResp, err error)
 	GetExportContent(ctx context.Context, req *medicalrecordassistant.GetExportContentReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetExportContentResp, err error)
 	UpsertDoctorWardAssignment(ctx context.Context, req *medicalrecordassistant.UpsertDoctorWardAssignmentReq, callOptions ...callopt.Option) (r *medicalrecordassistant.UpsertDoctorWardAssignmentResp, err error)
+	ListDoctorWardAssignments(ctx context.Context, req *medicalrecordassistant.ListDoctorWardAssignmentsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListDoctorWardAssignmentsResp, err error)
 	UpsertDoctorPatientGrant(ctx context.Context, req *medicalrecordassistant.UpsertDoctorPatientGrantReq, callOptions ...callopt.Option) (r *medicalrecordassistant.UpsertDoctorPatientGrantResp, err error)
+	ListDoctorPatientGrants(ctx context.Context, req *medicalrecordassistant.ListDoctorPatientGrantsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListDoctorPatientGrantsResp, err error)
+	ListInpatientStaff(ctx context.Context, req *medicalrecordassistant.ListInpatientStaffReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListInpatientStaffResp, err error)
 	ListPatientArchives(ctx context.Context, req *medicalrecordassistant.ListPatientArchivesReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListPatientArchivesResp, err error)
 	CreateDualControlApproval(ctx context.Context, req *medicalrecordassistant.CreateDualControlApprovalReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateDualControlApprovalResp, err error)
 	DecideDualControlApproval(ctx context.Context, req *medicalrecordassistant.DecideDualControlApprovalReq, callOptions ...callopt.Option) (r *medicalrecordassistant.DecideDualControlApprovalResp, err error)
@@ -334,11 +335,6 @@ func (p *kMedicalRecordAssistantServiceClient) UpdateBedStatus(ctx context.Conte
 	return p.kClient.UpdateBedStatus(ctx, req)
 }
 
-func (p *kMedicalRecordAssistantServiceClient) AdmitPatient(ctx context.Context, req *medicalrecordassistant.AdmitPatientReq, callOptions ...callopt.Option) (r *medicalrecordassistant.AdmitPatientResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.AdmitPatient(ctx, req)
-}
-
 func (p *kMedicalRecordAssistantServiceClient) GetEncounter(ctx context.Context, req *medicalrecordassistant.GetEncounterReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetEncounterResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.GetEncounter(ctx, req)
@@ -357,11 +353,6 @@ func (p *kMedicalRecordAssistantServiceClient) UpdateEncounter(ctx context.Conte
 func (p *kMedicalRecordAssistantServiceClient) TransferBed(ctx context.Context, req *medicalrecordassistant.TransferBedReq, callOptions ...callopt.Option) (r *medicalrecordassistant.TransferBedResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.TransferBed(ctx, req)
-}
-
-func (p *kMedicalRecordAssistantServiceClient) DischargeEncounter(ctx context.Context, req *medicalrecordassistant.DischargeEncounterReq, callOptions ...callopt.Option) (r *medicalrecordassistant.DischargeEncounterResp, err error) {
-	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
-	return p.kClient.DischargeEncounter(ctx, req)
 }
 
 func (p *kMedicalRecordAssistantServiceClient) ListEncounterEvents(ctx context.Context, req *medicalrecordassistant.ListEncounterEventsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListEncounterEventsResp, err error) {
@@ -1084,9 +1075,24 @@ func (p *kMedicalRecordAssistantServiceClient) UpsertDoctorWardAssignment(ctx co
 	return p.kClient.UpsertDoctorWardAssignment(ctx, req)
 }
 
+func (p *kMedicalRecordAssistantServiceClient) ListDoctorWardAssignments(ctx context.Context, req *medicalrecordassistant.ListDoctorWardAssignmentsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListDoctorWardAssignmentsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListDoctorWardAssignments(ctx, req)
+}
+
 func (p *kMedicalRecordAssistantServiceClient) UpsertDoctorPatientGrant(ctx context.Context, req *medicalrecordassistant.UpsertDoctorPatientGrantReq, callOptions ...callopt.Option) (r *medicalrecordassistant.UpsertDoctorPatientGrantResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.UpsertDoctorPatientGrant(ctx, req)
+}
+
+func (p *kMedicalRecordAssistantServiceClient) ListDoctorPatientGrants(ctx context.Context, req *medicalrecordassistant.ListDoctorPatientGrantsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListDoctorPatientGrantsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListDoctorPatientGrants(ctx, req)
+}
+
+func (p *kMedicalRecordAssistantServiceClient) ListInpatientStaff(ctx context.Context, req *medicalrecordassistant.ListInpatientStaffReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListInpatientStaffResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListInpatientStaff(ctx, req)
 }
 
 func (p *kMedicalRecordAssistantServiceClient) ListPatientArchives(ctx context.Context, req *medicalrecordassistant.ListPatientArchivesReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListPatientArchivesResp, err error) {

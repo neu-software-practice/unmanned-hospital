@@ -431,8 +431,8 @@ func dischargeGateTx(ctx context.Context, tx *sqlx.Tx, record *inpatientRecordRo
 	if count == 0 {
 		return errno.ErrInvalidParam.WithMsg("signed discharge summary is required")
 	}
-	if err := tx.GetContext(ctx, &count, `SELECT COUNT(*) FROM case_homepages
- WHERE encounter_no=? AND status='CONFIRMED'`, encounterNo); err != nil {
+	if err := tx.GetContext(ctx, &count, `SELECT COUNT(*) FROM inpatient_documents
+ WHERE encounter_no=? AND doc_type='HOMEPAGE' AND status='SIGNED'`, encounterNo); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return errno.ErrInvalidParam.WithMsg("confirmed case homepage is required")
 		}

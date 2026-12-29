@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/bytedance/gopkg/cloud/metainfo"
-	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
 )
 
@@ -58,18 +57,11 @@ func (s *Service) requireEncounterAccess(ctx context.Context, doctorID, encounte
 func (s *Service) authorizeAdmissionActor(
 	ctx context.Context, actorID, caseNo, wardID string,
 ) error {
-	caseAllowed := caseNo == "" || s.requireCaseAccess(ctx, actorID, caseNo) == nil
-	wardAllowed := wardID == "" || s.requireWardAccess(ctx, actorID, wardID) == nil
-	if caseAllowed && wardAllowed {
-		return nil
-	}
-	if wardID != "" &&
-		s.authorizeStaff(
-			ctx, actorID, "REGISTRAR", wardID, "ADMISSION_MANAGE",
-		) == nil {
-		return nil
-	}
-	return errno.ErrForbidden
+	return s.authorize(ctx, authorizationRequest{
+		ActorID: actorID, RequiredKind: "REGISTRAR",
+		CaseNo: caseNo, WardID: wardID, Action: "ADMISSION_MANAGE",
+		DenyAdmin: true, AllowScopeOnly: true,
+	})
 }
 
 func (s *Service) requireDocumentAccess(ctx context.Context, doctorID, documentID string) error {

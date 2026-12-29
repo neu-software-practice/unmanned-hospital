@@ -72,13 +72,16 @@ func (s *Service) authorizeClinicalActor(
 	ctx context.Context, actorID, resourceType, encounterNo, wardID, action string,
 ) error {
 	doctorAction := resourceType == "" || doctorMayPerformClinicalAction(resourceType)
-	if encounterNo != "" && doctorAction {
-		if err := s.requireEncounterAccess(ctx, actorID, encounterNo); err == nil {
-			return nil
-		}
-	}
 	if isAdminActor(actorID) {
 		return errno.ErrForbidden
+	}
+	if doctorAction {
+		if err := s.authorize(ctx, authorizationRequest{
+			ActorID: actorID, WardID: wardID, EncounterNo: encounterNo,
+			Action: action, DenyAdmin: true, AllowScopeOnly: true,
+		}); err == nil {
+			return nil
+		}
 	}
 	if !doctorAction && doctorOnlyClinicalAction(resourceType) {
 		return errno.ErrForbidden
@@ -107,7 +110,8 @@ func (s *Service) authorizeClinicalActor(
 	}
 	return s.authorize(ctx, authorizationRequest{
 		ActorID: actorID, RequiredKind: requiredKind, WardID: wardID,
-		Action: staffAction, DenyAdmin: true,
+		EncounterNo: encounterNo, Action: staffAction,
+		DenyAdmin: true,
 	})
 }
 

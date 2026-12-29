@@ -48,16 +48,12 @@ func TestMySQLExtendedObservationScaleMDTTransfusionAndDemoAdapter(t *testing.T)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM nursing_tasks WHERE encounter_no=?`, encounterNo)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_notifications WHERE encounter_no=?`, encounterNo)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_outbox_events WHERE request_id LIKE ?`, "%"+suffix+"%")
-		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_lifecycle_events
-			WHERE aggregate_id IN (?,?,?) OR aggregate_id LIKE ?`,
-			mdtID, transfusionID, surgeryID, "%"+suffix+"%")
 		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_records WHERE encounter_no=?`, encounterNo)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM encounter_events WHERE encounter_no=?`, encounterNo)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM bed_occupancy_history WHERE encounter_no=?`, encounterNo)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_encounters WHERE encounter_no=?`, encounterNo)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM beds WHERE bed_id=?`, bedID)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM wards WHERE ward_id=?`, wardID)
-		_, _ = db.ExecContext(cleanup, `DELETE FROM case_revisions WHERE case_no=?`, caseNo)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_cases WHERE case_no=?`, caseNo)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_scale_rules WHERE rule_id=?`, ruleID)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM audit_events WHERE request_id LIKE ?`, "%"+suffix+"%")
@@ -87,7 +83,7 @@ func TestMySQLExtendedObservationScaleMDTTransfusionAndDemoAdapter(t *testing.T)
 	}, doctorID, "EXT_BED_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.AdmitPatient(ctx, &mra.EncounterDTO{
+	if _, err := store.admitPatientForFixture(ctx, &mra.EncounterDTO{
 		EncounterNo: encounterNo, CaseNo: caseNo, WardId: wardID, BedId: bedID,
 		AttendingDoctorId: doctorID, NursingLevel: "LEVEL_2", ConditionLevel: "STABLE",
 		ChiefComplaint: "扩展流程验证", AdmissionDiagnosis: "待查", Status: "IN_HOSPITAL",
