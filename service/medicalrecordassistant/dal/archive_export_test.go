@@ -9,6 +9,31 @@ import (
 	"testing"
 )
 
+func TestHomepageProjectsIntoConfirmedDocument(t *testing.T) {
+	document, err := homepageDocumentDTO(homepageRow{
+		EncounterNo:      "ENC_HOME",
+		Version:          3,
+		Status:           "CONFIRMED",
+		FieldsJSON:       []byte(`{"department":"内科"}`),
+		FieldStatesJSON:  []byte(`{"department":"AVAILABLE"}`),
+		FieldUpdatedJSON: []byte(`{"department":100}`),
+		DiagnosesJSON:    []byte(`["肺炎"]`),
+		PrimaryDiagnosis: "肺炎",
+		ConfirmedBy:      "DOC_1",
+		ConfirmedAtMs:    200,
+		GeneratedAtMs:    100,
+		UpdatedAtMs:      200,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if document.DocumentId != "HOME_ENC_HOME" || document.DocType != "HOMEPAGE" ||
+		document.Status != "CONFIRMED" || document.Current == nil ||
+		!document.Current.Signed || document.Current.Sections["department"] != "内科" {
+		t.Fatalf("homepage document projection=%+v", document)
+	}
+}
+
 func TestExportArtifactProducesHashedPdfAndExplicitDemoNotice(t *testing.T) {
 	manifest := map[string]any{
 		"encounter_no": "ENC_001", "snapshot_hash": strings.Repeat("a", 64),

@@ -31,6 +31,81 @@ type homepageRow struct {
 	UpdatedAtMs      int64  `db:"updated_at_ms"`
 }
 
+func homepageDocumentID(encounterNo string) string {
+	return "HOME_" + encounterNo
+}
+
+func homepageDocumentDTO(row homepageRow) (*mra.DocumentDTO, error) {
+	homepage, err := row.dto()
+	if err != nil {
+		return nil, err
+	}
+	documentID := homepageDocumentID(homepage.EncounterNo)
+	versionID := documentID + "_V" + strconv.FormatInt(int64(homepage.Version), 10)
+	sections := make(map[string]string, len(homepage.Fields)+2)
+	for key, value := range homepage.Fields {
+		sections[key] = value
+	}
+	sections["diagnoses"] = strings.Join(homepage.Diagnoses, "；")
+	sections["primary_diagnosis"] = homepage.PrimaryDiagnosis
+	narrative, err := json.Marshal(homepage)
+	if err != nil {
+		return nil, err
+	}
+	version := &mra.DocumentVersionDTO{
+		VersionId: versionID, DocumentId: documentID,
+		VersionNo: homepage.Version, Sections: sections, Narrative: string(narrative),
+		SourceType: "HOMEPAGE_PROJECTION", AuthorId: homepage.ConfirmedBy,
+		CreatedAtMs: homepage.GeneratedAtMs, Signed: homepage.Status == "CONFIRMED",
+	}
+	if version.Signed {
+		version.Signature = &mra.DocumentSignatureDTO{
+			SignatureId: documentID + "_SIG",
+			DocumentId:  documentID, VersionId: versionID,
+			SignerId: homepage.ConfirmedBy, Statement: "病案首页已确认",
+			SignedAtMs: homepage.ConfirmedAtMs,
+		}
+	}
+	return &mra.DocumentDTO{
+		DocumentId: documentID, EncounterNo: homepage.EncounterNo,
+		DocType: "HOMEPAGE", Title: "病案首页",
+		CurrentVersion: homepage.Version, Status: homepage.Status,
+		CreatedBy: homepage.ConfirmedBy, CreatedAtMs: homepage.GeneratedAtMs,
+		UpdatedAtMs: homepage.UpdatedAtMs, Current: version,
+		OccurredAtMs: homepage.GeneratedAtMs,
+	}, nil
+}
+
+func (s *Store) listHomepageDocuments(
+	ctx context.Context, encounterNo, status string, limit int32,
+) ([]*mra.DocumentDTO, error) {
+	query := homepageSelect + " WHERE 1=1"
+	args := []any{}
+	if encounterNo != "" {
+		query += " AND encounter_no=?"
+		args = append(args, encounterNo)
+	}
+	if status != "" {
+		query += " AND status=?"
+		args = append(args, status)
+	}
+	query += " ORDER BY updated_at_ms DESC,encounter_no DESC LIMIT ?"
+	args = append(args, limit)
+	var rows []homepageRow
+	if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
+		return nil, err
+	}
+	out := make([]*mra.DocumentDTO, 0, len(rows))
+	for _, row := range rows {
+		item, err := homepageDocumentDTO(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
 func (r homepageRow) dto() (*mra.HomepageDTO, error) {
 	fields, err := decodeJSON[map[string]string](r.FieldsJSON)
 	if err != nil {

@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"strings"
 
 	"github.com/bytedance/gopkg/cloud/metainfo"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
@@ -72,6 +73,11 @@ func (s *Service) authorizeAdmissionActor(
 }
 
 func (s *Service) requireDocumentAccess(ctx context.Context, doctorID, documentID string) error {
+	if strings.HasPrefix(documentID, "HOME_") {
+		return s.requireEncounterAccess(
+			ctx, doctorID, strings.TrimPrefix(documentID, "HOME_"),
+		)
+	}
 	if s.access == nil {
 		return nil
 	}

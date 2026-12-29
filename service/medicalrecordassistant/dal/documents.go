@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sort"
+	"strings"
 
 	"github.com/jmoiron/sqlx"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
@@ -583,6 +585,15 @@ func (s *Store) documentDTO(
 }
 
 func (s *Store) GetDocument(ctx context.Context, documentID string) (*mra.DocumentDTO, error) {
+	if strings.HasPrefix(documentID, "HOME_") {
+		var homepage homepageRow
+		err := sqlx.GetContext(ctx, s.db, &homepage,
+			homepageSelect+" WHERE encounter_no=?",
+			strings.TrimPrefix(documentID, "HOME_"))
+		if err == nil {
+			return homepageDocumentDTO(homepage)
+		}
+	}
 	row, err := getDocumentBy(ctx, s.db, "document_id=?", documentID, false)
 	if err != nil {
 		return nil, notFound(err)
@@ -593,13 +604,18 @@ func (s *Store) GetDocument(ctx context.Context, documentID string) (*mra.Docume
 func (s *Store) ListDocuments(
 	ctx context.Context, encounterNo, docType, status string, limit, offset int32,
 ) ([]*mra.DocumentDTO, error) {
+	includeHomepage := docType == "" || docType == "HOMEPAGE"
+	fetchLimit := limit + offset
+	if fetchLimit <= 0 {
+		fetchLimit = 20
+	}
 	query := documentSelect + " WHERE 1=1"
 	args := []any{}
 	if encounterNo != "" {
 		query += " AND encounter_no=?"
 		args = append(args, encounterNo)
 	}
-	if docType != "" {
+	if docType != "" && docType != "HOMEPAGE" {
 		query += " AND doc_type=?"
 		args = append(args, docType)
 	}
@@ -607,19 +623,51 @@ func (s *Store) ListDocuments(
 		query += " AND status=?"
 		args = append(args, status)
 	}
-	query += " ORDER BY updated_at_ms DESC,document_id DESC LIMIT ? OFFSET ?"
-	args = append(args, limit, offset)
-	var rows []documentRow
-	if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
-		return nil, err
+	query += " ORDER BY updated_at_ms DESC,document_id DESC"
+	if includeHomepage {
+		query += " LIMIT ?"
+		args = append(args, fetchLimit)
+	} else {
+		query += " LIMIT ? OFFSET ?"
+		args = append(args, limit, offset)
 	}
-	out := make([]*mra.DocumentDTO, 0, len(rows))
-	for _, row := range rows {
-		item, err := s.documentDTO(ctx, s.db, row)
+	var rows []documentRow
+	out := make([]*mra.DocumentDTO, 0, fetchLimit)
+	if docType != "HOMEPAGE" {
+		if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			item, err := s.documentDTO(ctx, s.db, row)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, item)
+		}
+	}
+	if includeHomepage {
+		homepageDocuments, err := s.listHomepageDocuments(
+			ctx, encounterNo, status, fetchLimit,
+		)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, item)
+		out = append(out, homepageDocuments...)
+		sort.SliceStable(out, func(i, j int) bool {
+			if out[i].UpdatedAtMs == out[j].UpdatedAtMs {
+				return out[i].DocumentId > out[j].DocumentId
+			}
+			return out[i].UpdatedAtMs > out[j].UpdatedAtMs
+		})
+		start := int(offset)
+		if start >= len(out) {
+			return []*mra.DocumentDTO{}, nil
+		}
+		end := start + int(limit)
+		if end > len(out) {
+			end = len(out)
+		}
+		out = out[start:end]
 	}
 	return out, nil
 }
@@ -959,6 +1007,16 @@ func (s *Store) ReviseDocument(
 func (s *Store) ListDocumentVersions(
 	ctx context.Context, documentID string, limit, offset int32,
 ) ([]*mra.DocumentVersionDTO, error) {
+	if strings.HasPrefix(documentID, "HOME_") {
+		document, err := s.GetDocument(ctx, documentID)
+		if err != nil || document == nil || document.Current == nil {
+			return []*mra.DocumentVersionDTO{}, err
+		}
+		if offset > 0 {
+			return []*mra.DocumentVersionDTO{}, nil
+		}
+		return []*mra.DocumentVersionDTO{document.Current}, nil
+	}
 	var rows []documentVersionRow
 	if err := sqlx.SelectContext(ctx, s.db, &rows,
 		versionSelect+" WHERE document_id=? ORDER BY version_no ASC LIMIT ? OFFSET ?",

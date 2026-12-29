@@ -16,6 +16,7 @@ import (
 var supportedDocumentTypes = []string{
 	"ADMISSION_RECORD", "FIRST_PROGRESS_NOTE", "DAILY_PROGRESS_NOTE",
 	"DISCHARGE_SUMMARY", "NURSING_RECORD", "HANDOVER_RECORD", "RESCUE_RECORD",
+	"HOMEPAGE",
 }
 
 func (s *Service) CreateDocumentTemplate(
@@ -128,6 +129,11 @@ func (s *Service) CreateDocumentDraft(
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document draft request")
 	}
+	if req.DocType == "HOMEPAGE" {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"homepage is read through the document adapter and written through homepage commands",
+		)
+	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
 		title = defaultDocumentTitle(req.DocType)
@@ -165,6 +171,8 @@ func defaultDocumentTitle(docType string) string {
 		return "交接班记录"
 	case "RESCUE_RECORD":
 		return "抢救记录"
+	case "HOMEPAGE":
+		return "病案首页"
 	default:
 		return "入院记录"
 	}
