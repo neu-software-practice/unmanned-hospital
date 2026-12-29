@@ -470,7 +470,7 @@ func (s *Store) ListQualityDefects(
 	nowMS := s.now().UnixMilli()
 	query += ` AND encounter_no IN (SELECT e.encounter_no FROM inpatient_encounters e
  JOIN inpatient_cases c ON c.case_no=e.case_no
- LEFT JOIN doctor_ward_assignments a ON a.ward_id=e.ward_id AND a.doctor_id=?
+ LEFT JOIN inpatient_staff_ward_assignments a ON a.ward_id=e.ward_id AND a.staff_id=?
  WHERE e.encounter_no=quality_defects.encounter_no AND (
    e.attending_doctor_id=? OR c.owner_doctor_id=? OR (
      a.assignment_id IS NOT NULL AND ` + accessCondition("a") + `

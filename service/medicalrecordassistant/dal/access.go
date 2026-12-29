@@ -23,8 +23,8 @@ func patientGrantAccessCondition(alias string) string {
 func (s *Store) RequireWardAccess(ctx context.Context, doctorID, wardID string) error {
 	nowMS := s.now().UnixMilli()
 	var count int
-	if err := s.db.GetContext(ctx, &count, `SELECT COUNT(*) FROM doctor_ward_assignments a
- WHERE a.doctor_id=? AND a.ward_id=? AND `+accessCondition("a"),
+	if err := s.db.GetContext(ctx, &count, `SELECT COUNT(*) FROM inpatient_staff_ward_assignments a
+ WHERE a.staff_id=? AND a.ward_id=? AND `+accessCondition("a"),
 		doctorID, wardID, nowMS, nowMS); err != nil {
 		return err
 	}
@@ -38,16 +38,16 @@ func (s *Store) RequirePatientAccess(ctx context.Context, doctorID, patientID st
 	nowMS := s.now().UnixMilli()
 	var count int
 	if err := s.db.GetContext(ctx, &count, `SELECT COUNT(*) FROM (
- SELECT 1 FROM doctor_patient_grants g
- WHERE g.doctor_id=? AND g.patient_id=? AND `+patientGrantAccessCondition("g")+`
+ SELECT 1 FROM inpatient_staff_patient_grants g
+ WHERE g.staff_id=? AND g.patient_id=? AND `+patientGrantAccessCondition("g")+`
  UNION ALL
  SELECT 1 FROM inpatient_cases c
  WHERE c.patient_id=? AND c.owner_doctor_id=?
  UNION ALL
  SELECT 1 FROM inpatient_cases c
  JOIN inpatient_encounters e ON e.case_no=c.case_no
- JOIN doctor_ward_assignments a ON a.ward_id=e.ward_id
- WHERE c.patient_id=? AND a.doctor_id=? AND `+accessCondition("a")+`
+ JOIN inpatient_staff_ward_assignments a ON a.ward_id=e.ward_id
+ WHERE c.patient_id=? AND a.staff_id=? AND `+accessCondition("a")+`
 ) granted`,
 		doctorID, patientID, nowMS,
 		patientID, doctorID,
@@ -66,12 +66,12 @@ func (s *Store) RequireCaseAccess(ctx context.Context, doctorID, caseNo string) 
 	if err := s.db.GetContext(ctx, &count, `SELECT COUNT(*) FROM (
  SELECT 1 FROM inpatient_cases c WHERE c.case_no=? AND c.owner_doctor_id=?
  UNION ALL
- SELECT 1 FROM inpatient_cases c JOIN doctor_patient_grants g ON g.patient_id=c.patient_id
- WHERE c.case_no=? AND g.doctor_id=? AND `+patientGrantAccessCondition("g")+`
+ SELECT 1 FROM inpatient_cases c JOIN inpatient_staff_patient_grants g ON g.patient_id=c.patient_id
+ WHERE c.case_no=? AND g.staff_id=? AND `+patientGrantAccessCondition("g")+`
  UNION ALL
  SELECT 1 FROM inpatient_cases c JOIN inpatient_encounters e ON e.case_no=c.case_no
- JOIN doctor_ward_assignments a ON a.ward_id=e.ward_id
- WHERE c.case_no=? AND a.doctor_id=? AND `+accessCondition("a")+`
+ JOIN inpatient_staff_ward_assignments a ON a.ward_id=e.ward_id
+ WHERE c.case_no=? AND a.staff_id=? AND `+accessCondition("a")+`
 ) granted`,
 		caseNo, doctorID,
 		caseNo, doctorID, nowMS,
@@ -95,7 +95,7 @@ func requireEncounterAccess(
 	var count int
 	if err := sqlx.GetContext(ctx, q, &count, `SELECT COUNT(*) FROM inpatient_encounters e
  JOIN inpatient_cases c ON c.case_no=e.case_no
- LEFT JOIN doctor_ward_assignments a ON a.ward_id=e.ward_id AND a.doctor_id=?
+ LEFT JOIN inpatient_staff_ward_assignments a ON a.ward_id=e.ward_id AND a.staff_id=?
  WHERE e.encounter_no=? AND (
    e.attending_doctor_id=? OR c.owner_doctor_id=? OR (
      a.assignment_id IS NOT NULL AND `+accessCondition("a")+`
@@ -115,7 +115,7 @@ func (s *Store) RequireDocumentAccess(ctx context.Context, doctorID, documentID 
 	if err := s.db.GetContext(ctx, &count, `SELECT COUNT(*) FROM inpatient_documents d
  JOIN inpatient_encounters e ON e.encounter_no=d.encounter_no
  JOIN inpatient_cases c ON c.case_no=e.case_no
- LEFT JOIN doctor_ward_assignments a ON a.ward_id=e.ward_id AND a.doctor_id=?
+ LEFT JOIN inpatient_staff_ward_assignments a ON a.ward_id=e.ward_id AND a.staff_id=?
  WHERE d.document_id=? AND (
    e.attending_doctor_id=? OR c.owner_doctor_id=? OR (
      a.assignment_id IS NOT NULL AND `+accessCondition("a")+`
@@ -137,7 +137,7 @@ func (s *Store) requireArchiveAccess(
 	if err := sqlx.GetContext(ctx, q, &count, `SELECT COUNT(*) FROM case_archives ar
  JOIN inpatient_encounters e ON e.encounter_no=ar.encounter_no
  JOIN inpatient_cases c ON c.case_no=e.case_no
- LEFT JOIN doctor_ward_assignments a ON a.ward_id=e.ward_id AND a.doctor_id=?
+ LEFT JOIN inpatient_staff_ward_assignments a ON a.ward_id=e.ward_id AND a.staff_id=?
  WHERE ar.archive_id=? AND (
    e.attending_doctor_id=? OR c.owner_doctor_id=? OR (
      a.assignment_id IS NOT NULL AND `+accessCondition("a")+`

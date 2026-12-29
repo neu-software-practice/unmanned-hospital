@@ -163,6 +163,12 @@ func newAccessTestStore(t *testing.T, nowMS int64) *Store {
 			patient_id TEXT NOT NULL,
 			ward_id TEXT NOT NULL
 		)`,
+		`CREATE VIEW inpatient_staff_patient_grants AS
+		 SELECT grant_id,doctor_id AS staff_id,patient_id,active,valid_until_ms
+		 FROM doctor_patient_grants`,
+		`CREATE VIEW inpatient_staff_ward_assignments AS
+		 SELECT assignment_id,doctor_id AS staff_id,ward_id,active,valid_from_ms,valid_until_ms
+		 FROM doctor_ward_assignments`,
 	}
 	for _, statement := range schema {
 		if _, err := rawDB.Exec(statement); err != nil {

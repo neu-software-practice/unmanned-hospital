@@ -12,7 +12,7 @@ func (s *Service) UpsertDoctorWardAssignment(
 	ctx context.Context, req *mra.UpsertDoctorWardAssignmentReq,
 ) (*mra.UpsertDoctorWardAssignmentResp, error) {
 	if req == nil ||
-		req.DoctorId != "TECH_ADMIN" ||
+		!isAdminActor(req.DoctorId) ||
 		!validText(req.TargetDoctorId, 64) ||
 		!validText(req.WardId, 64) ||
 		!slices.Contains([]string{"ATTENDING", "COVERING", "CONSULTANT"}, req.AssignmentRole) ||
@@ -42,7 +42,7 @@ func (s *Service) UpsertDoctorPatientGrant(
 	ctx context.Context, req *mra.UpsertDoctorPatientGrantReq,
 ) (*mra.UpsertDoctorPatientGrantResp, error) {
 	if req == nil ||
-		req.DoctorId != "TECH_ADMIN" ||
+		!isAdminActor(req.DoctorId) ||
 		!validText(req.TargetDoctorId, 64) ||
 		!validText(req.PatientId, 64) ||
 		!validText(req.Reason, 500) ||

@@ -35,8 +35,8 @@ func (s *Service) authorizeApprovalActor(
 	if !ok {
 		return errno.ErrInvalidParam.WithMsg("unsupported dual-control action")
 	}
-	if actorID == "TECH_ADMIN" {
-		return errno.ErrNotFound
+	if isAdminActor(actorID) {
+		return errno.ErrForbidden
 	}
 	return s.authorizeClinicalStaff(ctx, actorID, "", wardID, permission)
 }
@@ -163,7 +163,7 @@ func (s *Service) verifyDualControlApproval(
 		return nil, errno.ErrInvalidParam.WithMsg("dual-control payload does not match approval")
 	}
 	if item.RequestedBy != actorID &&
-		!(action == approvalPricePublish && actorID == "TECH_ADMIN") &&
+		!(action == approvalPricePublish && isAdminActor(actorID)) &&
 		action != approvalPriceAdjust {
 		return nil, errno.ErrInvalidParam.WithMsg("dual-control approval belongs to another actor")
 	}

@@ -22,7 +22,7 @@ func (s *Service) CreateDocumentTemplate(
 	ctx context.Context, req *mra.CreateDocumentTemplateReq,
 ) (*mra.CreateDocumentTemplateResp, error) {
 	if req == nil ||
-		req.DoctorId != "TECH_ADMIN" ||
+		!isAdminActor(req.DoctorId) ||
 		!slices.Contains(supportedDocumentTypes, req.DocType) ||
 		!validText(req.Name, 128) ||
 		req.DueMinutes <= 0 ||
@@ -82,7 +82,7 @@ func (s *Service) SetDocumentTemplatePublished(
 	ctx context.Context, req *mra.SetDocumentTemplatePublishedReq,
 ) (*mra.SetDocumentTemplatePublishedResp, error) {
 	if req == nil ||
-		req.DoctorId != "TECH_ADMIN" ||
+		!isAdminActor(req.DoctorId) ||
 		!validText(req.TemplateId, 64) ||
 		!validText(req.Reason, 500) ||
 		!validText(req.RequestId, 128) {
@@ -101,7 +101,7 @@ func (s *Service) RollbackDocumentTemplate(
 	ctx context.Context, req *mra.RollbackDocumentTemplateReq,
 ) (*mra.RollbackDocumentTemplateResp, error) {
 	if req == nil ||
-		req.DoctorId != "TECH_ADMIN" ||
+		!isAdminActor(req.DoctorId) ||
 		!slices.Contains(supportedDocumentTypes, req.DocType) ||
 		req.TargetVersion <= 0 ||
 		!validText(req.Reason, 500) ||

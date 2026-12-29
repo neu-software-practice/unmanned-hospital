@@ -26,34 +26,18 @@ var (
 func (s *Service) authorizeStaff(
 	ctx context.Context, actorID, kind, wardID, action string,
 ) error {
-	if actorID == "TECH_ADMIN" {
-		return nil
-	}
-	if s.organization == nil {
-		return errno.ErrForbidden
-	}
-	allowed, _, _, err := s.organization.GetStaffAuthorization(
-		ctx, actorID, kind, wardID, action, s.now().UnixMilli(),
-	)
-	if err != nil {
-		if errno.CodeOf(err) == errno.ErrNotFound.Code {
-			return errno.ErrForbidden
-		}
-		return err
-	}
-	if !allowed {
-		return errno.ErrForbidden
-	}
-	return nil
+	return s.authorize(ctx, authorizationRequest{
+		ActorID: actorID, RequiredKind: kind, WardID: wardID, Action: action,
+	})
 }
 
 func (s *Service) authorizeClinicalStaff(
 	ctx context.Context, actorID, kind, wardID, action string,
 ) error {
-	if actorID == "TECH_ADMIN" {
-		return errno.ErrForbidden
-	}
-	return s.authorizeStaff(ctx, actorID, kind, wardID, action)
+	return s.authorize(ctx, authorizationRequest{
+		ActorID: actorID, RequiredKind: kind, WardID: wardID,
+		Action: action, DenyAdmin: true,
+	})
 }
 
 func (s *Service) CreateNurseStation(

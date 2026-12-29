@@ -14,6 +14,20 @@
 
 收敛控制位于病历助手服务内部。直接构造业务 Service 的单元测试默认使用 `full`，避免改变既有业务测试语义。
 
+## 住院授权收敛
+
+住院动作统一经过 MRA 内的 `authorize(actor, action, target)`：
+
+- 身份只以网关注入的 `doctor_id`、`staff_id`、`patient_id` 或管理员哨兵为准；
+- 身份有效但动作或数据范围不允许时返回 `40301`，对象不存在返回 `40401`；
+- 医生本人、病案负责人、病区和患者例外仍作为数据范围条件；
+- 角色动作权限由 `service/medicalrecordassistant/authz` 的代码矩阵决定，真实数据库不再读取 `permissions_json` 决定动作权限；
+- 管理员只允许住院管理动作，不能代替医生记录观察、创建临床记录或签署文书；
+- 独立 `medicalrecordagent` 的能力目录和治理路由不在该入口内。
+
+迁移 `000038` 建立 `inpatient_staff`、`inpatient_staff_ward_assignments` 和
+`inpatient_staff_patient_grants` 三个统一读视图，覆盖员工、病区授权、临时覆盖和患者例外。写路径暂时继续写原表，保证智能体、历史迁移和现有管理接口在结构重构期间兼容。
+
 ## 演示收起范围
 
 ### 1. 预入院与床位调度

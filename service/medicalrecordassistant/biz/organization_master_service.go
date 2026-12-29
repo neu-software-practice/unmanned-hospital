@@ -9,9 +9,6 @@ import (
 )
 
 func (s *Service) authorizeOrganizationMaster(ctx context.Context, operatorID, action string) error {
-	if operatorID == "TECH_ADMIN" {
-		return nil
-	}
 	return s.authorizeStaff(ctx, operatorID, "", "", action)
 }
 

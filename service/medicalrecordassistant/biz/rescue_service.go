@@ -23,11 +23,11 @@ func (s *Service) CreateInpatientRescue(
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
-		if err := s.authorizeClinicalStaff(ctx, req.DoctorId, "", encounter.WardId,
-			"RESCUE_MANAGE"); err != nil {
-			return nil, err
-		}
+	if err := s.authorizeClinicalActor(
+		ctx, req.DoctorId, "RESCUE", req.EncounterNo, encounter.WardId,
+		"RESCUE_MANAGE",
+	); err != nil {
+		return nil, err
 	}
 	data, _ := json.Marshal(map[string]any{
 		"reason": req.Reason, "team_ids": cleanList(req.TeamIds),

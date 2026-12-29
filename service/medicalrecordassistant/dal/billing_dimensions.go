@@ -99,7 +99,7 @@ func (s *Store) ResolveInpatientBillingDimensions(
 	if out.AttendingDoctorID != "" {
 		var title string
 		err = s.db.GetContext(ctx, &title, `SELECT professional_title
- FROM inpatient_staff_credentials
+ FROM inpatient_staff
  WHERE staff_id=? AND staff_kind='DOCTOR' AND status='ACTIVE'
    AND valid_from_ms<=? AND (valid_until_ms=0 OR valid_until_ms>?)
  ORDER BY credential_version DESC LIMIT 1`, out.AttendingDoctorID, atMS, atMS)

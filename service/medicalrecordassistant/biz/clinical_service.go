@@ -79,13 +79,13 @@ func initialRecordStatus(resourceType string) (string, error) {
 func (s *Service) authorizeClinicalActor(
 	ctx context.Context, actorID, resourceType, encounterNo, wardID, action string,
 ) error {
-	doctorAction := doctorMayPerformClinicalAction(resourceType)
+	doctorAction := resourceType == "" || doctorMayPerformClinicalAction(resourceType)
 	if encounterNo != "" && doctorAction {
 		if err := s.requireEncounterAccess(ctx, actorID, encounterNo); err == nil {
 			return nil
 		}
 	}
-	if actorID == "TECH_ADMIN" {
+	if isAdminActor(actorID) {
 		if resourceType == "PRICE_ITEM" {
 			return nil
 		}
@@ -120,7 +120,10 @@ func (s *Service) authorizeClinicalActor(
 	case "CONSUMABLE_USAGE", "IMPLANT_USAGE":
 		staffAction = "CONSUMABLE_MANAGE"
 	}
-	return s.authorizeStaff(ctx, actorID, requiredKind, wardID, staffAction)
+	return s.authorize(ctx, authorizationRequest{
+		ActorID: actorID, RequiredKind: requiredKind, WardID: wardID,
+		Action: staffAction, DenyAdmin: true,
+	})
 }
 
 func doctorMayPerformClinicalAction(resourceType string) bool {
@@ -1339,11 +1342,11 @@ func (s *Service) ListInpatientRecords(
 		return nil, errno.ErrInvalidParam
 	}
 	if req.EncounterNo != "" {
-		if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
-			if err := s.authorizeStaff(ctx, req.DoctorId, "", req.WardId,
-				"INPATIENT_RECORD_VIEW"); err != nil {
-				return nil, err
-			}
+		if err := s.authorizeClinicalActor(
+			ctx, req.DoctorId, "", req.EncounterNo, req.WardId,
+			"INPATIENT_RECORD_VIEW",
+		); err != nil {
+			return nil, err
 		}
 	}
 	items, err := s.clinical.ListInpatientRecords(ctx,

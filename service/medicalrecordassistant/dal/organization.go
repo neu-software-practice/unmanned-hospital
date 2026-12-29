@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 
 	"github.com/jmoiron/sqlx"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/dbx"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/authz"
 )
 
 type nurseStationRow struct {
@@ -191,7 +191,7 @@ func (r staffCredentialRow) dto() (*mra.StaffCredentialDTO, error) {
 
 const staffProfileSelect = `SELECT credential_id,staff_id,staff_kind,job_role,
  professional_title,nursing_level,status,permissions_json,valid_from_ms,valid_until_ms,
- credential_version,reason,created_at_ms AS updated_at_ms FROM inpatient_staff_credentials`
+ credential_version,reason,created_at_ms AS updated_at_ms FROM inpatient_staff`
 
 func (s *Store) UpsertStaffCredential(
 	ctx context.Context, item *mra.StaffCredentialDTO, actorID, requestID string,
@@ -297,9 +297,7 @@ func (s *Store) GetStaffAuthorization(
 		allowed = false
 		reasons = append(reasons, "credential_outside_validity")
 	}
-	if action != "" && !slices.Contains(credential.Permissions, action) &&
-		!slices.Contains(credential.Permissions, credential.JobRole+":*") &&
-		!slices.Contains(credential.Permissions, "*") {
+	if action != "" && !authz.Allows(credential, action) {
 		allowed = false
 		reasons = append(reasons, "action_not_permitted")
 	}
@@ -317,26 +315,15 @@ func (s *Store) GetStaffAuthorization(
 func (s *Store) staffWardScope(
 	ctx context.Context, staffID, staffKind, wardID string, atMS int64,
 ) (bool, []string, error) {
-	if staffKind == "" || staffKind == "DOCTOR" {
-		var doctorCount int
-		if err := s.db.GetContext(ctx, &doctorCount, `SELECT COUNT(*) FROM doctor_ward_assignments
- WHERE doctor_id=? AND ward_id=? AND active=1
+	var count int
+	if err := s.db.GetContext(ctx, &count, `SELECT COUNT(*) FROM inpatient_staff_ward_assignments
+ WHERE staff_id=? AND ward_id=? AND active=1
  AND (valid_from_ms=0 OR valid_from_ms<=?) AND (valid_until_ms=0 OR valid_until_ms>?)`,
-			staffID, wardID, atMS, atMS); err != nil {
-			return false, nil, err
-		}
-		if doctorCount > 0 {
-			return true, []string{"doctor_ward_assignment"}, nil
-		}
-	}
-	var coverageCount int
-	if err := s.db.GetContext(ctx, &coverageCount, `SELECT COUNT(*) FROM temporary_coverage_assignments
- WHERE staff_id=? AND ward_id=? AND status='ACTIVE'
- AND valid_from_ms<=? AND valid_until_ms>?`, staffID, wardID, atMS, atMS); err != nil {
+		staffID, wardID, atMS, atMS); err != nil {
 		return false, nil, err
 	}
-	if coverageCount > 0 {
-		return true, []string{"temporary_coverage"}, nil
+	if count > 0 {
+		return true, []string{"inpatient_staff_ward_assignment"}, nil
 	}
 	return false, []string{"ward_scope_missing"}, nil
 }

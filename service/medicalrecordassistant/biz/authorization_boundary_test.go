@@ -5,9 +5,42 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bytedance/gopkg/cloud/metainfo"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
+
+func TestActorFromContextUsesAuthenticatedPrincipal(t *testing.T) {
+	tests := []struct {
+		key  string
+		id   string
+		kind actorKind
+	}{
+		{key: "x-doctor-id", id: "DOC_1", kind: actorDoctor},
+		{key: "x-staff-id", id: "NURSE_1", kind: actorStaff},
+		{key: "x-patient-id", id: "P_1", kind: actorPatient},
+		{key: "x-staff-id", id: adminActorID, kind: actorAdmin},
+	}
+	for _, test := range tests {
+		ctx := metainfo.WithPersistentValue(context.Background(), test.key, test.id)
+		actor, err := actorFromContext(ctx, test.id)
+		if err != nil || actor.ID != test.id || actor.Kind != test.kind {
+			t.Fatalf("%s actor=%+v err=%v", test.key, actor, err)
+		}
+	}
+}
+
+func TestClinicalAuthorizationRejectsAdminAndReturnsForbidden(t *testing.T) {
+	service := &Service{now: time.Now}
+	err := service.authorize(context.Background(), authorizationRequest{
+		ActorID: adminActorID, Action: "OBSERVATION_RECORD",
+		DenyAdmin: true,
+	})
+	if errno.CodeOf(err) != errno.ErrForbidden.Code {
+		t.Fatalf("admin clinical authorization code=%d, want %d",
+			errno.CodeOf(err), errno.ErrForbidden.Code)
+	}
+}
 
 type encounterAccessAllowed struct {
 	AccessStore
