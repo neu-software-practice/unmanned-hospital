@@ -35,7 +35,7 @@ EXECUTE billing_stmt;
 DEALLOCATE PREPARE billing_stmt;
 
 ALTER TABLE pay_orders ADD CONSTRAINT chk_pay_orders_order_type
-  CHECK (order_type IN ('MEDICATION','EXAMINATION','INPATIENT'));
+  CHECK (order_type IN ('MEDICATION','EXAMINATION','INPATIENT','REGISTRATION'));
 
 SET @ddl = IF(
   (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS

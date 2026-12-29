@@ -31,6 +31,7 @@ const (
 	medication      = "MEDICATION"
 	examination     = "EXAMINATION"
 	inpatient       = "INPATIENT"
+	registration    = "REGISTRATION"
 )
 
 type order struct {
@@ -51,7 +52,7 @@ const (
 )
 
 func orderSource(sessionID string) string {
-	if strings.HasPrefix(sessionID, "ENC_") {
+	if strings.HasPrefix(sessionID, "ENC_") || strings.HasPrefix(sessionID, "APPT_") {
 		return outpatient
 	}
 	return online
@@ -225,7 +226,7 @@ func normalizeOrderType(orderType string) (string, bool) {
 	if orderType == "" {
 		return medication, true
 	}
-	return orderType, orderType == medication || orderType == examination || orderType == inpatient
+	return orderType, orderType == medication || orderType == examination || orderType == inpatient || orderType == registration
 }
 
 func validPrefixedID(id, prefix string) bool {
@@ -260,6 +261,13 @@ func prepareCreate(r *billing.CreateAndSettleOrderReq) (string, []*billing.Order
 		}
 		return examination, []*billing.OrderItem{}, nil
 	}
+	if orderType == registration {
+		if r.PrescriptionId != "" || r.ExamId != "" || r.ExamName != "" || r.ExternalRef != "" ||
+			!validPrefixedID(r.SessionId, "APPT_") || r.TotalAmountCents <= 0 || len(r.Items) != 0 || r.ItemDetails != nil {
+			return "", nil, errno.ErrInvalidParam
+		}
+		return registration, []*billing.OrderItem{}, nil
+	}
 	if r.PrescriptionId != "" || r.ExamId != "" || r.ExamName != "" ||
 		!validPrefixedID(r.SessionId, "ENC_") ||
 		!validPrefixedID(r.ExternalRef, "STL_") ||
@@ -280,6 +288,42 @@ func sameInpatientOrder(o *order, r *billing.CreateAndSettleOrderReq) bool {
 		o.SessionId == r.SessionId && o.inpatientRef == r.ExternalRef &&
 		o.TotalAmountCents == r.TotalAmountCents && len(o.Items) == 0 &&
 		o.Source == inpatient
+}
+
+func sameRegistrationOrder(o *order, r *billing.CreateAndSettleOrderReq) bool {
+	return o.OrderType == registration && o.PrescriptionId == "" && o.SessionId == r.SessionId &&
+		o.TotalAmountCents == r.TotalAmountCents && len(o.Items) == 0 && o.Source == outpatient
+}
+
+func (h *Handler) createRegistrationOrder(ctx context.Context, r *billing.CreateAndSettleOrderReq) (*billing.OrderResp, error) {
+	o := new(order)
+	err := h.transact(ctx, r.PatientId, func(a *wallet) error {
+		err := o.load(a.QueryRowContext(a.ctx, selectOrder+"order_type=? AND session_id=?"+h.dialect.lock,
+			registration, r.SessionId), r.PatientId)
+		if err == nil {
+			if !sameRegistrationOrder(o, r) {
+				return errno.ErrInvalidParam.WithMsg("挂号订单与原订单不一致")
+			}
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		o.patient, o.SessionId, o.OrderType = a.patient, r.SessionId, registration
+		o.PrescriptionId, o.ExamId, o.ExamName = "", "", ""
+		o.OrderNo, o.Status, o.TotalAmountCents = idgen.NewOrderNo(), unpaid, r.TotalAmountCents
+		o.Items, o.Source, o.CreatedAtMs = []*billing.OrderItem{}, outpatient, now()
+		o.updated = o.CreatedAtMs
+		_, err = a.ExecContext(a.ctx, `INSERT INTO pay_orders(order_no,prescription_id,session_id,patient_id,items_json,
+ total_amount_cents,status,balance_paid_cents,paid_at_ms,created_at_ms,updated_at_ms,order_type,exam_id,exam_name)
+ VALUES(?,NULL,?,?,?,?,?,0,0,?,?,?,NULL,'')`, o.OrderNo, o.SessionId, a.patient, "[]", o.TotalAmountCents,
+			o.Status, o.updated, o.updated, registration)
+		return err
+	})
+	if err != nil {
+		return orderError(err)
+	}
+	return h.orderResult(ctx, o, nil)
 }
 
 func (h *Handler) createInpatientOrder(
@@ -372,6 +416,9 @@ func (h *Handler) CreateAndSettleOrder(ctx context.Context, r *billing.CreateAnd
 	}
 	if orderType == inpatient {
 		return h.createInpatientOrder(ctx, r)
+	}
+	if orderType == registration {
+		return h.createRegistrationOrder(ctx, r)
 	}
 	raw, err := json.Marshal(items)
 	if err != nil {

@@ -64,6 +64,14 @@ type bills struct {
 	orderQuery billing.ListOrdersReq
 }
 
+func (*bills) CreateAndSettleOrder(_ context.Context, q *billing.CreateAndSettleOrderReq, _ ...callopt.Option) (*billing.OrderResp, error) {
+	if q.OrderType != registrationOrderType || q.SessionId != "APPT_123" || q.TotalAmountCents != 3500 {
+		return &billing.OrderResp{Base: errno.ToBaseResp(errno.ErrInvalidParam)}, nil
+	}
+	return &billing.OrderResp{Base: errno.OkBaseResp(), OrderNo: "REG_O1", OrderType: registrationOrderType,
+		SessionId: q.SessionId, TotalAmountCents: q.TotalAmountCents, Status: "UNPAID"}, nil
+}
+
 func (b *bills) GetAccount(context.Context, *billing.GetAccountReq, ...callopt.Option) (*billing.AccountResp, error) {
 	b.calls++
 	if b.calls == 1 {
@@ -73,6 +81,10 @@ func (b *bills) GetAccount(context.Context, *billing.GetAccountReq, ...callopt.O
 }
 
 func (b *bills) PayOrder(ctx context.Context, q *billing.PayOrderReq, _ ...callopt.Option) (*billing.OrderResp, error) {
+	if q.OrderNo == "REG_O1" && q.PatientId == "P1" && q.UseBalance {
+		return &billing.OrderResp{Base: errno.OkBaseResp(), OrderNo: "REG_O1", OrderType: registrationOrderType,
+			SessionId: "APPT_123", TotalAmountCents: 3500, BalancePaidCents: 3500, Status: "PAID"}, nil
+	}
 	if q.OrderNo != "O1" || q.PatientId != "P1" {
 		return nil, errno.ErrInvalidParam
 	}

@@ -63,20 +63,18 @@ class BookingServiceTest {
     }
 
     @Test
-    void outpatientCheckInWindowMatchesThePatientAppBoundaries() {
-        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(7, 59))).isNotNull();
-        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(8, 0))).isNull();
-        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(11, 59))).isNull();
-        assertThat(BookingService.checkInWindowError("AM", LocalTime.of(12, 0))).isNotNull();
-        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(13, 29))).isNotNull();
-        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(13, 30))).isNull();
-        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(16, 59))).isNull();
-        assertThat(BookingService.checkInWindowError("PM", LocalTime.of(17, 0))).isNotNull();
+    void outpatientCheckInIsAvailableAtAnyHourOnTheAppointmentDate() {
+        assertThat(BookingService.checkInWindowError("AM", LocalTime.MIDNIGHT)).isNull();
+        assertThat(BookingService.checkInWindowError("AM", LocalTime.NOON)).isNull();
+        assertThat(BookingService.checkInWindowError("AM", LocalTime.MAX)).isNull();
+        assertThat(BookingService.checkInWindowError("PM", LocalTime.MIDNIGHT)).isNull();
+        assertThat(BookingService.checkInWindowError("PM", LocalTime.NOON)).isNull();
+        assertThat(BookingService.checkInWindowError("PM", LocalTime.MAX)).isNull();
         assertThat(BookingService.checkInWindowError("unknown", LocalTime.of(10, 0))).isNotNull();
     }
 
     @Test
-    void checkInRejectsEarlyRequestsAndAcceptsTheOpeningMinute() {
+    void checkInAllowsAnyTimeOnTheAppointmentDate() {
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
         insertSlot("SLOT_CHECKIN_AM", today, "AM", true);
         insertSlot("SLOT_CHECKIN_PM", today, "PM", true);
@@ -84,16 +82,10 @@ class BookingServiceTest {
         var afternoon = booking.book(SECOND_PATIENT, "SLOT_CHECKIN_PM", "checkin-pm");
 
         clock.set(LocalTime.of(7, 59));
-        assertThatThrownBy(() -> booking.checkIn(FIRST_PATIENT, morning.appointmentId()))
-                .isInstanceOf(ApiException.class).hasMessageContaining("08:00—12:00");
-        clock.set(LocalTime.of(8, 0));
         assertThat(booking.checkIn(FIRST_PATIENT, morning.appointmentId()).checkedInAtMs())
                 .isEqualTo(clock.millis());
 
         clock.set(LocalTime.of(13, 29));
-        assertThatThrownBy(() -> booking.checkIn(SECOND_PATIENT, afternoon.appointmentId()))
-                .isInstanceOf(ApiException.class).hasMessageContaining("13:30 起可报到");
-        clock.set(LocalTime.of(13, 30));
         assertThat(booking.checkIn(SECOND_PATIENT, afternoon.appointmentId()).checkedInAtMs())
                 .isEqualTo(clock.millis());
     }

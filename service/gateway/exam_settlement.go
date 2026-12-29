@@ -214,7 +214,10 @@ func (g *Gateway) createExamOrder(ctx context.Context, task *examTask) (*billing
 		OrderType:         examOrderType,
 		ExamId:            task.ExamID,
 		ExamName:          task.Name,
-		DisableAutoDeduct: !task.AutoPayEligible,
+		// Examination orders require an explicit patient confirmation. Keep the
+		// order UNPAID here even when the upstream task marks it auto-pay eligible;
+		// the patient-facing /exam-orders/:id/pay endpoint is the only payment path.
+		DisableAutoDeduct: true,
 	}
 	order, err := invoke(ctx, 5*time.Second, 0, g.clients.BillingPay.CreateAndSettleOrder, req)
 	status := rpcStatus(order, err)

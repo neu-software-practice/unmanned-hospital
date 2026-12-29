@@ -21,7 +21,9 @@ public class BookingService {
     private static final String APPOINTMENT_FIELDS = """
             SELECT a.appointment_id, a.patient_id, a.slot_id, s.doctor_id, s.doctor_name, s.department,
                    s.visit_date, s.time_slot, COALESCE(v.status, a.status) AS status, a.created_at_ms,
-                   v.checked_in_at_ms, e.encounter_id
+                   v.checked_in_at_ms, e.encounter_id,
+                   (SELECT fee_cents FROM ai_triage_registration_rates WHERE rate_code = 'STANDARD')
+                       AS registration_fee_cents
             """;
     private static final String APPOINTMENT_TABLES = """
               FROM ai_triage_appointments a
@@ -46,7 +48,8 @@ public class BookingService {
 
     public record Appointment(String appointmentId, String patientId, String slotId, String doctorId,
                               String doctorName, String department, LocalDate date, String timeSlot,
-                              String status, long createdAtMs, Long checkedInAtMs, String encounterId) {}
+                              String status, long createdAtMs, Long checkedInAtMs, String encounterId,
+                              Integer registrationFeeCents) {}
 
     private record LockedSlot(LocalDate date, int capacity, boolean published) {}
 
@@ -188,8 +191,12 @@ public class BookingService {
         }
         boolean alreadyBooked = jdbc.sql("""
                 SELECT EXISTS (
-                    SELECT 1 FROM ai_triage_appointments
-                     WHERE patient_id = :patientId AND slot_id = :slotId AND status = 'BOOKED'
+                    SELECT 1
+                      FROM ai_triage_appointments a
+                      LEFT JOIN ai_triage_appointment_visits v ON v.appointment_id = a.appointment_id
+                     WHERE a.patient_id = :patientId AND a.slot_id = :slotId
+                       AND a.status = 'BOOKED'
+                       AND (v.status IS NULL OR v.status = 'IN_PROGRESS')
                 )
                 """)
                 .param("patientId", patientId)
@@ -306,24 +313,9 @@ public class BookingService {
     }
 
     static String checkInWindowError(String timeSlot, LocalTime now) {
-        if ("AM".equals(timeSlot)) {
-            if (now.isBefore(LocalTime.of(8, 0))) {
-                return "医院尚未开放，开放时间为 08:00—17:00。本次报到窗口为 08:00—12:00。";
-            }
-            if (!now.isBefore(LocalTime.of(12, 0))) {
-                return "已过上午报到窗口，请联系分诊台，不会自动改报下午。";
-            }
-            return null;
-        }
-        if ("PM".equals(timeSlot)) {
-            if (now.isBefore(LocalTime.of(13, 30))) {
-                return "本次预约为下午就诊，13:30 起可报到。";
-            }
-            if (!now.isBefore(LocalTime.of(17, 0))) {
-                return "已结束新增自助报到，请联系分诊台确认能否接诊。";
-            }
-            return null;
-        }
+        // The local demo hospital is temporarily open 24/7; check-in still requires
+        // a valid appointment slot and the caller enforces the appointment date.
+        if ("AM".equals(timeSlot) || "PM".equals(timeSlot)) return null;
         return "预约时段无效，暂无法办理报到。";
     }
 
@@ -437,7 +429,11 @@ public class BookingService {
 
     private int bookedCount(String slotId) {
         return jdbc.sql("""
-                SELECT COUNT(*) FROM ai_triage_appointments WHERE slot_id = :slotId AND status = 'BOOKED'
+                SELECT COUNT(*)
+                  FROM ai_triage_appointments a
+                  LEFT JOIN ai_triage_appointment_visits v ON v.appointment_id = a.appointment_id
+                 WHERE a.slot_id = :slotId AND a.status = 'BOOKED'
+                   AND (v.status IS NULL OR v.status = 'IN_PROGRESS')
                 """)
                 .param("slotId", slotId)
                 .query(Integer.class)
@@ -449,6 +445,7 @@ public class BookingService {
                 rs.getString("slot_id"), rs.getString("doctor_id"), rs.getString("doctor_name"),
                 rs.getString("department"), rs.getObject("visit_date", LocalDate.class),
                 rs.getString("time_slot"), rs.getString("status"), rs.getLong("created_at_ms"),
-                rs.getObject("checked_in_at_ms", Long.class), rs.getString("encounter_id"));
+                rs.getObject("checked_in_at_ms", Long.class), rs.getString("encounter_id"),
+                rs.getObject("registration_fee_cents", Integer.class));
     }
 }

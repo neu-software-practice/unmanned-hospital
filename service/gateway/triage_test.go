@@ -161,7 +161,7 @@ func TestPatientTriageBookingRequiresCallerRequestID(t *testing.T) {
 		if r.Header.Get("X-Request-ID") != "req1" {
 			t.Error("upstream booking did not receive the caller's request ID")
 		}
-		_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{"appointment_id":"APPT_123"}}`)
+		_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{"appointment_id":"APPT_123","patient_id":"P1","slot_id":"SLOT_123","doctor_id":"DOC_1","doctor_name":"医生","department":"全科","date":"2027-01-01","time_slot":"AM","status":"BOOKED","registration_fee_cents":3500}}`)
 	}))
 	defer upstream.Close()
 

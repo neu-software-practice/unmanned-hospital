@@ -12,7 +12,8 @@ services:
     command: ["--max-connections=500", "--innodb-buffer-pool-size=256M", "--default-time-zone=+08:00"]
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-hospital-local}
-    ports: ["127.0.0.1:3306:3306"]
+      MYSQL_PWD: ${MYSQL_ROOT_PASSWORD:-hospital-local}
+    ports: ["127.0.0.1:${MYSQL_PORT:-3306}:3306"]
     volumes:
       - mysql-data:/var/lib/mysql
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -197,7 +198,7 @@ services:
       PHARMACY_ADDR: "${PHARMACY_ADDR:-pharmacy:8882}"
       PAY_MOCK_BASE_URL: "${PAY_MOCK_BASE_URL:-http://pay-mock:9080}"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-jaeger:4317}"
-    ports: ["127.0.0.1:8883:8883", "127.0.0.1:6063:6063"]
+    ports: ["127.0.0.1:${BILLING_RPC_PORT:-8883}:8883", "127.0.0.1:${BILLING_OPS_PORT:-6063}:6063"]
   record:
     <<: *app
     healthcheck:
@@ -213,7 +214,7 @@ services:
       KAFKA_GROUP_ID: "${KAFKA_GROUP_ID:-hospital-record}"
       MEDICALRECORDASSISTANT_IMPORT_TOKEN: "${MEDICALRECORDASSISTANT_INTERNAL_TOKEN:-${CASEASSISTANT_INTERNAL_TOKEN:-medicalrecordassistant-local-internal}}"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-jaeger:4317}"
-    ports: ["127.0.0.1:8884:8884", "127.0.0.1:6064:6064"]
+    ports: ["127.0.0.1:${RECORD_RPC_PORT:-8884}:8884", "127.0.0.1:${RECORD_OPS_PORT:-6064}:6064"]
   medicalrecordassistant:
     <<: *app
     networks:

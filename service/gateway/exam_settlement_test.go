@@ -112,7 +112,7 @@ func TestExamSettlementCreatesBillingOrderAndAcks(t *testing.T) {
 	}
 }
 
-func TestExamSettlementAllowsAutoDeductForNewExam(t *testing.T) {
+func TestExamSettlementDisablesAutoDeductForNewExam(t *testing.T) {
 	g, b := examGateway(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {
 		case "/internal/outpatient/exams/claim":
@@ -128,8 +128,8 @@ func TestExamSettlementAllowsAutoDeductForNewExam(t *testing.T) {
 	if _, status := g.deliverExam(t.Context()); status.Code != 0 {
 		t.Fatalf("deliver: %v", status)
 	}
-	if req := b.createReq.(*billing.CreateAndSettleOrderReq); req.DisableAutoDeduct {
-		t.Fatalf("new exam must keep wallet auto-deduct: %+v", req)
+	if req := b.createReq.(*billing.CreateAndSettleOrderReq); !req.DisableAutoDeduct {
+		t.Fatalf("new exam must require explicit patient payment: %+v", req)
 	}
 }
 

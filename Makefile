@@ -8,7 +8,14 @@ generate:
 	done
 
 build:
+
+ifeq ($(OS),Windows_NT)
+	@powershell -NoProfile -ExecutionPolicy Bypass -File deploy/build.ps1
+
+else
 	GOOS=linux CGO_ENABLED=0 go build -tags timetzdata -o bin/ ./cmd/...
+	mvn -Dmaven.repo.local=$(CURDIR)/.cache/maven-repository -B -f service/ai-triage/pom.xml -DskipTests package
+endif
 
 test:
 	go test -race ./...
@@ -18,6 +25,9 @@ lint:
 	golangci-lint run --build-tags=integration ./test ./service/pharmacy/biz ./service/billing/handler ./service/record/handler ./service/medicalrecordassistant/dal ./service/medicalrecordagent/dal
 
 migrate:
+ifeq ($(OS),Windows_NT)
+	powershell -NoProfile -ExecutionPolicy Bypass -File deploy/migrate.ps1
+else
 	@set -e; \
 	for f in migrations/pharmacy/*.up.sql; do \
 		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-pharmacy-local mysql mysql -upharmacy hospital_pharmacy < "$$f"; \
@@ -28,20 +38,27 @@ migrate:
 	for f in migrations/record/*.up.sql; do \
 		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-record-local mysql mysql -urecord hospital_record < "$$f"; \
 	done; \
-	bash deploy/migrate-medicalrecordassistant-db.sh; \
+	$(COMPOSE) exec -T mysql mysql -uroot < deploy/migrate-medicalrecordassistant-db.sql; \
 	for f in migrations/medicalrecordassistant/*.up.sql; do \
 		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-medicalrecordassistant-local mysql mysql --default-character-set=utf8mb4 -umedicalrecordassistant hospital_medicalrecordassistant < "$$f"; \
 	done; \
 	for f in migrations/medicalrecordagent/*.up.sql; do \
 		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-medicalrecordagent-local mysql mysql --default-character-set=utf8mb4 -umedicalrecordagent hospital_medicalrecordagent < "$$f"; \
 	done
+endif
 
 seed: export GOOS := linux
 seed: build
+
+ifeq ($(OS),Windows_NT)
+	@powershell -NoProfile -ExecutionPolicy Bypass -File deploy/seed.ps1
+
+else
 	$(COMPOSE) run --rm -T --no-deps pharmacy /app/seed-drugs
 	$(COMPOSE) run --rm -T --no-deps billing /app/seed-billing
 	$(COMPOSE) run --rm -T --no-deps record /app/seed-records
 	$(COMPOSE) run --rm -T --no-deps medicalrecordassistant /app/seed-medicalrecordassistant
+endif
 
 warmup:
 	$(COMPOSE) exec -T gateway sh -ec 'wget -qO- --post-data="" --header="Authorization: Bearer $$ADMIN_TOKEN" http://127.0.0.1:8090/admin/cache/warmup'
@@ -59,8 +76,8 @@ deploy/.env.local.triage:
 
 up: deploy/.env.local deploy/.env.local.triage
 	$(COMPOSE) up -d --wait --remove-orphans mysql redis kafka prometheus jaeger
-	$(COMPOSE) exec -T mysql sh -ec 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot' < deploy/init.sql
-	$(COMPOSE) exec -T mysql sh -ec 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot' < deploy/init-ai-triage.sql
+	$(COMPOSE) exec -T mysql mysql -uroot < deploy/init.sql
+	$(COMPOSE) exec -T mysql mysql -uroot < deploy/init-ai-triage.sql
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events --partitions 3 --replication-factor 1
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events.dlq --partitions 3 --replication-factor 1
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic inpatient.events --partitions 3 --replication-factor 1

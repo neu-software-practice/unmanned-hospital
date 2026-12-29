@@ -25,9 +25,18 @@ WHERE NOT EXISTS (SELECT 1 FROM ai_triage_knowledge_versions WHERE article_id = 
 INSERT INTO ai_triage_knowledge_versions
     (article_id, version_no, status, category, question, answer, campus, source_title, source_note, updated_at_ms, updated_by, reviewed_by)
 SELECT 'KN_DEMO_HOURS', 1, 'PUBLISHED', 'SERVICE_HOURS', '门诊服务几点开门、几点关门？',
-    '演示院区的门诊服务台开放时间为工作日 08:00—17:00。实际就诊请查询预约医院当日公告。',
-    '演示院区', '演示院区服务时间表', '虚构的门诊服务台开放时段。节假日和实际开放时间以就诊医院发布的通知为准。', 1797609600000, 'demo-editor', 'DOC_DEMO_001'
+    '本地演示医院临时实行 24 小时开放，全天均可进行预约当日报到。此设置仅用于测试。',
+    '演示院区', '本地演示医院 24 小时测试开放说明', '临时测试设置：本地演示医院全天开放，预约仍须在预约日期当日报到。', 1797609600000, 'demo-editor', 'DOC_DEMO_001'
 WHERE NOT EXISTS (SELECT 1 FROM ai_triage_knowledge_versions WHERE article_id = 'KN_DEMO_HOURS' AND version_no = 1);
+
+UPDATE ai_triage_knowledge_versions
+   SET answer = '本地演示医院临时实行 24 小时开放，全天均可进行预约当日报到。此设置仅用于测试。',
+       source_title = '本地演示医院 24 小时测试开放说明',
+       source_note = '临时测试设置：本地演示医院全天开放，预约仍须在预约日期当日报到。'
+ WHERE article_id = 'KN_DEMO_HOURS' AND version_no = 1 AND updated_by = 'demo-editor'
+   AND EXISTS (SELECT 1 FROM ai_triage_knowledge_articles a
+                WHERE a.article_id = ai_triage_knowledge_versions.article_id
+                  AND a.demo = TRUE AND a.latest_version = 1 AND a.published_version = 1);
 
 INSERT INTO ai_triage_knowledge_versions
     (article_id, version_no, status, category, question, answer, campus, exam_name, source_title, source_note, updated_at_ms, updated_by, reviewed_by)

@@ -110,7 +110,7 @@ class TriageHttpTest {
                 tool("create_appointment", "{\"slot_id\":\"SLOT_WRONG\"}"),
                 tool("create_appointment", "{\"slot_id\":\"SLOT_ONE\"}"));
         var appointment = new Appointment("APPT_ONE", PATIENT, slot.slotId(), slot.doctorId(), slot.doctorName(),
-                slot.department(), day, "AM", "BOOKED", 1800000000000L, null, null);
+                slot.department(), day, "AM", "BOOKED", 1800000000000L, null, null, 3500);
         when(booking.bookFromTriage(PATIENT, slot.slotId(), session, "长痘，3个月", "REC_ONE"))
                 .thenReturn(appointment);
         when(booking.detail(PATIENT, appointment.appointmentId())).thenReturn(appointment);
