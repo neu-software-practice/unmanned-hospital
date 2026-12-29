@@ -1,0 +1,4 @@
+
+> cloud-brain-patient@0.0.0 type-check
+> vue-tsc --noEmit
+

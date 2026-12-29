@@ -1,0 +1,1 @@
+PASS: snapshot matches published SQL: 579 nodes, 1876 enabled directed edges, 122 location mappings.

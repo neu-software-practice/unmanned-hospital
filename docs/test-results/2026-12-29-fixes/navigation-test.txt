@@ -1,0 +1,14 @@
+
+> cloud-brain-patient@0.0.0 test
+> vitest run --maxWorkers=1 src/tests/indoorNavigation.test.ts src/tests/indoorNavigationView.test.ts
+
+The CJS build of Vite's Node API is deprecated. See https://vitejs.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.
+
+ RUN  v4.1.9 C:/D/projects/yunnao-medical-v2/patient-frontend
+
+
+ Test Files  2 passed (2)
+      Tests  51 passed (51)
+   Start at  20:06:23
+   Duration  6.79s (transform 1.34s, setup 60ms, import 1.69s, tests 2.36s, environment 2.09s)
+

@@ -1,0 +1,2 @@
+已检查 204 个 Vue 组件文件
+最大行数: 500 (admin-frontend\src\views\inpatient-admin\InpatientStandardTab.vue)
