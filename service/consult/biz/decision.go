@@ -209,7 +209,14 @@ func hasEmergencyRedFlag(text string) bool {
 }
 
 func (s *Service) infer(ctx context.Context, t *turn) error {
-	ctx = openaicompat.WithAuditSession(ctx, t.SessionID)
+	// All model calls share one cutoff. Leave time for the 3s billing RPC
+	// and the session snapshot/event writes even after a drug lookup.
+	modelCtx := openaicompat.WithAuditSession(ctx, t.SessionID)
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		modelCtx, cancel = context.WithDeadline(modelCtx, deadline.Add(-5*time.Second))
+		defer cancel()
+	}
 	if t.input != nil && t.input.Role == "patient" && hasEmergencyRedFlag(t.input.Content) {
 		t.respond(fsm.StateEmergency, engine.KindEmergency, emergencyReplyText)
 		t.advice = t.Last.ReplyText
@@ -220,14 +227,15 @@ func (s *Service) infer(ctx context.Context, t *turn) error {
 		turnMedia = t.input.MediaIds
 	}
 	in := engine.Input{
-		Record:    t.PatientRecordSummary,
-		Messages:  toEngineMessages(t.Messages),
-		MediaIDs:  turnMedia,
-		Remaining: 8 + t.Bonus - t.Questions,
+		ExamCatalog: requestMeta(ctx).ExamCatalog,
+		Record:      t.PatientRecordSummary,
+		Messages:    toEngineMessages(t.Messages),
+		MediaIDs:    turnMedia,
+		Remaining:   8 + t.Bonus - t.Questions,
 	}
 	var verified []*pharmacy.DrugSpecInfo
 	for swaps, fixes := 0, 0; ; {
-		step, err := s.Engine.Step(ctx, in)
+		step, err := s.Engine.Step(modelCtx, in)
 		if err != nil {
 			if errors.Is(err, openaicompat.ErrInvalidToolOutput) && fixes < s.SelfFixLimit && ctx.Err() == nil {
 				fixes++

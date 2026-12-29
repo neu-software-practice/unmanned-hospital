@@ -13,11 +13,17 @@ const me = ref({}),
   view = ref(),
   record = ref({}),
   history = ref(),
-  past = ref(),
-  notice = ref('')
+  past = ref()
 const drafts = reactive({})
 const draft = computed(() => drafts[view.value?.session_id])
-const enabled = computed(() => view.value?.fsm_state === 'S_WAIT_DOCTOR' && !busy.value)
+const current = computed(() => rows.value.find((r) => r.session_id === view.value?.session_id))
+const enabled = computed(
+  () =>
+    current.value?.fsm_state === 'S_WAIT_DOCTOR' &&
+    view.value?.fsm_state === 'S_WAIT_DOCTOR' &&
+    !!draft.value &&
+    !busy.value,
+)
 const actions = [
   ['ASK', '发送追问', MessagesSquare],
   ['ADVISE_EXAM', '建议线下检查', FlaskConical],
@@ -32,13 +38,7 @@ async function sync() {
   if (rev !== revision) return
   rows.value = queue(data.sessions || [])
   count.value = data.active_count ?? rows.value.length
-  const current = rows.value.find((r) => r.session_id === view.value?.session_id)
-  if (view.value && !current) {
-    delete drafts[view.value.session_id]
-    view.value = null
-    history.value = false
-  }
-  if (current && current.fsm_state !== view.value.fsm_state) await load(current, rev)
+  if (current.value && current.value.fsm_state !== view.value.fsm_state) await load(current.value, rev)
 }
 initial(async () => {
   const data = await api('/doctor/me')
@@ -67,7 +67,6 @@ async function load(r, rev) {
 }
 function select(r) {
   run(async () => {
-    notice.value = ''
     await load(r, ++revision)
   })
 }
@@ -121,8 +120,9 @@ function decide() {
     ++revision
     const result = await api(path + '/' + id + '/decide', body)
     delete drafts[id]
-    view.value = null
-    notice.value = '已提交 · ' + (states[result.fsm_state] || '处理成功')
+    const messages = [...(view.value.messages || [])]
+    if (result.reply_text) messages.push({ role: 'assistant', content: result.reply_text })
+    view.value = { ...view.value, ...result, messages }
     await sync()
   })
 }
@@ -183,12 +183,15 @@ function decide() {
       /></template>
       <div class="empty" v-else>
         <HeartPulse />
-        <h2>{{ notice || '选择患者开始接诊' }}</h2>
+        <h2>选择患者开始接诊</h2>
         待回复的患者会排在队列前方
       </div>
     </section>
     <aside class="panel stack">
       <h2>接诊操作</h2>
+      <p v-if="view && !busy && !enabled" role="status">
+        {{ view.fsm_state === 'S_WAIT_DOCTOR' ? '已离开接诊队列' : states[view.fsm_state] }}
+      </p>
       <button
         v-for="[kind, title, icon] in actions"
         :class="{ selected: draft?.kind === kind }"

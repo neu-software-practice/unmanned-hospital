@@ -53,13 +53,14 @@ type RxItem struct {
 }
 
 type Input struct {
-	Record        json.RawMessage `json:"-"`
-	Messages      []Message       `json:"messages"`
-	MediaIDs      []string        `json:"-"`
-	Remaining     int             `json:"remaining_questions"`
-	Drugs         []DrugSpec      `json:"verified_drugs"`
-	DrugsVerified bool            `json:"-"`
-	Feedback      string          `json:"feedback,omitempty"`
+	ExamCatalog   []contract.ConsultExamItem `json:"exam_catalog,omitempty"`
+	Record        json.RawMessage            `json:"-"`
+	Messages      []Message                  `json:"messages"`
+	MediaIDs      []string                   `json:"-"`
+	Remaining     int                        `json:"remaining_questions"`
+	Drugs         []DrugSpec                 `json:"verified_drugs"`
+	DrugsVerified bool                       `json:"-"`
+	Feedback      string                     `json:"feedback,omitempty"`
 	// One drug lookup is permitted per prescription attempt, including stock replacements.
 	DrugQueryUsed bool `json:"-"`
 }

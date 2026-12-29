@@ -31,7 +31,7 @@
 1. **单患者 / IP 令牌桶限流**：
    - 复用 `golang.org/x/time/rate` + `sync.Map`，默认限制单患者 `5 req/s, burst 10`，超限直接返回 HTTP `429`（`code = 42901`）并附带 `Retry-After` 响应头。
 2. **慢接口独立信号量舱壁（`consult` 专属慢池）**：
-   - `consult` 的 3 个 RPC 涉及外部多模态大模型推理（常规耗时 `1~8s`），配置独立在途并发信号量（如单实例 `maxInFlight = 200`）与 **`15s` Kitex 超时（0 次重试）**。
+   - `consult` 的 3 个 RPC 涉及外部多模态大模型推理（常规耗时 `1~8s`），配置独立在途并发信号量（如单实例 `maxInFlight = 200`）与 **`40s` Kitex 超时（0 次重试）**。模型单次请求最长 30 秒，同一轮多次调用共享截止时间，给结算和会话提交预留 5 秒。
    - 当外部 LLM 响应变慢打满 `200` 并发配额时，后续诊疗请求在网关内存微秒级拒绝返回 `42901`，**绝不占用 Goroutine/连接池拖垮缴费、钱包、取药、查病历等快接口**（对应混沌验收 `C-05`）。
 3. **快接口独立连接池与分级超时**：
    - `billing.GetOrder / GetAccount`、`record.GetSessionDetail / ListPatientRecords / GetPatientProfile`：独立连接池，超时 **`500ms`（重试 1 次）**；
@@ -48,7 +48,7 @@
    - 序列化 `data` 时**剥离 Thrift `*Resp` 结构体内部的 `base` 字段**；当 `code != 0` 且下游携带有效业务状态（如 `40902` 自动退款后的 `OrderResp`、`50301` 药房熔断时的 `ConsultStepResp{fsm_state:"S_BUSY"}`）时保留 `data`，其余纯错误场景 `data` 置为 `null`。
 2. **全链路 `TTHeader` 与会话锁防倒挂**：
    - 所有 Kitex Client 与 Server 统一配置 `transport.TTHeader`，自动跨进程传播 `traceparent`、`x-request-id`、`x-patient-id` 与 `ctx` Deadline。
-   - 分布式会话锁 `lock:session:{session_id}`（`pkg/redislock`）采用 `SET NX PX 25000`（`TTL = 25s`）+ Lua 校验 Token 释放；配合 `consult` 服务端入口 `14s` 硬 `context.WithTimeout`，确保 **`consult` 业务超时（14s）< 网关超时（15s）< 会话锁租约（25s）**，彻底杜绝锁过期后旧协程覆写会话快照。
+   - 分布式会话锁 `lock:session:{session_id}`（`service/consult/store`）采用 `SET NX PX 50000`，由 Lua 校验令牌后释放。患者问诊的业务超时（39s）< 网关超时（40s）< 会话锁租约（50s）。
 
 ---
 

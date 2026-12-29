@@ -248,6 +248,31 @@ paths:
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Chat"}}}}
       responses: {"200": {"$ref": "#/components/responses/ConsultStepResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/consult/sessions/{id}/exams:
+    get:
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      summary: 查看本轮检查建议对应的院内项目、价格和已开检查单
+      operationId: consultExamOptions
+      tags: [consult]
+      responses: {"200": {"$ref": "#/components/responses/ConsultExamOptionsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+    post:
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      summary: 患者确认真人医生建议的一个院内检查项目
+      description: 同一问诊、建议轮次及项目只建一张单。不自动扣款。医生未审核、价格或轮次改变时拒绝确认。
+      operationId: confirmConsultExam
+      tags: [consult]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [turn_no, code, price_cents]
+              properties:
+                turn_no: {type: integer, format: int32, minimum: 1}
+                code: {type: string}
+                price_cents: {type: integer, format: int64, minimum: 1}
+      responses: {"200": {"$ref": "#/components/responses/ConsultExamOptionsResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/consult/sessions/{id}/exam-results:
     post:
       summary: "回传检查结果或图片"
@@ -3983,6 +4008,7 @@ components:
     PrevisitResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/Previsit"}},"required":["data"]}]}}}}
     PrevisitSuggestionResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/PrevisitSuggestion"}},"required":["data"]}]}}}}
     ExamCatalogResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ExamCatalog"}},"required":["data"]}]}}}}
+    ConsultExamOptionsResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ConsultExamOptions"}},"required":["data"]}]}}}}
     ExamOrderResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ExamOrder"}},"required":["data"]}]}}}}
     ExamOrderPageResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/ExamOrderPage"}},"required":["data"]}]}}}}
     DoctorOrderStatusResp: {"description":"成功","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Success"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/DoctorOrderStatus"}},"required":["data"]}]}}}}
@@ -4246,6 +4272,14 @@ components:
               price_cents: {type: integer, format: int64, minimum: 1}
             required: [code, name, price_cents]
       required: [items]
+    ConsultExamOptions:
+      allOf:
+        - $ref: "#/components/schemas/ExamCatalog"
+        - type: object
+          required: [turn_no, orders]
+          properties:
+            turn_no: {type: integer, format: int32, minimum: 1}
+            orders: {type: array, items: {"$ref":"#/components/schemas/ExamOrder"}}
     CreateExamOrder:
       type: object
       properties:
@@ -4270,7 +4304,7 @@ components:
       properties:
         exam_id: {type: string, pattern: "^EXAM_[A-Za-z0-9_-]{1,59}$"}
         encounter_id: {"$ref":"#/components/schemas/TriageEncounterId"}
-        appointment_id: {type: string}
+        appointment_id: {type: [string, "null"], description: "在线问诊检查单无挂号编号"}
         patient_id: {type: string}
         doctor_id: {type: string}
         doctor_name: {type: string}

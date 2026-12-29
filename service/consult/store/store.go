@@ -1,5 +1,5 @@
 // Package store implements the consult contracts. Callers must hold the session
-// lock across load/decision/save and bound that operation to 14s at RPC entry.
+// lock across load/decision/save and bound that operation to contract.ConsultTurnTimeout.
 package store
 
 import (
@@ -83,7 +83,7 @@ func (s *Store) TryLock(ctx context.Context, id string) (func(), error) {
 		return nil, errno.ErrInvalidParam
 	}
 	key, token := "lock:session:"+id, rand.Text()
-	err := s.r.Do(ctx, "SET", key, token, "NX", "PX", 25000).Err()
+	err := s.r.Do(ctx, "SET", key, token, "NX", "PX", contract.ConsultLockTTL.Milliseconds()).Err()
 	if errors.Is(err, redis.Nil) {
 		return nil, errno.ErrSessionBusy
 	}

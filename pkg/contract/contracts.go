@@ -3,7 +3,24 @@ package contract
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
+
+// Patient turns may require multiple model calls. Keep the RPC deadline
+// outside the turn budget, and the lock alive past both deadlines.
+const (
+	ConsultRPCDeadline = 40 * time.Second
+	ConsultTurnTimeout = ConsultRPCDeadline - time.Second
+	ConsultLockTTL     = ConsultRPCDeadline + 10*time.Second
+)
+
+const ExamCatalogHeader = "x-consult-exam-catalog"
+
+type ConsultExamItem struct {
+	Code       string `json:"code"`
+	Name       string `json:"name"`
+	PriceCents int64  `json:"price_cents"`
+}
 
 // SessionSnapshot is the cross-service consultation snapshot persisted by
 // consult in Redis and archived/restored by record via Kafka and RPC.

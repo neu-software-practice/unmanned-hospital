@@ -127,7 +127,7 @@
 | `gateway -> record`（认证） | `RegisterPatient` / `AuthPatient` / `AuthDoctor` | `1s` | 0 次 | `username` | 校验通过后由网关签发 `PATIENT` 或 `DOCTOR` JWT |
 | `gateway -> record`（门诊档案） | `GetPatientMedicalRecord` | `500ms` | 0 次 | 只读 | 前置门诊就诊详情授权查询为 HTTP `2s`，不重试。只允许在诊医生访问 |
 | `gateway -> consult`（患者） | `TriageRecommend` | `10s` | **0 次** | 天然幂等 | 结合症状/图片 + 在线医生主攻领域（70%）+ Redis 实时空闲度（30%）返回推荐医生列表 |
-| `gateway -> consult`（患者） | `StartSession` / `Chat` / `SubmitExamResult` | `15s` | **0 次** | `session_id` | `AI` 模式同步返回决策；`HUMAN` 模式入医生活跃池立即返 `S_WAIT_DOCTOR`（锁定模式不转 AI） |
+| `gateway -> consult`（患者） | `StartSession` / `Chat` / `SubmitExamResult` | `40s` | **0 次** | `session_id` | `AI` 模式同步返回决策；`HUMAN` 模式入医生活跃池立即返 `S_WAIT_DOCTOR`（锁定模式不转 AI） |
 | `gateway -> consult`（患者） | `GetLiveSession` | `200ms` | 1 次 | 天然幂等 | 纯读 Redis `SessionStore`（供 `S_WAIT_DOCTOR` 轮询，0 MySQL QPS） |
 | `gateway -> consult`（医生） | `ListDoctorSessions` / `GetDoctorSessionView` | `500ms` | 1 次 | 天然幂等 | 纯读 Redis 活跃池与会话快照，支持 1 对 N 多病人并发切换 |
 | `gateway -> consult`（医生） | `DoctorDecide` | `5s` | **0 次** | `session_id` | 医生点 4 大功能按钮驱动同一 `ApplyDecision()` 内核（含过敏/库存 Guard 与自动扣预存出码） |
@@ -160,6 +160,14 @@
 - 读取在病历助手的数据库事务外执行。网络失败、超时或来源未配置只记录本次导入状态，不阻止住院端读取、编辑、文书、任务、质控和归档。
 
 ---
+
+### 在线问诊的院内检查
+
+- 网关在患者发起问诊、回复和提交报告时，以已认证的患者身份向检查服务读取 `GET /v1/ai-triage/exam-catalog`。最多等待 400ms。通过 TTHeader 的 `x-consult-exam-catalog` 传递项目编码、名称和分为单位的价格。目录不可用时仍可问诊。AI 只能给出建议，患者可把建议带给真人医生独立审核。
+- 患者调用 `GET /v1/consult/sessions/:id/exams` 查看当前轮的 `turn_no`、精确匹配的 `items` 和本人已开的 `orders`。目录外的项目仍可手动报告。此查询不建单。
+- 患者确认单项时向同一路径发送 POST，正文为 `{"turn_no":2,"code":"CBC","price_cents":2000}`。网关从本人病历的 `S_WAIT_EXAM` 快照读取接诊医生和项目，校验真人医生的 `ADVISE_EXAM` 及实时状态。实时会话过期时使用可恢复快照。目录变价、轮次变化或未审核时不建单。
+- 内部接口 `POST /internal/outpatient/exams/online` 仅接受带内部令牌的网关调用。检查服务使用会话、轮次与项目编码去重，确认后原子写入线上就诊来源、检查单、结算任务。线上就诊没有挂号编号，不占号源。结算任务禁止自动扣款。缴费、调度、导航、报告与退款复用现有检查接口。患者可以核对已发布报告的摘要并回传。
+- 旧库先执行 `deploy/migrate-online-exams.sql`（已接入 `make migrate`），允许线上就诊的挂号编号为空。启动 ai-triage 时创建 `ai_triage_online_exam_visits`，保留线下挂号外键。新库直接使用更新后的 schema。
 
 ## 3. 冻结版 Thrift IDL（`idl/` 全量契约）
 

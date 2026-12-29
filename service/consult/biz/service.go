@@ -24,10 +24,11 @@ import (
 
 type requestMetaKey struct{}
 
-// RequestMeta carries request-scoped correlation IDs extracted at the RPC transport boundary.
+// RequestMeta carries trusted request context from the gateway.
 type RequestMeta struct {
-	RequestID string
-	TraceID   string
+	ExamCatalog []contract.ConsultExamItem
+	RequestID   string
+	TraceID     string
 }
 
 func WithRequestMeta(ctx context.Context, meta RequestMeta) context.Context {
