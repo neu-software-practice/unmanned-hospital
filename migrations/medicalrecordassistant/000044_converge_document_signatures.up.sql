@@ -12,10 +12,18 @@ PREPARE add_signature_columns FROM @add_signature_columns;
 EXECUTE add_signature_columns;
 DEALLOCATE PREPARE add_signature_columns;
 
-UPDATE document_versions v
-JOIN document_signatures s ON s.version_id=v.version_id
-SET v.signed=1,v.signature_id=s.signature_id,v.signer_id=s.signer_id,
-    v.signature_statement=s.statement,v.signature_content_hash=s.content_hash,
-    v.signed_at_ms=s.signed_at_ms,v.signature_request_id=s.request_id;
+SET @copy_document_signatures = (
+    SELECT IF(
+        COUNT(*) > 0,
+        'UPDATE document_versions v JOIN document_signatures s ON s.version_id=v.version_id SET v.signed=1,v.signature_id=s.signature_id,v.signer_id=s.signer_id,v.signature_statement=s.statement,v.signature_content_hash=s.content_hash,v.signed_at_ms=s.signed_at_ms,v.signature_request_id=s.request_id',
+        'SELECT 1'
+    )
+    FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA=DATABASE()
+      AND TABLE_NAME='document_signatures'
+);
+PREPARE copy_document_signatures FROM @copy_document_signatures;
+EXECUTE copy_document_signatures;
+DEALLOCATE PREPARE copy_document_signatures;
 
 DROP TABLE IF EXISTS document_signatures;

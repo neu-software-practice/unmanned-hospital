@@ -9,17 +9,21 @@
 - 身份只以网关注入的 `doctor_id`、`staff_id`、`patient_id` 或管理员哨兵为准；
 - 身份有效但动作或数据范围不允许时返回 `40301`，对象不存在返回 `40401`；
 - 医生本人、病案负责人、病区和患者例外仍作为数据范围条件；
-- 角色动作权限由 `service/medicalrecordassistant/authz` 的代码矩阵决定，数据库不再保存或读取 `permissions_json` 来决定动作权限；
+- 角色动作权限及临床资源类型映射统一由 `service/medicalrecordassistant/authz` 的代码矩阵决定，业务服务不再实现第二套授权回退；
+- 数据库不再读取 `permissions_json` 来决定动作权限；迁移时将旧权限 JSON 保存为审计快照，降级时可以恢复原值；
 - 医生有住院范围即可读写观察类数据，即使没有员工资质记录；护士和其他岗位仍必须同时满足有效角色与病区范围；
 - 管理员只允许住院管理动作，不能代替医生记录观察、创建临床记录或签署文书；
 - 独立 `medicalrecordagent` 服务、其能力目录和治理路由不在该入口内，保持原样。
 
 迁移 `000038` 建立统一兼容读模型，迁移 `000041` 将数据写入真实的 `inpatient_staff`、`inpatient_staff_ward_assignments` 和 `inpatient_staff_patient_grants` 三张表并删除旧权限表。管理端保留员工、医生病区授权、患者例外列表，以及管理员病区/床位创建入口。
 
+病案负责人直接通过 `owner_doctor_id` 获得范围权限，不再在建案或接受导入候选时自动写入一条重复的患者例外；患者例外表只保存显式授权。
+
 ## 聚合与留痕收敛
 
 - 预入院登记迁入 `inpatient_encounters`，`pre_admissions` 已删除；`PRE_ADMISSION` 周期保留登记、床位预约、等待、取消、过期和确认入院语义。旧预入院 API 继续作为兼容入口，正式入院后仍生成新的对外住院号。
-- 首页迁入 `inpatient_documents` 与 `document_versions`，`case_homepages/homepage_revisions` 已删除。`HOMEPAGE` 文书保存完整 JSON、版本、确认状态和签署哈希，旧 homepage API 继续可用。
+- 已入院的历史预入院记录会回填到其正式 Encounter 的 `pre_admission_no` 和预入院字段，未关联正式 Encounter 的记录也会保留，不会在删表时跳过。
+- 首页迁入 `inpatient_documents` 与 `document_versions`，`case_homepages/homepage_revisions` 已删除。旧首页修订会转换为历史文书版本，同时在审计中保留完整前后快照；`HOMEPAGE` 文书保存当前 JSON、版本、确认状态和签署哈希，旧 homepage API 继续可用。
 - 文书签署并入 `document_versions`，`document_signatures` 已删除；归档、工作量、版本查询和文书列表统一读取版本内签署字段。
 - 文书时限保存在所属 `inpatient_encounters.document_deadlines_json`，`document_deadlines` 已删除；尚无文书的模板期限、提交完成状态和归档逾期门禁均保留。
 - 病案修改历史保存在 `inpatient_cases.revisions_json`，ICD 映射修改历史保存在 `icd_mappings.revisions_json`；`case_revisions`、`icd_mapping_revisions` 已删除，查询和降级迁移仍能还原原版本、前后快照与操作原因。

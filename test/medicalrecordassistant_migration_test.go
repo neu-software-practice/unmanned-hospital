@@ -1,0 +1,71 @@
+package test
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestInpatientAggregateMigrationsPreserveHistoricalData(t *testing.T) {
+	preMigration := readMigration(t,
+		"../migrations/medicalrecordassistant/000042_pre_admission_into_encounters.up.sql")
+	for _, statement := range []string{
+		"UPDATE inpatient_encounters e",
+		"JOIN migration_pre_admissions p ON p.encounter_no=e.encounter_no",
+		"WHERE p.encounter_no<>''",
+		"LEFT JOIN inpatient_encounters e ON p.encounter_no<>''",
+	} {
+		if !strings.Contains(preMigration, statement) {
+			t.Fatalf("pre-admission migration is missing %q", statement)
+		}
+	}
+	preDown := readMigration(t,
+		"../migrations/medicalrecordassistant/000042_pre_admission_into_encounters.down.sql")
+	for _, statement := range []string{
+		"SELECT pre_admission_no,case_no",
+		"CASE WHEN pre_status='ADMITTED' THEN encounter_no ELSE '' END",
+	} {
+		if !strings.Contains(preDown, statement) {
+			t.Fatalf("pre-admission downgrade is missing %q", statement)
+		}
+	}
+
+	homepageMigration := readMigration(t,
+		"../migrations/medicalrecordassistant/000043_homepage_into_documents.up.sql")
+	for _, statement := range []string{
+		"FROM homepage_revisions",
+		"'HOMEPAGE_REVISION_IMPORT'",
+		"JSON_MERGE_PATCH",
+		"INSERT IGNORE INTO document_versions",
+	} {
+		if !strings.Contains(homepageMigration, statement) {
+			t.Fatalf("homepage migration is missing %q", statement)
+		}
+	}
+	homepageDown := readMigration(t,
+		"../migrations/medicalrecordassistant/000043_homepage_into_documents.down.sql")
+	for _, statement := range []string{
+		"HOMEPAGE_REVISION_IMPORT",
+		"DELETE r",
+		"WHERE r.revision_id LIKE 'HPR_MIG_%'",
+	} {
+		if !strings.Contains(homepageDown, statement) {
+			t.Fatalf("homepage downgrade is missing %q", statement)
+		}
+	}
+
+	permissionsMigration := readMigration(t,
+		"../migrations/medicalrecordassistant/000041_physical_inpatient_authorization_tables.up.sql")
+	if !strings.Contains(permissionsMigration, "LEGACY_STAFF_PERMISSIONS_IMPORT") {
+		t.Fatal("authorization migration does not preserve legacy permissions for rollback")
+	}
+}
+
+func readMigration(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}

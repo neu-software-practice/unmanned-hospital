@@ -29,6 +29,21 @@ CREATE TABLE IF NOT EXISTS homepage_revisions (
     INDEX idx_homepage_revisions (encounter_no, version DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
+INSERT IGNORE INTO homepage_revisions
+ (revision_id,encounter_no,version,actor_id,reason,before_json,after_json,request_id,created_at_ms)
+SELECT
+ JSON_UNQUOTE(JSON_EXTRACT(a.details_json,'$.revision_id')),
+ a.resource_id,
+ JSON_EXTRACT(a.details_json,'$.version'),
+ a.actor_id,
+ JSON_UNQUOTE(JSON_EXTRACT(a.details_json,'$.reason')),
+ JSON_EXTRACT(a.details_json,'$.before_json'),
+ JSON_EXTRACT(a.details_json,'$.after_json'),
+ a.request_id,
+ a.created_at_ms
+FROM audit_events a
+WHERE a.action='HOMEPAGE_REVISION_IMPORT';
+
 INSERT IGNORE INTO case_homepages
  (encounter_no,version,status,fields_json,field_states_json,field_updated_at_json,
   diagnoses_json,primary_diagnosis,confirmed_by,confirmed_at_ms,generated_at_ms,
@@ -58,6 +73,19 @@ SELECT CONCAT('HPR_MIG_',LEFT(v.version_id,54)),d.encounter_no,v.version_no,v.au
 FROM inpatient_documents d
 JOIN document_versions v ON v.document_id=d.document_id
 WHERE d.doc_type='HOMEPAGE';
+
+DELETE r
+FROM homepage_revisions r
+WHERE r.revision_id LIKE 'HPR_MIG_%'
+  AND EXISTS (
+      SELECT 1
+      FROM audit_events a
+      WHERE a.action='HOMEPAGE_REVISION_IMPORT'
+        AND a.resource_id=r.encounter_no
+        AND JSON_UNQUOTE(JSON_EXTRACT(a.details_json,'$.version'))=CAST(r.version AS CHAR)
+  );
+
+DELETE FROM audit_events WHERE action='HOMEPAGE_REVISION_IMPORT';
 
 DELETE s FROM document_signatures s
 JOIN inpatient_documents d ON d.document_id=s.document_id

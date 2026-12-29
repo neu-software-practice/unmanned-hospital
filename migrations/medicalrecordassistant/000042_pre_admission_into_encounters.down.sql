@@ -37,9 +37,10 @@ INSERT IGNORE INTO pre_admissions
   expected_admitted_at_ms,priority,attention,status,encounter_no,
   cancellation_reason,cancelled_at_ms,version,demo,request_id,
   active_patient_slot,encounter_slot,created_at_ms,updated_at_ms)
-SELECT encounter_no,case_no,patient_id,source,source_encounter_id,department,
+SELECT pre_admission_no,case_no,patient_id,source,source_encounter_id,department,
        preferred_ward_id,preferred_bed_id,admission_reason,preliminary_diagnosis,
-       expected_admitted_at_ms,priority,attention,pre_status,encounter_no,
+       expected_admitted_at_ms,priority,attention,pre_status,
+       CASE WHEN pre_status='ADMITTED' THEN encounter_no ELSE '' END,
        cancellation_reason,cancelled_at_ms,version,demo,request_id,
        CASE WHEN pre_status IN ('PENDING','WAITING','RESERVED') THEN 1 ELSE NULL END,
        CASE WHEN pre_status='ADMITTED' THEN 1 ELSE NULL END,created_at_ms,updated_at_ms

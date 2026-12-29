@@ -25,7 +25,14 @@ INSERT INTO inpatient_staff_credentials
   permissions_json,valid_from_ms,valid_until_ms,credential_version,active_staff_slot,
   reason,actor_id,request_id,created_at_ms)
 SELECT credential_id,staff_id,staff_kind,job_role,professional_title,nursing_level,status,
-       JSON_ARRAY(),valid_from_ms,valid_until_ms,credential_version,active_staff_slot,
+       COALESCE((
+           SELECT JSON_EXTRACT(a.details_json,'$.permissions')
+           FROM audit_events a
+           WHERE a.action='LEGACY_STAFF_PERMISSIONS_IMPORT'
+             AND a.resource_id=inpatient_staff.credential_id
+           LIMIT 1
+       ),JSON_ARRAY()),
+       valid_from_ms,valid_until_ms,credential_version,active_staff_slot,
        reason,actor_id,request_id,created_at_ms
 FROM inpatient_staff;
 
@@ -111,6 +118,7 @@ FROM inpatient_staff_patient_grants;
 DROP TABLE inpatient_staff_patient_grants;
 DROP TABLE inpatient_staff_ward_assignments;
 DROP TABLE inpatient_staff;
+DELETE FROM audit_events WHERE action='LEGACY_STAFF_PERMISSIONS_IMPORT';
 
 CREATE OR REPLACE VIEW inpatient_staff AS
 SELECT credential_id,staff_id,staff_kind,job_role,professional_title,nursing_level,
