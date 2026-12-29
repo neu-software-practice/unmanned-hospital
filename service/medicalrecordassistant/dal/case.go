@@ -160,15 +160,6 @@ func (s *Store) CreateCase(
 		); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO inpatient_staff_patient_grants
- (grant_id,staff_id,patient_id,active,valid_until_ms,reason,created_by,request_id,created_at_ms,updated_at_ms)
- VALUES(?,?,?,1,0,'case owner',?,?,?,?)
- ON DUPLICATE KEY UPDATE active=1,valid_until_ms=0,reason=VALUES(reason),
- updated_at_ms=VALUES(updated_at_ms)`,
-			newID("DPG_"), actorID, item.PatientId, actorID, "OWNER:"+requestID,
-			item.CreatedAtMs, item.UpdatedAtMs); err != nil {
-			return err
-		}
 		return s.audit(
 			ctx, tx, actorID, "CASE_CREATE", "inpatient_case", item.CaseNo, requestID,
 			map[string]any{"version": item.Version, "patient_id": item.PatientId},
@@ -615,13 +606,6 @@ func (s *Store) AcceptImportCandidate(
 				caseNo, candidate.PatientId, actorID, profileJSON, statesJSON, now, now)
 			if err != nil {
 				return duplicateConflict(err, "case already exists")
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO inpatient_staff_patient_grants
- (grant_id,staff_id,patient_id,active,valid_until_ms,reason,created_by,request_id,created_at_ms,updated_at_ms)
- VALUES(?,?,?,1,0,'case owner',?,?,?,?)
- ON DUPLICATE KEY UPDATE active=1,valid_until_ms=0,updated_at_ms=VALUES(updated_at_ms)`,
-				newID("DPG_"), actorID, candidate.PatientId, actorID, "OWNER:"+requestID, now, now); err != nil {
-				return err
 			}
 			beforeProfile = &mra.CaseProfile{PatientId: candidate.PatientId}
 		} else {

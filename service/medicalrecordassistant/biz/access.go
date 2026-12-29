@@ -60,7 +60,7 @@ func (s *Service) authorizeAdmissionActor(
 	return s.authorize(ctx, authorizationRequest{
 		ActorID: actorID, RequiredKind: "REGISTRAR",
 		CaseNo: caseNo, WardID: wardID, Action: "ADMISSION_MANAGE",
-		DenyAdmin: true, AllowScopeOnly: true,
+		DenyAdmin: true, AllowScopeOnly: true, FallbackKind: actorDoctor,
 	})
 }
 

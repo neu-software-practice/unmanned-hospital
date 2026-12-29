@@ -22,7 +22,7 @@ func (s *Service) ListConsumableUsage(
 	}
 	if err := s.authorize(ctx, authorizationRequest{
 		ActorID: req.DoctorId, PatientID: req.PatientId, Action: "CONSUMABLE_VIEW",
-		DenyAdmin: true, AllowScopeOnly: req.PatientId != "",
+		DenyAdmin: true, AllowScopeOnly: req.PatientId != "", FallbackKind: actorDoctor,
 	}); err != nil {
 		return nil, err
 	}
@@ -40,6 +40,7 @@ func (s *Service) ListConsumableUsage(
 		if err := s.authorize(ctx, authorizationRequest{
 			ActorID: req.DoctorId, PatientID: item.PatientId, WardID: item.WardId,
 			Action: "CONSUMABLE_VIEW", DenyAdmin: true, AllowScopeOnly: true,
+			FallbackKind: actorDoctor,
 		}); err == nil {
 			visible = append(visible, item)
 		}

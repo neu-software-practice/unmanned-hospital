@@ -89,6 +89,15 @@ func TestMySQLCaseAdmissionFlow(t *testing.T) {
 	if err != nil || again.CaseNo != created.CaseNo {
 		t.Fatalf("duplicate case create = %+v, %v", again, err)
 	}
+	var ownerGrantCount int
+	if err := db.GetContext(ctx, &ownerGrantCount, `SELECT COUNT(*)
+ FROM inpatient_staff_patient_grants WHERE staff_id=? AND patient_id=?`,
+		"DOC_1", patientID); err != nil {
+		t.Fatal(err)
+	}
+	if ownerGrantCount != 0 {
+		t.Fatalf("case owner created redundant patient grants: %d", ownerGrantCount)
+	}
 
 	candidate := &mra.ImportCandidateDTO{
 		CandidateId:      "IMP_" + suffix,

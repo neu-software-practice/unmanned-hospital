@@ -22,6 +22,48 @@ func TestRoleMatrixSeparatesClinicalDuties(t *testing.T) {
 	}
 }
 
+func TestResolveClinicalUsesResourceSpecificMatrix(t *testing.T) {
+	tests := []struct {
+		name           string
+		resourceType   string
+		action         string
+		doctorAllowed  bool
+		staffForbidden bool
+		staffAction    string
+		requiredKind   string
+	}{
+		{
+			name: "doctor order", resourceType: "ORDER",
+			doctorAllowed: true, staffForbidden: true,
+		},
+		{
+			name: "doctor observation", resourceType: "OBSERVATION",
+			action: "OBSERVATION_RECORD", doctorAllowed: true,
+			staffAction: "OBSERVATION_RECORD",
+		},
+		{
+			name:         "nurse medication administration",
+			resourceType: "MEDICATION_ADMINISTRATION",
+			staffAction:  "ORDER_EXECUTE", requiredKind: "NURSE",
+		},
+		{
+			name: "consumable safety staff", resourceType: "CONSUMABLE_USAGE",
+			doctorAllowed: true, staffAction: "CONSUMABLE_MANAGE",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			decision := ResolveClinical(test.resourceType, test.action)
+			if decision.DoctorAllowed != test.doctorAllowed ||
+				decision.StaffForbidden != test.staffForbidden ||
+				decision.StaffAction != test.staffAction ||
+				decision.RequiredKind != test.requiredKind {
+				t.Fatalf("decision=%+v", decision)
+			}
+		})
+	}
+}
+
 func TestLabRoleUsesExplicitIntegrationCapabilities(t *testing.T) {
 	lab := &mra.StaffCredentialDTO{StaffKind: "OTHER", JobRole: "LAB"}
 	if !Allows(lab, "CLINICAL_REQUEST_EXECUTE") || !Allows(lab, "CLINICAL_RESULT_PUBLISH") {

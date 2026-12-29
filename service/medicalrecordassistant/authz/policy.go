@@ -57,6 +57,63 @@ func Allows(credential *mra.StaffCredentialDTO, action string) bool {
 	}
 }
 
+// ClinicalDecision is the resource-specific bridge between a clinical record
+// type and the role/action matrix. Keeping it here prevents business services
+// from implementing a second authorization fallback.
+type ClinicalDecision struct {
+	DoctorAllowed  bool
+	StaffForbidden bool
+	StaffAction    string
+	RequiredKind   string
+}
+
+// ResolveClinical maps one clinical resource type to its doctor and staff
+// authorization semantics.
+func ResolveClinical(resourceType, requestedAction string) ClinicalDecision {
+	resourceType = strings.ToUpper(strings.TrimSpace(resourceType))
+	action := strings.ToUpper(strings.TrimSpace(requestedAction))
+	decision := ClinicalDecision{
+		DoctorAllowed: resourceType == "" || doctorClinicalResource(resourceType),
+		StaffAction:   action,
+	}
+	switch resourceType {
+	case "ORDER", "ORDER_GROUP", "ORDER_SET", "MEDICATION_ORDER":
+		decision.DoctorAllowed = true
+		decision.StaffForbidden = true
+	case "MEDICATION_ADMINISTRATION":
+		decision.StaffAction = "ORDER_EXECUTE"
+		decision.RequiredKind = "NURSE"
+	case "MEDICATION_DISPENSE":
+		decision.StaffAction = "ORDER_EXECUTE"
+		decision.RequiredKind = "PHARMACIST"
+	case "CLINICAL_REQUEST", "SPECIMEN":
+		decision.StaffAction = "CLINICAL_REQUEST_EXECUTE"
+	case "MDT":
+		decision.DoctorAllowed = true
+		decision.StaffForbidden = true
+	case "CRITICAL_VALUE", "SAFETY_EVENT", "ISOLATION", "OCCUPATIONAL_EXPOSURE",
+		"ADVERSE_EVENT", "COMPLAINT":
+		decision.StaffAction = "SAFETY_EVENT_MANAGE"
+	case "CONSUMABLE_USAGE", "IMPLANT_USAGE":
+		decision.StaffAction = "CONSUMABLE_MANAGE"
+	}
+	return decision
+}
+
+func doctorClinicalResource(resourceType string) bool {
+	switch resourceType {
+	case "ORDER", "ORDER_GROUP", "ORDER_SET", "MEDICATION_ORDER",
+		"SURGERY_SAFETY_CHECK", "BLOOD_PRODUCT_CHECK",
+		"CLINICAL_REQUEST", "SPECIMEN", "CRITICAL_VALUE",
+		"SAFETY_EVENT", "ISOLATION", "OCCUPATIONAL_EXPOSURE", "ADVERSE_EVENT",
+		"CONSUMABLE_USAGE", "IMPLANT_USAGE", "DISCHARGE_APPLICATION",
+		"COMPLAINT", "RESCUE", "TRANSFER", "MDT",
+		"MEDICATION_RECONCILIATION", "INFORMED_CONSENT", "OBSERVATION":
+		return true
+	}
+	return false
+}
+
 func doctorAction(action string) bool {
 	switch action {
 	case "INPATIENT_RECORD_CREATE", "INPATIENT_RECORD_TRANSITION",

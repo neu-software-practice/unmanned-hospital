@@ -71,68 +71,12 @@ func initialRecordStatus(resourceType string) (string, error) {
 func (s *Service) authorizeClinicalActor(
 	ctx context.Context, actorID, resourceType, encounterNo, wardID, action string,
 ) error {
-	doctorAction := resourceType == "" || doctorMayPerformClinicalAction(resourceType)
-	if isAdminActor(actorID) {
-		return errno.ErrForbidden
-	}
-	if doctorAction {
-		if err := s.authorize(ctx, authorizationRequest{
-			ActorID: actorID, WardID: wardID, EncounterNo: encounterNo,
-			Action: action, DenyAdmin: true, AllowScopeOnly: true,
-		}); err == nil {
-			return nil
-		}
-	}
-	if !doctorAction && doctorOnlyClinicalAction(resourceType) {
-		return errno.ErrForbidden
-	}
-	staffAction := action
-	requiredKind := ""
-	switch resourceType {
-	case "ORDER", "ORDER_GROUP", "ORDER_SET", "MEDICATION_ORDER",
-		"MEDICATION_ADMINISTRATION":
-		if resourceType == "MEDICATION_ADMINISTRATION" {
-			staffAction, requiredKind = "ORDER_EXECUTE", "NURSE"
-		} else {
-			return errno.ErrForbidden
-		}
-	case "MEDICATION_DISPENSE":
-		staffAction, requiredKind = "ORDER_EXECUTE", "PHARMACIST"
-	case "CLINICAL_REQUEST", "SPECIMEN":
-		staffAction = "CLINICAL_REQUEST_EXECUTE"
-	case "MDT":
-		return errno.ErrForbidden
-	case "CRITICAL_VALUE", "SAFETY_EVENT", "ISOLATION", "OCCUPATIONAL_EXPOSURE",
-		"ADVERSE_EVENT", "COMPLAINT":
-		staffAction = "SAFETY_EVENT_MANAGE"
-	case "CONSUMABLE_USAGE", "IMPLANT_USAGE":
-		staffAction = "CONSUMABLE_MANAGE"
-	}
 	return s.authorize(ctx, authorizationRequest{
-		ActorID: actorID, RequiredKind: requiredKind, WardID: wardID,
-		EncounterNo: encounterNo, Action: staffAction,
-		DenyAdmin: true,
+		ActorID: actorID, WardID: wardID, EncounterNo: encounterNo,
+		ResourceType: resourceType, Action: action,
+		DenyAdmin: true, AllowScopeOnly: resourceType == "",
+		FallbackKind: actorDoctor,
 	})
-}
-
-func doctorMayPerformClinicalAction(resourceType string) bool {
-	return slices.Contains([]string{
-		"ORDER", "ORDER_GROUP", "ORDER_SET", "MEDICATION_ORDER",
-		"SURGERY_SAFETY_CHECK", "BLOOD_PRODUCT_CHECK",
-		"CLINICAL_REQUEST", "SPECIMEN", "CRITICAL_VALUE",
-		"SAFETY_EVENT", "ISOLATION", "OCCUPATIONAL_EXPOSURE", "ADVERSE_EVENT",
-		"CONSUMABLE_USAGE", "IMPLANT_USAGE", "DISCHARGE_APPLICATION",
-		"COMPLAINT", "RESCUE", "TRANSFER", "MDT",
-		"MEDICATION_RECONCILIATION", "INFORMED_CONSENT",
-		"OBSERVATION",
-	}, resourceType)
-}
-
-func doctorOnlyClinicalAction(resourceType string) bool {
-	return slices.Contains([]string{
-		"ORDER", "ORDER_GROUP", "ORDER_SET", "MEDICATION_ORDER",
-		"MDT", "RESCUE",
-	}, resourceType)
 }
 
 func (s *Service) CreateInpatientRecord(

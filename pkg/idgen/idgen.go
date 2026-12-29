@@ -22,7 +22,9 @@ func NewEncounterNo() string { return "ENC_" + rand.Text() }
 func NewEncounterEventID() string {
 	return "EVT_ENC_" + rand.Text()
 }
-func NewAuditID() string { return "AUD_" + rand.Text() }
+func NewCareSourceID() string { return "CARE_" + rand.Text() }
+func NewCareTaskID() string   { return "TASK_" + rand.Text() }
+func NewAuditID() string      { return "AUD_" + rand.Text() }
 
 // NewPickupCode generates a short code. Retry on a pickup_code unique-key conflict.
 func NewPickupCode() string { return "PICK-" + rand.Text()[:6] }

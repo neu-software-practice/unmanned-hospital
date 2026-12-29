@@ -461,7 +461,7 @@ func (s *Service) requireNursingTaskActor(
 	if err := s.authorize(ctx, authorizationRequest{
 		ActorID: actorID, RequiredKind: "NURSE", WardID: task.WardId,
 		EncounterNo: task.EncounterNo, Action: action,
-		DenyAdmin: true, AllowScopeOnly: true,
+		DenyAdmin: true, AllowScopeOnly: true, FallbackKind: actorDoctor,
 	}); err != nil {
 		return nil, err
 	}
@@ -539,7 +539,7 @@ func (s *Service) ListNursingTasks(
 	if err := s.authorize(ctx, authorizationRequest{
 		ActorID: req.DoctorId, RequiredKind: "NURSE", WardID: req.WardId,
 		EncounterNo: req.EncounterNo, Action: "NURSING_TASK_VIEW",
-		DenyAdmin: true, AllowScopeOnly: true,
+		DenyAdmin: true, AllowScopeOnly: true, FallbackKind: actorDoctor,
 	}); err != nil {
 		return nil, err
 	}

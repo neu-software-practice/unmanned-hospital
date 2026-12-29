@@ -5,6 +5,7 @@ import (
 
 	"github.com/bytedance/gopkg/cloud/metainfo"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/authz"
 )
 
 const adminActorID = "TECH_ADMIN"
@@ -31,12 +32,20 @@ type authorizationRequest struct {
 	PatientID      string
 	CaseNo         string
 	EncounterNo    string
+	ResourceType   string
 	Action         string
 	DenyAdmin      bool
 	AllowScopeOnly bool
+	FallbackKind   actorKind
 }
 
 func actorFromContext(ctx context.Context, fallbackID string) (actorIdentity, error) {
+	return actorFromContextWithFallback(ctx, fallbackID, actorUnknown)
+}
+
+func actorFromContextWithFallback(
+	ctx context.Context, fallbackID string, fallbackKind actorKind,
+) (actorIdentity, error) {
 	for _, key := range []string{"x-patient-id", "x-staff-id", "x-doctor-id"} {
 		value, _ := metainfo.GetPersistentValue(ctx, key)
 		if value == "" {
@@ -63,7 +72,10 @@ func actorFromContext(ctx context.Context, fallbackID string) (actorIdentity, er
 	if isAdminActor(fallbackID) {
 		return actorIdentity{ID: fallbackID, Kind: actorAdmin}, nil
 	}
-	return actorIdentity{ID: fallbackID, Kind: actorUnknown}, nil
+	if fallbackKind == "" {
+		fallbackKind = actorUnknown
+	}
+	return actorIdentity{ID: fallbackID, Kind: fallbackKind}, nil
 }
 
 // authorize is the single decision point for inpatient staff and management
@@ -71,7 +83,9 @@ func actorFromContext(ctx context.Context, fallbackID string) (actorIdentity, er
 // comes from the static authz matrix, and data scope comes from the three
 // unified inpatient authorization tables.
 func (s *Service) authorize(ctx context.Context, request authorizationRequest) error {
-	actor, err := actorFromContext(ctx, request.ActorID)
+	actor, err := actorFromContextWithFallback(
+		ctx, request.ActorID, request.FallbackKind,
+	)
 	if err != nil {
 		return err
 	}
@@ -91,31 +105,24 @@ func (s *Service) authorize(ctx context.Context, request authorizationRequest) e
 		}
 		return errno.ErrForbidden
 	}
-	if request.AllowScopeOnly &&
-		(actor.Kind == actorDoctor || actor.Kind == actorUnknown) {
-		targetSpecified, scopeAllowed := false, true
-		if request.CaseNo != "" && request.WardID != "" {
-			targetSpecified = true
-			scopeAllowed = scopeAllowed &&
-				s.requireCaseAccess(ctx, actor.ID, request.CaseNo) == nil
-			scopeAllowed = scopeAllowed &&
-				s.requireWardAccess(ctx, actor.ID, request.WardID) == nil
-		} else if request.CaseNo != "" {
-			targetSpecified = true
-			scopeAllowed = s.requireCaseAccess(ctx, actor.ID, request.CaseNo) == nil
-		} else if request.EncounterNo != "" {
-			targetSpecified = true
-			scopeAllowed = s.requireEncounterAccess(
-				ctx, actor.ID, request.EncounterNo,
-			) == nil
-		} else if request.PatientID != "" {
-			targetSpecified = true
-			scopeAllowed = s.requirePatientAccess(ctx, actor.ID, request.PatientID) == nil
-		} else if request.WardID != "" {
-			targetSpecified = true
-			scopeAllowed = s.requireWardAccess(ctx, actor.ID, request.WardID) == nil
+	if request.ResourceType != "" {
+		decision := authz.ResolveClinical(request.ResourceType, request.Action)
+		if actor.Kind == actorDoctor && decision.DoctorAllowed {
+			if targetSpecified, allowed := s.scopeAllowed(ctx, actor.ID, request); targetSpecified {
+				if allowed {
+					return nil
+				}
+				return errno.ErrForbidden
+			}
 		}
-		if targetSpecified && scopeAllowed {
+		if decision.StaffForbidden {
+			return errno.ErrForbidden
+		}
+		request.Action = decision.StaffAction
+		request.RequiredKind = decision.RequiredKind
+		request.AllowScopeOnly = false
+	} else if request.AllowScopeOnly && actor.Kind == actorDoctor {
+		if targetSpecified, allowed := s.scopeAllowed(ctx, actor.ID, request); targetSpecified && allowed {
 			return nil
 		}
 	}
@@ -136,6 +143,28 @@ func (s *Service) authorize(ctx context.Context, request authorizationRequest) e
 		return errno.ErrForbidden
 	}
 	return nil
+}
+
+func (s *Service) scopeAllowed(
+	ctx context.Context, actorID string, request authorizationRequest,
+) (bool, bool) {
+	if request.CaseNo != "" && request.WardID != "" {
+		return true, s.requireCaseAccess(ctx, actorID, request.CaseNo) == nil &&
+			s.requireWardAccess(ctx, actorID, request.WardID) == nil
+	}
+	if request.CaseNo != "" {
+		return true, s.requireCaseAccess(ctx, actorID, request.CaseNo) == nil
+	}
+	if request.EncounterNo != "" {
+		return true, s.requireEncounterAccess(ctx, actorID, request.EncounterNo) == nil
+	}
+	if request.PatientID != "" {
+		return true, s.requirePatientAccess(ctx, actorID, request.PatientID) == nil
+	}
+	if request.WardID != "" {
+		return true, s.requireWardAccess(ctx, actorID, request.WardID) == nil
+	}
+	return false, false
 }
 
 func adminActionAllowed(action string) bool {
