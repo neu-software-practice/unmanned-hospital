@@ -59,6 +59,33 @@ func TestInpatientAggregateMigrationsPreserveHistoricalData(t *testing.T) {
 	if !strings.Contains(permissionsMigration, "LEGACY_STAFF_PERMISSIONS_IMPORT") {
 		t.Fatal("authorization migration does not preserve legacy permissions for rollback")
 	}
+
+	sourceEncounterMigration := readMigration(t,
+		"../migrations/medicalrecordassistant/000049_active_source_encounter.up.sql")
+	for _, statement := range []string{
+		"active_source_encounter_slot",
+		"GENERATED ALWAYS AS (CASE WHEN source_encounter_id IS NOT NULL",
+		"pre_status NOT IN (''CANCELLED'',''EXPIRED'')",
+		"uk_inpatient_active_source_encounter",
+		"information_schema.COLUMNS",
+		"information_schema.STATISTICS",
+	} {
+		if !strings.Contains(sourceEncounterMigration, statement) {
+			t.Fatalf("active source encounter migration is missing %q", statement)
+		}
+	}
+	sourceEncounterDown := readMigration(t,
+		"../migrations/medicalrecordassistant/000049_active_source_encounter.down.sql")
+	for _, statement := range []string{
+		"DROP INDEX uk_inpatient_active_source_encounter",
+		"DROP COLUMN active_source_encounter_slot",
+		"information_schema.COLUMNS",
+		"information_schema.STATISTICS",
+	} {
+		if !strings.Contains(sourceEncounterDown, statement) {
+			t.Fatalf("active source encounter downgrade is missing %q", statement)
+		}
+	}
 }
 
 func readMigration(t *testing.T, path string) string {

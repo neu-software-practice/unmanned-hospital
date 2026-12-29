@@ -118,6 +118,10 @@ func notFound(err error) error {
 
 func duplicateConflict(err error, message string) error {
 	if dbx.IsDuplicate(err) {
+		if err != nil && strings.Contains(err.Error(), "uk_inpatient_active_source_encounter") {
+			return errno.ErrSessionBusy.WithMsg(
+				"outpatient encounter already has an inpatient registration")
+		}
 		return errno.ErrSessionBusy.WithMsg(message)
 	}
 	return err

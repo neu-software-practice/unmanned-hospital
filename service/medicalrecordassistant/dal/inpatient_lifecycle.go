@@ -180,6 +180,21 @@ func (s *Store) CreatePreAdmission(
 		if existingActive > 0 {
 			return errno.ErrSessionBusy.WithMsg("patient already has an active pre-admission")
 		}
+		if item.Source == "OUTPATIENT" && item.SourceEncounterId != "" {
+			var duplicateSource int
+			if err := sqlx.GetContext(ctx, tx, &duplicateSource, `SELECT COUNT(*)
+ FROM inpatient_encounters
+ WHERE source_encounter_id=? AND source_encounter_id<>''
+ AND status<>'CANCELLED'
+ AND (status IN ('ADMITTED','IN_HOSPITAL') OR pre_status IN ('PENDING','WAITING','RESERVED','ADMITTED'))`,
+				item.SourceEncounterId); err != nil {
+				return err
+			}
+			if duplicateSource > 0 {
+				return errno.ErrSessionBusy.WithMsg(
+					"outpatient encounter already has an inpatient registration")
+			}
+		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO inpatient_encounters
  (encounter_no,case_no,patient_id,department,ward_id,bed_id,attending_doctor_id,
  responsible_nursing_resource,nursing_level,condition_level,chief_complaint,admission_diagnosis,
