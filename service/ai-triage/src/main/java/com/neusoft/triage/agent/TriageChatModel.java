@@ -1,7 +1,11 @@
 package com.neusoft.triage.agent;
 
+import com.neusoft.triage.ApiException;
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -11,10 +15,11 @@ import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.reactive.JdkClientHttpConnector;
 import org.springframework.retry.support.RetryTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import com.neusoft.triage.ApiException;
+import org.springframework.web.reactive.function.client.WebClient;
 
 @Component
 public class TriageChatModel {
@@ -32,8 +37,13 @@ public class TriageChatModel {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(1500);
         factory.setReadTimeout(10000);
+        // The OpenAI-compatible relay serves SSE over HTTP/1.1 and rejects h2c upgrades.
+        var streamClient = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofMillis(1500)).build();
+        String origin = baseUrl.replaceAll("/+$", "").replaceFirst("/v1$", "");
         this.model = OpenAiChatModel.builder()
-                .openAiApi(OpenAiApi.builder().baseUrl(baseUrl.replaceAll("/+$", "").replaceFirst("/v1$", ""))
+                .openAiApi(OpenAiApi.builder().baseUrl(origin)
+                        .webClientBuilder(WebClient.builder().clientConnector(new JdkClientHttpConnector(streamClient)))
                         .apiKey(apiKey).restClientBuilder(RestClient.builder().requestFactory(factory)).build())
                 .retryTemplate(RetryTemplate.builder().maxAttempts(1).build())
                 .build();
@@ -42,6 +52,19 @@ public class TriageChatModel {
     AssistantMessage chat(List<Message> messages, ToolCallback callback, boolean requireTool) {
         return chat(messages, callback, requireTool, 480,
                 "AI 导诊尚未配置模型，请使用手动挂号", "AI 导诊暂未返回结果，请重试或使用手动挂号");
+    }
+
+    public Stream<String> streamNote(List<Message> messages, int maxTokens) {
+        if (model == null) throw new ApiException(50301, "病历补全尚未配置");
+        var options = OpenAiChatOptions.builder().model(modelName).maxTokens(maxTokens)
+                .internalToolExecutionEnabled(false);
+        if (modelName.contains("deepseek-v4")) options.reasoningEffort("none");
+        return model.stream(new Prompt(messages, options.build()))
+                .filter(r -> r.getResult() != null && r.getResult().getOutput() != null)
+                .mapNotNull(r -> r.getResult().getOutput().getText())
+                .filter(s -> !s.isEmpty())
+                .timeout(Duration.ofSeconds(20))
+                .toStream(8);
     }
 
     public String assistDoctor(List<Message> messages) {
