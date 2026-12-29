@@ -89,6 +89,7 @@
 
 - 取药端、检验科、药房分别使用独立的 `DISPENSER_TOKEN`、`LAB_TOKEN`、`PHARMACY_TOKEN`。缺省关闭对应入口。网关对工作站的 Bearer 凭据做等时比较，按角色和客户端地址限流，禁止将工作站密钥写入页面包。当前检验工作站身份固定为 `LAB_001`，网关注入 `X-Lab-ID`。患者和医生继续使用各自的 JWT。
 - 药房服务原生持有待取药队列与发药核销状态（`hospital_pharmacy.dispense_orders`）：药房端 `pharmacy.ListPickupQueue` 仅展示 `READY` 待取药发药单及药品明细（按 `paid_at_ms, order_no` 升序，禁止含取药码及患者标识）；自助发药机与药房人工核销均直调 `pharmacy.RedeemPickup` 预览或确认（药房人工确认还要求订单编号匹配；自助端对外将 `READY` 映射为 `PAID`）。物理核销完成后网关立即返回，并异步调用 `billing.MarkOrderPickedUp` 将总账订单状态收敛为 `PICKED_UP`（计费服务不再承担待取药队列扫描）。两端与患者模拟取药复用同一发药状态；二维码只编码取药码，重复扫码不可再次发药，核销后不可普通退款。
+- 住院核心调用药房时必须把 `source` 设为 `INPATIENT`。这类发药单仍使用既有库存扣减和 `CancelDispense` 回库能力，但不得进入患者待取药队列或药房人工取药队列。住院退药足量退回时，住院核心先调用 `CancelDispense`，成功后才记录本地退药事实。
 - 医生的库存写入权限由 `INVENTORY_MANAGER_IDS` 逗号分隔名单控制。库存更新要求提供最新 `data_version`，冲突时刷新重试。保留运维管理端的原接口。
 - 门诊检查按申请编号独立流转。创建时使用请求编号去重。检查费以 `EXAMINATION` 订单进入计费，请求约束与退款授权见 3.3 节。检验科叫号、受理、采样和发布均使用 `LAB_TOKEN` 并返回同一 Exam DTO；接诊医生用医生令牌确认已阅。未撤销且未阅的申请阻止签署。
 - 候诊摘要只在患者确认后入库。门诊医生辅助仅读取本人当前接诊的资料，医生决定是否使用建议。AI 超时不阻止手填。签署时可选七天随访，与病历同事务写入。
@@ -219,7 +220,7 @@ struct DispenseDrugsReq {
     1: string order_no              // 必填非空，幂等键（事务首句先 INSERT dispense_orders 抢唯一键锁）
     2: string prescription_id       // 必填非空
     3: list<DispenseItem> items     // 非空无重复 drug_id；按 drug_id ASC 排序扣减防死锁
-    4: optional string source       // ONLINE / OUTPATIENT；省略按 ONLINE 处理
+    4: optional string source       // ONLINE / OUTPATIENT / INPATIENT；省略按 ONLINE 处理
     5: optional i64 paid_at_ms      // 付款时间戳（毫秒）；省略或 <=0 按发药时间处理
     6: optional list<DispenseOrderItem> item_details // 可选处方快照，省略时由药房在发药事务内回填药名与规格
 }
@@ -337,7 +338,7 @@ struct ListPickupQueueReq {
 
 struct PickupQueueEntry {
     1: string order_no
-    2: string source                 // ONLINE / OUTPATIENT
+    2: string source                 // ONLINE / OUTPATIENT；INPATIENT 不进患者取药队列
     3: i64 paid_at_ms
     4: list<DispenseOrderItem> items
 }
@@ -2128,7 +2129,7 @@ struct GetHomepageReq {
 
 struct GetHomepageResp {
     1: base.BaseResp base
-    2: HomepageDTO homepage
+    2: optional HomepageDTO homepage
 }
 
 struct RefreshHomepageReq {
@@ -2323,6 +2324,9 @@ struct ArchiveSearchResultDTO {
     8: string snippet
     9: string snapshot_hash
     10: i64 archived_at_ms
+    11: string patient_name
+    12: string ward_id
+    13: string ward_name
 }
 
 struct SearchArchivesReq {
@@ -2511,6 +2515,7 @@ struct PreAdmissionDTO {
     21: bool demo
     22: i64 created_at_ms
     23: i64 updated_at_ms
+    24: string source_encounter_id
 }
 
 struct CreatePreAdmissionReq {
@@ -2527,6 +2532,7 @@ struct CreatePreAdmissionReq {
     11: i64 reservation_expires_at_ms
     12: string request_id
     13: string doctor_id
+    14: string source_encounter_id
 }
 
 struct CreatePreAdmissionResp {
@@ -3489,7 +3495,7 @@ struct CalculateInpatientEarlyWarningScoreResp {
 
 struct PatientInpatientPortalDTO {
     1: string patient_id
-    2: EncounterDTO active_encounter
+    2: optional EncounterDTO active_encounter
     3: list<EncounterDTO> encounters
     4: list<PreAdmissionDTO> pre_admissions
     5: list<NursingLevelDTO> nursing_levels

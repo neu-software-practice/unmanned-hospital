@@ -53,6 +53,18 @@ func TestDoctorEncounterAccessDoesNotAuthorizeNursingAdministration(t *testing.T
 	}
 }
 
+func TestDoctorEncounterAccessAuthorizesObservationsWithoutStaffCredential(t *testing.T) {
+	service := &Service{access: encounterAccessAllowed{}, now: time.Now}
+	for _, action := range []string{"OBSERVATION_RECORD", "OBSERVATION_VIEW"} {
+		if err := service.authorizeClinicalActor(
+			context.Background(), "DOC_WITH_ACCESS", "OBSERVATION",
+			"ENC_1", "WARD_1", action,
+		); err != nil {
+			t.Fatalf("doctor observation %s was rejected without a staff credential: %v", action, err)
+		}
+	}
+}
+
 func TestStaffPermissionDoesNotAuthorizePhysicianOrderCreation(t *testing.T) {
 	service := &Service{
 		access: denyEncounterAccess{AccessStore: nil},
@@ -76,4 +88,31 @@ type denyEncounterAccess struct {
 
 func (denyEncounterAccess) RequireEncounterAccess(context.Context, string, string) error {
 	return errno.ErrNotFound
+}
+
+type denyAdmissionAccess struct {
+	AccessStore
+}
+
+func (denyAdmissionAccess) RequireCaseAccess(context.Context, string, string) error {
+	return errno.ErrNotFound
+}
+
+func (denyAdmissionAccess) RequireWardAccess(context.Context, string, string) error {
+	return errno.ErrNotFound
+}
+
+func TestRegistrarCredentialAuthorizesExistingAdmissionOperations(t *testing.T) {
+	service := &Service{
+		access: denyAdmissionAccess{AccessStore: nil},
+		organization: staffAuthorizationStub{
+			kind: "REGISTRAR", permission: "ADMISSION_MANAGE",
+		},
+		now: time.Now,
+	}
+	if err := service.authorizeAdmissionActor(
+		context.Background(), "REGISTRAR_1", "CASE_1", "WARD_1",
+	); err != nil {
+		t.Fatalf("registrar admission permission was rejected: %v", err)
+	}
 }

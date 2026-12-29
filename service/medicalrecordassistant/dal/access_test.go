@@ -107,6 +107,23 @@ func TestRequirePatientAccessUsesActualAuthorizationColumnsAndBoundaries(t *test
 	}
 }
 
+func TestRequireCaseAccessUsesActivePatientGrant(t *testing.T) {
+	const nowMS int64 = 1_800_000_000_000
+	store := newAccessTestStore(t, nowMS)
+	if _, err := store.db.Exec(`INSERT INTO inpatient_cases
+(case_no, patient_id, owner_doctor_id) VALUES ('CASE_GRANT', 'PAT_GRANT', 'DOC_OWNER')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`INSERT INTO doctor_patient_grants
+(grant_id, doctor_id, patient_id, active, valid_until_ms)
+VALUES ('DPG_GRANT', 'DOC_1', 'PAT_GRANT', 1, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RequireCaseAccess(t.Context(), "DOC_1", "CASE_GRANT"); err != nil {
+		t.Fatalf("patient grant did not authorize its inpatient case: %v", err)
+	}
+}
+
 func newAccessTestStore(t *testing.T, nowMS int64) *Store {
 	t.Helper()
 

@@ -251,6 +251,7 @@ type archiveSnapshot struct {
 	ArchiveVersion   int                       `json:"archive_version"`
 	ArchivedAtMs     int64                     `json:"archived_at_ms"`
 	StandardProfile  string                    `json:"standard_profile"`
+	WardName         string                    `json:"ward_name"`
 	Case             *mra.InpatientCaseDTO     `json:"case"`
 	Encounter        *mra.EncounterDTO         `json:"encounter"`
 	Documents        []*mra.DocumentDTO        `json:"documents"`
@@ -274,6 +275,13 @@ func (s *Store) buildArchiveSnapshot(
 	caseDTO.PastVisits, err = listPastVisits(ctx, tx, encounter.CaseNo)
 	if err != nil {
 		return nil, nil, err
+	}
+	wardName := ""
+	if encounter.WardId != "" {
+		if err := sqlx.GetContext(ctx, tx, &wardName,
+			`SELECT name FROM wards WHERE ward_id=?`, encounter.WardId); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, nil, err
+		}
 	}
 	var documentRows []documentRow
 	if err := sqlx.SelectContext(ctx, tx, &documentRows,
@@ -320,8 +328,9 @@ func (s *Store) buildArchiveSnapshot(
 		packages = append(packages, packageRow.dto())
 	}
 	return &archiveSnapshot{
-		ArchiveVersion: 1, ArchivedAtMs: s.now().UnixMilli(),
-		StandardProfile: "DEMO_CASE_V1", Case: caseDTO, Encounter: encounter.dto(),
+		ArchiveVersion: 2, ArchivedAtMs: s.now().UnixMilli(),
+		StandardProfile: "DEMO_CASE_V1", WardName: wardName,
+		Case: caseDTO, Encounter: encounter.dto(),
 		Documents: documents, Homepage: homepage, Defects: defects,
 		ICDMappings: icdMappings, StandardPackages: packages,
 	}, documents, nil
@@ -435,12 +444,29 @@ func (s *Store) indexArchive(
 		}
 	}
 	typesJSON, _ := jsonValue(docTypes)
+	patientName := ""
+	if snapshot.Case.Profile != nil {
+		patientName = displayField(
+			snapshot.Case.Profile.DisplayName,
+			snapshot.Case.FieldStates["display_name"],
+		)
+	}
+	wardName := strings.TrimSpace(snapshot.WardName)
+	if wardName == "" && snapshot.Encounter.WardId != "" {
+		var currentName string
+		if err := sqlx.GetContext(ctx, tx, &currentName,
+			`SELECT name FROM wards WHERE ward_id=?`, snapshot.Encounter.WardId); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		wardName = currentName
+	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO archive_search_index
- (archive_id,encounter_no,case_no,patient_id,department,attending_doctor_id,doc_types_json,
- diagnosis_text,document_text,archived_at_ms,snapshot_hash)
- VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+ (archive_id,encounter_no,case_no,patient_id,patient_name,department,ward_id,ward_name,
+ attending_doctor_id,doc_types_json,diagnosis_text,document_text,archived_at_ms,snapshot_hash)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		archiveID, snapshot.Encounter.EncounterNo, snapshot.Case.CaseNo,
-		snapshot.Encounter.PatientId, snapshot.Encounter.Department,
+		snapshot.Encounter.PatientId, patientName, snapshot.Encounter.Department,
+		snapshot.Encounter.WardId, wardName,
 		snapshot.Encounter.AttendingDoctorId, typesJSON, diagnosisText,
 		documentText.String(), nowMS, "")
 	if err != nil {
@@ -459,9 +485,9 @@ func (s *Store) SearchArchives(
 	fromMS, toMS int64,
 	limit, offset int32,
 ) ([]*mra.ArchiveSearchResultDTO, error) {
-	sqlQuery := `SELECT i.archive_id,i.encounter_no,i.case_no,i.patient_id,i.department,
- i.attending_doctor_id,i.doc_types_json,i.diagnosis_text,i.document_text,i.snapshot_hash,
- i.archived_at_ms
+	sqlQuery := `SELECT i.archive_id,i.encounter_no,i.case_no,i.patient_id,i.patient_name,
+ i.department,i.ward_id,i.ward_name,i.attending_doctor_id,i.doc_types_json,
+ i.diagnosis_text,i.document_text,i.snapshot_hash,i.archived_at_ms
  FROM archive_search_index i
  JOIN inpatient_encounters e ON e.encounter_no=i.encounter_no
  JOIN inpatient_cases c ON c.case_no=e.case_no
@@ -474,9 +500,14 @@ func (s *Store) SearchArchives(
 		term := strings.TrimSpace(query)
 		likeTerm := "%" + escapeLike(term) + "%"
 		sqlQuery += ` AND (MATCH(i.diagnosis_text,i.document_text) AGAINST (? IN NATURAL LANGUAGE MODE)
+ OR MATCH(i.patient_name,i.department,i.ward_name) AGAINST (? IN NATURAL LANGUAGE MODE)
+ OR i.patient_name LIKE ? ESCAPE '\\' OR i.department LIKE ? ESCAPE '\\'
+ OR i.ward_id=? OR i.ward_name LIKE ? ESCAPE '\\' OR i.patient_id=?
  OR i.diagnosis_text LIKE ? ESCAPE '\\' OR i.document_text LIKE ? ESCAPE '\\'
  OR i.case_no=? OR i.encounter_no=?)`
-		args = append(args, term, likeTerm, likeTerm, term, term)
+		args = append(args, term, term,
+			likeTerm, likeTerm, term, likeTerm, term,
+			likeTerm, likeTerm, term, term)
 	}
 	if department != "" {
 		sqlQuery += " AND i.department=?"
@@ -494,14 +525,28 @@ func (s *Store) SearchArchives(
 		sqlQuery += " AND i.archived_at_ms<=?"
 		args = append(args, toMS)
 	}
-	sqlQuery += " ORDER BY i.archived_at_ms DESC,i.archive_id DESC LIMIT ? OFFSET ?"
+	if strings.TrimSpace(query) != "" {
+		term := strings.TrimSpace(query)
+		likeTerm := "%" + escapeLike(term) + "%"
+		sqlQuery += ` ORDER BY CASE
+ WHEN i.case_no=? OR i.encounter_no=? OR i.patient_id=? THEN 0
+ WHEN i.patient_name LIKE ? ESCAPE '\\' OR i.department LIKE ? ESCAPE '\\'
+  OR i.ward_id=? OR i.ward_name LIKE ? ESCAPE '\\' THEN 1
+ ELSE 2 END, i.archived_at_ms DESC,i.archive_id DESC LIMIT ? OFFSET ?`
+		args = append(args, term, term, term, likeTerm, likeTerm, term, likeTerm)
+	} else {
+		sqlQuery += " ORDER BY i.archived_at_ms DESC,i.archive_id DESC LIMIT ? OFFSET ?"
+	}
 	args = append(args, limit, offset)
 	var rows []struct {
 		ArchiveId         string `db:"archive_id"`
 		EncounterNo       string `db:"encounter_no"`
 		CaseNo            string `db:"case_no"`
 		PatientId         string `db:"patient_id"`
+		PatientName       string `db:"patient_name"`
 		Department        string `db:"department"`
+		WardId            string `db:"ward_id"`
+		WardName          string `db:"ward_name"`
 		AttendingDoctorId string `db:"attending_doctor_id"`
 		DocTypesJSON      []byte `db:"doc_types_json"`
 		DiagnosisText     string `db:"diagnosis_text"`
@@ -514,22 +559,49 @@ func (s *Store) SearchArchives(
 	}
 	out := make([]*mra.ArchiveSearchResultDTO, 0, len(rows))
 	for _, row := range rows {
-		location := "document"
-		snippet := row.DocumentText
-		if strings.Contains(row.DiagnosisText, strings.TrimSpace(query)) {
-			location = "diagnosis"
-			snippet = row.DiagnosisText
-		}
-		snippet = truncateRunes(strings.TrimSpace(snippet), 240)
+		location, snippet := archiveSearchMatch(
+			strings.TrimSpace(query), row.PatientName, row.Department,
+			row.WardId, row.WardName, row.PatientId, row.CaseNo,
+			row.EncounterNo, row.DiagnosisText, row.DocumentText,
+		)
 		out = append(out, &mra.ArchiveSearchResultDTO{
 			ArchiveId: row.ArchiveId, EncounterNo: row.EncounterNo,
-			CaseNo: row.CaseNo, PatientId: row.PatientId, Department: row.Department,
+			CaseNo: row.CaseNo, PatientId: row.PatientId, PatientName: row.PatientName,
+			Department: row.Department, WardId: row.WardId, WardName: row.WardName,
 			AttendingDoctorId: row.AttendingDoctorId, MatchLocation: location,
-			Snippet: snippet, SnapshotHash: row.SnapshotHash,
+			Snippet: truncateRunes(strings.TrimSpace(snippet), 240), SnapshotHash: row.SnapshotHash,
 			ArchivedAtMs: row.ArchivedAtMs,
 		})
 	}
 	return out, nil
+}
+
+func archiveSearchMatch(
+	query, patientName, department, wardID, wardName, patientID, caseNo,
+	encounterNo, diagnosisText, documentText string,
+) (string, string) {
+	if query == "" {
+		return "document", documentText
+	}
+	if query == patientID || query == caseNo || query == encounterNo {
+		return "identifier", query
+	}
+	if strings.Contains(patientName, query) {
+		return "patient", patientName
+	}
+	if strings.Contains(department, query) {
+		return "department", department
+	}
+	if query == wardID || strings.Contains(wardName, query) {
+		if wardName != "" {
+			return "ward", wardName
+		}
+		return "ward", wardID
+	}
+	if strings.Contains(diagnosisText, query) {
+		return "diagnosis", diagnosisText
+	}
+	return "document", documentText
 }
 
 func (s *Store) RebuildArchiveSearchIndex(

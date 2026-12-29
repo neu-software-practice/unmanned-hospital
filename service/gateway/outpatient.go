@@ -48,12 +48,18 @@ type visitDetail struct {
 }
 
 func (g *Gateway) doctorEncounter(ctx context.Context, c *app.RequestContext) (visitDetail, errno.Errno) {
+	return g.doctorEncounterByID(
+		ctx, c.GetString("sub"), c.Param("id"), c.GetString("request_id"),
+	)
+}
+
+func (g *Gateway) doctorEncounterByID(
+	ctx context.Context, doctor, id, requestID string,
+) (visitDetail, errno.Errno) {
 	var visit visitDetail
-	id := c.Param("id")
-	if !encounterID.MatchString(id) {
+	if g.triage == nil || !encounterID.MatchString(id) || strings.TrimSpace(doctor) == "" {
 		return visit, errno.ErrInvalidParam
 	}
-	doctor := c.GetString("sub")
 	target := g.triage.base.ResolveReference(&url.URL{Path: "/v1/ai-triage/doctor/encounters/" + id})
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -62,7 +68,7 @@ func (g *Gateway) doctorEncounter(ctx context.Context, c *app.RequestContext) (v
 		return visit, errno.ErrInternal
 	}
 	req.Header.Set("X-Doctor-ID", doctor)
-	data, status := g.triage.call(req, c.GetString("request_id"))
+	data, status := g.triage.call(req, requestID)
 	if status.Code != 0 {
 		return visit, status
 	}

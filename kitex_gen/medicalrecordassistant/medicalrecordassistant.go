@@ -9634,7 +9634,7 @@ var fieldIDToName_GetHomepageReq = map[int16]string{
 
 type GetHomepageResp struct {
 	Base     *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
-	Homepage *HomepageDTO   `thrift:"homepage,2" frugal:"2,default,HomepageDTO" json:"homepage"`
+	Homepage *HomepageDTO   `thrift:"homepage,2,optional" frugal:"2,optional,HomepageDTO" json:"homepage,omitempty"`
 }
 
 func NewGetHomepageResp() *GetHomepageResp {
@@ -11313,6 +11313,9 @@ type ArchiveSearchResultDTO struct {
 	Snippet           string `thrift:"snippet,8" frugal:"8,default,string" json:"snippet"`
 	SnapshotHash      string `thrift:"snapshot_hash,9" frugal:"9,default,string" json:"snapshot_hash"`
 	ArchivedAtMs      int64  `thrift:"archived_at_ms,10" frugal:"10,default,i64" json:"archived_at_ms"`
+	PatientName       string `thrift:"patient_name,11" frugal:"11,default,string" json:"patient_name"`
+	WardId            string `thrift:"ward_id,12" frugal:"12,default,string" json:"ward_id"`
+	WardName          string `thrift:"ward_name,13" frugal:"13,default,string" json:"ward_name"`
 }
 
 func NewArchiveSearchResultDTO() *ArchiveSearchResultDTO {
@@ -11361,6 +11364,18 @@ func (p *ArchiveSearchResultDTO) GetSnapshotHash() (v string) {
 func (p *ArchiveSearchResultDTO) GetArchivedAtMs() (v int64) {
 	return p.ArchivedAtMs
 }
+
+func (p *ArchiveSearchResultDTO) GetPatientName() (v string) {
+	return p.PatientName
+}
+
+func (p *ArchiveSearchResultDTO) GetWardId() (v string) {
+	return p.WardId
+}
+
+func (p *ArchiveSearchResultDTO) GetWardName() (v string) {
+	return p.WardName
+}
 func (p *ArchiveSearchResultDTO) SetArchiveId(val string) {
 	p.ArchiveId = val
 }
@@ -11391,6 +11406,15 @@ func (p *ArchiveSearchResultDTO) SetSnapshotHash(val string) {
 func (p *ArchiveSearchResultDTO) SetArchivedAtMs(val int64) {
 	p.ArchivedAtMs = val
 }
+func (p *ArchiveSearchResultDTO) SetPatientName(val string) {
+	p.PatientName = val
+}
+func (p *ArchiveSearchResultDTO) SetWardId(val string) {
+	p.WardId = val
+}
+func (p *ArchiveSearchResultDTO) SetWardName(val string) {
+	p.WardName = val
+}
 
 func (p *ArchiveSearchResultDTO) String() string {
 	if p == nil {
@@ -11410,6 +11434,9 @@ var fieldIDToName_ArchiveSearchResultDTO = map[int16]string{
 	8:  "snippet",
 	9:  "snapshot_hash",
 	10: "archived_at_ms",
+	11: "patient_name",
+	12: "ward_id",
+	13: "ward_name",
 }
 
 type SearchArchivesReq struct {
@@ -12857,6 +12884,7 @@ type PreAdmissionDTO struct {
 	Demo                   bool   `thrift:"demo,21" frugal:"21,default,bool" json:"demo"`
 	CreatedAtMs            int64  `thrift:"created_at_ms,22" frugal:"22,default,i64" json:"created_at_ms"`
 	UpdatedAtMs            int64  `thrift:"updated_at_ms,23" frugal:"23,default,i64" json:"updated_at_ms"`
+	SourceEncounterId      string `thrift:"source_encounter_id,24" frugal:"24,default,string" json:"source_encounter_id"`
 }
 
 func NewPreAdmissionDTO() *PreAdmissionDTO {
@@ -12957,6 +12985,10 @@ func (p *PreAdmissionDTO) GetCreatedAtMs() (v int64) {
 func (p *PreAdmissionDTO) GetUpdatedAtMs() (v int64) {
 	return p.UpdatedAtMs
 }
+
+func (p *PreAdmissionDTO) GetSourceEncounterId() (v string) {
+	return p.SourceEncounterId
+}
 func (p *PreAdmissionDTO) SetPreAdmissionNo(val string) {
 	p.PreAdmissionNo = val
 }
@@ -13026,6 +13058,9 @@ func (p *PreAdmissionDTO) SetCreatedAtMs(val int64) {
 func (p *PreAdmissionDTO) SetUpdatedAtMs(val int64) {
 	p.UpdatedAtMs = val
 }
+func (p *PreAdmissionDTO) SetSourceEncounterId(val string) {
+	p.SourceEncounterId = val
+}
 
 func (p *PreAdmissionDTO) String() string {
 	if p == nil {
@@ -13058,6 +13093,7 @@ var fieldIDToName_PreAdmissionDTO = map[int16]string{
 	21: "demo",
 	22: "created_at_ms",
 	23: "updated_at_ms",
+	24: "source_encounter_id",
 }
 
 type CreatePreAdmissionReq struct {
@@ -13074,6 +13110,7 @@ type CreatePreAdmissionReq struct {
 	ReservationExpiresAtMs int64  `thrift:"reservation_expires_at_ms,11" frugal:"11,default,i64" json:"reservation_expires_at_ms"`
 	RequestId              string `thrift:"request_id,12" frugal:"12,default,string" json:"request_id"`
 	DoctorId               string `thrift:"doctor_id,13" frugal:"13,default,string" json:"doctor_id"`
+	SourceEncounterId      string `thrift:"source_encounter_id,14" frugal:"14,default,string" json:"source_encounter_id"`
 }
 
 func NewCreatePreAdmissionReq() *CreatePreAdmissionReq {
@@ -13134,6 +13171,10 @@ func (p *CreatePreAdmissionReq) GetRequestId() (v string) {
 func (p *CreatePreAdmissionReq) GetDoctorId() (v string) {
 	return p.DoctorId
 }
+
+func (p *CreatePreAdmissionReq) GetSourceEncounterId() (v string) {
+	return p.SourceEncounterId
+}
 func (p *CreatePreAdmissionReq) SetCaseNo(val string) {
 	p.CaseNo = val
 }
@@ -13173,6 +13214,9 @@ func (p *CreatePreAdmissionReq) SetRequestId(val string) {
 func (p *CreatePreAdmissionReq) SetDoctorId(val string) {
 	p.DoctorId = val
 }
+func (p *CreatePreAdmissionReq) SetSourceEncounterId(val string) {
+	p.SourceEncounterId = val
+}
 
 func (p *CreatePreAdmissionReq) String() string {
 	if p == nil {
@@ -13195,6 +13239,7 @@ var fieldIDToName_CreatePreAdmissionReq = map[int16]string{
 	11: "reservation_expires_at_ms",
 	12: "request_id",
 	13: "doctor_id",
+	14: "source_encounter_id",
 }
 
 type CreatePreAdmissionResp struct {
@@ -21769,7 +21814,7 @@ var fieldIDToName_CalculateInpatientEarlyWarningScoreResp = map[int16]string{
 
 type PatientInpatientPortalDTO struct {
 	PatientId       string                     `thrift:"patient_id,1" frugal:"1,default,string" json:"patient_id"`
-	ActiveEncounter *EncounterDTO              `thrift:"active_encounter,2" frugal:"2,default,EncounterDTO" json:"active_encounter"`
+	ActiveEncounter *EncounterDTO              `thrift:"active_encounter,2,optional" frugal:"2,optional,EncounterDTO" json:"active_encounter,omitempty"`
 	Encounters      []*EncounterDTO            `thrift:"encounters,3" frugal:"3,default,list<EncounterDTO>" json:"encounters"`
 	PreAdmissions   []*PreAdmissionDTO         `thrift:"pre_admissions,4" frugal:"4,default,list<PreAdmissionDTO>" json:"pre_admissions"`
 	NursingLevels   []*NursingLevelDTO         `thrift:"nursing_levels,5" frugal:"5,default,list<NursingLevelDTO>" json:"nursing_levels"`

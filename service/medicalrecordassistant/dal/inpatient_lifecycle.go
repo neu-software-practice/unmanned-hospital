@@ -32,6 +32,7 @@ type preAdmissionRow struct {
 	CaseNo                 string `db:"case_no"`
 	PatientId              string `db:"patient_id"`
 	Source                 string `db:"source"`
+	SourceEncounterId      string `db:"source_encounter_id"`
 	Department             string `db:"department"`
 	PreferredWardId        string `db:"preferred_ward_id"`
 	PreferredBedId         string `db:"preferred_bed_id"`
@@ -59,6 +60,7 @@ func (r preAdmissionRow) dto() *mra.PreAdmissionDTO {
 		CaseNo:                 r.CaseNo,
 		PatientId:              r.PatientId,
 		Source:                 r.Source,
+		SourceEncounterId:      r.SourceEncounterId,
 		Department:             r.Department,
 		PreferredWardId:        r.PreferredWardId,
 		PreferredBedId:         r.PreferredBedId,
@@ -81,7 +83,8 @@ func (r preAdmissionRow) dto() *mra.PreAdmissionDTO {
 	}
 }
 
-const preAdmissionSelect = `SELECT p.pre_admission_no,p.case_no,p.patient_id,p.source,p.department,
+const preAdmissionSelect = `SELECT p.pre_admission_no,p.case_no,p.patient_id,p.source,
+ COALESCE(p.source_encounter_id,'') AS source_encounter_id,p.department,
  p.preferred_ward_id,p.preferred_bed_id,COALESCE(r.reservation_no,'') AS reservation_no,
  COALESCE(r.bed_id,'') AS reserved_bed_id,COALESCE(r.expires_at_ms,0) AS reservation_expires_at_ms,
  p.admission_reason,p.preliminary_diagnosis,p.expected_admitted_at_ms,p.priority,p.attention,p.status,
@@ -181,12 +184,13 @@ func (s *Store) CreatePreAdmission(
 			return errno.ErrSessionBusy.WithMsg("patient already has an active pre-admission")
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO pre_admissions
- (pre_admission_no,case_no,patient_id,source,department,preferred_ward_id,preferred_bed_id,
+ (pre_admission_no,case_no,patient_id,source,source_encounter_id,department,preferred_ward_id,preferred_bed_id,
  admission_reason,preliminary_diagnosis,expected_admitted_at_ms,priority,attention,status,
  encounter_no,cancellation_reason,cancelled_at_ms,version,demo,request_id,active_patient_slot,
  created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, '','',0,1,?,?,1,?,?)`,
-			item.PreAdmissionNo, item.CaseNo, caseItem.PatientId, item.Source, item.Department,
+ VALUES(?,?,?,?,NULLIF(?,''),?,?,?,?,?,?,?,?,?,'','',0,1,?,?,1,?,?)`,
+			item.PreAdmissionNo, item.CaseNo, caseItem.PatientId, item.Source,
+			item.SourceEncounterId, item.Department,
 			item.PreferredWardId, item.PreferredBedId, item.AdmissionReason, item.PreliminaryDiagnosis,
 			item.ExpectedAdmittedAtMs, item.Priority, item.Attention, status, item.Demo, requestID, now, now)
 		if err != nil {
@@ -209,7 +213,10 @@ func (s *Store) CreatePreAdmission(
 			}
 		}
 		if err := s.lifecycleEvent(ctx, tx, "PRE_ADMISSION", item.PreAdmissionNo, "CREATED",
-			map[string]any{"source": item.Source, "ward_id": item.PreferredWardId, "reason": reason},
+			map[string]any{
+				"source": item.Source, "source_encounter_id": item.SourceEncounterId,
+				"ward_id": item.PreferredWardId, "reason": reason,
+			},
 			now, now, actorID, requestID); err != nil {
 			return err
 		}

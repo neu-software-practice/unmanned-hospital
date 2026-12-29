@@ -123,7 +123,7 @@ func (g *Gateway) Public(addr string, extra ...hertzconfig.Option) *server.Hertz
 	examJourneyEnabled := g.registerExamJourney(h)
 	g.registerPatientTriage(h, examJourneyEnabled)
 	g.registerScheduleAdmin(h)
-	g.registerMedicalRecordAssistant(h, doctorRole, patientRole)
+	g.registerMedicalRecordAssistant(h, doctorRole, staffRole, patientRole)
 	g.registerMedicalRecordAgentPublic(h, doctorRole, patientRole)
 	g.registerInpatientOrganization(h, false, true, doctorRole, staffRole)
 	g.registerInpatientClinical(h, doctorRole, staffRole, patientRole)

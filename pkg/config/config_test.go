@@ -133,6 +133,17 @@ func TestTypedServiceLoaders(t *testing.T) {
 	}
 }
 
+func TestGatewayDefaultRateLimitAllowsAdministrationInitializationBurst(t *testing.T) {
+	t.Setenv("GATEWAY_RATE_LIMIT_RATE", "")
+	t.Setenv("GATEWAY_RATE_LIMIT_BURST", "")
+
+	gateway := LoadGateway()
+	if gateway.RateLimitRate < 20 || gateway.RateLimitBurst < 40 {
+		t.Fatalf("gateway defaults rate=%d burst=%d, want at least 20/40 for management initialization",
+			gateway.RateLimitRate, gateway.RateLimitBurst)
+	}
+}
+
 func TestMedicalRecordAssistantKeepsNewDatabaseIdentityWithLegacyApplicationSettings(t *testing.T) {
 	t.Setenv("MYSQL_DSN", "")
 	t.Setenv("MEDICALRECORDASSISTANT_MYSQL_DSN", "")

@@ -15,6 +15,7 @@ import (
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/inpatientadapter"
 )
 
 var inpatientRecordTypes = []string{
@@ -131,6 +132,7 @@ func doctorMayPerformClinicalAction(resourceType string) bool {
 		"CONSUMABLE_USAGE", "IMPLANT_USAGE", "DISCHARGE_APPLICATION",
 		"COMPLAINT", "RESCUE", "TRANSFER", "MDT",
 		"MEDICATION_RECONCILIATION", "INFORMED_CONSENT",
+		"OBSERVATION",
 	}, resourceType)
 }
 
@@ -157,13 +159,20 @@ func (s *Service) CreateInpatientRecord(
 	}
 	if existing, lookupErr := s.clinical.FindInpatientRecordByRequest(ctx, req.RequestId); lookupErr == nil {
 		encounterNo, wardID := existing.EncounterNo, existing.WardId
+		var existingEncounter *mra.EncounterDTO
 		if encounterNo != "" {
 			if encounter, err := s.encounters.GetEncounter(ctx, encounterNo); err == nil {
 				wardID = encounter.WardId
+				existingEncounter = encounter
 			}
 		}
 		if err := s.authorizeClinicalActor(ctx, req.DoctorId, existing.ResourceType,
 			encounterNo, wardID, "INPATIENT_RECORD_CREATE"); err != nil {
+			return nil, err
+		}
+		if err := s.syncClinicalRequest(
+			ctx, existing, existingEncounter, req.RequestId,
+		); err != nil {
 			return nil, err
 		}
 		return &mra.CreateInpatientRecordResp{Base: errno.OkBaseResp(), Record: existing}, nil
@@ -320,7 +329,91 @@ func (s *Service) CreateInpatientRecord(
 	if err != nil {
 		return nil, err
 	}
+	if err := s.syncClinicalRequest(ctx, item, encounter, req.RequestId); err != nil {
+		return nil, err
+	}
 	return &mra.CreateInpatientRecordResp{Base: errno.OkBaseResp(), Record: item}, nil
+}
+
+func (s *Service) syncClinicalRequest(
+	ctx context.Context, record *mra.InpatientRecordDTO,
+	encounter *mra.EncounterDTO, requestID string,
+) error {
+	if record == nil || record.ResourceType != "CLINICAL_REQUEST" {
+		return nil
+	}
+	if encounter == nil && record.EncounterNo != "" {
+		current, err := s.encounters.GetEncounter(ctx, record.EncounterNo)
+		if err != nil {
+			return err
+		}
+		encounter = current
+	}
+	if encounter == nil {
+		return errno.ErrInvalidParam.WithMsg(
+			"clinical request has no encounter for external synchronization",
+		)
+	}
+	handled, err := s.syncClinicalRequestAdapter(ctx, record, encounter)
+	if err != nil || handled {
+		return err
+	}
+	if s.requestSync != nil {
+		return s.requestSync.SyncClinicalRequest(
+			ctx, record, encounter, requestID,
+		)
+	}
+	return nil
+}
+
+func (s *Service) syncClinicalRequestAdapter(
+	ctx context.Context, record *mra.InpatientRecordDTO,
+	encounter *mra.EncounterDTO,
+) (bool, error) {
+	data := map[string]any{}
+	if err := json.Unmarshal([]byte(record.DataJson), &data); err != nil {
+		return false, errno.ErrInvalidParam.WithMsg(
+			"clinical request data must be a JSON object",
+		)
+	}
+	domain := inpatientadapter.Domain("")
+	switch strings.ToUpper(stringValue(data["request_kind"])) {
+	case "LAB", "LABORATORY":
+		domain = inpatientadapter.DomainLaboratory
+	case "IMAGING", "EXAM", "FUNCTION":
+		domain = inpatientadapter.DomainImaging
+	case "SURGERY":
+		domain = inpatientadapter.DomainSurgery
+	case "TRANSFUSION":
+		domain = inpatientadapter.DomainBloodProduct
+	case "NUTRITION":
+		domain = inpatientadapter.DomainNutrition
+	default:
+		return false, nil
+	}
+	adapter := s.externalAdapters[domain]
+	if adapter == nil {
+		return false, nil
+	}
+	receipt, err := adapter.Submit(ctx, inpatientadapter.Command{
+		Domain:      domain,
+		Operation:   "SYNC_" + strings.ToUpper(strings.TrimSpace(record.Status)),
+		RequestID:   record.RecordId + ":" + formatInt64(record.Version),
+		EncounterNo: record.EncounterNo,
+		PatientID:   encounter.PatientId,
+		Payload:     json.RawMessage(record.DataJson),
+	})
+	if err != nil {
+		return true, errno.ErrCacheUnavailable.WithMsg(
+			"inpatient external adapter is unavailable: " + err.Error(),
+		)
+	}
+	if receipt.State == inpatientadapter.ReceiptFailed {
+		return true, errno.ErrInternal.WithMsg(
+			"inpatient external adapter rejected the request: " + receipt.Reason,
+		)
+	}
+	return true, nil
 }
 
 func recordDedupeKey(parts ...string) string {
@@ -543,6 +636,24 @@ func (s *Service) TransitionInpatientRecord(
 		current.EncounterNo, current.WardId, "INPATIENT_RECORD_TRANSITION"); err != nil {
 		return nil, err
 	}
+	if replayStore, ok := s.clinical.(interface {
+		TransitionApplied(context.Context, string, string) (bool, error)
+	}); ok {
+		applied, replayErr := replayStore.TransitionApplied(
+			ctx, req.RequestId, req.RecordId,
+		)
+		if replayErr != nil {
+			return nil, replayErr
+		}
+		if applied {
+			if err := s.syncClinicalRequest(ctx, current, nil, req.RequestId); err != nil {
+				return nil, err
+			}
+			return &mra.TransitionInpatientRecordResp{
+				Base: errno.OkBaseResp(), Record: current,
+			}, nil
+		}
+	}
 	if slices.Contains([]string{
 		"PRICE_ITEM", "CHARGE", "SETTLEMENT", "PAYMENT", "REFUND",
 	}, current.ResourceType) {
@@ -603,6 +714,15 @@ func (s *Service) TransitionInpatientRecord(
 		req.EffectiveAtMs, req.ExpectedVersion, req.DoctorId, req.RequestId)
 	if err != nil {
 		return nil, err
+	}
+	if item != nil && item.ResourceType == "CLINICAL_REQUEST" {
+		encounter, getErr := s.encounters.GetEncounter(ctx, item.EncounterNo)
+		if getErr != nil {
+			return nil, getErr
+		}
+		if err := s.syncClinicalRequest(ctx, item, encounter, req.RequestId); err != nil {
+			return nil, err
+		}
 	}
 	return &mra.TransitionInpatientRecordResp{Base: errno.OkBaseResp(), Record: item}, nil
 }

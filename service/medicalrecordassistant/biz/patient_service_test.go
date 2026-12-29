@@ -104,6 +104,40 @@ func TestObservationRiskAppliesServerRanges(t *testing.T) {
 	}
 }
 
+func TestPatientPortalCodecPreservesAbsentActiveEncounter(t *testing.T) {
+	portal := &mra.PatientInpatientPortalDTO{PatientId: "P1"}
+	encoded := make([]byte, portal.BLength())
+	written := portal.FastWrite(encoded)
+	decoded := mra.NewPatientInpatientPortalDTO()
+	read, err := decoded.FastRead(encoded[:written])
+	if err != nil {
+		t.Fatalf("decode patient portal: %v", err)
+	}
+	if read != written {
+		t.Fatalf("decoded %d bytes, want %d", read, written)
+	}
+	if decoded.ActiveEncounter != nil {
+		t.Fatalf("absent active encounter decoded as %+v, want nil", decoded.ActiveEncounter)
+	}
+}
+
+func TestHomepageCodecPreservesAbsentHomepage(t *testing.T) {
+	response := &mra.GetHomepageResp{Base: errno.OkBaseResp()}
+	encoded := make([]byte, response.BLength())
+	written := response.FastWrite(encoded)
+	decoded := mra.NewGetHomepageResp()
+	read, err := decoded.FastRead(encoded[:written])
+	if err != nil {
+		t.Fatalf("decode homepage response: %v", err)
+	}
+	if read != written {
+		t.Fatalf("decoded %d bytes, want %d", read, written)
+	}
+	if decoded.Homepage != nil {
+		t.Fatalf("absent homepage decoded as %+v, want nil", decoded.Homepage)
+	}
+}
+
 func TestPatientConfirmationRequiresOwnEncounter(t *testing.T) {
 	records := &patientClinicalStore{
 		record: &mra.InpatientRecordDTO{

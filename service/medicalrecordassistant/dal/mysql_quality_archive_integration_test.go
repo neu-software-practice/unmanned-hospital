@@ -296,6 +296,12 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 	); err == nil {
 		t.Fatal("archive must be rejected before homepage confirmation")
 	}
+	if absent, err := store.GetHomepage(ctx, encounterNo, "DOC_QA"); err != nil || absent != nil {
+		t.Fatalf("homepage before generation = %+v, err=%v, want nil", absent, err)
+	}
+	if absent, err := store.GetHomepage(ctx, encounterNo, "DOC_OTHER"); err == nil || absent != nil {
+		t.Fatalf("unauthorized homepage = %+v, err=%v, want not found", absent, err)
+	}
 	homepage, err := store.RefreshHomepage(
 		ctx, encounterNo, "生成首页", "DOC_QA", "REQ_HOME_REFRESH_"+suffix, "HOMEPAGE_REFRESH",
 	)
@@ -420,6 +426,33 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 	}
 	if err != nil || !foundOwnArchive {
 		t.Fatalf("authorized search = %+v, %v", results, err)
+	}
+	for _, search := range []struct {
+		query string
+		want  string
+	}{
+		{query: "质控测试患者", want: "patient"},
+		{query: "内科", want: "department"},
+		{query: "质控病区-" + suffix, want: "ward"},
+		{query: caseNo, want: "identifier"},
+	} {
+		identityResults, searchErr := store.SearchArchives(
+			ctx, search.query, "", "", "DOC_QA", 0, 0, 20, 0,
+		)
+		found := false
+		for _, result := range identityResults {
+			if result.ArchiveId == archive.ArchiveId {
+				found = result.MatchLocation == search.want &&
+					result.PatientName == "质控测试患者" &&
+					result.Department == "内科" &&
+					result.WardId == wardID &&
+					result.WardName == "质控病区-"+suffix
+				break
+			}
+		}
+		if searchErr != nil || !found {
+			t.Fatalf("identity search %q = %+v, err=%v", search.query, identityResults, searchErr)
+		}
 	}
 	synonymResults, err := store.SearchArchives(
 		ctx, "测试主要诊断", "", "", "DOC_QA", 0, 0, 20, 0,

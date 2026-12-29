@@ -120,6 +120,28 @@ func openPickupTestDB(t *testing.T) (*sqlx.DB, *biz.DrugWriter, *sqliteOutboxSyn
 func strPtr(s string) *string { return &s }
 func i64Ptr(v int64) *int64   { return &v }
 
+func TestInpatientDispenseIsNotPlacedInPatientPickupQueue(t *testing.T) {
+	ctx := t.Context()
+	_, w, _ := openPickupTestDB(t)
+	source := "INPATIENT"
+	resp, err := w.DispenseDrugs(ctx, &p.DispenseDrugsReq{
+		OrderNo: "ORD-INPATIENT-1", PrescriptionId: "MO-1",
+		Items: []*p.DispenseItem{{DrugId: 1, Boxes: 1}}, Source: &source,
+	})
+	if err != nil || resp.Base.Code != 0 {
+		t.Fatalf("inpatient dispense: resp=%+v err=%v", resp, err)
+	}
+	queue, err := w.ListPickupQueue(ctx, &p.ListPickupQueueReq{Limit: 20})
+	if err != nil || queue.Base.Code != 0 {
+		t.Fatalf("list pickup queue: resp=%+v err=%v", queue, err)
+	}
+	for _, item := range queue.Items {
+		if item != nil && item.OrderNo == "ORD-INPATIENT-1" {
+			t.Fatalf("inpatient dispense appeared in patient pickup queue: %+v", item)
+		}
+	}
+}
+
 func TestDispenseDrugsMetadataAndFallbackLookup(t *testing.T) {
 	ctx := t.Context()
 	db, w, _ := openPickupTestDB(t)
@@ -385,11 +407,11 @@ func TestRedeemPickupValidationAndFlows(t *testing.T) {
 		invalidReqs := []*p.RedeemPickupReq{
 			nil,
 			{PickupCode: "", Confirm: false},
-			{PickupCode: "PICK-12345", Confirm: false},   // too short
-			{PickupCode: "PICK-1234567", Confirm: false}, // too long
-			{PickupCode: "pick-ABCDEF", Confirm: false},  // lowercase
-			{PickupCode: "BAD-ABCDEF", Confirm: false},   // wrong prefix
-			{PickupCode: "PICK-ABC_EF", Confirm: true},   // non-alnum
+			{PickupCode: "PICK-12345", Confirm: false},                              // too short
+			{PickupCode: "PICK-1234567", Confirm: false},                            // too long
+			{PickupCode: "pick-ABCDEF", Confirm: false},                             // lowercase
+			{PickupCode: "BAD-ABCDEF", Confirm: false},                              // wrong prefix
+			{PickupCode: "PICK-ABC_EF", Confirm: true},                              // non-alnum
 			{PickupCode: kioskCode, Confirm: false, OrderNo: strPtr("ORD-KIOSK-1")}, // rejects order_no when confirm=false
 			{PickupCode: kioskCode, Confirm: true, OrderNo: strPtr("   ")},          // blank order_no
 			{PickupCode: kioskCode, Confirm: true, OrderNo: strPtr(strings.Repeat("A", 65))},

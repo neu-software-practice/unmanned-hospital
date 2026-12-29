@@ -167,6 +167,14 @@ func (s *Store) GetInpatientRecord(
 	return row.dto(), nil
 }
 
+func (s *Store) TransitionApplied(
+	ctx context.Context, requestID, recordID string,
+) (bool, error) {
+	return s.operationApplied(
+		ctx, s.db, requestID, "INPATIENT_RECORD_TRANSITION", recordID,
+	)
+}
+
 func (s *Store) TransitionInpatientRecord(
 	ctx context.Context, recordID, action, nextStatus, reason, dataJSON,
 	secondaryActorID string, effectiveAtMS, expectedVersion int64,

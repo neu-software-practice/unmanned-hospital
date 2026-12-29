@@ -41,6 +41,9 @@ type fakeDrugCatalog struct {
 	drugs         []*pharmacy.DrugSpecInfo
 	dispenseResp  *pharmacy.DispenseDrugsResp
 	dispenseCalls int
+	dispenseReq   *pharmacy.DispenseDrugsReq
+	cancelCalls   int
+	cancelOrderNo string
 }
 
 type dispenseAuthStore struct {
@@ -55,10 +58,19 @@ func (s *dispenseAuthStore) GetStaffAuthorization(
 }
 
 func (c *fakeDrugCatalog) DispenseDrugs(
-	_ context.Context, _ *pharmacy.DispenseDrugsReq,
+	_ context.Context, req *pharmacy.DispenseDrugsReq,
 ) (*pharmacy.DispenseDrugsResp, error) {
 	c.dispenseCalls++
+	c.dispenseReq = req
 	return c.dispenseResp, nil
+}
+
+func (c *fakeDrugCatalog) CancelDispense(
+	_ context.Context, req *pharmacy.CancelDispenseReq,
+) (*pharmacy.CancelDispenseResp, error) {
+	c.cancelCalls++
+	c.cancelOrderNo = req.OrderNo
+	return &pharmacy.CancelDispenseResp{Base: &base.BaseResp{Code: 0}}, nil
 }
 
 func (c *fakeDrugCatalog) QueryDrugSpecs(
@@ -170,8 +182,73 @@ func TestMedicationDispenseUsesPharmacyAndPersistsLocalFact(t *testing.T) {
 		})
 	if err != nil || response.Dispense.Status != "COMPLETED" ||
 		!strings.Contains(response.Dispense.DataJson, `"pickup_code":"PICK-TEST"`) ||
-		catalog.dispenseCalls != 1 {
+		catalog.dispenseCalls != 1 ||
+		catalog.dispenseReq == nil || catalog.dispenseReq.Source == nil ||
+		*catalog.dispenseReq.Source != "INPATIENT" {
 		t.Fatalf("response=%+v err=%v calls=%d", response, err, catalog.dispenseCalls)
+	}
+}
+
+func TestMedicationReturnCancelsPharmacyDispenseBeforeRecordingLocalFact(t *testing.T) {
+	clinical := &medicationClinicalStore{}
+	clinical.record = &mra.InpatientRecordDTO{
+		RecordId: "DISPENSE_1", ResourceType: "MEDICATION_DISPENSE",
+		EncounterNo: "ENC_1", PatientId: "P1", WardId: "WARD_1",
+		Status: "COMPLETED", Version: 1,
+		DataJson: `{"boxes":2,"pharmacy_dispense":{"order_no":"MO_1"}}`,
+	}
+	catalog := &fakeDrugCatalog{}
+	service := NewService(Dependencies{
+		Clinical: clinical, DrugCatalog: catalog,
+		Organization: &dispenseAuthStore{allowed: true},
+	})
+
+	_, err := service.ReturnInpatientMedication(
+		t.Context(), &mra.ReturnInpatientMedicationReq{
+			DispenseRecordId: "DISPENSE_1", Quantity: 2,
+			Reason: "未使用退药", DataJson: `{}`,
+			RequestId: "REQ_RETURN_1", OperatorId: "PHARM_1",
+		},
+	)
+	if err != nil {
+		t.Fatalf("return medication: %v", err)
+	}
+	if catalog.cancelCalls != 1 || catalog.cancelOrderNo != "MO_1" {
+		t.Fatalf("pharmacy cancel calls=%d order=%q, want one MO_1 cancel",
+			catalog.cancelCalls, catalog.cancelOrderNo)
+	}
+	if clinical.createCalls != 1 {
+		t.Fatalf("local return records=%d, want 1", clinical.createCalls)
+	}
+}
+
+func TestPartialMedicationReturnFailsBeforeCreatingUnsyncedLocalFact(t *testing.T) {
+	clinical := &medicationClinicalStore{}
+	clinical.record = &mra.InpatientRecordDTO{
+		RecordId: "DISPENSE_PARTIAL", ResourceType: "MEDICATION_DISPENSE",
+		EncounterNo: "ENC_1", PatientId: "P1", WardId: "WARD_1",
+		Status: "COMPLETED", Version: 1,
+		DataJson: `{"boxes":2,"pharmacy_dispense":{"order_no":"MO_PARTIAL"}}`,
+	}
+	catalog := &fakeDrugCatalog{}
+	service := NewService(Dependencies{
+		Clinical: clinical, DrugCatalog: catalog,
+		Organization: &dispenseAuthStore{allowed: true},
+	})
+
+	_, err := service.ReturnInpatientMedication(
+		t.Context(), &mra.ReturnInpatientMedicationReq{
+			DispenseRecordId: "DISPENSE_PARTIAL", Quantity: 1,
+			Reason: "部分未使用", DataJson: `{}`,
+			RequestId: "REQ_RETURN_PARTIAL", OperatorId: "PHARM_1",
+		},
+	)
+	if errno.CodeOf(err) != errno.ErrInvalidParam.Code {
+		t.Fatalf("partial return error=%v, want invalid parameter", err)
+	}
+	if catalog.cancelCalls != 0 || clinical.createCalls != 0 {
+		t.Fatalf("partial return produced unsynced side effects: cancel=%d local=%d",
+			catalog.cancelCalls, clinical.createCalls)
 	}
 }
 

@@ -228,6 +228,12 @@ func TestMedicalRecordAssistantM1M2OpenAPIContract(t *testing.T) {
 			if strings.HasPrefix(path, "/v1/inpatient/doctor/") {
 				want = []any{map[string]any{"Doctor": []any{}}}
 			}
+			if strings.HasPrefix(path, "/v1/medical-record-assistant/pre-admissions") {
+				want = []any{
+					map[string]any{"Doctor": []any{}},
+					map[string]any{"Staff": []any{}},
+				}
+			}
 			if !reflect.DeepEqual(security, want) {
 				t.Errorf("%s %s security=%v, want doctor JWT", method, path, security)
 			}

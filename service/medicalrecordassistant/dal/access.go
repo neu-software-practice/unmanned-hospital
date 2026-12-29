@@ -66,11 +66,16 @@ func (s *Store) RequireCaseAccess(ctx context.Context, doctorID, caseNo string) 
 	if err := s.db.GetContext(ctx, &count, `SELECT COUNT(*) FROM (
  SELECT 1 FROM inpatient_cases c WHERE c.case_no=? AND c.owner_doctor_id=?
  UNION ALL
+ SELECT 1 FROM inpatient_cases c JOIN doctor_patient_grants g ON g.patient_id=c.patient_id
+ WHERE c.case_no=? AND g.doctor_id=? AND `+patientGrantAccessCondition("g")+`
+ UNION ALL
  SELECT 1 FROM inpatient_cases c JOIN inpatient_encounters e ON e.case_no=c.case_no
  JOIN doctor_ward_assignments a ON a.ward_id=e.ward_id
  WHERE c.case_no=? AND a.doctor_id=? AND `+accessCondition("a")+`
 ) granted`,
-		caseNo, doctorID, caseNo, doctorID, nowMS, nowMS); err != nil {
+		caseNo, doctorID,
+		caseNo, doctorID, nowMS,
+		caseNo, doctorID, nowMS, nowMS); err != nil {
 		return err
 	}
 	if count == 0 {
@@ -198,6 +203,13 @@ func (s *Store) UpsertDoctorWardAssignment(
 		if err := tx.GetContext(ctx, &item.AssignmentId, `SELECT assignment_id
  FROM doctor_ward_assignments WHERE doctor_id=? AND ward_id=?`, doctorID, wardID); err != nil {
 			return err
+		}
+		if applied, err := s.operationApplied(
+			ctx, tx, requestID, "DOCTOR_WARD_ASSIGN", item.AssignmentId,
+		); err != nil {
+			return err
+		} else if applied {
+			return nil
 		}
 		return s.audit(ctx, tx, actorID, "DOCTOR_WARD_ASSIGN", "doctor_ward_assignment",
 			item.AssignmentId, requestID,

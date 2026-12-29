@@ -106,7 +106,11 @@ func (s *Store) GetHomepage(
 	if err := s.RequireEncounterAccess(ctx, actorID, encounterNo); err != nil {
 		return nil, err
 	}
-	return getHomepageBy(ctx, s.db, encounterNo)
+	homepage, err := getHomepageBy(ctx, s.db, encounterNo)
+	if errors.Is(err, errno.ErrNotFound) {
+		return nil, nil
+	}
+	return homepage, err
 }
 
 func (s *Store) RefreshHomepage(
