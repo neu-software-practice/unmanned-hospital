@@ -14,7 +14,6 @@ ifeq ($(OS),Windows_NT)
 
 else
 	GOOS=linux CGO_ENABLED=0 go build -tags timetzdata -o bin/ ./cmd/...
-	mvn -Dmaven.repo.local=$(CURDIR)/.cache/maven-repository -B -f service/ai-triage/pom.xml -DskipTests package
 endif
 
 test:
@@ -61,7 +60,11 @@ else
 endif
 
 warmup:
+ifeq ($(OS),Windows_NT)
+	@powershell -NoProfile -ExecutionPolicy Bypass -File deploy/up.ps1 -WarmupOnly
+else
 	$(COMPOSE) exec -T gateway sh -ec 'wget -qO- --post-data="" --header="Authorization: Bearer $$ADMIN_TOKEN" http://127.0.0.1:8090/admin/cache/warmup'
+endif
 
 # Generate development credentials once. Explicit values in deploy/.env take priority.
 deploy/.env.local:
@@ -74,6 +77,10 @@ deploy/.env.local.triage:
 	token=$$(openssl rand -hex 32); \
 	printf 'LOCAL_TRIAGE_INTERNAL_TOKEN=%s\n' "$$token" > "$$tmp"; mv "$$tmp" "$@"
 
+ifeq ($(OS),Windows_NT)
+up:
+	@powershell -NoProfile -ExecutionPolicy Bypass -File deploy/up.ps1
+else
 up: deploy/.env.local deploy/.env.local.triage
 	$(COMPOSE) up -d --wait --remove-orphans mysql redis kafka prometheus jaeger
 	$(COMPOSE) exec -T mysql mysql -uroot < deploy/init.sql
@@ -82,10 +89,12 @@ up: deploy/.env.local deploy/.env.local.triage
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events.dlq --partitions 3 --replication-factor 1
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic inpatient.events --partitions 3 --replication-factor 1
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic inpatient.events.dlq --partitions 3 --replication-factor 1
-	$(MAKE) migrate
-	$(MAKE) seed
+	+$(MAKE) migrate
+	+$(MAKE) build
 	$(COMPOSE) up -d --build --force-recreate --wait --remove-orphans gateway consult pharmacy billing record medicalrecordassistant medicalrecordagent pay-mock ai-triage exam-scheduling
-	$(MAKE) warmup
+	+$(MAKE) warmup
+
+endif
 
 down:
 	$(COMPOSE) down

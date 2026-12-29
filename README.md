@@ -19,6 +19,8 @@
 
 ## 本地开发（当前开发版）
 
+本轮院内导航、地点介绍与本次就诊卡片更新后，旧库升级和全新初始化请先看[拉取更新后的数据库升级、重建与启动说明](docs/navigation-update-startup.md)。其中列出新增表、完整导航快照、备份与导入顺序，以及三端重新编译和验收步骤。
+
 当前已接入统一网关、在线诊疗、药房、billing、record、普通住院核心、既有文书 AI、独立病历助手执行层、模拟支付、门诊导诊预约、检查调度和导航服务，并提供数据库迁移、演示数据和联调页面。住院核心仍与既有文书 AI 共用在 `medicalrecordassistant` 服务中；分诊和门诊处方由其他智能体负责。
 
 需要 Go 1.27、Make、OpenSSL、Docker Compose v2.20+（冒烟页需 Node.js 22.12+；本地跑 `make lint` 需安装 `golangci-lint v2`，如 `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0`）。生成代码已纳入仓库，首次运行无需安装 Kitex CLI。
@@ -33,8 +35,8 @@ make down       # 停止本项目容器，保留 MySQL 和媒体卷
 
 - 默认本地演示账号（密码均为 `123456`，由 `make up` 自动写入）：患者 `patient`（对应原患者 ID `P10001`，余额 ¥500，青霉素过敏）、`patient_li`（余额 ¥10）；医生 `doc_zhang`（全科/呼吸）、`doc_li` / `doc_zhao`（皮肤科）、`doc_wang`（消化内科）。
 - 冒烟页面联调：在 `frontend/` 执行 `npm ci && GATEWAY=http://127.0.0.1:${GATEWAY_PORT:-8080} npm run dev`，浏览器分别打开 `/patient`（患者端）与 `/doctor`（医生工作台）；也可执行 `npm test` 运行前端单测。
-- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，按服务通过 `pkg/config` 的 `LoadGateway` / `LoadConsult` / `LoadPharmacy` / `LoadBilling` / `LoadRecord` / `LoadMedicalRecordAssistant` / `LoadMedicalRecordAgent` / `LoadPayMock` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。导航演示数据默认 `auto`，只在导航表为空时导入，已有数据不会覆盖；`false` 完全关闭，`true` 才强制 upsert。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖其他配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。导航语音识别在同一文件填写 `NAVIGATION_STT_URL`、`NAVIGATION_STT_API_KEY` 和 `NAVIGATION_STT_MODEL`；`make up` 会加载导航语音 Compose 配置并传给 `exam-scheduling`。真实 API Key 只填本地被忽略的 `deploy/.env`，不要提交密钥。
-- `make up` 默认包含检查调度与导航服务，沿用同一个 `hospital_triage` 库且不发布 8891。初始化按原 ai-triage → 导航表 → 导航演示数据 → 检查表 → 检查服务健康 → 网关的顺序执行；网关与 ai-triage 共用 `EXAM_SCHEDULING_HTTP_URL` 和 `EXAM_SCHEDULING_INTERNAL_TOKEN`。导航演示数据在空库时默认导入，但 `demo-exams.sql` 中的演示检查任务默认不导入、也不会自动开始；需要时按[检查调度与三维导航接入](docs/exam-journey-integration.md#数据准备)为专用演示患者手工导入。
+- 环境变量遵循[环境变量契约](docs/cross-service-interface-spec.md#11-m1-应用环境变量契约)，按服务通过 `pkg/config` 的 `LoadGateway` / `LoadConsult` / `LoadPharmacy` / `LoadBilling` / `LoadRecord` / `LoadMedicalRecordAssistant` / `LoadMedicalRecordAgent` / `LoadPayMock` 读取。首次 `make up` 会在 `deploy/.env.local` 生成本机专用的随机 JWT 密钥和管理令牌，后续启动复用。默认 demo profile 下，`make up` 重建 ai-triage 时会幂等更新导航演示种子和成本快照；只更新代码后重跑 `make up` 即可同步导航数据。Compose 的独立导航 seed 容器默认 `auto`，只在导航表为空时运行；`EXAM_INIT_NAVIGATION_DEMO=false` 关闭它，`true` 强制 upsert；非 demo 部署需要用 `true` 更新演示图。上述初始化只适用于本项目演示地图。如需配置真实大模型（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`）或覆盖其他配置，复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env`。导航语音识别在同一文件填写 `NAVIGATION_STT_URL`、`NAVIGATION_STT_API_KEY` 和 `NAVIGATION_STT_MODEL`；`make up` 会加载导航语音 Compose 配置并传给 `exam-scheduling`。真实 API Key 只填本地被忽略的 `deploy/.env`，不要提交密钥。
+- `make up` 默认包含检查调度与导航服务，沿用同一个 `hospital_triage` 库且不发布 8891。初始化按原 ai-triage → 导航表 → 导航演示数据 → 检查表 → 检查服务健康 → 网关的顺序执行；网关与 ai-triage 共用 `EXAM_SCHEDULING_HTTP_URL` 和 `EXAM_SCHEDULING_INTERNAL_TOKEN`。demo profile 下的导航图在每次 ai-triage 启动时幂等 upsert，保证更新代码后重新 `make up` 可同步快照；`demo-exams.sql` 中的演示检查任务仍默认不导入、也不会自动开始，需要时按[检查调度与三维导航接入](docs/exam-journey-integration.md#数据准备)为专用演示患者手工导入。
 - 8080 被占用时，先执行 `export GATEWAY_PORT=18080` 再运行上述命令。修改服务后重新运行 `make up` 即可重建应用容器。
 - 门诊导诊、号源与预约接口和模型配置见[门诊模块手册](docs/modules/ai-triage.md)。
 - [端口表](docs/architecture.md#22-服务端口规划)中的 6060～6065 提供 `/livez`、`/readyz`、`/metrics`。本地可查看 [Prometheus 目标](http://127.0.0.1:9090/targets) 和 [Jaeger](http://127.0.0.1:16686)。
@@ -104,3 +106,5 @@ python3 test/joint_workflow.py
 
 - 微服务高并发骨架与单体网关：[pay-system](https://github.com/yym108/pay-system)
 - AI 决策与工具循环底座：[medAgent](https://github.com/neu-software-practice/medAgent)
+
+Windows 构建与启动的可复用命令见 [Windows 构建指南](docs/build-and-start-windows.md)。`make up` 不再自动生成演示业务数据。

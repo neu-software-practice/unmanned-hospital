@@ -7,5 +7,4 @@ New-Item -ItemType Directory -Force -Path $env:GOCACHE | Out-Null
 New-Item -ItemType Directory -Force -Path $env:GOMODCACHE | Out-Null
 go build -tags timetzdata -o bin/ ./cmd/...
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-mvn "-Dmaven.repo.local=$(Join-Path (Get-Location) '.cache/maven-repository')" -B -f service/ai-triage/pom.xml -DskipTests package
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# Java services are built with pinned Maven/JDK versions by Docker Compose.
