@@ -191,6 +191,10 @@ func (r staffCredentialRow) dto() (*mra.StaffCredentialDTO, error) {
 
 const staffProfileSelect = `SELECT credential_id,staff_id,staff_kind,job_role,
  professional_title,nursing_level,status,permissions_json,valid_from_ms,valid_until_ms,
+ credential_version,reason,created_at_ms AS updated_at_ms FROM inpatient_staff_credentials`
+
+const unifiedStaffProfileSelect = `SELECT credential_id,staff_id,staff_kind,job_role,
+ professional_title,nursing_level,status,permissions_json,valid_from_ms,valid_until_ms,
  credential_version,reason,created_at_ms AS updated_at_ms FROM inpatient_staff`
 
 func (s *Store) UpsertStaffCredential(
@@ -272,8 +276,8 @@ func (s *Store) GetStaffAuthorization(
 	ctx context.Context, staffID, staffKind, wardID, action string, atMS int64,
 ) (bool, []string, *mra.StaffCredentialDTO, error) {
 	var row staffCredentialRow
-	if err := s.db.GetContext(ctx, &row, staffProfileSelect+
-		" WHERE staff_id=? AND active_staff_slot=1", staffID); err != nil {
+	if err := s.db.GetContext(ctx, &row, unifiedStaffProfileSelect+
+		" WHERE staff_id=?", staffID); err != nil {
 		return false, []string{"credential_missing"}, nil, notFound(err)
 	}
 	credential, err := row.dto()
