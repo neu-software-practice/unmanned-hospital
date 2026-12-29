@@ -44,7 +44,6 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup := context.Background()
 		for _, statement := range []string{
-			`DELETE b FROM export_blobs b JOIN export_tasks t ON t.task_id=b.task_id JOIN case_archives a ON a.archive_id=t.archive_id JOIN inpatient_encounters e ON e.encounter_no=a.encounter_no WHERE e.patient_id=?`,
 			`DELETE t FROM export_tasks t JOIN case_archives a ON a.archive_id=t.archive_id JOIN inpatient_encounters e ON e.encounter_no=a.encounter_no WHERE e.patient_id=?`,
 			`DELETE a FROM case_archives a JOIN inpatient_encounters e ON e.encounter_no=a.encounter_no WHERE e.patient_id=?`,
 			`DELETE m FROM icd_mappings m JOIN inpatient_encounters e ON e.encounter_no=m.encounter_no WHERE e.patient_id=?`,

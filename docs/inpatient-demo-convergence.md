@@ -36,6 +36,7 @@
 - 通用住院记录不再允许新建 `PRICE_ITEM`、`CHARGE`、`SETTLEMENT`、`PAYMENT`、`REFUND` 变体；价格、收费项、调账、结算和退款分别由专用住院计费模型及 billing 总账单处理。
 - 出院确认的费用门禁改为只读取 billing 桥接，不再同时读取通用记录表和专用计费表。
 - 质控、纠错等内部工作流对费用影响和调账的读取也已切换到专用 `inpatient_charges`。
+- 归档只保留 `case_archives` 中的一份不可变快照和 manifest；导出任务不再复制全文或写入 `export_blobs`，worker 与下载按任务类型从归档生成确定性文件并校验 SHA-256。
 
 ## 演示收起范围
 

@@ -61,6 +61,10 @@ func TestExportArtifactProducesHashedPdfAndExplicitDemoNotice(t *testing.T) {
 	if !bytes.HasSuffix(content, []byte("%%EOF\n")) {
 		t.Fatalf("PDF is not complete")
 	}
+	again, _, _, err := buildExportArtifact("PDF", raw, snapshot)
+	if err != nil || !bytes.Equal(content, again) {
+		t.Fatalf("archive export is not deterministic: err=%v", err)
+	}
 	sum := sha256.Sum256(content)
 	if got := hex.EncodeToString(sum[:]); len(got) != 64 {
 		t.Fatalf("hash length = %d", len(got))

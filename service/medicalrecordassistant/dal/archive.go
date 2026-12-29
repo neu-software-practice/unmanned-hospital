@@ -444,11 +444,8 @@ func (s *Store) CreateExportTask(
 	}
 	now := s.now().UnixMilli()
 	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
-		var archive struct {
-			SnapshotJSON string `db:"snapshot_json"`
-			ManifestJSON []byte `db:"manifest_json"`
-		}
-		if err := tx.GetContext(ctx, &archive, `SELECT a.snapshot_json,a.manifest_json
+		var exists string
+		if err := tx.GetContext(ctx, &exists, `SELECT a.archive_id
  FROM case_archives a WHERE a.archive_id=?`, archiveID); err != nil {
 			return notFound(err)
 		}
@@ -457,10 +454,9 @@ func (s *Store) CreateExportTask(
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO export_tasks
  (task_id,archive_id,export_kind,status,requested_by,request_id,
- archive_content,archive_manifest_json,created_at_ms,updated_at_ms)
- VALUES(?,?,?,'PENDING',?,?,?,?,?,?)`,
-			taskID, archiveID, kind, actorID, requestID,
-			archive.SnapshotJSON, archive.ManifestJSON, now, now); err != nil {
+ created_at_ms,updated_at_ms)
+ VALUES(?,?,?,'PENDING',?,?,?,?)`,
+			taskID, archiveID, kind, actorID, requestID, now, now); err != nil {
 			return duplicateConflict(err, "export request already applied")
 		}
 		return s.audit(ctx, tx, actorID, "EXPORT_REQUEST", "export_task", taskID,
@@ -500,20 +496,35 @@ func (s *Store) GetExportContent(
 ) (string, string, string, []byte, error) {
 	var row struct {
 		ArchiveId   string `db:"archive_id"`
+		ExportKind  string `db:"export_kind"`
 		FileName    string `db:"file_name"`
 		ContentType string `db:"content_type"`
 		ContentHash string `db:"content_hash"`
-		Content     []byte `db:"content"`
+		Manifest    []byte `db:"manifest_json"`
+		Snapshot    string `db:"snapshot_json"`
 	}
-	if err := s.db.GetContext(ctx, &row, `SELECT t.archive_id,t.file_name,t.content_type,t.content_hash,b.content
- FROM export_tasks t JOIN export_blobs b ON b.task_id=t.task_id
+	if err := s.db.GetContext(ctx, &row, `SELECT t.archive_id,t.export_kind,t.file_name,
+ t.content_type,t.content_hash,a.manifest_json,a.snapshot_json
+ FROM export_tasks t JOIN case_archives a ON a.archive_id=t.archive_id
  WHERE t.task_id=? AND t.status='READY'`, taskID); err != nil {
 		return "", "", "", nil, notFound(err)
 	}
 	if err := s.requireArchiveAccess(ctx, s.db, actorID, row.ArchiveId); err != nil {
 		return "", "", "", nil, err
 	}
-	return row.FileName, row.ContentType, row.ContentHash, row.Content, nil
+	content, _, _, err := buildExportArtifact(
+		row.ExportKind, row.Manifest, row.Snapshot,
+	)
+	if err != nil {
+		return "", "", "", nil, err
+	}
+	sum := sha256.Sum256(content)
+	if hex.EncodeToString(sum[:]) != row.ContentHash {
+		return "", "", "", nil, errno.ErrInternal.WithMsg(
+			"generated export content no longer matches archived hash",
+		)
+	}
+	return row.FileName, row.ContentType, row.ContentHash, content, nil
 }
 
 func (s *Store) ProcessOneExport(ctx context.Context) (bool, error) {
@@ -522,8 +533,8 @@ func (s *Store) ProcessOneExport(ctx context.Context) (bool, error) {
 		TaskID       string `db:"task_id"`
 		ArchiveID    string `db:"archive_id"`
 		ExportKind   string `db:"export_kind"`
-		Content      string `db:"archive_content"`
-		ManifestJSON []byte `db:"archive_manifest_json"`
+		Content      string `db:"snapshot_json"`
+		ManifestJSON []byte `db:"manifest_json"`
 		Attempts     int32  `db:"attempts"`
 		MaxAttempts  int32  `db:"max_attempts"`
 	}
@@ -556,9 +567,11 @@ func (s *Store) ProcessOneExport(ctx context.Context) (bool, error) {
    AND attempts>=max_attempts`, now, now, now); err != nil {
 			return err
 		}
-		err := tx.GetContext(ctx, &task, `SELECT task_id,archive_id,export_kind,
- archive_content,archive_manifest_json,attempts,max_attempts FROM export_tasks
- WHERE status='PENDING' ORDER BY created_at_ms,task_id LIMIT 1 FOR UPDATE SKIP LOCKED`)
+		err := tx.GetContext(ctx, &task, `SELECT t.task_id,t.archive_id,t.export_kind,
+ a.snapshot_json,a.manifest_json,t.attempts,t.max_attempts
+ FROM export_tasks t JOIN case_archives a ON a.archive_id=t.archive_id
+ WHERE t.status='PENDING' ORDER BY t.created_at_ms,t.task_id
+ LIMIT 1 FOR UPDATE SKIP LOCKED`)
 		if err != nil {
 			return err
 		}
@@ -589,10 +602,6 @@ func (s *Store) ProcessOneExport(ctx context.Context) (bool, error) {
 	sum := sha256.Sum256(content)
 	hash := hex.EncodeToString(sum[:])
 	err = dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO export_blobs(task_id,content,created_at_ms)
- VALUES(?,?,?)`, task.TaskID, content, now); err != nil {
-			return err
-		}
 		_, err := tx.ExecContext(ctx, `UPDATE export_tasks SET
  status='READY',file_name=?,content_type=?,content_hash=?,content_size=?,
  completed_at_ms=?,updated_at_ms=?,lease_expires_at_ms=0
@@ -681,11 +690,19 @@ func safeFileName(value string) string {
 }
 
 func renderArchivePDF(label, encounterNo, manifest, snapshotJSON string) []byte {
+	generatedAt := time.UnixMilli(0).UTC()
+	var snapshotMetadata struct {
+		ArchivedAtMs int64 `json:"archived_at_ms"`
+	}
+	if json.Unmarshal([]byte(snapshotJSON), &snapshotMetadata) == nil &&
+		snapshotMetadata.ArchivedAtMs > 0 {
+		generatedAt = time.UnixMilli(snapshotMetadata.ArchivedAtMs).UTC()
+	}
 	lines := []string{
 		label,
 		"Encounter: " + encounterNo,
 		"Source: MEDICALRECORDASSISTANT_ARCHIVE",
-		"Generated-At: " + time.Now().UTC().Format(time.RFC3339),
+		"Generated-At: " + generatedAt.Format(time.RFC3339),
 		"Notice: DEMO layout; the selected national format has not been certified.",
 		"The immutable content and integrity hashes are stored in the archive manifest.",
 	}
