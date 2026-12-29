@@ -768,6 +768,32 @@ paths:
       parameters: [{"$ref":"#/components/parameters/TriageEncounterId"},{"$ref":"#/components/parameters/TriageEncounterRequestId"}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReissuePrescription"}}}}
       responses: {"200":{"$ref":"#/components/responses/TriageEncounterResp"},"default":{"$ref":"#/components/responses/Failure"}}
+  /v1/ai-triage/doctor/encounters/{id}/completions:
+    post:
+      summary: "门诊病历逐字段补全（只读）"
+      operationId: "completeOutpatientNote"
+      tags: ["ai-triage"]
+      security: [{"Doctor":[]}]
+      description: "接诊医生授权后调用。每行一条 JSON，候选含 field、text、source、quote，医嘱建议另带 kind=education，结束为 done=true。error=stale 时丢弃候选。"
+      parameters: [{"$ref":"#/components/parameters/TriageEncounterId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, fields]
+              properties:
+                version: {type: integer, minimum: 0}
+                active_field: {type: string, description: "当前编辑的字段。病史和医嘱支持末尾续写，响应 text 含原有前缀。"}
+                fields: {type: object, additionalProperties: {type: string, maxLength: 2000}}
+      responses:
+        "200":
+          description: "按行返回已校验来源的候选，不写入病历"
+          content:
+            application/x-ndjson:
+              schema: {type: string}
+        default: {"$ref":"#/components/responses/Failure"}
   /v1/ai-triage/doctor/encounters/{id}/assist:
     post:
       summary: "生成可供医生核对的门诊病历建议"

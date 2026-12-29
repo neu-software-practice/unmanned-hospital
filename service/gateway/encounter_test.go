@@ -137,3 +137,35 @@ func TestChartRequiresCurrentEncounterAndResolvesPatientServerSide(t *testing.T)
 		t.Fatal("record returned a different patient's chart", r.Code, r.Body.String())
 	}
 }
+
+func TestEncounterCompletionsUseTrustedChart(t *testing.T) {
+	const path = doctorOutpatient + "/encounters/ENC_A"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Doctor-ID") != "DOC_A" || r.Header.Get("X-Triage-Token") != "internal" || r.Header.Get("Authorization") != "" {
+			t.Error("wrong identity")
+		}
+		if r.URL.Path == path {
+			_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{"encounter_id":"ENC_A","doctor_id":"DOC_A","patient_id":"P1","status":"IN_PROGRESS"}}`)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		if r.URL.Path != path+"/completions" || strings.Contains(string(b), "forged") || !strings.Contains(string(b), "青霉素") {
+			t.Error("untrusted input")
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = io.WriteString(w, "{\"done\":true}\n")
+	}))
+	defer server.Close()
+	g, h, _ := setupWithConfig(t, config.GatewayConfig{JWTSecret: "test", TriageHTTPURL: server.URL, TriageInternalToken: "internal"})
+	charts := &chartRecords{patientID: "P1"}
+	g.clients.Record = charts
+	doctor, _ := g.sign(roleDoctor, "DOC_A")
+	patient, _ := g.sign(rolePatient, "P1")
+	const body = `{"version":0,"fields":{},"patient":"forged","allergies":["forged"]}`
+	if r := send(h, "POST", path+"/completions", patient, body); r.Code != 401 || charts.reads != 0 {
+		t.Fatal(r.Code)
+	}
+	if r := send(h, "POST", path+"/completions", doctor, body); r.Code != 200 || r.Body.String() != "{\"done\":true}\n" || len(g.triage.slow) != 0 {
+		t.Fatal(r.Code, r.Body.String(), len(g.triage.slow))
+	}
+}
