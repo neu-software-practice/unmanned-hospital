@@ -24,6 +24,7 @@ type medicalRecordAssistantCalls struct {
 	bedUpdate       *mra.UpdateBedStatusReq
 	charge          *mra.CreateInpatientChargeReq
 	generation      *mra.CreateDocumentGenerationTaskReq
+	qualityRuns     *mra.ListDocumentQualityRunsReq
 	deleteDraft     *mra.DeleteDocumentDraftReq
 	deleteFailCode  int32
 	deleteFailMsg   string
@@ -134,6 +135,21 @@ func (c *medicalRecordAssistantCalls) CreateDocumentGenerationTask(
 	return &mra.CreateDocumentGenerationTaskResp{
 		Base: errno.OkBaseResp(),
 		Task: &mra.DocumentGenerationTaskDTO{TaskId: "GEN_1", Status: "PENDING"},
+	}, nil
+}
+
+func (c *medicalRecordAssistantCalls) ListDocumentQualityRuns(
+	_ context.Context, req *mra.ListDocumentQualityRunsReq, _ ...callopt.Option,
+) (*mra.ListDocumentQualityRunsResp, error) {
+	c.qualityRuns = req
+	return &mra.ListDocumentQualityRunsResp{
+		Base: errno.OkBaseResp(),
+		Runs: []*mra.QualityRunDTO{{
+			RunId: "QRUN_1", DocumentId: req.DocumentId, DocumentVersionId: "VER_1",
+			DocumentVersion: 1, DeterministicStatus: "PASS", AiStatus: "FAILED",
+			BlockerCount: 1, DefectCount: 2, AiErrorCode: "MODEL_DISABLED",
+			AiErrorMessage: "quality model is disabled", CreatedAtMs: 1000,
+		}},
 	}, nil
 }
 
@@ -364,7 +380,8 @@ func TestMedicalRecordAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
 	)
 	if generation.Code != 200 || calls.generation == nil ||
 		calls.generation.DoctorId != "DOC_1" ||
-		calls.generation.RequestId != "req1" {
+		calls.generation.RequestId != "req1" ||
+		calls.generation.CreateNewDocument != nil {
 		t.Fatalf("generation response=%s request=%+v", generation.Body.String(), calls.generation)
 	}
 	deletePath := "/v1/medical-record-assistant/documents/DOC_1/delete-draft"
@@ -406,6 +423,97 @@ func TestMedicalRecordAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
 	if failed.Code != 400 || calls.deleteDraft == nil ||
 		!strings.Contains(failed.Body.String(), calls.deleteFailMsg) {
 		t.Fatalf("delete error response=%s", failed.Body.String())
+	}
+}
+
+func TestMedicalRecordAssistantCreateNewDocumentAndListQualityRuns(t *testing.T) {
+	calls := &medicalRecordAssistantCalls{}
+	cfg := config.GatewayConfig{
+		JWTSecret: "test-case-secret", AdminToken: "admin-secret", MediaDir: t.TempDir(),
+	}
+	consult := consultations{t: t}
+	billing := &bills{}
+	g := New(cfg, Clients{
+		Consult: consult, ConsultSlow: consult, Billing: billing, BillingPay: billing,
+		Record: records{}, Pharmacy: drugs{}, PharmacyAdmin: drugs{}, MedicalRecordAssistant: calls,
+	})
+	h := g.Public(":8080")
+	token, err := g.sign(roleDoctor, "DOC_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newGeneration := send(
+		h,
+		"POST",
+		"/v1/medical-record-assistant/document-generation-tasks",
+		token,
+		`{"encounter_no":"ENC_1","doc_type":"ADMISSION_RECORD","clinician_notes":"胸闷两天","create_new_document":true}`,
+	)
+	if newGeneration.Code != 200 || calls.generation == nil ||
+		calls.generation.DoctorId != "DOC_1" ||
+		calls.generation.RequestId != "req1" ||
+		calls.generation.DocumentId != "" ||
+		calls.generation.CreateNewDocument == nil ||
+		!calls.generation.GetCreateNewDocument() {
+		t.Fatalf("new generation response=%s request=%+v", newGeneration.Body.String(), calls.generation)
+	}
+	qualityRuns := send(
+		h,
+		"GET",
+		"/v1/medical-record-assistant/documents/DOC_1/quality-runs?limit=5&offset=2",
+		token,
+		"",
+	)
+	if qualityRuns.Code != 200 || calls.qualityRuns == nil ||
+		calls.qualityRuns.DocumentId != "DOC_1" ||
+		calls.qualityRuns.GetDoctorId() != "DOC_1" ||
+		calls.qualityRuns.GetLimit() != 5 ||
+		calls.qualityRuns.GetOffset() != 2 {
+		t.Fatalf("quality runs response=%s request=%+v",
+			qualityRuns.Body.String(), calls.qualityRuns)
+	}
+	var qualityDecoded struct {
+		Code int `json:"code"`
+		Data struct {
+			Runs []struct {
+				RunId               string `json:"run_id"`
+				DocumentId          string `json:"document_id"`
+				DocumentVersionId   string `json:"document_version_id"`
+				DocumentVersion     int32  `json:"document_version"`
+				DeterministicStatus string `json:"deterministic_status"`
+				AiStatus            string `json:"ai_status"`
+				BlockerCount        int32  `json:"blocker_count"`
+				DefectCount         int32  `json:"defect_count"`
+				AiErrorCode         string `json:"ai_error_code"`
+				AiErrorMessage      string `json:"ai_error_message"`
+			} `json:"runs"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(qualityRuns.Body.Bytes(), &qualityDecoded); err != nil ||
+		qualityDecoded.Code != 0 || len(qualityDecoded.Data.Runs) != 1 ||
+		qualityDecoded.Data.Runs[0].RunId != "QRUN_1" ||
+		qualityDecoded.Data.Runs[0].DocumentId != "DOC_1" ||
+		qualityDecoded.Data.Runs[0].DocumentVersionId != "VER_1" ||
+		qualityDecoded.Data.Runs[0].DocumentVersion != 1 ||
+		qualityDecoded.Data.Runs[0].DeterministicStatus != "PASS" ||
+		qualityDecoded.Data.Runs[0].AiStatus != "FAILED" ||
+		qualityDecoded.Data.Runs[0].BlockerCount != 1 ||
+		qualityDecoded.Data.Runs[0].DefectCount != 2 ||
+		qualityDecoded.Data.Runs[0].AiErrorCode != "MODEL_DISABLED" ||
+		qualityDecoded.Data.Runs[0].AiErrorMessage != "quality model is disabled" {
+		t.Fatalf("decode quality runs response: %v %s", err, qualityRuns.Body.String())
+	}
+	calls.qualityRuns = nil
+	invalidQualityRuns := send(
+		h,
+		"GET",
+		"/v1/medical-record-assistant/documents/DOC_1/quality-runs?limit=bad",
+		token,
+		"",
+	)
+	if invalidQualityRuns.Code != 400 || calls.qualityRuns != nil {
+		t.Fatalf("invalid quality runs response=%s request=%+v",
+			invalidQualityRuns.Body.String(), calls.qualityRuns)
 	}
 }
 

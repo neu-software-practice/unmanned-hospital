@@ -221,7 +221,7 @@ type DocumentStore interface {
 		context.Context, string, string, int32, int32,
 	) ([]*mra.DocumentDeadlineDTO, error)
 	CreateGenerationTask(
-		context.Context, *mra.DocumentGenerationTaskDTO, string, string,
+		context.Context, *mra.DocumentGenerationTaskDTO, string, string, bool,
 	) (*mra.DocumentGenerationTaskDTO, error)
 	GetGenerationTask(context.Context, string) (*mra.DocumentGenerationTaskDTO, error)
 	ClaimGenerationTask(context.Context) (
@@ -248,6 +248,9 @@ type QualityStore interface {
 		context.Context, string, string, string, string, string,
 	) (*mra.QualityRunDTO, error)
 	GetQualityRun(context.Context, string, string) (*mra.QualityRunDTO, error)
+	ListQualityRunsByDocument(
+		context.Context, string, int32, int32,
+	) ([]*mra.QualityRunDTO, error)
 	ListQualityDefects(
 		context.Context, string, string, string, string, int32, int32,
 	) ([]*mra.QualityDefectDTO, error)

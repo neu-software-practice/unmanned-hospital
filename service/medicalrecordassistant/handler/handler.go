@@ -648,6 +648,30 @@ func (h *Handler) CreateQualityRun(ctx context.Context, req *mra.CreateQualityRu
 func (h *Handler) GetQualityRun(ctx context.Context, req *mra.GetQualityRunReq) (*mra.GetQualityRunResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).GetQualityRun)
 }
+func (h *Handler) ListDocumentQualityRuns(ctx context.Context, req *mra.ListDocumentQualityRunsReq) (*mra.ListDocumentQualityRunsResp, error) {
+	doctorID := metaValue(ctx, "x-doctor-id")
+	if doctorID == "" {
+		doctorID = metaValue(ctx, "x-staff-id")
+	}
+	if doctorID == "" || isNil(req) {
+		return &mra.ListDocumentQualityRunsResp{
+			Base: errno.ToBaseResp(errno.ErrUnauthorized),
+		}, nil
+	}
+	req.DoctorId = &doctorID
+	resp, err := h.service.ListDocumentQualityRuns(ctx, req)
+	if err == nil {
+		return resp, nil
+	}
+	if !errno.IsBusiness(err) {
+		return nil, err
+	}
+	if isNil(resp) {
+		resp = &mra.ListDocumentQualityRunsResp{}
+	}
+	resp.SetBase(errno.ToBaseResp(err))
+	return resp, nil
+}
 func (h *Handler) ListQualityDefects(ctx context.Context, req *mra.ListQualityDefectsReq) (*mra.ListQualityDefectsResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).ListQualityDefects)
 }

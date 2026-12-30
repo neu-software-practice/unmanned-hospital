@@ -153,6 +153,7 @@ func TestMedicalRecordAssistantM1M2OpenAPIContract(t *testing.T) {
 		"/v1/medical-record-assistant/documents":                                     {"get", "post"},
 		"/v1/medical-record-assistant/documents/{document_id}":                       {"get"},
 		"/v1/medical-record-assistant/documents/{document_id}/versions":              {"get", "put"},
+		"/v1/medical-record-assistant/documents/{document_id}/quality-runs":          {"get"},
 		"/v1/medical-record-assistant/documents/{document_id}/submit":                {"post"},
 		"/v1/medical-record-assistant/documents/{document_id}/sign":                  {"post"},
 		"/v1/medical-record-assistant/documents/{document_id}/revise":                {"post"},

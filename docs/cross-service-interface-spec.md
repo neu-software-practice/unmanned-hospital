@@ -1851,6 +1851,7 @@ struct CreateDocumentGenerationTaskReq {
     4: string clinician_notes
     5: string request_id
     6: string doctor_id
+    7: optional bool create_new_document
 }
 
 struct CreateDocumentGenerationTaskResp {
@@ -1936,6 +1937,18 @@ struct GetQualityRunReq {
 struct GetQualityRunResp {
     1: base.BaseResp base
     2: QualityRunDTO run
+}
+
+struct ListDocumentQualityRunsReq {
+    1: string document_id
+    2: optional i32 limit
+    3: optional i32 offset
+    4: optional string doctor_id
+}
+
+struct ListDocumentQualityRunsResp {
+    1: base.BaseResp base
+    2: list<QualityRunDTO> runs
 }
 
 struct ListQualityDefectsReq {
@@ -5090,6 +5103,7 @@ service MedicalRecordAssistantService {
 
     CreateQualityRunResp CreateQualityRun(1: CreateQualityRunReq req)
     GetQualityRunResp GetQualityRun(1: GetQualityRunReq req)
+    ListDocumentQualityRunsResp ListDocumentQualityRuns(1: ListDocumentQualityRunsReq req)
     ListQualityDefectsResp ListQualityDefects(1: ListQualityDefectsReq req)
     SubmitDefectRemediationResp SubmitDefectRemediation(1: SubmitDefectRemediationReq req)
     AdjudicateQualityDefectResp AdjudicateQualityDefect(1: AdjudicateQualityDefectReq req)

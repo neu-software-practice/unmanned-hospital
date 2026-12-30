@@ -1077,6 +1077,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"ListDocumentQualityRuns": kitex.NewMethodInfo(
+		listDocumentQualityRunsHandler,
+		newMedicalRecordAssistantServiceListDocumentQualityRunsArgs,
+		newMedicalRecordAssistantServiceListDocumentQualityRunsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 	"ListQualityDefects": kitex.NewMethodInfo(
 		listQualityDefectsHandler,
 		newMedicalRecordAssistantServiceListQualityDefectsArgs,
@@ -4145,6 +4152,24 @@ func newMedicalRecordAssistantServiceGetQualityRunResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetQualityRunResult()
 }
 
+func listDocumentQualityRunsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListDocumentQualityRunsArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListDocumentQualityRunsResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).ListDocumentQualityRuns(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceListDocumentQualityRunsArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListDocumentQualityRunsArgs()
+}
+
+func newMedicalRecordAssistantServiceListDocumentQualityRunsResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListDocumentQualityRunsResult()
+}
+
 func listQualityDefectsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListQualityDefectsArgs)
 	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListQualityDefectsResult)
@@ -6354,6 +6379,16 @@ func (p *kClient) GetQualityRun(ctx context.Context, req *medicalrecordassistant
 	_args.Req = req
 	var _result medicalrecordassistant.MedicalRecordAssistantServiceGetQualityRunResult
 	if err = p.c.Call(ctx, "GetQualityRun", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListDocumentQualityRuns(ctx context.Context, req *medicalrecordassistant.ListDocumentQualityRunsReq) (r *medicalrecordassistant.ListDocumentQualityRunsResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceListDocumentQualityRunsArgs
+	_args.Req = req
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceListDocumentQualityRunsResult
+	if err = p.c.Call(ctx, "ListDocumentQualityRuns", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

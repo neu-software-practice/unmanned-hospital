@@ -74,6 +74,37 @@ func (s *Service) GetQualityRun(
 	return &mra.GetQualityRunResp{Base: errno.OkBaseResp(), Run: run}, nil
 }
 
+func (s *Service) ListDocumentQualityRuns(
+	ctx context.Context, req *mra.ListDocumentQualityRunsReq,
+) (*mra.ListDocumentQualityRunsResp, error) {
+	if req == nil ||
+		!validText(req.DocumentId, 64) ||
+		!validText(req.GetDoctorId(), 64) ||
+		req.GetOffset() < 0 {
+		return nil, errno.ErrInvalidParam
+	}
+	documentID := strings.TrimSpace(req.DocumentId)
+	doctorID := strings.TrimSpace(req.GetDoctorId())
+	if err := s.requireDocumentAccess(ctx, doctorID, documentID); err != nil {
+		return nil, err
+	}
+	runs, err := s.quality.ListQualityRunsByDocument(
+		ctx, documentID, normalizedLimit(req.GetLimit()), req.GetOffset(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.auditRead(
+		ctx, doctorID, "QUALITY_RUN_LIST", "document", documentID,
+	); err != nil {
+		return nil, err
+	}
+	return &mra.ListDocumentQualityRunsResp{
+		Base: errno.OkBaseResp(),
+		Runs: runs,
+	}, nil
+}
+
 func (s *Service) ListQualityDefects(
 	ctx context.Context, req *mra.ListQualityDefectsReq,
 ) (*mra.ListQualityDefectsResp, error) {

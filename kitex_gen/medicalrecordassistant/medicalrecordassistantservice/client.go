@@ -163,6 +163,7 @@ type Client interface {
 	GetDocumentGenerationTask(ctx context.Context, req *medicalrecordassistant.GetDocumentGenerationTaskReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetDocumentGenerationTaskResp, err error)
 	CreateQualityRun(ctx context.Context, req *medicalrecordassistant.CreateQualityRunReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateQualityRunResp, err error)
 	GetQualityRun(ctx context.Context, req *medicalrecordassistant.GetQualityRunReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetQualityRunResp, err error)
+	ListDocumentQualityRuns(ctx context.Context, req *medicalrecordassistant.ListDocumentQualityRunsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListDocumentQualityRunsResp, err error)
 	ListQualityDefects(ctx context.Context, req *medicalrecordassistant.ListQualityDefectsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListQualityDefectsResp, err error)
 	SubmitDefectRemediation(ctx context.Context, req *medicalrecordassistant.SubmitDefectRemediationReq, callOptions ...callopt.Option) (r *medicalrecordassistant.SubmitDefectRemediationResp, err error)
 	AdjudicateQualityDefect(ctx context.Context, req *medicalrecordassistant.AdjudicateQualityDefectReq, callOptions ...callopt.Option) (r *medicalrecordassistant.AdjudicateQualityDefectResp, err error)
@@ -990,6 +991,11 @@ func (p *kMedicalRecordAssistantServiceClient) CreateQualityRun(ctx context.Cont
 func (p *kMedicalRecordAssistantServiceClient) GetQualityRun(ctx context.Context, req *medicalrecordassistant.GetQualityRunReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetQualityRunResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.GetQualityRun(ctx, req)
+}
+
+func (p *kMedicalRecordAssistantServiceClient) ListDocumentQualityRuns(ctx context.Context, req *medicalrecordassistant.ListDocumentQualityRunsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListDocumentQualityRunsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListDocumentQualityRuns(ctx, req)
 }
 
 func (p *kMedicalRecordAssistantServiceClient) ListQualityDefects(ctx context.Context, req *medicalrecordassistant.ListQualityDefectsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListQualityDefectsResp, err error) {

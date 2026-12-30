@@ -559,6 +559,20 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		q.DocumentId, q.DoctorId, q.Limit, q.Offset = c.Param("document_id"), c.GetString("sub"), limit, offset
 		return errno.OK
 	}, clients.MedicalRecordAssistant.ListDocumentVersions))
+	assistant.GET("/documents/:document_id/quality-runs", route(g, read, 1, func(c *app.RequestContext, q *mra.ListDocumentQualityRunsReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		doctorID := c.GetString("sub")
+		q.DocumentId = c.Param("document_id")
+		q.DoctorId, q.Limit, q.Offset = &doctorID, &limit, &offset
+		return errno.OK
+	}, clients.MedicalRecordAssistant.ListDocumentQualityRuns))
 	assistant.PUT("/documents/:document_id/versions", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.UpdateDocumentVersionReq) errno.Errno {
 		if err := bindJSON(c, q, "expected_version", "sections", "reason"); err.Code != 0 {
 			return err

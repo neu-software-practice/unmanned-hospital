@@ -85,6 +85,29 @@ func (s *Store) getQualityRunUnscoped(ctx context.Context, runID string) (*mra.Q
 	return row.dto(), nil
 }
 
+func (s *Store) ListQualityRunsByDocument(
+	ctx context.Context, documentID string, limit, offset int32,
+) ([]*mra.QualityRunDTO, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var rows []qualityRunRow
+	if err := sqlx.SelectContext(ctx, s.db, &rows,
+		qualityRunSelect+` WHERE q.document_id=?
+ ORDER BY q.created_at_ms DESC, q.run_id DESC LIMIT ? OFFSET ?`,
+		documentID, limit, offset); err != nil {
+		return nil, err
+	}
+	out := make([]*mra.QualityRunDTO, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.dto())
+	}
+	return out, nil
+}
+
 func (s *Store) CreateQualityRun(
 	ctx context.Context,
 	runID, encounterNo, documentID, actorID, requestID string,

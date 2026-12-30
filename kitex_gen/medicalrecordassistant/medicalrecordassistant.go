@@ -7018,12 +7018,13 @@ var fieldIDToName_DocumentGenerationTaskDTO = map[int16]string{
 }
 
 type CreateDocumentGenerationTaskReq struct {
-	EncounterNo    string `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
-	DocumentId     string `thrift:"document_id,2" frugal:"2,default,string" json:"document_id"`
-	DocType        string `thrift:"doc_type,3" frugal:"3,default,string" json:"doc_type"`
-	ClinicianNotes string `thrift:"clinician_notes,4" frugal:"4,default,string" json:"clinician_notes"`
-	RequestId      string `thrift:"request_id,5" frugal:"5,default,string" json:"request_id"`
-	DoctorId       string `thrift:"doctor_id,6" frugal:"6,default,string" json:"doctor_id"`
+	EncounterNo       string `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
+	DocumentId        string `thrift:"document_id,2" frugal:"2,default,string" json:"document_id"`
+	DocType           string `thrift:"doc_type,3" frugal:"3,default,string" json:"doc_type"`
+	ClinicianNotes    string `thrift:"clinician_notes,4" frugal:"4,default,string" json:"clinician_notes"`
+	RequestId         string `thrift:"request_id,5" frugal:"5,default,string" json:"request_id"`
+	DoctorId          string `thrift:"doctor_id,6" frugal:"6,default,string" json:"doctor_id"`
+	CreateNewDocument *bool  `thrift:"create_new_document,7,optional" frugal:"7,optional,bool" json:"create_new_document,omitempty"`
 }
 
 func NewCreateDocumentGenerationTaskReq() *CreateDocumentGenerationTaskReq {
@@ -7056,6 +7057,15 @@ func (p *CreateDocumentGenerationTaskReq) GetRequestId() (v string) {
 func (p *CreateDocumentGenerationTaskReq) GetDoctorId() (v string) {
 	return p.DoctorId
 }
+
+var CreateDocumentGenerationTaskReq_CreateNewDocument_DEFAULT bool
+
+func (p *CreateDocumentGenerationTaskReq) GetCreateNewDocument() (v bool) {
+	if !p.IsSetCreateNewDocument() {
+		return CreateDocumentGenerationTaskReq_CreateNewDocument_DEFAULT
+	}
+	return *p.CreateNewDocument
+}
 func (p *CreateDocumentGenerationTaskReq) SetEncounterNo(val string) {
 	p.EncounterNo = val
 }
@@ -7074,6 +7084,13 @@ func (p *CreateDocumentGenerationTaskReq) SetRequestId(val string) {
 func (p *CreateDocumentGenerationTaskReq) SetDoctorId(val string) {
 	p.DoctorId = val
 }
+func (p *CreateDocumentGenerationTaskReq) SetCreateNewDocument(val *bool) {
+	p.CreateNewDocument = val
+}
+
+func (p *CreateDocumentGenerationTaskReq) IsSetCreateNewDocument() bool {
+	return p.CreateNewDocument != nil
+}
 
 func (p *CreateDocumentGenerationTaskReq) String() string {
 	if p == nil {
@@ -7089,6 +7106,7 @@ var fieldIDToName_CreateDocumentGenerationTaskReq = map[int16]string{
 	4: "clinician_notes",
 	5: "request_id",
 	6: "doctor_id",
+	7: "create_new_document",
 }
 
 type CreateDocumentGenerationTaskResp struct {
@@ -7863,6 +7881,136 @@ func (p *GetQualityRunResp) String() string {
 var fieldIDToName_GetQualityRunResp = map[int16]string{
 	1: "base",
 	2: "run",
+}
+
+type ListDocumentQualityRunsReq struct {
+	DocumentId string  `thrift:"document_id,1" frugal:"1,default,string" json:"document_id"`
+	Limit      *int32  `thrift:"limit,2,optional" frugal:"2,optional,i32" json:"limit,omitempty"`
+	Offset     *int32  `thrift:"offset,3,optional" frugal:"3,optional,i32" json:"offset,omitempty"`
+	DoctorId   *string `thrift:"doctor_id,4,optional" frugal:"4,optional,string" json:"doctor_id,omitempty"`
+}
+
+func NewListDocumentQualityRunsReq() *ListDocumentQualityRunsReq {
+	return &ListDocumentQualityRunsReq{}
+}
+
+func (p *ListDocumentQualityRunsReq) InitDefault() {
+}
+
+func (p *ListDocumentQualityRunsReq) GetDocumentId() (v string) {
+	return p.DocumentId
+}
+
+var ListDocumentQualityRunsReq_Limit_DEFAULT int32
+
+func (p *ListDocumentQualityRunsReq) GetLimit() (v int32) {
+	if !p.IsSetLimit() {
+		return ListDocumentQualityRunsReq_Limit_DEFAULT
+	}
+	return *p.Limit
+}
+
+var ListDocumentQualityRunsReq_Offset_DEFAULT int32
+
+func (p *ListDocumentQualityRunsReq) GetOffset() (v int32) {
+	if !p.IsSetOffset() {
+		return ListDocumentQualityRunsReq_Offset_DEFAULT
+	}
+	return *p.Offset
+}
+
+var ListDocumentQualityRunsReq_DoctorId_DEFAULT string
+
+func (p *ListDocumentQualityRunsReq) GetDoctorId() (v string) {
+	if !p.IsSetDoctorId() {
+		return ListDocumentQualityRunsReq_DoctorId_DEFAULT
+	}
+	return *p.DoctorId
+}
+func (p *ListDocumentQualityRunsReq) SetDocumentId(val string) {
+	p.DocumentId = val
+}
+func (p *ListDocumentQualityRunsReq) SetLimit(val *int32) {
+	p.Limit = val
+}
+func (p *ListDocumentQualityRunsReq) SetOffset(val *int32) {
+	p.Offset = val
+}
+func (p *ListDocumentQualityRunsReq) SetDoctorId(val *string) {
+	p.DoctorId = val
+}
+
+func (p *ListDocumentQualityRunsReq) IsSetLimit() bool {
+	return p.Limit != nil
+}
+
+func (p *ListDocumentQualityRunsReq) IsSetOffset() bool {
+	return p.Offset != nil
+}
+
+func (p *ListDocumentQualityRunsReq) IsSetDoctorId() bool {
+	return p.DoctorId != nil
+}
+
+func (p *ListDocumentQualityRunsReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListDocumentQualityRunsReq(%+v)", *p)
+}
+
+var fieldIDToName_ListDocumentQualityRunsReq = map[int16]string{
+	1: "document_id",
+	2: "limit",
+	3: "offset",
+	4: "doctor_id",
+}
+
+type ListDocumentQualityRunsResp struct {
+	Base *base.BaseResp   `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Runs []*QualityRunDTO `thrift:"runs,2" frugal:"2,default,list<QualityRunDTO>" json:"runs"`
+}
+
+func NewListDocumentQualityRunsResp() *ListDocumentQualityRunsResp {
+	return &ListDocumentQualityRunsResp{}
+}
+
+func (p *ListDocumentQualityRunsResp) InitDefault() {
+}
+
+var ListDocumentQualityRunsResp_Base_DEFAULT *base.BaseResp
+
+func (p *ListDocumentQualityRunsResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return ListDocumentQualityRunsResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *ListDocumentQualityRunsResp) GetRuns() (v []*QualityRunDTO) {
+	return p.Runs
+}
+func (p *ListDocumentQualityRunsResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *ListDocumentQualityRunsResp) SetRuns(val []*QualityRunDTO) {
+	p.Runs = val
+}
+
+func (p *ListDocumentQualityRunsResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *ListDocumentQualityRunsResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("ListDocumentQualityRunsResp(%+v)", *p)
+}
+
+var fieldIDToName_ListDocumentQualityRunsResp = map[int16]string{
+	1: "base",
+	2: "runs",
 }
 
 type ListQualityDefectsReq struct {
@@ -35035,6 +35183,8 @@ type MedicalRecordAssistantService interface {
 
 	GetQualityRun(ctx context.Context, req *GetQualityRunReq) (r *GetQualityRunResp, err error)
 
+	ListDocumentQualityRuns(ctx context.Context, req *ListDocumentQualityRunsReq) (r *ListDocumentQualityRunsResp, err error)
+
 	ListQualityDefects(ctx context.Context, req *ListQualityDefectsReq) (r *ListQualityDefectsResp, err error)
 
 	SubmitDefectRemediation(ctx context.Context, req *SubmitDefectRemediationReq) (r *SubmitDefectRemediationResp, err error)
@@ -46661,6 +46811,82 @@ func (p *MedicalRecordAssistantServiceGetQualityRunResult) String() string {
 }
 
 var fieldIDToName_MedicalRecordAssistantServiceGetQualityRunResult = map[int16]string{
+	0: "success",
+}
+
+type MedicalRecordAssistantServiceListDocumentQualityRunsArgs struct {
+	Req *ListDocumentQualityRunsReq `thrift:"req,1" frugal:"1,default,ListDocumentQualityRunsReq" json:"req"`
+}
+
+func NewMedicalRecordAssistantServiceListDocumentQualityRunsArgs() *MedicalRecordAssistantServiceListDocumentQualityRunsArgs {
+	return &MedicalRecordAssistantServiceListDocumentQualityRunsArgs{}
+}
+
+func (p *MedicalRecordAssistantServiceListDocumentQualityRunsArgs) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceListDocumentQualityRunsArgs_Req_DEFAULT *ListDocumentQualityRunsReq
+
+func (p *MedicalRecordAssistantServiceListDocumentQualityRunsArgs) GetReq() (v *ListDocumentQualityRunsReq) {
+	if !p.IsSetReq() {
+		return MedicalRecordAssistantServiceListDocumentQualityRunsArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *MedicalRecordAssistantServiceListDocumentQualityRunsArgs) SetReq(val *ListDocumentQualityRunsReq) {
+	p.Req = val
+}
+
+func (p *MedicalRecordAssistantServiceListDocumentQualityRunsArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *MedicalRecordAssistantServiceListDocumentQualityRunsArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceListDocumentQualityRunsArgs(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceListDocumentQualityRunsArgs = map[int16]string{
+	1: "req",
+}
+
+type MedicalRecordAssistantServiceListDocumentQualityRunsResult struct {
+	Success *ListDocumentQualityRunsResp `thrift:"success,0,optional" frugal:"0,optional,ListDocumentQualityRunsResp" json:"success,omitempty"`
+}
+
+func NewMedicalRecordAssistantServiceListDocumentQualityRunsResult() *MedicalRecordAssistantServiceListDocumentQualityRunsResult {
+	return &MedicalRecordAssistantServiceListDocumentQualityRunsResult{}
+}
+
+func (p *MedicalRecordAssistantServiceListDocumentQualityRunsResult) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceListDocumentQualityRunsResult_Success_DEFAULT *ListDocumentQualityRunsResp
+
+func (p *MedicalRecordAssistantServiceListDocumentQualityRunsResult) GetSuccess() (v *ListDocumentQualityRunsResp) {
+	if !p.IsSetSuccess() {
+		return MedicalRecordAssistantServiceListDocumentQualityRunsResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *MedicalRecordAssistantServiceListDocumentQualityRunsResult) SetSuccess(x interface{}) {
+	p.Success = x.(*ListDocumentQualityRunsResp)
+}
+
+func (p *MedicalRecordAssistantServiceListDocumentQualityRunsResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *MedicalRecordAssistantServiceListDocumentQualityRunsResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceListDocumentQualityRunsResult(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceListDocumentQualityRunsResult = map[int16]string{
 	0: "success",
 }
 

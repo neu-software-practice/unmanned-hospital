@@ -543,6 +543,12 @@ func (s *Service) CreateDocumentGenerationTask(
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document generation request")
 	}
+	createNewDocument := req.GetCreateNewDocument()
+	if createNewDocument && strings.TrimSpace(req.DocumentId) != "" {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"create_new_document cannot be combined with document_id",
+		)
+	}
 	if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
 		return nil, err
 	}
@@ -559,7 +565,9 @@ func (s *Service) CreateDocumentGenerationTask(
 	explicitDocument := documentID != ""
 	var baseVersion int32
 	var document *mra.DocumentDTO
-	if explicitDocument {
+	if createNewDocument {
+		documentID = ""
+	} else if explicitDocument {
 		document, err = s.documents.GetDocument(ctx, documentID)
 		if err != nil {
 			return nil, err
@@ -611,7 +619,7 @@ func (s *Service) CreateDocumentGenerationTask(
 		PromptVersion:       promptVersion,
 		RequestedBy:         req.DoctorId,
 		CreatedAtMs:         now,
-	}, strings.TrimSpace(req.ClinicianNotes), req.RequestId)
+	}, strings.TrimSpace(req.ClinicianNotes), req.RequestId, createNewDocument)
 	if err != nil {
 		return nil, err
 	}
