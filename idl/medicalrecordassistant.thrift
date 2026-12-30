@@ -418,27 +418,6 @@ struct EncounterDTO {
     20: string standard_id
 }
 
-struct AdmitPatientReq {
-    1: string case_no
-    2: string ward_id
-    3: string bed_id
-    4: string attending_doctor_id
-    5: string responsible_nursing_resource
-    6: string nursing_level
-    7: string condition_level
-    8: string chief_complaint
-    9: string admission_diagnosis
-    10: i64 effective_admitted_at_ms
-    11: string reason
-    12: string request_id
-    13: string doctor_id
-}
-
-struct AdmitPatientResp {
-    1: base.BaseResp base
-    2: EncounterDTO encounter
-}
-
 struct GetEncounterReq {
     1: string encounter_no
     2: string doctor_id
@@ -495,20 +474,6 @@ struct TransferBedResp {
     2: EncounterDTO encounter
 }
 
-struct DischargeEncounterReq {
-    1: string encounter_no
-    2: string reason
-    3: i64 effective_discharged_at_ms
-    4: i64 expected_version
-    5: string request_id
-    6: string doctor_id
-}
-
-struct DischargeEncounterResp {
-    1: base.BaseResp base
-    2: EncounterDTO encounter
-}
-
 struct EncounterEventDTO {
     1: string event_id
     2: string encounter_no
@@ -531,123 +496,6 @@ struct ListEncounterEventsReq {
 struct ListEncounterEventsResp {
     1: base.BaseResp base
     2: list<EncounterEventDTO> events
-}
-
-struct CareSourceDTO {
-    1: string source_id
-    2: string name
-    3: string source_type
-    4: string ward_id
-    5: list<string> task_categories
-    6: bool enabled
-    7: bool demo
-    8: i64 created_at_ms
-}
-
-struct CreateCareSourceReq {
-    1: string name
-    2: string source_type
-    3: string ward_id
-    4: list<string> task_categories
-    5: bool enabled
-    6: bool demo
-    7: string request_id
-    8: string doctor_id
-}
-
-struct CreateCareSourceResp {
-    1: base.BaseResp base
-    2: CareSourceDTO source
-}
-
-struct UpdateCareSourceReq {
-    1: string source_id
-    2: string name
-    3: list<string> task_categories
-    4: bool enabled
-    5: string reason
-    6: string request_id
-    7: string doctor_id
-}
-
-struct UpdateCareSourceResp {
-    1: base.BaseResp base
-    2: CareSourceDTO source
-}
-
-struct ListCareSourcesReq {
-    1: string ward_id
-    2: bool include_disabled
-    3: string doctor_id
-    4: i32 limit
-    5: i32 offset
-}
-
-struct ListCareSourcesResp {
-    1: base.BaseResp base
-    2: list<CareSourceDTO> sources
-}
-
-struct CareTaskDTO {
-    1: string task_id
-    2: string encounter_no
-    3: string task_name
-    4: string requirements
-    5: string task_kind
-    6: string priority
-    7: i64 due_at_ms
-    8: string source_id
-    9: string source_name
-    10: string source_type
-    11: string status
-    12: string dispatched_by
-    13: i64 dispatched_at_ms
-    14: string completed_by
-    15: i64 completed_at_ms
-    16: bool demo
-    17: i64 version
-}
-
-struct CreateCareTaskReq {
-    1: string encounter_no
-    2: string task_name
-    3: string requirements
-    4: string task_kind
-    5: string priority
-    6: i64 due_at_ms
-    7: string source_id
-    8: string request_id
-    9: string doctor_id
-}
-
-struct CreateCareTaskResp {
-    1: base.BaseResp base
-    2: CareTaskDTO task
-}
-
-struct ConfirmCareTaskReq {
-    1: string task_id
-    2: string request_id
-    3: string doctor_id
-}
-
-struct ConfirmCareTaskResp {
-    1: base.BaseResp base
-    2: CareTaskDTO task
-}
-
-struct ListCareTasksReq {
-    1: string encounter_no
-    2: string status
-    3: string source_id
-    4: string doctor_id
-    5: i32 limit
-    6: i32 offset
-}
-
-struct ListCareTasksResp {
-    1: base.BaseResp base
-    2: list<CareTaskDTO> tasks
 }
 
 struct DocumentTemplateDTO {
@@ -1262,38 +1110,6 @@ struct GetArchiveResp {
     2: ArchiveDTO archive
 }
 
-struct ArchiveSearchResultDTO {
-    1: string archive_id
-    2: string encounter_no
-    3: string case_no
-    4: string patient_id
-    5: string department
-    6: string attending_doctor_id
-    7: string match_location
-    8: string snippet
-    9: string snapshot_hash
-    10: i64 archived_at_ms
-    11: string patient_name
-    12: string ward_id
-    13: string ward_name
-}
-
-struct SearchArchivesReq {
-    1: string query
-    2: string department
-    3: string doc_type
-    4: i64 from_ms
-    5: i64 to_ms
-    6: string doctor_id
-    7: i32 limit
-    8: i32 offset
-}
-
-struct SearchArchivesResp {
-    1: base.BaseResp base
-    2: list<ArchiveSearchResultDTO> results
-}
-
 struct CreateExportTaskReq {
     1: string archive_id
     2: string export_kind
@@ -1344,33 +1160,6 @@ struct GetExportContentResp {
     5: binary content
 }
 
-struct StatisticRowDTO {
-    1: string dataset
-    2: string grouping
-    3: string dimension
-    4: string metric
-    5: i64 value
-}
-
-struct GetStatisticsReq {
-    1: i64 from_ms
-    2: i64 to_ms
-    3: string doctor_id
-}
-
-struct GetStatisticsResp {
-    1: base.BaseResp base
-    2: list<StatisticRowDTO> rows
-    3: i64 generated_at_ms
-}
-
-struct GetStatisticsCsvResp {
-    1: base.BaseResp base
-    2: string file_name
-    3: string content_type
-    4: binary content
-}
-
 struct DoctorWardAssignmentDTO {
     1: string assignment_id
     2: string doctor_id
@@ -1383,6 +1172,18 @@ struct DoctorWardAssignmentDTO {
     9: string created_by
     10: i64 created_at_ms
     11: i64 updated_at_ms
+}
+
+struct InpatientPatientGrantDTO {
+    1: string grant_id
+    2: string doctor_id
+    3: string patient_id
+    4: bool active
+    5: i64 valid_until_ms
+    6: string reason
+    7: string created_by
+    8: i64 created_at_ms
+    9: i64 updated_at_ms
 }
 
 struct UpsertDoctorWardAssignmentReq {
@@ -1419,6 +1220,34 @@ struct UpsertDoctorPatientGrantResp {
     4: bool active
 }
 
+struct ListDoctorWardAssignmentsReq {
+    1: string staff_id
+    2: string ward_id
+    3: bool include_disabled
+    4: i32 limit
+    5: i32 offset
+    6: string operator_id
+}
+
+struct ListDoctorWardAssignmentsResp {
+    1: base.BaseResp base
+    2: list<DoctorWardAssignmentDTO> assignments
+}
+
+struct ListDoctorPatientGrantsReq {
+    1: string staff_id
+    2: string patient_id
+    3: bool include_disabled
+    4: i32 limit
+    5: i32 offset
+    6: string operator_id
+}
+
+struct ListDoctorPatientGrantsResp {
+    1: base.BaseResp base
+    2: list<InpatientPatientGrantDTO> grants
+}
+
 struct ListPatientArchivesReq {
     1: string patient_id
     2: i32 limit
@@ -1428,16 +1257,6 @@ struct ListPatientArchivesReq {
 struct ListPatientArchivesResp {
     1: base.BaseResp base
     2: list<ArchiveDTO> archives
-}
-
-struct RebuildArchiveSearchIndexReq {
-    1: string request_id
-    2: string doctor_id
-}
-
-struct RebuildArchiveSearchIndexResp {
-    1: base.BaseResp base
-    2: i32 rebuilt_count
 }
 
 struct PreAdmissionDTO {
@@ -1719,6 +1538,19 @@ struct StaffCredentialDTO {
     11: i64 version
     12: string reason
     13: i64 updated_at_ms
+}
+
+struct ListInpatientStaffReq {
+    1: string staff_kind
+    2: string status
+    3: i32 limit
+    4: i32 offset
+    5: string operator_id
+}
+
+struct ListInpatientStaffResp {
+    1: base.BaseResp base
+    2: list<StaffCredentialDTO> staff
 }
 
 struct UpsertStaffCredentialReq {
@@ -2840,23 +2672,6 @@ struct ResolveInpatientPriceResp {
     8: string explanation_json
 }
 
-struct CreateAutomaticInpatientChargeReq {
-    1: string encounter_no
-    2: string source_type
-    3: string source_id
-    4: string item_code
-    5: string charge_trigger
-    6: i32 quantity
-    7: i64 effective_at_ms
-    8: string request_id
-    9: string operator_id
-}
-
-struct CreateAutomaticInpatientChargeResp {
-    1: base.BaseResp base
-    2: InpatientRecordDTO charge
-}
-
 struct CreateInpatientSettlementReq {
     1: string encounter_no
     2: string request_id
@@ -2866,39 +2681,7 @@ struct CreateInpatientSettlementReq {
 
 struct CreateInpatientSettlementResp {
     1: base.BaseResp base
-    2: InpatientRecordDTO settlement
     3: InpatientSettlementDTO detail
-}
-
-struct CreateInpatientFinancialTransactionReq {
-    1: string source_record_id
-    2: string transaction_type
-    3: i64 amount_cents
-    4: string channel
-    5: string reason
-    6: string external_transaction_id
-    7: string secondary_actor_id
-    8: string request_id
-    9: string operator_id
-}
-
-struct CreateInpatientFinancialTransactionResp {
-    1: base.BaseResp base
-    2: InpatientRecordDTO transaction
-}
-
-struct CompleteInpatientFinancialTransactionReq {
-    1: string transaction_record_id
-    2: string action
-    3: string external_transaction_id
-    4: string reason
-    5: string request_id
-    6: string operator_id
-}
-
-struct CompleteInpatientFinancialTransactionResp {
-    1: base.BaseResp base
-    2: InpatientRecordDTO transaction
 }
 
 struct RefundInpatientBillingOrderReq {
@@ -4080,12 +3863,10 @@ service MedicalRecordAssistantService {
     CreateBedResp CreateBed(1: CreateBedReq req)
     ListBedsResp ListBeds(1: ListBedsReq req)
     UpdateBedStatusResp UpdateBedStatus(1: UpdateBedStatusReq req)
-    AdmitPatientResp AdmitPatient(1: AdmitPatientReq req)
     GetEncounterResp GetEncounter(1: GetEncounterReq req)
     ListEncountersResp ListEncounters(1: ListEncountersReq req)
     UpdateEncounterResp UpdateEncounter(1: UpdateEncounterReq req)
     TransferBedResp TransferBed(1: TransferBedReq req)
-    DischargeEncounterResp DischargeEncounter(1: DischargeEncounterReq req)
     ListEncounterEventsResp ListEncounterEvents(1: ListEncounterEventsReq req)
     CreatePreAdmissionResp CreatePreAdmission(1: CreatePreAdmissionReq req)
     GetPreAdmissionResp GetPreAdmission(1: GetPreAdmissionReq req)
@@ -4143,11 +3924,8 @@ service MedicalRecordAssistantService {
     CreateInpatientPriceRuleResp CreateInpatientPriceRule(1: CreateInpatientPriceRuleReq req)
     ResolveInpatientPriceResp ResolveInpatientPrice(1: ResolveInpatientPriceReq req)
     CreateInpatientChargeResp CreateInpatientCharge(1: CreateInpatientChargeReq req)
-    CreateAutomaticInpatientChargeResp CreateAutomaticInpatientCharge(1: CreateAutomaticInpatientChargeReq req)
     CreateInpatientSettlementResp CreateInpatientSettlement(1: CreateInpatientSettlementReq req)
     ListInpatientBillingResp ListInpatientBilling(1: ListInpatientBillingReq req)
-    CreateInpatientFinancialTransactionResp CreateInpatientFinancialTransaction(1: CreateInpatientFinancialTransactionReq req)
-    CompleteInpatientFinancialTransactionResp CompleteInpatientFinancialTransaction(1: CompleteInpatientFinancialTransactionReq req)
     RefundInpatientBillingOrderResp RefundInpatientBillingOrder(1: RefundInpatientBillingOrderReq req)
     CreateInpatientVerbalOrderResp CreateInpatientVerbalOrder(1: CreateInpatientVerbalOrderReq req)
     ConfirmInpatientVerbalOrderResp ConfirmInpatientVerbalOrder(1: ConfirmInpatientVerbalOrderReq req)
@@ -4199,13 +3977,6 @@ service MedicalRecordAssistantService {
     RecordInpatientEducationResp RecordInpatientEducation(1: RecordInpatientEducationReq req)
     ListInpatientEducationResp ListInpatientEducation(1: ListInpatientEducationReq req)
 
-    CreateCareSourceResp CreateCareSource(1: CreateCareSourceReq req)
-    UpdateCareSourceResp UpdateCareSource(1: UpdateCareSourceReq req)
-    ListCareSourcesResp ListCareSources(1: ListCareSourcesReq req)
-    CreateCareTaskResp CreateCareTask(1: CreateCareTaskReq req)
-    ConfirmCareTaskResp ConfirmCareTask(1: ConfirmCareTaskReq req)
-    ListCareTasksResp ListCareTasks(1: ListCareTasksReq req)
-
     CreateDocumentTemplateResp CreateDocumentTemplate(1: CreateDocumentTemplateReq req)
     ListDocumentTemplatesResp ListDocumentTemplates(1: ListDocumentTemplatesReq req)
     SetDocumentTemplatePublishedResp SetDocumentTemplatePublished(1: SetDocumentTemplatePublishedReq req)
@@ -4241,17 +4012,16 @@ service MedicalRecordAssistantService {
 
     CreateArchiveResp CreateArchive(1: CreateArchiveReq req)
     GetArchiveResp GetArchive(1: GetArchiveReq req)
-    SearchArchivesResp SearchArchives(1: SearchArchivesReq req)
     CreateExportTaskResp CreateExportTask(1: CreateExportTaskReq req)
     GetExportTaskResp GetExportTask(1: GetExportTaskReq req)
     GetExportContentResp GetExportContent(1: GetExportContentReq req)
-    GetStatisticsResp GetStatistics(1: GetStatisticsReq req)
-    GetStatisticsCsvResp GetStatisticsCsv(1: GetStatisticsReq req)
 
     UpsertDoctorWardAssignmentResp UpsertDoctorWardAssignment(1: UpsertDoctorWardAssignmentReq req)
+    ListDoctorWardAssignmentsResp ListDoctorWardAssignments(1: ListDoctorWardAssignmentsReq req)
     UpsertDoctorPatientGrantResp UpsertDoctorPatientGrant(1: UpsertDoctorPatientGrantReq req)
+    ListDoctorPatientGrantsResp ListDoctorPatientGrants(1: ListDoctorPatientGrantsReq req)
+    ListInpatientStaffResp ListInpatientStaff(1: ListInpatientStaffReq req)
     ListPatientArchivesResp ListPatientArchives(1: ListPatientArchivesReq req)
-    RebuildArchiveSearchIndexResp RebuildArchiveSearchIndex(1: RebuildArchiveSearchIndexReq req)
 
     CreateDualControlApprovalResp CreateDualControlApproval(1: CreateDualControlApprovalReq req)
     DecideDualControlApprovalResp DecideDualControlApproval(1: DecideDualControlApprovalReq req)

@@ -702,6 +702,17 @@ func (s *Store) CreateClinicalHandover(
 	return row.dto(), nil
 }
 
+func (s *Store) GetClinicalHandover(
+	ctx context.Context, handoverID string,
+) (*mra.ClinicalHandoverDTO, error) {
+	var row handoverRow
+	if err := sqlx.GetContext(ctx, s.db, &row, handoverSelect+" WHERE handover_id=?",
+		handoverID); err != nil {
+		return nil, notFound(err)
+	}
+	return row.dto(), nil
+}
+
 func (s *Store) AcknowledgeClinicalHandover(
 	ctx context.Context, handoverID string, expectedVersion int64,
 	reason, actorID, requestID string,

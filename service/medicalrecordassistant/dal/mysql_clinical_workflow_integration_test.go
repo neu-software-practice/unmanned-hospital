@@ -10,8 +10,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -49,12 +47,6 @@ func TestMySQLClinicalWorkflowObservationBillingAndDischargeGate(t *testing.T) {
 		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_outbox_events
  WHERE aggregate_id IN (SELECT record_id FROM inpatient_records WHERE patient_id=?)
  OR aggregate_id IN (SELECT result_id FROM clinical_results WHERE encounter_no=?)`, patientID, encounterNo)
-		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_lifecycle_events
- WHERE aggregate_id IN (SELECT record_id FROM inpatient_records WHERE patient_id=?)
- OR aggregate_id IN (SELECT observation_id FROM inpatient_observations WHERE encounter_no=?)
- OR aggregate_id IN (SELECT task_id FROM nursing_tasks WHERE encounter_no=?)
- OR aggregate_id IN (SELECT result_id FROM clinical_results WHERE encounter_no=?)`,
-			patientID, encounterNo, encounterNo, encounterNo)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM clinical_results WHERE encounter_no=?", encounterNo)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_records WHERE encounter_no=?", encounterNo)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_records WHERE patient_id=?", patientID)
@@ -64,20 +56,18 @@ func TestMySQLClinicalWorkflowObservationBillingAndDischargeGate(t *testing.T) {
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_observations WHERE encounter_no=?", encounterNo)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM nursing_tasks WHERE encounter_no=?", encounterNo)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM quality_defects WHERE encounter_no=?", encounterNo)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM document_signatures WHERE document_id=?", "DOC_OUT_"+suffix)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM document_versions WHERE document_id=?", "DOC_OUT_"+suffix)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_documents WHERE encounter_no=?", encounterNo)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM case_homepages WHERE encounter_no=?", encounterNo)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM document_deadlines WHERE encounter_no=?", encounterNo)
+		_, _ = db.ExecContext(cleanup, `DELETE v FROM document_versions v JOIN inpatient_documents d ON d.document_id=v.document_id WHERE d.encounter_no=? AND d.doc_type='HOMEPAGE'`, encounterNo)
+		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_documents WHERE encounter_no=? AND doc_type='HOMEPAGE'`, encounterNo)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM encounter_events WHERE encounter_no=?", encounterNo)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM bed_occupancy_history WHERE encounter_no=?", encounterNo)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM bed_cleaning_tasks WHERE encounter_no=?", encounterNo)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_encounters WHERE encounter_no=?", encounterNo)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM beds WHERE ward_id=?", wardID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM ward_standards WHERE ward_id=?", wardID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM doctor_ward_assignments WHERE ward_id=?", wardID)
+		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_staff_ward_assignments WHERE source_kind='DOCTOR_WARD' AND ward_id=?", wardID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM wards WHERE ward_id=?", wardID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM case_revisions WHERE case_no=?", caseNo)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_cases WHERE case_no=?", caseNo)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM audit_events WHERE request_id LIKE ?", "%"+suffix+"%")
 	})
@@ -125,7 +115,7 @@ func TestMySQLClinicalWorkflowObservationBillingAndDischargeGate(t *testing.T) {
 		"TECH_ADMIN", "CLINICAL_ASSIGN_BED_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	encounter, err := store.AdmitPatient(ctx, &mra.EncounterDTO{
+	encounter, err := store.admitPatientForFixture(ctx, &mra.EncounterDTO{
 		EncounterNo: encounterNo, CaseNo: caseNo, WardId: wardID, BedId: bedID,
 		AttendingDoctorId: doctorID, NursingLevel: "LEVEL_2", ConditionLevel: "STABLE",
 		ChiefComplaint: "胸痛", AdmissionDiagnosis: "冠心病", Status: "IN_HOSPITAL",
@@ -256,156 +246,6 @@ func TestMySQLClinicalWorkflowObservationBillingAndDischargeGate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	price, err := store.CreateInpatientRecord(ctx, &mra.InpatientRecordDTO{
-		RecordId: "PRICE_CLINICAL_" + suffix, ResourceType: "PRICE_ITEM",
-		BusinessNo: "BEDFEE_" + suffix, Priority: "NORMAL",
-		SourceType: "VERSION", SourceId: "V1", EffectiveAtMs: now,
-		DataJson: `{"code":"BED_STD","price_cents":2000}`,
-	}, "DRAFT", "", "TECH_ADMIN", "CLINICAL_PRICE_"+suffix)
-	if err != nil {
-		t.Fatal(err)
-	}
-	price, err = store.TransitionInpatientRecord(ctx, price.RecordId, "PUBLISH", "PUBLISHED",
-		"发布价格", "", "", now, price.Version, "TECH_ADMIN", "CLINICAL_PRICE_PUBLISH_"+suffix)
-	if err != nil || price.Status != "PUBLISHED" {
-		t.Fatalf("price=%+v err=%v", price, err)
-	}
-	charge, err := store.CreateInpatientRecord(ctx, &mra.InpatientRecordDTO{
-		RecordId: "CHARGE_CLINICAL_" + suffix, ResourceType: "CHARGE",
-		BusinessNo: "CHG_" + suffix, EncounterNo: encounterNo, Priority: "NORMAL",
-		SourceType: "ORDER", SourceId: order.RecordId, EffectiveAtMs: now,
-		AmountCents: 2000, DataJson: `{"item_code":"BED_STD"}`,
-	}, "ACTIVE", "",
-		doctorID, "CLINICAL_CHARGE_"+suffix)
-	if err != nil || charge.Status != "ACTIVE" {
-		t.Fatalf("charge=%+v err=%v", charge, err)
-	}
-	settlement, err := store.CreateInpatientRecord(ctx, &mra.InpatientRecordDTO{
-		RecordId: "SETTLEMENT_CLINICAL_" + suffix, ResourceType: "SETTLEMENT",
-		BusinessNo: "SET_" + suffix, EncounterNo: encounterNo, Priority: "NORMAL",
-		SourceType: "SELF_PAY", SourceId: charge.RecordId, EffectiveAtMs: now,
-		AmountCents: 2500, DataJson: `{}`,
-	}, "OPEN", "", doctorID, "CLINICAL_SETTLEMENT_"+suffix)
-	if err != nil {
-		t.Fatal(err)
-	}
-	settlement, err = store.TransitionInpatientRecord(ctx, settlement.RecordId,
-		"PRE_SETTLE", "PRE_SETTLED", "预结算", "", "", now, settlement.Version,
-		doctorID, "CLINICAL_PRE_SETTLE_"+suffix)
-	if err != nil || settlement.Status != "PRE_SETTLED" {
-		t.Fatalf("pre-settlement=%+v err=%v", settlement, err)
-	}
-	_, err = store.CreateInpatientRecord(ctx, &mra.InpatientRecordDTO{
-		RecordId: "CHARGE_CLINICAL_2_" + suffix, ResourceType: "CHARGE",
-		BusinessNo: "CHG2_" + suffix, EncounterNo: encounterNo, Priority: "NORMAL",
-		SourceType: "ORDER", SourceId: "ORDER2_" + suffix, EffectiveAtMs: now,
-		AmountCents: 500, DataJson: `{"item_code":"EXTRA"}`,
-	}, "ACTIVE", "",
-		doctorID, "CLINICAL_CHARGE_2_"+suffix)
-	if err != nil {
-		t.Fatal(err)
-	}
-	settlement, err = store.GetInpatientRecord(ctx, settlement.RecordId)
-	if err != nil || settlement.Status != "OPEN" {
-		t.Fatalf("pre-settlement after charge=%+v err=%v", settlement, err)
-	}
-	calculatedSettlement, err := store.CreateInpatientSettlement(ctx, &mra.InpatientRecordDTO{
-		RecordId: "SETTLEMENT_CALC_" + suffix, BusinessNo: "SETCALC_" + suffix,
-		EncounterNo: encounterNo,
-	}, doctorID, "CLINICAL_SETTLEMENT_CALC_"+suffix)
-	if err != nil || calculatedSettlement.AmountCents != 2500 {
-		t.Fatalf("calculated settlement=%+v err=%v", calculatedSettlement, err)
-	}
-	settlement = calculatedSettlement
-	settlement, err = store.TransitionInpatientRecord(ctx, settlement.RecordId,
-		"PRE_SETTLE", "PRE_SETTLED", "重新预结算", "", "", now, settlement.Version,
-		doctorID, "CLINICAL_PRE_SETTLE_2_"+suffix)
-	if err != nil {
-		t.Fatal(err)
-	}
-	settlement, err = store.TransitionInpatientRecord(ctx, settlement.RecordId,
-		"SETTLE", "SETTLED", "完成自费结算", "", "", now, settlement.Version,
-		doctorID, "CLINICAL_SETTLE_"+suffix)
-	if err != nil || settlement.Status != "SETTLED" {
-		t.Fatalf("settlement=%+v err=%v", settlement, err)
-	}
-	paymentOne, err := store.CreateInpatientFinancialTransaction(ctx, &mra.InpatientRecordDTO{
-		RecordId: "PAYMENT_ONE_" + suffix, ResourceType: "PAYMENT",
-		BusinessNo: "PAY1_" + suffix, SourceType: "SETTLEMENT",
-		SourceId: settlement.RecordId, AmountCents: 2000, DataJson: `{"channel":"SELF_PAY"}`,
-	}, doctorID, "", "FIN_PAY_1_"+suffix)
-	if err != nil || paymentOne.Status != "PENDING" {
-		t.Fatalf("payment one=%+v err=%v", paymentOne, err)
-	}
-	if _, err := store.CreateInpatientFinancialTransaction(ctx, &mra.InpatientRecordDTO{
-		RecordId: "PAYMENT_OVER_" + suffix, ResourceType: "PAYMENT",
-		BusinessNo: "PAYOVER_" + suffix, SourceType: "SETTLEMENT",
-		SourceId: settlement.RecordId, AmountCents: 600, DataJson: `{"channel":"SELF_PAY"}`,
-	}, doctorID, "", "FIN_PAY_OVER_"+suffix); err == nil {
-		t.Fatal("overpayment was accepted")
-	}
-	paymentOne, err = store.CompleteInpatientFinancialTransaction(ctx, paymentOne.RecordId,
-		"SUCCEEDED", "支付成功", "EXT-PAY-1", doctorID, "FIN_PAY_1_OK_"+suffix)
-	if err != nil || paymentOne.Status != "SUCCEEDED" {
-		t.Fatalf("completed payment one=%+v err=%v", paymentOne, err)
-	}
-	var paymentTwo *mra.InpatientRecordDTO
-	var paymentTwoMu sync.Mutex
-	var concurrentSuccess, concurrentRejected atomic.Int32
-	var paymentWG sync.WaitGroup
-	paymentStart := make(chan struct{})
-	for i := range 2 {
-		paymentWG.Add(1)
-		go func() {
-			defer paymentWG.Done()
-			<-paymentStart
-			item, createErr := store.CreateInpatientFinancialTransaction(ctx, &mra.InpatientRecordDTO{
-				RecordId:     "PAYMENT_TWO_" + string(rune('A'+i)) + "_" + suffix,
-				ResourceType: "PAYMENT", BusinessNo: "PAY2_" + string(rune('A'+i)) + "_" + suffix,
-				SourceType: "SETTLEMENT", SourceId: settlement.RecordId, AmountCents: 500,
-				DataJson: `{"channel":"SELF_PAY"}`,
-			}, doctorID, "", "FIN_PAY_2_"+string(rune('A'+i))+"_"+suffix)
-			if createErr == nil {
-				concurrentSuccess.Add(1)
-				paymentTwoMu.Lock()
-				paymentTwo = item
-				paymentTwoMu.Unlock()
-			} else {
-				concurrentRejected.Add(1)
-			}
-		}()
-	}
-	close(paymentStart)
-	paymentWG.Wait()
-	if concurrentSuccess.Load() != 1 || concurrentRejected.Load() != 1 || paymentTwo == nil {
-		t.Fatalf("concurrent payment success=%d rejected=%d record=%+v",
-			concurrentSuccess.Load(), concurrentRejected.Load(), paymentTwo)
-	}
-	if _, err := store.CompleteInpatientFinancialTransaction(ctx, paymentTwo.RecordId,
-		"SUCCEEDED", "支付成功", "EXT-PAY-2", doctorID, "FIN_PAY_2_OK_"+suffix); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.CreateInpatientFinancialTransaction(ctx, &mra.InpatientRecordDTO{
-		RecordId: "REFUND_OVER_" + suffix, ResourceType: "REFUND",
-		BusinessNo: "REFOVER_" + suffix, SourceType: "PAYMENT",
-		SourceId: paymentOne.RecordId, AmountCents: 3000, DataJson: `{"reason":"超退"}`,
-	}, doctorID, checkerID, "FIN_REF_OVER_"+suffix); err == nil {
-		t.Fatal("over-refund was accepted")
-	}
-	refund, err := store.CreateInpatientFinancialTransaction(ctx, &mra.InpatientRecordDTO{
-		RecordId: "REFUND_ONE_" + suffix, ResourceType: "REFUND",
-		BusinessNo: "REF1_" + suffix, SourceType: "PAYMENT",
-		SourceId: paymentOne.RecordId, AmountCents: 1000,
-		DataJson: `{"reason":"费用更正"}`,
-	}, doctorID, checkerID, "FIN_REF_1_"+suffix)
-	if err != nil {
-		t.Fatal(err)
-	}
-	refund, err = store.CompleteInpatientFinancialTransaction(ctx, refund.RecordId,
-		"SUCCEEDED", "退款完成", "EXT-REF-1", doctorID, "FIN_REF_1_OK_"+suffix)
-	if err != nil || refund.Status != "SUCCEEDED" {
-		t.Fatalf("refund=%+v err=%v", refund, err)
-	}
 	for i := 0; i < 2; i++ {
 		usage, createErr := store.CreateInpatientRecord(ctx, &mra.InpatientRecordDTO{
 			RecordId:     "USAGE_" + string(rune('A'+i)) + "_" + suffix,
@@ -596,12 +436,17 @@ func TestMySQLClinicalWorkflowObservationBillingAndDischargeGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO case_homepages
- (encounter_no,version,status,fields_json,field_states_json,field_updated_at_json,
- diagnoses_json,primary_diagnosis,confirmed_by,confirmed_at_ms,generated_at_ms,updated_at_ms,request_id)
- VALUES(?,1,'CONFIRMED',JSON_OBJECT(),JSON_OBJECT(),JSON_OBJECT(),JSON_ARRAY(),'冠心病',?,?,?,?,?)`,
-		encounterNo, doctorID, signedAt, signedAt, signedAt, "CLINICAL_HOME_"+suffix)
+	homepage, err := store.RefreshHomepage(
+		ctx, encounterNo, "生成首页", doctorID,
+		"CLINICAL_HOME_REFRESH_"+suffix, "homepage",
+	)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ConfirmHomepage(
+		ctx, encounterNo, homepage.Version, "冠心病", []string{"冠心病"},
+		"确认首页", doctorID, "CLINICAL_HOME_CONFIRM_"+suffix,
+	); err != nil {
 		t.Fatal(err)
 	}
 	discharge, err := store.CreateInpatientRecord(ctx, &mra.InpatientRecordDTO{
@@ -693,7 +538,7 @@ func TestMySQLClinicalWorkflowObservationBillingAndDischargeGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	terminalEncounterNo := "ENC_TERMINAL_" + suffix
-	_, err = store.AdmitPatient(ctx, &mra.EncounterDTO{
+	_, err = store.admitPatientForFixture(ctx, &mra.EncounterDTO{
 		EncounterNo: terminalEncounterNo, CaseNo: caseNo, WardId: wardID,
 		BedId: terminalBedID, AttendingDoctorId: doctorID, NursingLevel: "LEVEL_2",
 		ConditionLevel: "STABLE", ChiefComplaint: "转院前观察", AdmissionDiagnosis: "待转院",
@@ -740,7 +585,7 @@ func TestMySQLClinicalWorkflowObservationBillingAndDischargeGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	correctionEncounterNo := "ENC_CORRECTION_" + suffix
-	if _, err := store.AdmitPatient(ctx, &mra.EncounterDTO{
+	if _, err := store.admitPatientForFixture(ctx, &mra.EncounterDTO{
 		EncounterNo: correctionEncounterNo, CaseNo: caseNo, WardId: wardID,
 		BedId: correctionBedID, AttendingDoctorId: doctorID, NursingLevel: "LEVEL_2",
 		ConditionLevel: "STABLE", ChiefComplaint: "误登记", AdmissionDiagnosis: "待更正",

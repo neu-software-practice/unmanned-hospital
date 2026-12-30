@@ -20,14 +20,10 @@ func (s *Service) ListConsumableUsage(
 			"patient_id, batch_no or serial_no is required",
 		)
 	}
-	if req.PatientId != "" {
-		if err := s.requirePatientAccess(ctx, req.DoctorId, req.PatientId); err != nil &&
-			s.authorizeClinicalStaff(ctx, req.DoctorId, "", "",
-				"CONSUMABLE_VIEW") != nil {
-			return nil, err
-		}
-	} else if err := s.authorizeClinicalStaff(ctx, req.DoctorId, "", "",
-		"CONSUMABLE_VIEW"); err != nil {
+	if err := s.authorize(ctx, authorizationRequest{
+		ActorID: req.DoctorId, PatientID: req.PatientId, Action: "CONSUMABLE_VIEW",
+		DenyAdmin: true, AllowScopeOnly: req.PatientId != "", FallbackKind: actorDoctor,
+	}); err != nil {
 		return nil, err
 	}
 	items, err := s.consumables.ListConsumableUsage(ctx, req.PatientId, req.BatchNo,
@@ -41,9 +37,11 @@ func (s *Service) ListConsumableUsage(
 			visible = append(visible, item)
 			continue
 		}
-		if err := s.requirePatientAccess(ctx, req.DoctorId, item.PatientId); err == nil ||
-			s.authorizeClinicalStaff(ctx, req.DoctorId, "", item.WardId,
-				"CONSUMABLE_VIEW") == nil {
+		if err := s.authorize(ctx, authorizationRequest{
+			ActorID: req.DoctorId, PatientID: item.PatientId, WardID: item.WardId,
+			Action: "CONSUMABLE_VIEW", DenyAdmin: true, AllowScopeOnly: true,
+			FallbackKind: actorDoctor,
+		}); err == nil {
 			visible = append(visible, item)
 		}
 	}

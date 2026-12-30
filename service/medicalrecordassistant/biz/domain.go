@@ -29,9 +29,6 @@ const (
 	fieldFamilyHistory   = "family_history"
 	fieldImmunizations   = "immunizations"
 	fieldHistorySummary  = "history_summary"
-
-	taskDispatched = "DISPATCHED"
-	taskCompleted  = "COMPLETED"
 )
 
 var importableFields = []string{
@@ -325,33 +322,6 @@ func validateCaseProfile(profile *mra.CaseProfile) error {
 		if utf8.RuneCountInString(value) > 4000 {
 			return errno.ErrInvalidParam.WithMsg("history field too long")
 		}
-	}
-	return nil
-}
-
-func confirmCareTaskStatus(current string) (string, error) {
-	switch current {
-	case taskDispatched:
-		return taskCompleted, nil
-	case taskCompleted:
-		return taskCompleted, nil
-	default:
-		return "", errno.ErrInvalidParam.WithMsg("care task is not dispatched")
-	}
-}
-
-func validateCareTask(req *mra.CreateCareTaskReq) error {
-	if req == nil ||
-		!validText(req.EncounterNo, 64) ||
-		!validText(req.TaskName, 128) ||
-		!validText(req.TaskKind, 64) ||
-		!validText(req.SourceId, 64) ||
-		!validText(req.RequestId, 128) ||
-		!validText(req.DoctorId, 64) ||
-		req.DueAtMs <= 0 ||
-		!slices.Contains([]string{"LOW", "NORMAL", "HIGH"}, req.Priority) ||
-		utf8.RuneCountInString(req.Requirements) > 2000 {
-		return errno.ErrInvalidParam.WithMsg("invalid care task")
 	}
 	return nil
 }

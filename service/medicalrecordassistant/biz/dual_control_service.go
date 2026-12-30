@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -35,8 +36,8 @@ func (s *Service) authorizeApprovalActor(
 	if !ok {
 		return errno.ErrInvalidParam.WithMsg("unsupported dual-control action")
 	}
-	if actorID == "TECH_ADMIN" {
-		return errno.ErrNotFound
+	if isAdminActor(actorID) {
+		return errno.ErrForbidden
 	}
 	return s.authorizeClinicalStaff(ctx, actorID, "", wardID, permission)
 }
@@ -47,8 +48,8 @@ func (s *Service) CreateDualControlApproval(
 	if req == nil || !validText(req.Action, 64) ||
 		!validText(req.ResourceType, 64) || !validText(req.ResourceId, 64) ||
 		!validText(req.Reason, 500) || !validText(req.RequestId, 128) ||
-		!validText(req.OperatorId, 64) ||
-		(len(req.WardId) > 64 || strings.TrimSpace(req.WardId) != req.WardId) {
+		!validText(req.OperatorId, 64) || len(req.WardId) > 64 ||
+		strings.TrimSpace(req.WardId) != req.WardId {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid dual-control approval request")
 	}
 	if s.dualControl == nil {
@@ -58,6 +59,15 @@ func (s *Service) CreateDualControlApproval(
 		ctx, req.OperatorId, req.WardId, req.Action,
 	); err != nil {
 		return nil, err
+	}
+	targetWard, err := s.dualControlTargetWard(ctx, req.Action, req.PayloadJson)
+	if err != nil {
+		return nil, err
+	}
+	if targetWard != req.WardId {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"ward_id does not match the target resource",
+		)
 	}
 	hash, err := dualcontrol.Hash([]byte(req.PayloadJson))
 	if err != nil {
@@ -80,6 +90,50 @@ func (s *Service) CreateDualControlApproval(
 	return &mra.CreateDualControlApprovalResp{
 		Base: errno.OkBaseResp(), Approval: item,
 	}, nil
+}
+
+// dualControlTargetWard derives the ward that owns the approved resource from
+// the immutable payload. Global price rules are the only resource without a
+// ward; every other dual-control request must bind its ward_id to the target.
+func (s *Service) dualControlTargetWard(
+	ctx context.Context, action, payloadJSON string,
+) (string, error) {
+	payload := map[string]any{}
+	if err := json.Unmarshal([]byte(payloadJSON), &payload); err != nil || payload == nil {
+		return "", errno.ErrInvalidParam.WithMsg("dual-control payload must be a JSON object")
+	}
+	switch action {
+	case approvalPricePublish:
+		raw, ok := payload["ward_id"]
+		if !ok {
+			return "", errno.ErrInvalidParam.WithMsg("price rule payload requires ward_id")
+		}
+		wardID, ok := raw.(string)
+		if !ok || len(wardID) > 64 || strings.TrimSpace(wardID) != wardID {
+			return "", errno.ErrInvalidParam.WithMsg("invalid price rule ward_id")
+		}
+		return wardID, nil
+	case approvalPriceAdjust, approvalInpatientRefund:
+		encounterNo, ok := payload["encounter_no"].(string)
+		if !ok || !validText(encounterNo, 64) {
+			return "", errno.ErrInvalidParam.WithMsg("payload encounter_no is required")
+		}
+		if s.encounters == nil {
+			return "", errno.ErrInternal.WithMsg("encounter storage is unavailable")
+		}
+		encounter, err := s.encounters.GetEncounter(ctx, encounterNo)
+		if err != nil {
+			return "", err
+		}
+		if encounter == nil || encounter.WardId == "" {
+			return "", errno.ErrInvalidParam.WithMsg(
+				"encounter ward is unavailable for dual-control approval",
+			)
+		}
+		return encounter.WardId, nil
+	default:
+		return "", errno.ErrInvalidParam.WithMsg("unsupported dual-control action")
+	}
 }
 
 func (s *Service) DecideDualControlApproval(
@@ -163,7 +217,7 @@ func (s *Service) verifyDualControlApproval(
 		return nil, errno.ErrInvalidParam.WithMsg("dual-control payload does not match approval")
 	}
 	if item.RequestedBy != actorID &&
-		!(action == approvalPricePublish && actorID == "TECH_ADMIN") &&
+		!(action == approvalPricePublish && isAdminActor(actorID)) &&
 		action != approvalPriceAdjust {
 		return nil, errno.ErrInvalidParam.WithMsg("dual-control approval belongs to another actor")
 	}

@@ -16,6 +16,7 @@ var (
 	OK                   = Errno{0, "ok"}
 	ErrInvalidParam      = Errno{40001, "invalid parameter"}
 	ErrUnauthorized      = Errno{40101, "unauthorized"}
+	ErrForbidden         = Errno{40301, "forbidden"}
 	ErrNotFound          = Errno{40401, "not found"}
 	ErrSessionBusy       = Errno{40901, "session busy"}
 	ErrInsufficientStock = Errno{40902, "insufficient stock"}
@@ -41,6 +42,8 @@ func (e Errno) HTTPStatus() int {
 		return http.StatusBadRequest
 	case ErrUnauthorized.Code:
 		return http.StatusUnauthorized
+	case ErrForbidden.Code:
+		return http.StatusForbidden
 	case ErrNotFound.Code:
 		return http.StatusNotFound
 	case ErrSessionBusy.Code, ErrInsufficientStock.Code:

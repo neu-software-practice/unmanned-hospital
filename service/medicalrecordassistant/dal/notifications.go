@@ -68,11 +68,11 @@ func (s *Store) ListInpatientNotifications(
 	ctx context.Context, recipientID, wardID, status string, limit, offset int32,
 ) ([]*mra.InpatientNotificationDTO, error) {
 	query := notificationSelect + ` WHERE recipient_id=?
- AND (ward_id='' OR ward_id IN (SELECT ward_id FROM doctor_ward_assignments
- WHERE doctor_id=? AND active=1) OR ward_id IN (SELECT ward_id FROM temporary_coverage_assignments
- WHERE staff_id=? AND status='ACTIVE' AND valid_from_ms<=? AND valid_until_ms>?))`
+ AND (ward_id='' OR ward_id IN (SELECT ward_id FROM inpatient_staff_ward_assignments
+ WHERE staff_id=? AND active=1 AND (valid_from_ms=0 OR valid_from_ms<=?)
+ AND (valid_until_ms=0 OR valid_until_ms>?)))`
 	now := s.now().UnixMilli()
-	args := []any{recipientID, recipientID, recipientID, now, now}
+	args := []any{recipientID, recipientID, now, now}
 	if wardID != "" {
 		query += " AND ward_id=?"
 		args = append(args, wardID)

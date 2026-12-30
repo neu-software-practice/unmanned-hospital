@@ -12,7 +12,7 @@ func (s *Service) UpsertDoctorWardAssignment(
 	ctx context.Context, req *mra.UpsertDoctorWardAssignmentReq,
 ) (*mra.UpsertDoctorWardAssignmentResp, error) {
 	if req == nil ||
-		req.DoctorId != "TECH_ADMIN" ||
+		!isAdminActor(req.DoctorId) ||
 		!validText(req.TargetDoctorId, 64) ||
 		!validText(req.WardId, 64) ||
 		!slices.Contains([]string{"ATTENDING", "COVERING", "CONSULTANT"}, req.AssignmentRole) ||
@@ -38,11 +38,29 @@ func (s *Service) UpsertDoctorWardAssignment(
 	}, nil
 }
 
+func (s *Service) ListDoctorWardAssignments(
+	ctx context.Context, req *mra.ListDoctorWardAssignmentsReq,
+) (*mra.ListDoctorWardAssignmentsResp, error) {
+	if req == nil || !isAdminActor(req.OperatorId) || req.Offset < 0 {
+		return nil, errno.ErrInvalidParam
+	}
+	items, err := s.access.ListDoctorWardAssignments(
+		ctx, req.StaffId, req.WardId, req.IncludeDisabled,
+		normalizedLimit(req.Limit), req.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &mra.ListDoctorWardAssignmentsResp{
+		Base: errno.OkBaseResp(), Assignments: items,
+	}, nil
+}
+
 func (s *Service) UpsertDoctorPatientGrant(
 	ctx context.Context, req *mra.UpsertDoctorPatientGrantReq,
 ) (*mra.UpsertDoctorPatientGrantResp, error) {
 	if req == nil ||
-		req.DoctorId != "TECH_ADMIN" ||
+		!isAdminActor(req.DoctorId) ||
 		!validText(req.TargetDoctorId, 64) ||
 		!validText(req.PatientId, 64) ||
 		!validText(req.Reason, 500) ||
@@ -65,6 +83,24 @@ func (s *Service) UpsertDoctorPatientGrant(
 	}, nil
 }
 
+func (s *Service) ListDoctorPatientGrants(
+	ctx context.Context, req *mra.ListDoctorPatientGrantsReq,
+) (*mra.ListDoctorPatientGrantsResp, error) {
+	if req == nil || !isAdminActor(req.OperatorId) || req.Offset < 0 {
+		return nil, errno.ErrInvalidParam
+	}
+	items, err := s.access.ListDoctorPatientGrants(
+		ctx, req.StaffId, req.PatientId, req.IncludeDisabled,
+		normalizedLimit(req.Limit), req.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &mra.ListDoctorPatientGrantsResp{
+		Base: errno.OkBaseResp(), Grants: items,
+	}, nil
+}
+
 func (s *Service) ListPatientArchives(
 	ctx context.Context, req *mra.ListPatientArchivesReq,
 ) (*mra.ListPatientArchivesResp, error) {
@@ -83,21 +119,4 @@ func (s *Service) ListPatientArchives(
 		return nil, err
 	}
 	return &mra.ListPatientArchivesResp{Base: errno.OkBaseResp(), Archives: items}, nil
-}
-
-func (s *Service) RebuildArchiveSearchIndex(
-	ctx context.Context, req *mra.RebuildArchiveSearchIndexReq,
-) (*mra.RebuildArchiveSearchIndexResp, error) {
-	if req == nil ||
-		req.DoctorId != "TECH_ADMIN" ||
-		!validText(req.RequestId, 128) {
-		return nil, errno.ErrInvalidParam
-	}
-	count, err := s.archives.RebuildArchiveSearchIndex(ctx, req.DoctorId, req.RequestId)
-	if err != nil {
-		return nil, err
-	}
-	return &mra.RebuildArchiveSearchIndexResp{
-		Base: errno.OkBaseResp(), RebuiltCount: count,
-	}, nil
 }

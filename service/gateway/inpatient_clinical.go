@@ -483,13 +483,13 @@ func (g *Gateway) registerInpatientClinical(
 		q.OperatorId = c.GetString("sub")
 		return errno.OK
 	}, clients.MedicalRecordAssistant.ResolveInpatientPrice))
-	staff.POST("/charges/automatic", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CreateAutomaticInpatientChargeReq) errno.Errno {
+	staff.POST("/charges", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CreateInpatientChargeReq) errno.Errno {
 		if err := bindJSON(c, q, "encounter_no", "source_type", "source_id", "item_code", "charge_trigger", "quantity"); err.Code != 0 {
 			return err
 		}
 		q.OperatorId = c.GetString("sub")
 		return requireRequestIDHeader(c, &q.RequestId)
-	}, clients.MedicalRecordAssistant.CreateAutomaticInpatientCharge))
+	}, clients.MedicalRecordAssistant.CreateInpatientCharge))
 	staff.POST("/charges/:charge_id/adjustments", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CreateInpatientChargeAdjustmentReq) errno.Errno {
 		if err := bindJSON(c, q, "encounter_no", "adjustment_type",
 			"adjustment_value", "reason", "evidence_json", "approval_id"); err.Code != 0 {
@@ -502,20 +502,6 @@ func (g *Gateway) registerInpatientClinical(
 		q.EncounterNo, q.OperatorId = c.Param("encounter_no"), c.GetString("sub")
 		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.MedicalRecordAssistant.CreateInpatientSettlement))
-	staff.POST("/financial-transactions", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CreateInpatientFinancialTransactionReq) errno.Errno {
-		if err := bindJSON(c, q, "source_record_id", "transaction_type", "amount_cents", "channel", "reason"); err.Code != 0 {
-			return err
-		}
-		q.OperatorId = c.GetString("sub")
-		return requireRequestIDHeader(c, &q.RequestId)
-	}, clients.MedicalRecordAssistant.CreateInpatientFinancialTransaction))
-	staff.POST("/financial-transactions/:record_id/complete", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CompleteInpatientFinancialTransactionReq) errno.Errno {
-		if err := bindJSON(c, q, "action", "reason"); err.Code != 0 {
-			return err
-		}
-		q.TransactionRecordId, q.OperatorId = c.Param("record_id"), c.GetString("sub")
-		return requireRequestIDHeader(c, &q.RequestId)
-	}, clients.MedicalRecordAssistant.CompleteInpatientFinancialTransaction))
 	staff.POST("/billing/orders/:order_no/refund", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.RefundInpatientBillingOrderReq) errno.Errno {
 		if err := bindJSON(c, q, "patient_id", "encounter_no", "reason", "approval_id"); err.Code != 0 {
 			return err

@@ -160,13 +160,6 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
-	"AdmitPatient": kitex.NewMethodInfo(
-		admitPatientHandler,
-		newMedicalRecordAssistantServiceAdmitPatientArgs,
-		newMedicalRecordAssistantServiceAdmitPatientResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
 	"GetEncounter": kitex.NewMethodInfo(
 		getEncounterHandler,
 		newMedicalRecordAssistantServiceGetEncounterArgs,
@@ -192,13 +185,6 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		transferBedHandler,
 		newMedicalRecordAssistantServiceTransferBedArgs,
 		newMedicalRecordAssistantServiceTransferBedResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
-	"DischargeEncounter": kitex.NewMethodInfo(
-		dischargeEncounterHandler,
-		newMedicalRecordAssistantServiceDischargeEncounterArgs,
-		newMedicalRecordAssistantServiceDischargeEncounterResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
@@ -601,13 +587,6 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
-	"CreateAutomaticInpatientCharge": kitex.NewMethodInfo(
-		createAutomaticInpatientChargeHandler,
-		newMedicalRecordAssistantServiceCreateAutomaticInpatientChargeArgs,
-		newMedicalRecordAssistantServiceCreateAutomaticInpatientChargeResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
 	"CreateInpatientSettlement": kitex.NewMethodInfo(
 		createInpatientSettlementHandler,
 		newMedicalRecordAssistantServiceCreateInpatientSettlementArgs,
@@ -619,20 +598,6 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		listInpatientBillingHandler,
 		newMedicalRecordAssistantServiceListInpatientBillingArgs,
 		newMedicalRecordAssistantServiceListInpatientBillingResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
-	"CreateInpatientFinancialTransaction": kitex.NewMethodInfo(
-		createInpatientFinancialTransactionHandler,
-		newMedicalRecordAssistantServiceCreateInpatientFinancialTransactionArgs,
-		newMedicalRecordAssistantServiceCreateInpatientFinancialTransactionResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
-	"CompleteInpatientFinancialTransaction": kitex.NewMethodInfo(
-		completeInpatientFinancialTransactionHandler,
-		newMedicalRecordAssistantServiceCompleteInpatientFinancialTransactionArgs,
-		newMedicalRecordAssistantServiceCompleteInpatientFinancialTransactionResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
@@ -986,48 +951,6 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
-	"CreateCareSource": kitex.NewMethodInfo(
-		createCareSourceHandler,
-		newMedicalRecordAssistantServiceCreateCareSourceArgs,
-		newMedicalRecordAssistantServiceCreateCareSourceResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
-	"UpdateCareSource": kitex.NewMethodInfo(
-		updateCareSourceHandler,
-		newMedicalRecordAssistantServiceUpdateCareSourceArgs,
-		newMedicalRecordAssistantServiceUpdateCareSourceResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
-	"ListCareSources": kitex.NewMethodInfo(
-		listCareSourcesHandler,
-		newMedicalRecordAssistantServiceListCareSourcesArgs,
-		newMedicalRecordAssistantServiceListCareSourcesResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
-	"CreateCareTask": kitex.NewMethodInfo(
-		createCareTaskHandler,
-		newMedicalRecordAssistantServiceCreateCareTaskArgs,
-		newMedicalRecordAssistantServiceCreateCareTaskResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
-	"ConfirmCareTask": kitex.NewMethodInfo(
-		confirmCareTaskHandler,
-		newMedicalRecordAssistantServiceConfirmCareTaskArgs,
-		newMedicalRecordAssistantServiceConfirmCareTaskResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
-	"ListCareTasks": kitex.NewMethodInfo(
-		listCareTasksHandler,
-		newMedicalRecordAssistantServiceListCareTasksArgs,
-		newMedicalRecordAssistantServiceListCareTasksResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
 	"CreateDocumentTemplate": kitex.NewMethodInfo(
 		createDocumentTemplateHandler,
 		newMedicalRecordAssistantServiceCreateDocumentTemplateArgs,
@@ -1245,13 +1168,6 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
-	"SearchArchives": kitex.NewMethodInfo(
-		searchArchivesHandler,
-		newMedicalRecordAssistantServiceSearchArchivesArgs,
-		newMedicalRecordAssistantServiceSearchArchivesResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
 	"CreateExportTask": kitex.NewMethodInfo(
 		createExportTaskHandler,
 		newMedicalRecordAssistantServiceCreateExportTaskArgs,
@@ -1273,24 +1189,17 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
-	"GetStatistics": kitex.NewMethodInfo(
-		getStatisticsHandler,
-		newMedicalRecordAssistantServiceGetStatisticsArgs,
-		newMedicalRecordAssistantServiceGetStatisticsResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
-	"GetStatisticsCsv": kitex.NewMethodInfo(
-		getStatisticsCsvHandler,
-		newMedicalRecordAssistantServiceGetStatisticsCsvArgs,
-		newMedicalRecordAssistantServiceGetStatisticsCsvResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
 	"UpsertDoctorWardAssignment": kitex.NewMethodInfo(
 		upsertDoctorWardAssignmentHandler,
 		newMedicalRecordAssistantServiceUpsertDoctorWardAssignmentArgs,
 		newMedicalRecordAssistantServiceUpsertDoctorWardAssignmentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListDoctorWardAssignments": kitex.NewMethodInfo(
+		listDoctorWardAssignmentsHandler,
+		newMedicalRecordAssistantServiceListDoctorWardAssignmentsArgs,
+		newMedicalRecordAssistantServiceListDoctorWardAssignmentsResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
@@ -1301,17 +1210,24 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"ListDoctorPatientGrants": kitex.NewMethodInfo(
+		listDoctorPatientGrantsHandler,
+		newMedicalRecordAssistantServiceListDoctorPatientGrantsArgs,
+		newMedicalRecordAssistantServiceListDoctorPatientGrantsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"ListInpatientStaff": kitex.NewMethodInfo(
+		listInpatientStaffHandler,
+		newMedicalRecordAssistantServiceListInpatientStaffArgs,
+		newMedicalRecordAssistantServiceListInpatientStaffResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 	"ListPatientArchives": kitex.NewMethodInfo(
 		listPatientArchivesHandler,
 		newMedicalRecordAssistantServiceListPatientArchivesArgs,
 		newMedicalRecordAssistantServiceListPatientArchivesResult,
-		false,
-		kitex.WithStreamingMode(kitex.StreamingNone),
-	),
-	"RebuildArchiveSearchIndex": kitex.NewMethodInfo(
-		rebuildArchiveSearchIndexHandler,
-		newMedicalRecordAssistantServiceRebuildArchiveSearchIndexArgs,
-		newMedicalRecordAssistantServiceRebuildArchiveSearchIndexResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
@@ -1857,24 +1773,6 @@ func newMedicalRecordAssistantServiceUpdateBedStatusResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceUpdateBedStatusResult()
 }
 
-func admitPatientHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceAdmitPatientArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceAdmitPatientResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).AdmitPatient(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceAdmitPatientArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceAdmitPatientArgs()
-}
-
-func newMedicalRecordAssistantServiceAdmitPatientResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceAdmitPatientResult()
-}
-
 func getEncounterHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceGetEncounterArgs)
 	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceGetEncounterResult)
@@ -1945,24 +1843,6 @@ func newMedicalRecordAssistantServiceTransferBedArgs() interface{} {
 
 func newMedicalRecordAssistantServiceTransferBedResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceTransferBedResult()
-}
-
-func dischargeEncounterHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceDischargeEncounterArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceDischargeEncounterResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).DischargeEncounter(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceDischargeEncounterArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceDischargeEncounterArgs()
-}
-
-func newMedicalRecordAssistantServiceDischargeEncounterResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceDischargeEncounterResult()
 }
 
 func listEncounterEventsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
@@ -2991,24 +2871,6 @@ func newMedicalRecordAssistantServiceCreateInpatientChargeResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceCreateInpatientChargeResult()
 }
 
-func createAutomaticInpatientChargeHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateAutomaticInpatientChargeArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateAutomaticInpatientChargeResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).CreateAutomaticInpatientCharge(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceCreateAutomaticInpatientChargeArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceCreateAutomaticInpatientChargeArgs()
-}
-
-func newMedicalRecordAssistantServiceCreateAutomaticInpatientChargeResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceCreateAutomaticInpatientChargeResult()
-}
-
 func createInpatientSettlementHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateInpatientSettlementArgs)
 	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateInpatientSettlementResult)
@@ -3043,42 +2905,6 @@ func newMedicalRecordAssistantServiceListInpatientBillingArgs() interface{} {
 
 func newMedicalRecordAssistantServiceListInpatientBillingResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceListInpatientBillingResult()
-}
-
-func createInpatientFinancialTransactionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateInpatientFinancialTransactionArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateInpatientFinancialTransactionResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).CreateInpatientFinancialTransaction(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceCreateInpatientFinancialTransactionArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceCreateInpatientFinancialTransactionArgs()
-}
-
-func newMedicalRecordAssistantServiceCreateInpatientFinancialTransactionResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceCreateInpatientFinancialTransactionResult()
-}
-
-func completeInpatientFinancialTransactionHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceCompleteInpatientFinancialTransactionArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceCompleteInpatientFinancialTransactionResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).CompleteInpatientFinancialTransaction(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceCompleteInpatientFinancialTransactionArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceCompleteInpatientFinancialTransactionArgs()
-}
-
-func newMedicalRecordAssistantServiceCompleteInpatientFinancialTransactionResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceCompleteInpatientFinancialTransactionResult()
 }
 
 func refundInpatientBillingOrderHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
@@ -3981,114 +3807,6 @@ func newMedicalRecordAssistantServiceListInpatientEducationResult() interface{} 
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceListInpatientEducationResult()
 }
 
-func createCareSourceHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateCareSourceArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateCareSourceResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).CreateCareSource(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceCreateCareSourceArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceCreateCareSourceArgs()
-}
-
-func newMedicalRecordAssistantServiceCreateCareSourceResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceCreateCareSourceResult()
-}
-
-func updateCareSourceHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceUpdateCareSourceArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceUpdateCareSourceResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).UpdateCareSource(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceUpdateCareSourceArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceUpdateCareSourceArgs()
-}
-
-func newMedicalRecordAssistantServiceUpdateCareSourceResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceUpdateCareSourceResult()
-}
-
-func listCareSourcesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListCareSourcesArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListCareSourcesResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).ListCareSources(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceListCareSourcesArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceListCareSourcesArgs()
-}
-
-func newMedicalRecordAssistantServiceListCareSourcesResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceListCareSourcesResult()
-}
-
-func createCareTaskHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateCareTaskArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateCareTaskResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).CreateCareTask(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceCreateCareTaskArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceCreateCareTaskArgs()
-}
-
-func newMedicalRecordAssistantServiceCreateCareTaskResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceCreateCareTaskResult()
-}
-
-func confirmCareTaskHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceConfirmCareTaskArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceConfirmCareTaskResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).ConfirmCareTask(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceConfirmCareTaskArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceConfirmCareTaskArgs()
-}
-
-func newMedicalRecordAssistantServiceConfirmCareTaskResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceConfirmCareTaskResult()
-}
-
-func listCareTasksHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListCareTasksArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListCareTasksResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).ListCareTasks(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceListCareTasksArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceListCareTasksArgs()
-}
-
-func newMedicalRecordAssistantServiceListCareTasksResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceListCareTasksResult()
-}
-
 func createDocumentTemplateHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateDocumentTemplateArgs)
 	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateDocumentTemplateResult)
@@ -4647,24 +4365,6 @@ func newMedicalRecordAssistantServiceGetArchiveResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetArchiveResult()
 }
 
-func searchArchivesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceSearchArchivesArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceSearchArchivesResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).SearchArchives(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceSearchArchivesArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceSearchArchivesArgs()
-}
-
-func newMedicalRecordAssistantServiceSearchArchivesResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceSearchArchivesResult()
-}
-
 func createExportTaskHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateExportTaskArgs)
 	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceCreateExportTaskResult)
@@ -4719,42 +4419,6 @@ func newMedicalRecordAssistantServiceGetExportContentResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetExportContentResult()
 }
 
-func getStatisticsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceGetStatisticsArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceGetStatisticsResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).GetStatistics(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceGetStatisticsArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetStatisticsArgs()
-}
-
-func newMedicalRecordAssistantServiceGetStatisticsResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetStatisticsResult()
-}
-
-func getStatisticsCsvHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceGetStatisticsCsvArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceGetStatisticsCsvResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).GetStatisticsCsv(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceGetStatisticsCsvArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetStatisticsCsvArgs()
-}
-
-func newMedicalRecordAssistantServiceGetStatisticsCsvResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetStatisticsCsvResult()
-}
-
 func upsertDoctorWardAssignmentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceUpsertDoctorWardAssignmentArgs)
 	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceUpsertDoctorWardAssignmentResult)
@@ -4771,6 +4435,24 @@ func newMedicalRecordAssistantServiceUpsertDoctorWardAssignmentArgs() interface{
 
 func newMedicalRecordAssistantServiceUpsertDoctorWardAssignmentResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceUpsertDoctorWardAssignmentResult()
+}
+
+func listDoctorWardAssignmentsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListDoctorWardAssignmentsResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).ListDoctorWardAssignments(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceListDoctorWardAssignmentsArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListDoctorWardAssignmentsArgs()
+}
+
+func newMedicalRecordAssistantServiceListDoctorWardAssignmentsResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListDoctorWardAssignmentsResult()
 }
 
 func upsertDoctorPatientGrantHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
@@ -4791,6 +4473,42 @@ func newMedicalRecordAssistantServiceUpsertDoctorPatientGrantResult() interface{
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceUpsertDoctorPatientGrantResult()
 }
 
+func listDoctorPatientGrantsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListDoctorPatientGrantsArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListDoctorPatientGrantsResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).ListDoctorPatientGrants(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceListDoctorPatientGrantsArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListDoctorPatientGrantsArgs()
+}
+
+func newMedicalRecordAssistantServiceListDoctorPatientGrantsResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListDoctorPatientGrantsResult()
+}
+
+func listInpatientStaffHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListInpatientStaffArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListInpatientStaffResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).ListInpatientStaff(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceListInpatientStaffArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListInpatientStaffArgs()
+}
+
+func newMedicalRecordAssistantServiceListInpatientStaffResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListInpatientStaffResult()
+}
+
 func listPatientArchivesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListPatientArchivesArgs)
 	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListPatientArchivesResult)
@@ -4807,24 +4525,6 @@ func newMedicalRecordAssistantServiceListPatientArchivesArgs() interface{} {
 
 func newMedicalRecordAssistantServiceListPatientArchivesResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceListPatientArchivesResult()
-}
-
-func rebuildArchiveSearchIndexHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
-	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceRebuildArchiveSearchIndexArgs)
-	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceRebuildArchiveSearchIndexResult)
-	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).RebuildArchiveSearchIndex(ctx, realArg.Req)
-	if err != nil {
-		return err
-	}
-	realResult.Success = success
-	return nil
-}
-func newMedicalRecordAssistantServiceRebuildArchiveSearchIndexArgs() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceRebuildArchiveSearchIndexArgs()
-}
-
-func newMedicalRecordAssistantServiceRebuildArchiveSearchIndexResult() interface{} {
-	return medicalrecordassistant.NewMedicalRecordAssistantServiceRebuildArchiveSearchIndexResult()
 }
 
 func createDualControlApprovalHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
@@ -5299,16 +4999,6 @@ func (p *kClient) UpdateBedStatus(ctx context.Context, req *medicalrecordassista
 	return _result.GetSuccess(), nil
 }
 
-func (p *kClient) AdmitPatient(ctx context.Context, req *medicalrecordassistant.AdmitPatientReq) (r *medicalrecordassistant.AdmitPatientResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceAdmitPatientArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceAdmitPatientResult
-	if err = p.c.Call(ctx, "AdmitPatient", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
 func (p *kClient) GetEncounter(ctx context.Context, req *medicalrecordassistant.GetEncounterReq) (r *medicalrecordassistant.GetEncounterResp, err error) {
 	var _args medicalrecordassistant.MedicalRecordAssistantServiceGetEncounterArgs
 	_args.Req = req
@@ -5344,16 +5034,6 @@ func (p *kClient) TransferBed(ctx context.Context, req *medicalrecordassistant.T
 	_args.Req = req
 	var _result medicalrecordassistant.MedicalRecordAssistantServiceTransferBedResult
 	if err = p.c.Call(ctx, "TransferBed", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
-func (p *kClient) DischargeEncounter(ctx context.Context, req *medicalrecordassistant.DischargeEncounterReq) (r *medicalrecordassistant.DischargeEncounterResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceDischargeEncounterArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceDischargeEncounterResult
-	if err = p.c.Call(ctx, "DischargeEncounter", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil
@@ -5929,16 +5609,6 @@ func (p *kClient) CreateInpatientCharge(ctx context.Context, req *medicalrecorda
 	return _result.GetSuccess(), nil
 }
 
-func (p *kClient) CreateAutomaticInpatientCharge(ctx context.Context, req *medicalrecordassistant.CreateAutomaticInpatientChargeReq) (r *medicalrecordassistant.CreateAutomaticInpatientChargeResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceCreateAutomaticInpatientChargeArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceCreateAutomaticInpatientChargeResult
-	if err = p.c.Call(ctx, "CreateAutomaticInpatientCharge", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
 func (p *kClient) CreateInpatientSettlement(ctx context.Context, req *medicalrecordassistant.CreateInpatientSettlementReq) (r *medicalrecordassistant.CreateInpatientSettlementResp, err error) {
 	var _args medicalrecordassistant.MedicalRecordAssistantServiceCreateInpatientSettlementArgs
 	_args.Req = req
@@ -5954,26 +5624,6 @@ func (p *kClient) ListInpatientBilling(ctx context.Context, req *medicalrecordas
 	_args.Req = req
 	var _result medicalrecordassistant.MedicalRecordAssistantServiceListInpatientBillingResult
 	if err = p.c.Call(ctx, "ListInpatientBilling", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
-func (p *kClient) CreateInpatientFinancialTransaction(ctx context.Context, req *medicalrecordassistant.CreateInpatientFinancialTransactionReq) (r *medicalrecordassistant.CreateInpatientFinancialTransactionResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceCreateInpatientFinancialTransactionArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceCreateInpatientFinancialTransactionResult
-	if err = p.c.Call(ctx, "CreateInpatientFinancialTransaction", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
-func (p *kClient) CompleteInpatientFinancialTransaction(ctx context.Context, req *medicalrecordassistant.CompleteInpatientFinancialTransactionReq) (r *medicalrecordassistant.CompleteInpatientFinancialTransactionResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceCompleteInpatientFinancialTransactionArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceCompleteInpatientFinancialTransactionResult
-	if err = p.c.Call(ctx, "CompleteInpatientFinancialTransaction", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil
@@ -6479,66 +6129,6 @@ func (p *kClient) ListInpatientEducation(ctx context.Context, req *medicalrecord
 	return _result.GetSuccess(), nil
 }
 
-func (p *kClient) CreateCareSource(ctx context.Context, req *medicalrecordassistant.CreateCareSourceReq) (r *medicalrecordassistant.CreateCareSourceResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceCreateCareSourceArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceCreateCareSourceResult
-	if err = p.c.Call(ctx, "CreateCareSource", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
-func (p *kClient) UpdateCareSource(ctx context.Context, req *medicalrecordassistant.UpdateCareSourceReq) (r *medicalrecordassistant.UpdateCareSourceResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceUpdateCareSourceArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceUpdateCareSourceResult
-	if err = p.c.Call(ctx, "UpdateCareSource", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
-func (p *kClient) ListCareSources(ctx context.Context, req *medicalrecordassistant.ListCareSourcesReq) (r *medicalrecordassistant.ListCareSourcesResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceListCareSourcesArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceListCareSourcesResult
-	if err = p.c.Call(ctx, "ListCareSources", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
-func (p *kClient) CreateCareTask(ctx context.Context, req *medicalrecordassistant.CreateCareTaskReq) (r *medicalrecordassistant.CreateCareTaskResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceCreateCareTaskArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceCreateCareTaskResult
-	if err = p.c.Call(ctx, "CreateCareTask", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
-func (p *kClient) ConfirmCareTask(ctx context.Context, req *medicalrecordassistant.ConfirmCareTaskReq) (r *medicalrecordassistant.ConfirmCareTaskResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceConfirmCareTaskArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceConfirmCareTaskResult
-	if err = p.c.Call(ctx, "ConfirmCareTask", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
-func (p *kClient) ListCareTasks(ctx context.Context, req *medicalrecordassistant.ListCareTasksReq) (r *medicalrecordassistant.ListCareTasksResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceListCareTasksArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceListCareTasksResult
-	if err = p.c.Call(ctx, "ListCareTasks", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
 func (p *kClient) CreateDocumentTemplate(ctx context.Context, req *medicalrecordassistant.CreateDocumentTemplateReq) (r *medicalrecordassistant.CreateDocumentTemplateResp, err error) {
 	var _args medicalrecordassistant.MedicalRecordAssistantServiceCreateDocumentTemplateArgs
 	_args.Req = req
@@ -6849,16 +6439,6 @@ func (p *kClient) GetArchive(ctx context.Context, req *medicalrecordassistant.Ge
 	return _result.GetSuccess(), nil
 }
 
-func (p *kClient) SearchArchives(ctx context.Context, req *medicalrecordassistant.SearchArchivesReq) (r *medicalrecordassistant.SearchArchivesResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceSearchArchivesArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceSearchArchivesResult
-	if err = p.c.Call(ctx, "SearchArchives", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
 func (p *kClient) CreateExportTask(ctx context.Context, req *medicalrecordassistant.CreateExportTaskReq) (r *medicalrecordassistant.CreateExportTaskResp, err error) {
 	var _args medicalrecordassistant.MedicalRecordAssistantServiceCreateExportTaskArgs
 	_args.Req = req
@@ -6889,31 +6469,21 @@ func (p *kClient) GetExportContent(ctx context.Context, req *medicalrecordassist
 	return _result.GetSuccess(), nil
 }
 
-func (p *kClient) GetStatistics(ctx context.Context, req *medicalrecordassistant.GetStatisticsReq) (r *medicalrecordassistant.GetStatisticsResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceGetStatisticsArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceGetStatisticsResult
-	if err = p.c.Call(ctx, "GetStatistics", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
-func (p *kClient) GetStatisticsCsv(ctx context.Context, req *medicalrecordassistant.GetStatisticsReq) (r *medicalrecordassistant.GetStatisticsCsvResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceGetStatisticsCsvArgs
-	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceGetStatisticsCsvResult
-	if err = p.c.Call(ctx, "GetStatisticsCsv", &_args, &_result); err != nil {
-		return
-	}
-	return _result.GetSuccess(), nil
-}
-
 func (p *kClient) UpsertDoctorWardAssignment(ctx context.Context, req *medicalrecordassistant.UpsertDoctorWardAssignmentReq) (r *medicalrecordassistant.UpsertDoctorWardAssignmentResp, err error) {
 	var _args medicalrecordassistant.MedicalRecordAssistantServiceUpsertDoctorWardAssignmentArgs
 	_args.Req = req
 	var _result medicalrecordassistant.MedicalRecordAssistantServiceUpsertDoctorWardAssignmentResult
 	if err = p.c.Call(ctx, "UpsertDoctorWardAssignment", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListDoctorWardAssignments(ctx context.Context, req *medicalrecordassistant.ListDoctorWardAssignmentsReq) (r *medicalrecordassistant.ListDoctorWardAssignmentsResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceListDoctorWardAssignmentsArgs
+	_args.Req = req
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceListDoctorWardAssignmentsResult
+	if err = p.c.Call(ctx, "ListDoctorWardAssignments", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil
@@ -6929,21 +6499,31 @@ func (p *kClient) UpsertDoctorPatientGrant(ctx context.Context, req *medicalreco
 	return _result.GetSuccess(), nil
 }
 
-func (p *kClient) ListPatientArchives(ctx context.Context, req *medicalrecordassistant.ListPatientArchivesReq) (r *medicalrecordassistant.ListPatientArchivesResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceListPatientArchivesArgs
+func (p *kClient) ListDoctorPatientGrants(ctx context.Context, req *medicalrecordassistant.ListDoctorPatientGrantsReq) (r *medicalrecordassistant.ListDoctorPatientGrantsResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceListDoctorPatientGrantsArgs
 	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceListPatientArchivesResult
-	if err = p.c.Call(ctx, "ListPatientArchives", &_args, &_result); err != nil {
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceListDoctorPatientGrantsResult
+	if err = p.c.Call(ctx, "ListDoctorPatientGrants", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil
 }
 
-func (p *kClient) RebuildArchiveSearchIndex(ctx context.Context, req *medicalrecordassistant.RebuildArchiveSearchIndexReq) (r *medicalrecordassistant.RebuildArchiveSearchIndexResp, err error) {
-	var _args medicalrecordassistant.MedicalRecordAssistantServiceRebuildArchiveSearchIndexArgs
+func (p *kClient) ListInpatientStaff(ctx context.Context, req *medicalrecordassistant.ListInpatientStaffReq) (r *medicalrecordassistant.ListInpatientStaffResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceListInpatientStaffArgs
 	_args.Req = req
-	var _result medicalrecordassistant.MedicalRecordAssistantServiceRebuildArchiveSearchIndexResult
-	if err = p.c.Call(ctx, "RebuildArchiveSearchIndex", &_args, &_result); err != nil {
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceListInpatientStaffResult
+	if err = p.c.Call(ctx, "ListInpatientStaff", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListPatientArchives(ctx context.Context, req *medicalrecordassistant.ListPatientArchivesReq) (r *medicalrecordassistant.ListPatientArchivesResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceListPatientArchivesArgs
+	_args.Req = req
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceListPatientArchivesResult
+	if err = p.c.Call(ctx, "ListPatientArchives", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

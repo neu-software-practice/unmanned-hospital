@@ -28,8 +28,7 @@ func (s *Store) TerminateInpatientStay(
 		if err != nil {
 			return notFound(err)
 		}
-		if encounter.Status != "ADMITTED" && encounter.Status != "IN_HOSPITAL" &&
-			encounter.Status != "DISCHARGE_PENDING" {
+		if encounter.Status != "ADMITTED" && encounter.Status != "IN_HOSPITAL" {
 			return errno.ErrInvalidParam.WithMsg("encounter is not active")
 		}
 		mergedData, _ := json.Marshal(withTerminalMetadata([]byte(item.DataJson), terminalStatus,

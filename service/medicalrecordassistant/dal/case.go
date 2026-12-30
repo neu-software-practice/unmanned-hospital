@@ -23,6 +23,7 @@ type caseRow struct {
 	Demo            bool   `db:"demo"`
 	CreatedAtMs     int64  `db:"created_at_ms"`
 	UpdatedAtMs     int64  `db:"updated_at_ms"`
+	RevisionsJSON   []byte `db:"revisions_json"`
 }
 
 func (r caseRow) dto() (*mra.InpatientCaseDTO, error) {
@@ -52,7 +53,8 @@ func (r caseRow) dto() (*mra.InpatientCaseDTO, error) {
 	}, nil
 }
 
-const caseSelect = `SELECT case_no,patient_id,profile_json,field_states_json,version,demo,created_at_ms,updated_at_ms
+const caseSelect = `SELECT case_no,patient_id,profile_json,field_states_json,version,demo,created_at_ms,updated_at_ms,
+ revisions_json
  FROM inpatient_cases`
 
 func getCaseBy(ctx context.Context, q sqlx.QueryerContext, where string, arg any, lock bool) (*caseRow, error) {
@@ -86,15 +88,37 @@ func insertRevision(
 	if err != nil {
 		return err
 	}
-	changedJSON, err := jsonValue(changedFields)
+	var raw []byte
+	if err := tx.GetContext(ctx, &raw, `SELECT revisions_json FROM inpatient_cases
+ WHERE case_no=? FOR UPDATE`, caseNo); err != nil {
+		return err
+	}
+	revisions, err := decodeCaseRevisionRecords(raw)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO case_revisions
- (revision_id,case_no,version,source_type,actor_id,reason,changed_fields_json,before_json,after_json,request_id,created_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		"REV_"+strings.TrimPrefix(idgen.NewAuditID(), "AUD_"), caseNo, version, sourceType,
-		actorID, reason, changedJSON, oldJSON, newJSON, requestID, atMS)
+	changedFieldsJSON, err := jsonValue(changedFields)
+	if err != nil {
+		return err
+	}
+	revisions = append(revisions, caseRevisionRecord{
+		RevisionId:       "REV_" + strings.TrimPrefix(idgen.NewAuditID(), "AUD_"),
+		Version:          version,
+		SourceType:       sourceType,
+		ActorId:          actorID,
+		Reason:           reason,
+		ChangedFieldsRaw: string(changedFieldsJSON),
+		BeforeJSON:       string(oldJSON),
+		AfterJSON:        string(newJSON),
+		RequestId:        requestID,
+		CreatedAtMs:      atMS,
+	})
+	raw, err = jsonValue(revisions)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE inpatient_cases SET revisions_json=?
+ WHERE case_no=?`, raw, caseNo)
 	return err
 }
 
@@ -134,15 +158,6 @@ func (s *Store) CreateCase(
 			ctx, tx, item.CaseNo, item.Version, "MANUAL", actorID, reason, fields,
 			&mra.CaseProfile{PatientId: item.PatientId}, item.Profile, requestID, item.CreatedAtMs,
 		); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO doctor_patient_grants
- (grant_id,doctor_id,patient_id,active,valid_until_ms,reason,created_by,request_id,created_at_ms,updated_at_ms)
- VALUES(?,?,?,1,0,'case owner',?,?,?,?)
- ON DUPLICATE KEY UPDATE active=1,valid_until_ms=0,reason=VALUES(reason),
- updated_at_ms=VALUES(updated_at_ms)`,
-			newID("DPG_"), actorID, item.PatientId, actorID, "OWNER:"+requestID,
-			item.CreatedAtMs, item.UpdatedAtMs); err != nil {
 			return err
 		}
 		return s.audit(
@@ -591,13 +606,6 @@ func (s *Store) AcceptImportCandidate(
 				caseNo, candidate.PatientId, actorID, profileJSON, statesJSON, now, now)
 			if err != nil {
 				return duplicateConflict(err, "case already exists")
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO doctor_patient_grants
- (grant_id,doctor_id,patient_id,active,valid_until_ms,reason,created_by,request_id,created_at_ms,updated_at_ms)
- VALUES(?,?,?,1,0,'case owner',?,?,?,?)
- ON DUPLICATE KEY UPDATE active=1,valid_until_ms=0,updated_at_ms=VALUES(updated_at_ms)`,
-				newID("DPG_"), actorID, candidate.PatientId, actorID, "OWNER:"+requestID, now, now); err != nil {
-				return err
 			}
 			beforeProfile = &mra.CaseProfile{PatientId: candidate.PatientId}
 		} else {

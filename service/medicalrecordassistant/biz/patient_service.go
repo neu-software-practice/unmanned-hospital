@@ -11,8 +11,8 @@ import (
 )
 
 var patientVisibleRecordTypes = []string{
-	"PATIENT_SERVICE", "PATIENT_CONFIRMATION", "FOLLOW_UP", "CHARGE", "SETTLEMENT",
-	"PAYMENT", "REFUND", "DISCHARGE_APPLICATION", "COMPLAINT", "INFORMED_CONSENT",
+	"PATIENT_SERVICE", "PATIENT_CONFIRMATION", "FOLLOW_UP",
+	"DISCHARGE_APPLICATION", "COMPLAINT", "INFORMED_CONSENT",
 }
 
 func (s *Service) patientEncounters(
@@ -60,8 +60,7 @@ func (s *Service) GetPatientInpatientPortal(
 		PreAdmissions: preAdmissions, GeneratedAtMs: s.now().UnixMilli(),
 	}
 	for _, encounter := range encounters {
-		if encounter.Status == "ADMITTED" || encounter.Status == "IN_HOSPITAL" ||
-			encounter.Status == "DISCHARGE_PENDING" {
+		if encounter.Status == "ADMITTED" || encounter.Status == "IN_HOSPITAL" {
 			portal.ActiveEncounter = encounter
 			levels, err := s.organization.ListPatientNursingLevels(
 				ctx, encounter.EncounterNo, false, 10, 0)

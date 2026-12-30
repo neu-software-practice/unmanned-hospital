@@ -98,7 +98,7 @@ func (s *Store) loadWorkloadSourceEvents(
  FROM inpatient_records r
  LEFT JOIN inpatient_encounters e ON e.encounter_no=r.encounter_no
  LEFT JOIN beds b ON b.bed_id=e.bed_id
- LEFT JOIN inpatient_staff_credentials c ON c.staff_id=r.created_by AND c.active_staff_slot=1
+ LEFT JOIN inpatient_staff c ON c.staff_id=r.created_by AND c.active_staff_slot=1
  LEFT JOIN ward_shift_schedules sh ON sh.ward_id=r.ward_id AND sh.status='PUBLISHED'
    AND r.created_by IN (sh.primary_staff_id,sh.backup_staff_id)
    AND r.created_at_ms>=sh.starts_at_ms AND r.created_at_ms<sh.ends_at_ms
@@ -128,7 +128,7 @@ func (s *Store) loadWorkloadSourceEvents(
  CONCAT('TASK:',t.task_type) AS metric,CASE WHEN t.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
  t.task_id AS source_id,0 AS total_minutes
  FROM nursing_tasks t
- LEFT JOIN inpatient_staff_credentials c ON c.staff_id=t.primary_staff_id AND c.active_staff_slot=1
+ LEFT JOIN inpatient_staff c ON c.staff_id=t.primary_staff_id AND c.active_staff_slot=1
  LEFT JOIN ward_shift_schedules sh ON sh.ward_id=t.ward_id AND sh.status='PUBLISHED'
    AND t.primary_staff_id IN (sh.primary_staff_id,sh.backup_staff_id)
    AND t.completed_at_ms>=sh.starts_at_ms AND t.completed_at_ms<sh.ends_at_ms
@@ -146,7 +146,7 @@ func (s *Store) loadWorkloadSourceEvents(
  o.observation_id AS source_id,0 AS total_minutes
  FROM inpatient_observations o
  JOIN inpatient_encounters e ON e.encounter_no=o.encounter_no
- LEFT JOIN inpatient_staff_credentials c ON c.staff_id=o.recorded_by AND c.active_staff_slot=1
+ LEFT JOIN inpatient_staff c ON c.staff_id=o.recorded_by AND c.active_staff_slot=1
  LEFT JOIN ward_shift_schedules sh ON sh.ward_id=o.ward_id AND sh.status='PUBLISHED'
    AND o.recorded_by IN (sh.primary_staff_id,sh.backup_staff_id)
    AND o.measured_at_ms>=sh.starts_at_ms AND o.measured_at_ms<sh.ends_at_ms
@@ -158,21 +158,21 @@ func (s *Store) loadWorkloadSourceEvents(
 	}
 	events = append(events, rows...)
 
-	querySignatures := `SELECT s.signer_id AS staff_id,COALESCE(c.staff_kind,'DOCTOR') AS role,
+	querySignatures := `SELECT v.signer_id AS staff_id,COALESCE(c.staff_kind,'DOCTOR') AS role,
  e.ward_id,COALESCE(b.nurse_station_id,'') AS nurse_station_id,
  COALESCE(sh.shift_type,'') AS shift_type,CONCAT('SIGN:',d.doc_type) AS metric,
- CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,s.signature_id AS source_id,
+ CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,v.signature_id AS source_id,
  0 AS total_minutes
- FROM document_signatures s JOIN inpatient_documents d ON d.document_id=s.document_id
+ FROM document_versions v JOIN inpatient_documents d ON d.document_id=v.document_id
  JOIN inpatient_encounters e ON e.encounter_no=d.encounter_no
  LEFT JOIN beds b ON b.bed_id=e.bed_id
- LEFT JOIN inpatient_staff_credentials c ON c.staff_id=s.signer_id AND c.active_staff_slot=1
+ LEFT JOIN inpatient_staff c ON c.staff_id=v.signer_id AND c.active_staff_slot=1
  LEFT JOIN ward_shift_schedules sh ON sh.ward_id=e.ward_id AND sh.status='PUBLISHED'
-   AND s.signer_id IN (sh.primary_staff_id,sh.backup_staff_id)
-   AND s.signed_at_ms>=sh.starts_at_ms AND s.signed_at_ms<sh.ends_at_ms
- WHERE s.signed_at_ms>=? AND s.signed_at_ms<?`
+   AND v.signer_id IN (sh.primary_staff_id,sh.backup_staff_id)
+   AND v.signed_at_ms>=sh.starts_at_ms AND v.signed_at_ms<sh.ends_at_ms
+ WHERE v.signed=1 AND v.signed_at_ms>=? AND v.signed_at_ms<?`
 	rows, err = s.loadFilteredWorkloadRows(ctx, querySignatures, fromMS, toMS, wardID, staffID,
-		dataset, "e.ward_id", "s.signer_id", "e.demo")
+		dataset, "e.ward_id", "v.signer_id", "e.demo")
 	if err != nil {
 		return nil, err
 	}
@@ -181,19 +181,20 @@ func (s *Store) loadWorkloadSourceEvents(
 	queryHandled := `SELECT l.actor_id AS staff_id,COALESCE(c.staff_kind,'CLINICIAN') AS role,
  r.ward_id,COALESCE(b.nurse_station_id,'') AS nurse_station_id,
  COALESCE(sh.shift_type,'') AS shift_type,
- CONCAT(r.resource_type,':',l.event_type) AS metric,
- CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,l.event_id AS source_id,
+ CONCAT(r.resource_type,':',l.action) AS metric,
+ CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,l.audit_id AS source_id,
  0 AS total_minutes
- FROM inpatient_lifecycle_events l
- JOIN inpatient_records r ON r.record_id=l.aggregate_id
+ FROM audit_events l
+ JOIN inpatient_records r ON r.record_id=l.resource_id AND r.resource_type=l.resource_type
  LEFT JOIN inpatient_encounters e ON e.encounter_no=r.encounter_no
  LEFT JOIN beds b ON b.bed_id=e.bed_id
- LEFT JOIN inpatient_staff_credentials c ON c.staff_id=l.actor_id AND c.active_staff_slot=1
+ LEFT JOIN inpatient_staff c ON c.staff_id=l.actor_id AND c.active_staff_slot=1
  LEFT JOIN ward_shift_schedules sh ON sh.ward_id=r.ward_id AND sh.status='PUBLISHED'
    AND l.actor_id IN (sh.primary_staff_id,sh.backup_staff_id)
-   AND l.recorded_at_ms>=sh.starts_at_ms AND l.recorded_at_ms<sh.ends_at_ms
- WHERE l.recorded_at_ms>=? AND l.recorded_at_ms<?
- AND l.event_type IN ('ACKNOWLEDGED','RESOLVED','CLOSED')`
+   AND l.created_at_ms>=sh.starts_at_ms AND l.created_at_ms<sh.ends_at_ms
+ WHERE l.created_at_ms>=? AND l.created_at_ms<?
+ AND l.action IN ('ACKNOWLEDGED','RESOLVED','CLOSED')
+ AND JSON_EXTRACT(l.details_json,'$._lifecycle') IS NOT NULL`
 	rows, err = s.loadFilteredWorkloadRows(ctx, queryHandled, fromMS, toMS, wardID, staffID,
 		dataset, "r.ward_id", "l.actor_id", "e.demo")
 	if err != nil {

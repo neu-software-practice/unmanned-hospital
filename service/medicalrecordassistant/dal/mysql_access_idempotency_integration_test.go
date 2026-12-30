@@ -35,7 +35,7 @@ func TestMySQLUpsertDoctorWardAssignmentReplayIsIdempotent(t *testing.T) {
 			`DELETE FROM audit_events WHERE request_id IN (?,?)`,
 			"REQ_WARD_IDEMP_"+suffix, requestID)
 		_, _ = db.ExecContext(cleanup,
-			`DELETE FROM doctor_ward_assignments WHERE ward_id=?`, wardID)
+			`DELETE FROM inpatient_staff_ward_assignments WHERE source_kind='DOCTOR_WARD' AND ward_id=?`, wardID)
 		_, _ = db.ExecContext(cleanup,
 			`DELETE FROM wards WHERE ward_id=?`, wardID)
 	})

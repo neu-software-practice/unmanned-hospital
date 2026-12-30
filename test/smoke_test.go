@@ -110,14 +110,14 @@ func TestTTHeader(t *testing.T) {
 			t.Fatal(err)
 		}
 		ctx := metainfo.WithPersistentValue(t.Context(), "x-doctor-id", "DOC_DEMO_01")
-		resp, err := c.ListCareSources(ctx, &mra.ListCareSourcesReq{
-			WardId:   "WARD_DEMO_01",
+		resp, err := c.ListCases(ctx, &mra.ListCasesReq{
 			DoctorId: "DOC_DEMO_01",
+			Limit:    20,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resp.GetBase().GetCode() != 0 || len(resp.Sources) != 4 {
+		if resp.GetBase().GetCode() != 0 || len(resp.Cases) == 0 {
 			t.Fatalf("unexpected medicalrecordassistant response: %v", resp)
 		}
 		deadlines, err := c.ListDocumentDeadlines(ctx, &mra.ListDocumentDeadlinesReq{

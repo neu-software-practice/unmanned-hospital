@@ -44,24 +44,17 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup := context.Background()
 		for _, statement := range []string{
-			`DELETE b FROM export_blobs b JOIN export_tasks t ON t.task_id=b.task_id JOIN case_archives a ON a.archive_id=t.archive_id JOIN inpatient_encounters e ON e.encounter_no=a.encounter_no WHERE e.patient_id=?`,
 			`DELETE t FROM export_tasks t JOIN case_archives a ON a.archive_id=t.archive_id JOIN inpatient_encounters e ON e.encounter_no=a.encounter_no WHERE e.patient_id=?`,
-			`DELETE i FROM archive_search_index i JOIN inpatient_encounters e ON e.encounter_no=i.encounter_no WHERE e.patient_id=?`,
 			`DELETE a FROM case_archives a JOIN inpatient_encounters e ON e.encounter_no=a.encounter_no WHERE e.patient_id=?`,
 			`DELETE m FROM icd_mappings m JOIN inpatient_encounters e ON e.encounter_no=m.encounter_no WHERE e.patient_id=?`,
-			`DELETE h FROM homepage_revisions h JOIN inpatient_encounters e ON e.encounter_no=h.encounter_no WHERE e.patient_id=?`,
-			`DELETE h FROM case_homepages h JOIN inpatient_encounters e ON e.encounter_no=h.encounter_no WHERE e.patient_id=?`,
 			`DELETE t FROM quality_ai_tasks t JOIN inpatient_encounters e ON e.encounter_no=t.encounter_no WHERE e.patient_id=?`,
 			`DELETE d FROM quality_defects d JOIN inpatient_encounters e ON e.encounter_no=d.encounter_no WHERE e.patient_id=?`,
 			`DELETE r FROM quality_runs r JOIN inpatient_encounters e ON e.encounter_no=r.encounter_no WHERE e.patient_id=?`,
 			`DELETE t FROM document_generation_tasks t JOIN inpatient_encounters e ON e.encounter_no=t.encounter_no WHERE e.patient_id=?`,
-			`DELETE d FROM document_deadlines d JOIN inpatient_encounters e ON e.encounter_no=d.encounter_no WHERE e.patient_id=?`,
-			`DELETE s FROM document_signatures s JOIN inpatient_documents d ON d.document_id=s.document_id JOIN inpatient_encounters e ON e.encounter_no=d.encounter_no WHERE e.patient_id=?`,
 			`DELETE v FROM document_versions v JOIN inpatient_documents d ON d.document_id=v.document_id JOIN inpatient_encounters e ON e.encounter_no=d.encounter_no WHERE e.patient_id=?`,
 			`DELETE d FROM inpatient_documents d JOIN inpatient_encounters e ON e.encounter_no=d.encounter_no WHERE e.patient_id=?`,
 			`DELETE o FROM bed_occupancy_history o JOIN inpatient_encounters e ON e.encounter_no=o.encounter_no WHERE e.patient_id=?`,
 			`DELETE ev FROM encounter_events ev JOIN inpatient_encounters e ON e.encounter_no=ev.encounter_no WHERE e.patient_id=?`,
-			`DELETE r FROM case_revisions r JOIN inpatient_cases c ON c.case_no=r.case_no WHERE c.patient_id=?`,
 			`DELETE e FROM inpatient_encounters e WHERE e.patient_id=?`,
 			`DELETE c FROM inpatient_cases c WHERE c.patient_id=?`,
 		} {
@@ -77,8 +70,8 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 		_, _ = db.ExecContext(cleanup, `DELETE FROM standard_packages WHERE package_id=?`, templatePackageID)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM quality_rules WHERE rule_code=?`, "AUDIT_PACKAGE_RULE_"+suffix)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM standard_packages WHERE package_id=?`, rulePackageID)
-		_, _ = db.ExecContext(cleanup, `DELETE FROM doctor_ward_assignments WHERE ward_id=?`, wardID)
-		_, _ = db.ExecContext(cleanup, `DELETE FROM doctor_patient_grants WHERE patient_id=?`, patientID)
+		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_staff_ward_assignments WHERE source_kind='DOCTOR_WARD' AND ward_id=?`, wardID)
+		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_staff_patient_grants WHERE patient_id=?`, patientID)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM work_dead_letters WHERE payload_json->>'$.encounter_no'=?`, encounterNo)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM audit_events WHERE resource_id=?`, caseNo)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM audit_events WHERE request_id LIKE ?`, "%"+suffix+"%")
@@ -117,7 +110,7 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 	}, "DOC_QA", "REQ_BED_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.AdmitPatient(ctx, &mra.EncounterDTO{
+	if _, err := store.admitPatientForFixture(ctx, &mra.EncounterDTO{
 		EncounterNo: encounterNo, CaseNo: caseNo, WardId: wardID, BedId: bedID,
 		AttendingDoctorId: "DOC_QA", NursingLevel: "LEVEL_2", ConditionLevel: "STABLE",
 		ChiefComplaint: keyword, AdmissionDiagnosis: "高血压", Status: "IN_HOSPITAL",
@@ -141,8 +134,9 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
  WHERE action='CASE_READ' AND resource_id=?`, caseNo); err != nil || readAuditCount == 0 {
 		t.Fatalf("authorized case read audit count=%d err=%v", readAuditCount, err)
 	}
-	if _, err := db.ExecContext(ctx, `UPDATE doctor_ward_assignments SET active=0
- WHERE doctor_id='DOC_OTHER' AND ward_id=?`, wardID); err != nil {
+	if _, err := db.ExecContext(ctx, `UPDATE inpatient_staff_ward_assignments
+ SET active=0,active_slot=NULL,status='DISABLED'
+ WHERE source_kind='DOCTOR_WARD' AND staff_id='DOC_OTHER' AND ward_id=?`, wardID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -283,6 +277,15 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 		confirmedMapping.Source != "DOCTOR" || confirmedMapping.ConfirmedBy != "DOC_QA" {
 		t.Fatalf("confirmed ICD mapping = %+v, %v", confirmedMapping, err)
 	}
+	var revisionsRaw []byte
+	if err := db.GetContext(ctx, &revisionsRaw, `SELECT revisions_json FROM icd_mappings
+ WHERE mapping_id=?`, confirmedMapping.MappingId); err != nil {
+		t.Fatalf("load ICD revisions: %v", err)
+	}
+	revisions, err := decodeICDRevisionRecords(revisionsRaw)
+	if err != nil || len(revisions) != 1 || revisions[0].AfterCode != "TEST.1" {
+		t.Fatalf("ICD revisions = %+v, %v", revisions, err)
+	}
 
 	discharged, err := store.DischargeEncounter(
 		ctx, encounterNo, "完成治疗", now+1000, 1, "DOC_QA", "REQ_DISCHARGE_"+suffix,
@@ -414,72 +417,6 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 		t.Fatalf("archive snapshot changed after revision: before=%s after=%+v err=%v",
 			archive.SnapshotHash, unchangedArchive, err)
 	}
-	results, err := store.SearchArchives(
-		ctx, keyword, "", "", "DOC_QA", 0, 0, 20, 0,
-	)
-	foundOwnArchive := false
-	for _, result := range results {
-		if result.ArchiveId == archive.ArchiveId {
-			foundOwnArchive = true
-			break
-		}
-	}
-	if err != nil || !foundOwnArchive {
-		t.Fatalf("authorized search = %+v, %v", results, err)
-	}
-	for _, search := range []struct {
-		query string
-		want  string
-	}{
-		{query: "质控测试患者", want: "patient"},
-		{query: "内科", want: "department"},
-		{query: "质控病区-" + suffix, want: "ward"},
-		{query: caseNo, want: "identifier"},
-	} {
-		identityResults, searchErr := store.SearchArchives(
-			ctx, search.query, "", "", "DOC_QA", 0, 0, 20, 0,
-		)
-		found := false
-		for _, result := range identityResults {
-			if result.ArchiveId == archive.ArchiveId {
-				found = result.MatchLocation == search.want &&
-					result.PatientName == "质控测试患者" &&
-					result.Department == "内科" &&
-					result.WardId == wardID &&
-					result.WardName == "质控病区-"+suffix
-				break
-			}
-		}
-		if searchErr != nil || !found {
-			t.Fatalf("identity search %q = %+v, err=%v", search.query, identityResults, searchErr)
-		}
-	}
-	synonymResults, err := store.SearchArchives(
-		ctx, "测试主要诊断", "", "", "DOC_QA", 0, 0, 20, 0,
-	)
-	foundSynonym := false
-	for _, result := range synonymResults {
-		if result.ArchiveId == archive.ArchiveId {
-			foundSynonym = true
-			break
-		}
-	}
-	if err != nil || !foundSynonym {
-		t.Fatalf("ICD terminology synonym search = %+v, %v", synonymResults, err)
-	}
-	unauthorized, err := store.SearchArchives(
-		ctx, keyword, "", "", "DOC_OTHER", 0, 0, 20, 0,
-	)
-	if err != nil || len(unauthorized) != 0 {
-		t.Fatalf("unauthorized search = %+v, %v", unauthorized, err)
-	}
-	rebuilt, err := store.RebuildArchiveSearchIndex(
-		ctx, "TECH_ADMIN", "REQ_REBUILD_"+suffix,
-	)
-	if err != nil || rebuilt < 1 {
-		t.Fatalf("rebuild archive index = %d, %v", rebuilt, err)
-	}
-
 	task, err := store.CreateExportTask(
 		ctx, "EXP_QA_"+suffix, archive.ArchiveId, "PDF", "DOC_QA",
 		"REQ_EXPORT_"+suffix,
@@ -515,24 +452,6 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 		t.Fatal("unauthorized export download must fail")
 	}
 
-	rows, err := store.GetStatistics(ctx, 0, now+5000, "DOC_QA")
-	if err != nil || len(rows) == 0 {
-		t.Fatalf("statistics = %+v, %v", rows, err)
-	}
-	for _, row := range rows {
-		if row.Dataset != "REAL" && row.Dataset != "DEMO" {
-			t.Fatalf("statistics dataset was merged: %+v", row)
-		}
-	}
-	otherRows, err := store.GetStatistics(ctx, 0, now+5000, "DOC_OTHER")
-	if err != nil || len(otherRows) != 0 {
-		t.Fatalf("unauthorized statistics leaked rows: %+v, %v", otherRows, err)
-	}
-	statsService := biz.NewService(biz.Dependencies{Archives: store})
-	csvResp, err := statsService.GetStatisticsCsv(ctx, &mra.GetStatisticsReq{DoctorId: "DOC_QA"})
-	if err != nil || !strings.HasPrefix(string(csvResp.Content), "dataset,grouping,dimension,metric,value") {
-		t.Fatalf("statistics CSV=%q err=%v", csvResp, err)
-	}
 	if _, err := store.ImportStandardPackage(
 		ctx,
 		&mra.StandardPackageDTO{

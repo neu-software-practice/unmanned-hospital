@@ -93,9 +93,6 @@ type InpatientBilling interface {
 	CreateAdjustment(
 		context.Context, inpatientbilling.AdjustmentInput,
 	) (*mra.InpatientChargeAdjustmentDTO, error)
-	CreateAutomaticCharges(
-		context.Context, inpatientbilling.AutomaticInput,
-	) ([]*mra.InpatientChargeDTO, error)
 	CreateSettlement(
 		context.Context, inpatientbilling.SettlementInput,
 	) (*mra.InpatientSettlementDTO, error)

@@ -21,10 +21,6 @@ func (g *Gateway) registerMedicalRecordAssistant(
 	g.registerMedicalRecordAssistantRoutes(
 		h, doctorRole, staffRole, patientRole, "medical-record-assistant",
 	)
-	// Keep the pre-rename HTTP surface available while clients migrate.
-	g.registerMedicalRecordAssistantRoutes(
-		h, doctorRole, staffRole, patientRole, "case-assistant",
-	)
 }
 
 func (g *Gateway) registerMedicalRecordAssistantRoutes(
@@ -79,13 +75,41 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 			return requireRequestIDHeader(c, &q.RequestId)
 		}, clients.MedicalRecordAssistant.UpsertDoctorPatientGrant),
 	)
-	h.POST(
-		adminPrefix+"/archive-search-index/rebuild",
-		jsonLimit, g.requireAdmin, adminActor,
-		route(g, write, 0, func(c *app.RequestContext, q *mra.RebuildArchiveSearchIndexReq) errno.Errno {
-			q.DoctorId = "TECH_ADMIN"
-			return requireRequestIDHeader(c, &q.RequestId)
-		}, clients.MedicalRecordAssistant.RebuildArchiveSearchIndex),
+	h.GET(
+		adminPrefix+"/doctor-ward-assignments",
+		g.requireAdmin, adminActor,
+		route(g, read, 1, func(c *app.RequestContext, q *mra.ListDoctorWardAssignmentsReq) errno.Errno {
+			limit, err := parseQueryInt(c.Query("limit"))
+			if err != nil {
+				return errno.ErrInvalidParam
+			}
+			offset, err := parseQueryInt(c.Query("offset"))
+			if err != nil {
+				return errno.ErrInvalidParam
+			}
+			q.StaffId, q.WardId = c.Query("staff_id"), c.Query("ward_id")
+			q.IncludeDisabled = c.Query("include_disabled") == "true"
+			q.OperatorId, q.Limit, q.Offset = "TECH_ADMIN", limit, offset
+			return errno.OK
+		}, clients.MedicalRecordAssistant.ListDoctorWardAssignments),
+	)
+	h.GET(
+		adminPrefix+"/doctor-patient-grants",
+		g.requireAdmin, adminActor,
+		route(g, read, 1, func(c *app.RequestContext, q *mra.ListDoctorPatientGrantsReq) errno.Errno {
+			limit, err := parseQueryInt(c.Query("limit"))
+			if err != nil {
+				return errno.ErrInvalidParam
+			}
+			offset, err := parseQueryInt(c.Query("offset"))
+			if err != nil {
+				return errno.ErrInvalidParam
+			}
+			q.StaffId, q.PatientId = c.Query("staff_id"), c.Query("patient_id")
+			q.IncludeDisabled = c.Query("include_disabled") == "true"
+			q.OperatorId, q.Limit, q.Offset = "TECH_ADMIN", limit, offset
+			return errno.OK
+		}, clients.MedicalRecordAssistant.ListDoctorPatientGrants),
 	)
 	governanceActor := func(c *app.RequestContext) (string, errno.Errno) {
 		actorID := strings.TrimSpace(string(c.GetHeader("X-Admin-ID")))
@@ -301,13 +325,6 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.MedicalRecordAssistant.UpdateBedStatus))
 
-	assistant.POST("/encounters", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.AdmitPatientReq) errno.Errno {
-		if err := bindJSON(c, q, "case_no", "ward_id", "bed_id", "attending_doctor_id", "nursing_level", "condition_level", "chief_complaint", "admission_diagnosis", "reason"); err.Code != 0 {
-			return err
-		}
-		q.DoctorId = c.GetString("sub")
-		return requireRequestIDHeader(c, &q.RequestId)
-	}, clients.MedicalRecordAssistant.AdmitPatient))
 	assistant.GET("/encounters/:encounter_no", route(g, read, 1, func(c *app.RequestContext, q *mra.GetEncounterReq) errno.Errno {
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
 		return errno.OK
@@ -339,13 +356,6 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
 		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.MedicalRecordAssistant.TransferBed))
-	assistant.POST("/encounters/:encounter_no/discharge", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.DischargeEncounterReq) errno.Errno {
-		if err := bindJSON(c, q, "reason", "expected_version"); err.Code != 0 {
-			return err
-		}
-		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
-		return requireRequestIDHeader(c, &q.RequestId)
-	}, clients.MedicalRecordAssistant.DischargeEncounter))
 	assistant.GET("/encounters/:encounter_no/events", route(g, fast, 1, func(c *app.RequestContext, q *mra.ListEncounterEventsReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))
 		if err != nil {
@@ -360,16 +370,24 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		return errno.OK
 	}, clients.MedicalRecordAssistant.ListEncounterEvents))
 
-	admission.POST("/pre-admissions", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CreatePreAdmissionReq) errno.Errno {
-		if err := bindJSON(c, q, "source", "department", "ward_id", "admission_reason", "priority"); err.Code != 0 {
-			return err
+	admission.POST("/pre-admissions", jsonLimit, func(ctx context.Context, c *app.RequestContext) {
+		req := new(mra.CreatePreAdmissionReq)
+		if err := bindJSON(c, req, "source", "department", "ward_id", "admission_reason", "priority"); err.Code != 0 {
+			reply(c, err, nil)
+			return
 		}
-		q.DoctorId = c.GetString("sub")
-		if err := requireRequestIDHeader(c, &q.RequestId); err.Code != 0 {
-			return err
+		req.DoctorId = c.GetString("sub")
+		if err := requireRequestIDHeader(c, &req.RequestId); err.Code != 0 {
+			reply(c, err, nil)
+			return
 		}
-		return g.prepareOutpatientPreAdmission(context.Background(), c, q)
-	}, clients.MedicalRecordAssistant.CreatePreAdmission))
+		if err := g.prepareOutpatientPreAdmission(ctx, c, req); err.Code != 0 {
+			reply(c, err, nil)
+			return
+		}
+		res, err := invoke(ctx, write, 0, clients.MedicalRecordAssistant.CreatePreAdmission, req)
+		g.respond(c, res, err, false)
+	})
 	admission.GET("/pre-admissions/:pre_admission_no", route(g, read, 1, func(c *app.RequestContext, q *mra.GetPreAdmissionReq) errno.Errno {
 		q.PreAdmissionNo, q.DoctorId = c.Param("pre_admission_no"), c.GetString("sub")
 		return errno.OK
@@ -455,61 +473,6 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		q.DoctorId, q.Limit, q.Offset = c.GetString("sub"), limit, offset
 		return errno.OK
 	}, clients.MedicalRecordAssistant.ListBedOccupancyHistory))
-
-	assistant.POST("/care-sources", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CreateCareSourceReq) errno.Errno {
-		if err := bindJSON(c, q, "name", "source_type", "ward_id", "task_categories"); err.Code != 0 {
-			return err
-		}
-		q.DoctorId = c.GetString("sub")
-		return requireRequestIDHeader(c, &q.RequestId)
-	}, clients.MedicalRecordAssistant.CreateCareSource))
-	assistant.GET("/care-sources", route(g, read, 1, func(c *app.RequestContext, q *mra.ListCareSourcesReq) errno.Errno {
-		limit, err := parseQueryInt(c.Query("limit"))
-		if err != nil {
-			return errno.ErrInvalidParam
-		}
-		offset, err := parseQueryInt(c.Query("offset"))
-		if err != nil {
-			return errno.ErrInvalidParam
-		}
-		q.WardId, q.IncludeDisabled = c.Query("ward_id"), c.Query("include_disabled") == "true"
-		q.DoctorId, q.Limit, q.Offset = c.GetString("sub"), limit, offset
-		return errno.OK
-	}, clients.MedicalRecordAssistant.ListCareSources))
-	assistant.PATCH("/care-sources/:source_id", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.UpdateCareSourceReq) errno.Errno {
-		if err := bindJSON(c, q, "name", "task_categories", "enabled", "reason"); err.Code != 0 {
-			return err
-		}
-		q.SourceId, q.DoctorId = c.Param("source_id"), c.GetString("sub")
-		return requireRequestIDHeader(c, &q.RequestId)
-	}, clients.MedicalRecordAssistant.UpdateCareSource))
-	assistant.POST("/care-tasks", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CreateCareTaskReq) errno.Errno {
-		if err := bindJSON(c, q, "encounter_no", "task_name", "task_kind", "priority", "due_at_ms", "source_id"); err.Code != 0 {
-			return err
-		}
-		q.DoctorId = c.GetString("sub")
-		return requireRequestIDHeader(c, &q.RequestId)
-	}, clients.MedicalRecordAssistant.CreateCareTask))
-	assistant.POST("/care-tasks/:task_id/confirm", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.ConfirmCareTaskReq) errno.Errno {
-		if err := bindOptionalJSON(c, q); err.Code != 0 {
-			return err
-		}
-		q.TaskId, q.DoctorId = c.Param("task_id"), c.GetString("sub")
-		return requireRequestIDHeader(c, &q.RequestId)
-	}, clients.MedicalRecordAssistant.ConfirmCareTask))
-	assistant.GET("/care-tasks", route(g, read, 1, func(c *app.RequestContext, q *mra.ListCareTasksReq) errno.Errno {
-		limit, err := parseQueryInt(c.Query("limit"))
-		if err != nil {
-			return errno.ErrInvalidParam
-		}
-		offset, err := parseQueryInt(c.Query("offset"))
-		if err != nil {
-			return errno.ErrInvalidParam
-		}
-		q.EncounterNo, q.Status, q.SourceId = c.Query("encounter_no"), c.Query("status"), c.Query("source_id")
-		q.DoctorId, q.Limit, q.Offset = c.GetString("sub"), limit, offset
-		return errno.OK
-	}, clients.MedicalRecordAssistant.ListCareTasks))
 
 	h.POST(
 		apiPrefix+"/document-templates",
@@ -757,27 +720,6 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		q.EncounterNo, q.DoctorId = c.Param("encounter_no"), c.GetString("sub")
 		return errno.OK
 	}, clients.MedicalRecordAssistant.GetArchive))
-	assistant.GET("/archives/search", route(g, read, 1, func(c *app.RequestContext, q *mra.SearchArchivesReq) errno.Errno {
-		limit, err := parseQueryInt(c.Query("limit"))
-		if err != nil {
-			return errno.ErrInvalidParam
-		}
-		offset, err := parseQueryInt(c.Query("offset"))
-		if err != nil {
-			return errno.ErrInvalidParam
-		}
-		fromMS, err := parseQueryInt64(c.Query("from_ms"))
-		if err != nil {
-			return errno.ErrInvalidParam
-		}
-		toMS, err := parseQueryInt64(c.Query("to_ms"))
-		if err != nil {
-			return errno.ErrInvalidParam
-		}
-		q.Query, q.Department, q.DocType = c.Query("q"), c.Query("department"), c.Query("doc_type")
-		q.FromMs, q.ToMs, q.DoctorId, q.Limit, q.Offset = fromMS, toMS, c.GetString("sub"), limit, offset
-		return errno.OK
-	}, clients.MedicalRecordAssistant.SearchArchives))
 	assistant.POST("/export-tasks", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CreateExportTaskReq) errno.Errno {
 		if err := bindJSON(c, q, "archive_id", "export_kind"); err.Code != 0 {
 			return err
@@ -793,30 +735,6 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		q.TaskId, q.DoctorId = c.Param("task_id"), c.GetString("sub")
 		return errno.OK
 	}, clients.MedicalRecordAssistant.GetExportContent))
-	assistant.GET("/statistics", route(g, read, 1, func(c *app.RequestContext, q *mra.GetStatisticsReq) errno.Errno {
-		fromMS, err := parseQueryInt64(c.Query("from_ms"))
-		if err != nil {
-			return errno.ErrInvalidParam
-		}
-		toMS, err := parseQueryInt64(c.Query("to_ms"))
-		if err != nil {
-			return errno.ErrInvalidParam
-		}
-		q.FromMs, q.ToMs, q.DoctorId = fromMS, toMS, c.GetString("sub")
-		return errno.OK
-	}, clients.MedicalRecordAssistant.GetStatistics))
-	assistant.GET("/statistics.csv", route(g, read, 1, func(c *app.RequestContext, q *mra.GetStatisticsReq) errno.Errno {
-		fromMS, err := parseQueryInt64(c.Query("from_ms"))
-		if err != nil {
-			return errno.ErrInvalidParam
-		}
-		toMS, err := parseQueryInt64(c.Query("to_ms"))
-		if err != nil {
-			return errno.ErrInvalidParam
-		}
-		q.FromMs, q.ToMs, q.DoctorId = fromMS, toMS, c.GetString("sub")
-		return errno.OK
-	}, clients.MedicalRecordAssistant.GetStatisticsCsv))
 }
 
 func (g *Gateway) prepareOutpatientPreAdmission(
@@ -847,8 +765,13 @@ func (g *Gateway) prepareOutpatientPreAdmission(
 			"outpatient encounter must be signed before conversion",
 		)
 	}
+	// MRA handlers derive the actor from metainfo. Keep the doctor identity for
+	// ward/case access checks and use the admin identity only for the patient
+	// grant that makes the automatic case creation possible.
+	doctorCtx := metainfo.WithPersistentValue(ctx, "x-doctor-id", req.DoctorId)
+	adminCtx := metainfo.WithPersistentValue(ctx, "x-doctor-id", "TECH_ADMIN")
 	wards, err := invoke(
-		ctx, 500*time.Millisecond, 1,
+		doctorCtx, 500*time.Millisecond, 1,
 		g.clients.MedicalRecordAssistant.ListWards,
 		&mra.ListWardsReq{
 			DoctorId: req.DoctorId, Limit: 100, Offset: 0,
@@ -873,7 +796,7 @@ func (g *Gateway) prepareOutpatientPreAdmission(
 		return errno.ErrNotFound
 	}
 	grant, err := invoke(
-		ctx, 2*time.Second, 0,
+		adminCtx, 2*time.Second, 0,
 		g.clients.MedicalRecordAssistant.UpsertDoctorPatientGrant,
 		&mra.UpsertDoctorPatientGrantReq{
 			TargetDoctorId: req.DoctorId, PatientId: visit.PatientID,
@@ -891,7 +814,7 @@ func (g *Gateway) prepareOutpatientPreAdmission(
 		return errno.Errno{Code: grant.Base.Code, Msg: grant.Base.Msg}
 	}
 	created, err := invoke(
-		ctx, 2*time.Second, 0,
+		doctorCtx, 2*time.Second, 0,
 		g.clients.MedicalRecordAssistant.CreateCase,
 		&mra.CreateCaseReq{
 			PatientId: visit.PatientID,

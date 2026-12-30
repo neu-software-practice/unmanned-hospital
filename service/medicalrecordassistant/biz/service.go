@@ -104,9 +104,6 @@ type FacilityStore interface {
 }
 
 type EncounterStore interface {
-	AdmitPatient(
-		context.Context, *mra.EncounterDTO, string, string, string,
-	) (*mra.EncounterDTO, error)
 	GetEncounter(context.Context, string) (*mra.EncounterDTO, error)
 	ListEncounters(
 		context.Context, string, string, string, int32, int32,
@@ -172,25 +169,6 @@ type InpatientStore interface {
 		context.Context, string, string, int32, int32,
 	) ([]*mra.BedOccupancyDTO, error)
 	ExpireBedReservationsOnce(context.Context) (bool, error)
-}
-
-type CareStore interface {
-	CreateCareSource(
-		context.Context, *mra.CareSourceDTO, string, string,
-	) (*mra.CareSourceDTO, error)
-	UpdateCareSource(
-		context.Context, string, string, []string, bool, string, string, string,
-	) (*mra.CareSourceDTO, error)
-	ListCareSources(
-		context.Context, string, bool, int32, int32,
-	) ([]*mra.CareSourceDTO, error)
-	CreateCareTask(
-		context.Context, *mra.CareTaskDTO, string, string,
-	) (*mra.CareTaskDTO, error)
-	ConfirmCareTask(context.Context, string, string, string) (*mra.CareTaskDTO, error)
-	ListCareTasks(
-		context.Context, string, string, string, int32, int32,
-	) ([]*mra.CareTaskDTO, error)
 }
 
 type DocumentStore interface {
@@ -314,18 +292,13 @@ type ArchiveStore interface {
 		context.Context, string, string, string, string, string,
 	) (*mra.ArchiveDTO, error)
 	GetArchive(context.Context, string, string) (*mra.ArchiveDTO, error)
-	SearchArchives(
-		context.Context, string, string, string, string, int64, int64, int32, int32,
-	) ([]*mra.ArchiveSearchResultDTO, error)
 	CreateExportTask(
 		context.Context, string, string, string, string, string,
 	) (*mra.ExportTaskDTO, error)
 	GetExportTask(context.Context, string, string) (*mra.ExportTaskDTO, error)
 	GetExportContent(context.Context, string, string) (string, string, string, []byte, error)
 	ProcessOneExport(context.Context) (bool, error)
-	GetStatistics(context.Context, int64, int64, string) ([]*mra.StatisticRowDTO, error)
 	ListPatientArchives(context.Context, string, int32, int32) ([]*mra.ArchiveDTO, error)
-	RebuildArchiveSearchIndex(context.Context, string, string) (int32, error)
 }
 
 type AccessStore interface {
@@ -334,13 +307,18 @@ type AccessStore interface {
 	RequireCaseAccess(context.Context, string, string) error
 	RequireEncounterAccess(context.Context, string, string) error
 	RequireDocumentAccess(context.Context, string, string) error
-	RequireCareTaskAccess(context.Context, string, string) error
 	UpsertDoctorWardAssignment(
 		context.Context, string, string, string, bool, int64, int64, string, string, string,
 	) (*mra.DoctorWardAssignmentDTO, error)
+	ListDoctorWardAssignments(
+		context.Context, string, string, bool, int32, int32,
+	) ([]*mra.DoctorWardAssignmentDTO, error)
 	UpsertDoctorPatientGrant(
 		context.Context, string, string, bool, int64, string, string, string,
 	) error
+	ListDoctorPatientGrants(
+		context.Context, string, string, bool, int32, int32,
+	) ([]*mra.InpatientPatientGrantDTO, error)
 	AuditAccess(context.Context, string, string, string, string, string) error
 }
 
@@ -374,7 +352,6 @@ type Dependencies struct {
 	Corrections        CorrectionStore
 	Rescues            RescueStore
 	CarePlans          CarePlanStore
-	Care               CareStore
 	Documents          DocumentStore
 	Generator          DocumentGenerator
 	Quality            QualityStore
@@ -387,7 +364,6 @@ type Dependencies struct {
 	RequestSync        ClinicalRequestSync
 	DrugCatalog        DrugCatalog
 	DualControl        DualControlStore
-	AutomaticBilling   AutomaticBillingStore
 	AgentCapabilities  AgentCapabilityStore
 	AgentRuntime       AgentRuntimeStore
 	AgentGovernance    AgentGovernanceStore
@@ -424,7 +400,6 @@ type Service struct {
 	corrections        CorrectionStore
 	rescues            RescueStore
 	carePlans          CarePlanStore
-	care               CareStore
 	documents          DocumentStore
 	generator          DocumentGenerator
 	quality            QualityStore
@@ -437,7 +412,6 @@ type Service struct {
 	requestSync        ClinicalRequestSync
 	drugCatalog        DrugCatalog
 	dualControl        DualControlStore
-	automaticBilling   AutomaticBillingStore
 	agentCapabilities  AgentCapabilityStore
 	agentRuntime       AgentRuntimeStore
 	agentGovernance    AgentGovernanceStore
@@ -487,7 +461,6 @@ func NewService(deps Dependencies) *Service {
 		corrections:        deps.Corrections,
 		rescues:            deps.Rescues,
 		carePlans:          deps.CarePlans,
-		care:               deps.Care,
 		documents:          deps.Documents,
 		generator:          deps.Generator,
 		quality:            deps.Quality,
@@ -500,7 +473,6 @@ func NewService(deps Dependencies) *Service {
 		requestSync:        deps.RequestSync,
 		drugCatalog:        deps.DrugCatalog,
 		dualControl:        deps.DualControl,
-		automaticBilling:   deps.AutomaticBilling,
 		agentCapabilities:  deps.AgentCapabilities,
 		agentRuntime:       deps.AgentRuntime,
 		agentGovernance:    deps.AgentGovernance,

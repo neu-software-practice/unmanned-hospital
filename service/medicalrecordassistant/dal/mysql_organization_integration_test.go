@@ -40,25 +40,22 @@ func TestMySQLOrganizationStandardsNursingAndDoctorCoverage(t *testing.T) {
 
 	t.Cleanup(func() {
 		cleanup := context.Background()
-		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_lifecycle_events WHERE aggregate_id IN (SELECT task_id FROM nursing_tasks WHERE ward_id=?) OR aggregate_id IN (SELECT handover_id FROM clinical_handovers WHERE ward_id=?) OR aggregate_id IN (SELECT level_order_id FROM patient_nursing_levels WHERE ward_id=?)", wardID, wardID, wardID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM attending_doctor_changes WHERE patient_id=?", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM clinical_handovers WHERE ward_id=?", wardID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM nursing_tasks WHERE ward_id=?", wardID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM patient_nursing_levels WHERE ward_id=?", wardID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM ward_shift_schedules WHERE ward_id=?", wardID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM ward_standards WHERE ward_id=?", wardID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM temporary_coverage_assignments WHERE ward_id=?", wardID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM doctor_ward_assignments WHERE ward_id=?", wardID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_staff_credentials WHERE staff_id IN (?,?,?,?)", nurseID, checkerID, doctorA, doctorB)
+		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_staff_ward_assignments WHERE source_kind='TEMPORARY_COVERAGE' AND ward_id=?", wardID)
+		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_staff_ward_assignments WHERE source_kind='DOCTOR_WARD' AND ward_id=?", wardID)
+		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_staff WHERE staff_id IN (?,?,?,?)", nurseID, checkerID, doctorA, doctorB)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM nurse_stations WHERE ward_id=?", wardID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM document_deadlines WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM encounter_events WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM bed_occupancy_history WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM bed_cleaning_tasks WHERE ward_id=?", wardID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_encounters WHERE patient_id=?", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM beds WHERE ward_id=?", wardID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM wards WHERE ward_id=?", wardID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM case_revisions WHERE case_no IN (SELECT case_no FROM inpatient_cases WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_cases WHERE patient_id=?", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM audit_events WHERE request_id LIKE ?", "%"+suffix+"%")
 	})
@@ -154,7 +151,7 @@ func TestMySQLOrganizationStandardsNursingAndDoctorCoverage(t *testing.T) {
 		t.Fatalf("publish standard=%+v err=%v", standard, err)
 	}
 
-	encounter, err := store.AdmitPatient(ctx, &mra.EncounterDTO{
+	encounter, err := store.admitPatientForFixture(ctx, &mra.EncounterDTO{
 		EncounterNo: "ENC_ORG_" + suffix, CaseNo: caseNo, WardId: wardID, BedId: bedID,
 		AttendingDoctorId: doctorA, NursingLevel: "LEVEL_2", ConditionLevel: "STABLE",
 		ChiefComplaint: "头晕", AdmissionDiagnosis: "高血压", Status: "IN_HOSPITAL",

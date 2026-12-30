@@ -38,15 +38,12 @@ func TestMySQLDocumentsSigningAndGenerationTask(t *testing.T) {
 		_, _ = db.ExecContext(cleanup, "DELETE FROM quality_defects WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM quality_runs WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM document_generation_tasks WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM document_deadlines WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM document_signatures WHERE document_id IN (SELECT document_id FROM inpatient_documents WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM document_versions WHERE document_id IN (SELECT document_id FROM inpatient_documents WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_documents WHERE patient_id=?", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM bed_occupancy_history WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_encounters WHERE patient_id=?", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM beds WHERE bed_id=?", "BED_DOC_"+suffix)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM wards WHERE ward_id=?", "WARD_DOC_"+suffix)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM case_revisions WHERE case_no=?", "CASE_DOC_"+suffix)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_cases WHERE patient_id=?", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM encounter_events WHERE encounter_no=?", "ENC_DOC_"+suffix)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM audit_events WHERE request_id LIKE ?", "%"+suffix+"%")
@@ -86,7 +83,7 @@ func TestMySQLDocumentsSigningAndGenerationTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = store.AdmitPatient(ctx, &mra.EncounterDTO{
+	_, err = store.admitPatientForFixture(ctx, &mra.EncounterDTO{
 		EncounterNo: "ENC_DOC_" + suffix, CaseNo: "CASE_DOC_" + suffix,
 		WardId: "WARD_DOC_" + suffix, BedId: "BED_DOC_" + suffix,
 		AttendingDoctorId: "DOC_1", NursingLevel: "LEVEL_2", ConditionLevel: "STABLE",
@@ -296,8 +293,6 @@ func TestMySQLDischargedManualDischargeSummaryCreation(t *testing.T) {
 
 	t.Cleanup(func() {
 		cleanup := context.Background()
-		_, _ = db.ExecContext(cleanup, `DELETE FROM document_signatures WHERE document_id IN
- (SELECT document_id FROM inpatient_documents WHERE patient_id=?)`, patientID)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM document_versions WHERE document_id IN
  (SELECT document_id FROM inpatient_documents WHERE patient_id=?)`, patientID)
 		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_documents WHERE patient_id=?`, patientID)

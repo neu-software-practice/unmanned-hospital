@@ -38,18 +38,6 @@ func (s *Store) PreviewWardStandardImpact(
 		standard.WardId); err != nil {
 		return nil, err
 	}
-	if err := s.db.GetContext(ctx, &out.ActiveCharges, `SELECT COUNT(*)
- FROM inpatient_records c JOIN inpatient_encounters e ON e.encounter_no=c.encounter_no
- WHERE e.ward_id=? AND c.resource_type='CHARGE' AND c.status='ACTIVE'`,
-		standard.WardId); err != nil {
-		return nil, err
-	}
-	if err := s.db.GetContext(ctx, &out.EstimatedImpactAmountCents, `SELECT COALESCE(SUM(c.amount_cents),0)
- FROM inpatient_records c JOIN inpatient_encounters e ON e.encounter_no=c.encounter_no
- WHERE e.ward_id=? AND c.resource_type='CHARGE' AND c.status='ACTIVE'`,
-		standard.WardId); err != nil {
-		return nil, err
-	}
 	raw, _ := json.Marshal(map[string]any{
 		"standard_id": standardID, "ward_id": standard.WardId,
 		"active_encounters":             out.ActiveEncounters,

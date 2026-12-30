@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/bytedance/gopkg/cloud/metainfo"
 	"github.com/cloudwego/kitex/client/callopt"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant/medicalrecordassistantservice"
@@ -18,22 +19,34 @@ type medicalRecordAssistantCalls struct {
 	medicalrecordassistantservice.Client
 	create          *mra.CreateCaseReq
 	bedUpdate       *mra.UpdateBedStatusReq
-	sourceUpdate    *mra.UpdateCareSourceReq
+	charge          *mra.CreateInpatientChargeReq
 	generation      *mra.CreateDocumentGenerationTaskReq
 	packageImport   *mra.ImportStandardPackageReq
 	wardAssignment  *mra.UpsertDoctorWardAssignmentReq
 	patientGrant    *mra.UpsertDoctorPatientGrantReq
 	patientArchives *mra.ListPatientArchivesReq
 	preAdmission    *mra.CreatePreAdmissionReq
+	wardDoctor      string
+	grantDoctor     string
+	createDoctor    string
 	wardDenied      bool
 	nurseStation    *mra.CreateNurseStationReq
 	nurseBoard      *mra.GetNurseStationBoardReq
 	patientPortal   *mra.GetPatientInpatientPortalReq
 }
 
+func contextDoctorID(ctx context.Context) string {
+	id, _ := metainfo.GetPersistentValue(ctx, "x-doctor-id")
+	if id == "" {
+		id, _ = metainfo.GetValue(ctx, "x-doctor-id")
+	}
+	return id
+}
+
 func (c *medicalRecordAssistantCalls) ListWards(
-	_ context.Context, req *mra.ListWardsReq, _ ...callopt.Option,
+	ctx context.Context, req *mra.ListWardsReq, _ ...callopt.Option,
 ) (*mra.ListWardsResp, error) {
+	c.wardDoctor = contextDoctorID(ctx)
 	wards := []*mra.WardDTO{{
 		WardId: "WARD_1", Department: "内科", Enabled: req.IncludeDisabled,
 	}}
@@ -47,8 +60,9 @@ func (c *medicalRecordAssistantCalls) ListWards(
 }
 
 func (c *medicalRecordAssistantCalls) UpsertDoctorPatientGrant(
-	_ context.Context, req *mra.UpsertDoctorPatientGrantReq, _ ...callopt.Option,
+	ctx context.Context, req *mra.UpsertDoctorPatientGrantReq, _ ...callopt.Option,
 ) (*mra.UpsertDoctorPatientGrantResp, error) {
+	c.grantDoctor = contextDoctorID(ctx)
 	c.patientGrant = req
 	return &mra.UpsertDoctorPatientGrantResp{
 		Base: errno.OkBaseResp(), TargetDoctorId: req.TargetDoctorId,
@@ -97,15 +111,13 @@ func (c *medicalRecordAssistantCalls) UpdateBedStatus(
 	return &mra.UpdateBedStatusResp{Base: errno.OkBaseResp(), Bed: &mra.BedDTO{BedId: req.BedId, Status: req.Status}}, nil
 }
 
-func (c *medicalRecordAssistantCalls) UpdateCareSource(
-	_ context.Context, req *mra.UpdateCareSourceReq, _ ...callopt.Option,
-) (*mra.UpdateCareSourceResp, error) {
-	c.sourceUpdate = req
-	return &mra.UpdateCareSourceResp{
-		Base: errno.OkBaseResp(),
-		Source: &mra.CareSourceDTO{
-			SourceId: req.SourceId, Name: req.Name, Enabled: req.Enabled,
-		},
+func (c *medicalRecordAssistantCalls) CreateInpatientCharge(
+	_ context.Context, req *mra.CreateInpatientChargeReq, _ ...callopt.Option,
+) (*mra.CreateInpatientChargeResp, error) {
+	c.charge = req
+	return &mra.CreateInpatientChargeResp{
+		Base:   errno.OkBaseResp(),
+		Charge: &mra.InpatientChargeDTO{ChargeId: "ICHG_1", Status: "ACTIVE"},
 	}, nil
 }
 
@@ -120,8 +132,9 @@ func (c *medicalRecordAssistantCalls) CreateDocumentGenerationTask(
 }
 
 func (c *medicalRecordAssistantCalls) CreateCase(
-	_ context.Context, req *mra.CreateCaseReq, _ ...callopt.Option,
+	ctx context.Context, req *mra.CreateCaseReq, _ ...callopt.Option,
 ) (*mra.CreateCaseResp, error) {
+	c.createDoctor = contextDoctorID(ctx)
 	c.create = req
 	return &mra.CreateCaseResp{
 		Base:          errno.OkBaseResp(),
@@ -309,18 +322,17 @@ func TestMedicalRecordAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
 		calls.nurseBoard.OperatorId != "NURSE_1" || calls.nurseBoard.TaskLimit != 25 {
 		t.Fatalf("nurse board response=%s request=%+v", board.Body.String(), calls.nurseBoard)
 	}
-	source := send(
+	charge := send(
 		h,
-		"PATCH",
-		"/v1/medical-record-assistant/care-sources/CARE_1",
-		token,
-		`{"name":"设备","task_categories":["VITAL_SIGNS"],"enabled":false,"reason":"停用"}`,
+		"POST",
+		"/v1/inpatient/staff/charges",
+		staffToken,
+		`{"encounter_no":"ENC_1","source_type":"ORDER","source_id":"ORDER_1","item_code":"BED_FEE","charge_trigger":"MANUAL","quantity":1,"effective_at_ms":1}`,
 	)
-	if source.Code != 200 || calls.sourceUpdate == nil ||
-		calls.sourceUpdate.SourceId != "CARE_1" ||
-		calls.sourceUpdate.DoctorId != "DOC_1" ||
-		calls.sourceUpdate.RequestId != "req1" {
-		t.Fatalf("source update response=%s request=%+v", source.Body.String(), calls.sourceUpdate)
+	if charge.Code != 200 || calls.charge == nil ||
+		calls.charge.OperatorId != "NURSE_1" ||
+		calls.charge.RequestId != "req1" {
+		t.Fatalf("charge response=%s request=%+v", charge.Body.String(), calls.charge)
 	}
 	generation := send(
 		h,
@@ -373,6 +385,11 @@ func TestPreAdmissionFromSignedOutpatientEncounterCreatesCaseAndPreservesSource(
 	if calls.patientGrant == nil || calls.patientGrant.TargetDoctorId != "DOC_1" ||
 		calls.patientGrant.PatientId != "P1" || calls.patientGrant.DoctorId != "TECH_ADMIN" {
 		t.Fatalf("patient grant=%+v", calls.patientGrant)
+	}
+	if calls.wardDoctor != "DOC_1" || calls.grantDoctor != "TECH_ADMIN" ||
+		calls.createDoctor != "DOC_1" {
+		t.Fatalf("conversion actor metainfo ward=%q grant=%q case=%q",
+			calls.wardDoctor, calls.grantDoctor, calls.createDoctor)
 	}
 	if calls.create == nil || calls.create.PatientId != "P1" || calls.create.DoctorId != "DOC_1" {
 		t.Fatalf("create case=%+v", calls.create)

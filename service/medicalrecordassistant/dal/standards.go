@@ -2,7 +2,9 @@ package dal
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +31,101 @@ type homepageRow struct {
 	ConfirmedAtMs    int64  `db:"confirmed_at_ms"`
 	GeneratedAtMs    int64  `db:"generated_at_ms"`
 	UpdatedAtMs      int64  `db:"updated_at_ms"`
+}
+
+func homepageDocumentID(encounterNo string) string {
+	return "HOME_" + encounterNo
+}
+
+func homepageDocumentDTO(row homepageRow) (*mra.DocumentDTO, error) {
+	homepage, err := row.dto()
+	if err != nil {
+		return nil, err
+	}
+	return homepageValueDocumentDTO(homepage)
+}
+
+func homepageValueDocumentDTO(homepage *mra.HomepageDTO) (*mra.DocumentDTO, error) {
+	if homepage == nil {
+		return nil, errno.ErrNotFound
+	}
+	documentID := homepageDocumentID(homepage.EncounterNo)
+	versionID := documentID + "_V" + strconv.FormatInt(int64(homepage.Version), 10)
+	sections := make(map[string]string, len(homepage.Fields)+2)
+	for key, value := range homepage.Fields {
+		sections[key] = value
+	}
+	sections["diagnoses"] = strings.Join(homepage.Diagnoses, "；")
+	sections["primary_diagnosis"] = homepage.PrimaryDiagnosis
+	narrative, err := json.Marshal(homepage)
+	if err != nil {
+		return nil, err
+	}
+	version := &mra.DocumentVersionDTO{
+		VersionId: versionID, DocumentId: documentID,
+		VersionNo: homepage.Version, Sections: sections, Narrative: string(narrative),
+		SourceType: "HOMEPAGE_PROJECTION", AuthorId: homepage.ConfirmedBy,
+		CreatedAtMs: homepage.GeneratedAtMs, Signed: homepage.Status == "CONFIRMED",
+	}
+	if version.Signed {
+		version.Signature = &mra.DocumentSignatureDTO{
+			SignatureId: documentID + "_SIG",
+			DocumentId:  documentID, VersionId: versionID,
+			SignerId: homepage.ConfirmedBy, Statement: "病案首页已确认",
+			SignedAtMs: homepage.ConfirmedAtMs,
+		}
+	}
+	return &mra.DocumentDTO{
+		DocumentId: documentID, EncounterNo: homepage.EncounterNo,
+		DocType: "HOMEPAGE", Title: "病案首页",
+		CurrentVersion: homepage.Version, Status: homepage.Status,
+		CreatedBy: homepage.ConfirmedBy, CreatedAtMs: homepage.GeneratedAtMs,
+		UpdatedAtMs: homepage.UpdatedAtMs, Current: version,
+		OccurredAtMs: homepage.GeneratedAtMs,
+	}, nil
+}
+
+func (s *Store) listHomepageDocuments(
+	ctx context.Context, encounterNo, status string, limit int32,
+) ([]*mra.DocumentDTO, error) {
+	query := `SELECT v.narrative FROM inpatient_documents d
+ JOIN document_versions v ON v.document_id=d.document_id
+  AND v.version_no=d.current_version
+ WHERE d.doc_type='HOMEPAGE'`
+	args := []any{}
+	if encounterNo != "" {
+		query += " AND d.encounter_no=?"
+		args = append(args, encounterNo)
+	}
+	if status != "" {
+		switch status {
+		case "CONFIRMED", "SIGNED":
+			query += " AND d.status='SIGNED'"
+		case "DRAFT":
+			query += " AND d.status='DRAFT'"
+		default:
+			return []*mra.DocumentDTO{}, nil
+		}
+	}
+	query += " ORDER BY d.updated_at_ms DESC,d.encounter_no DESC LIMIT ?"
+	args = append(args, limit)
+	var narratives []string
+	if err := sqlx.SelectContext(ctx, s.db, &narratives, query, args...); err != nil {
+		return nil, err
+	}
+	out := make([]*mra.DocumentDTO, 0, len(narratives))
+	for _, narrative := range narratives {
+		homepage := &mra.HomepageDTO{}
+		if err := json.Unmarshal([]byte(narrative), homepage); err != nil {
+			return nil, err
+		}
+		item, err := homepageValueDocumentDTO(homepage)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, nil
 }
 
 func (r homepageRow) dto() (*mra.HomepageDTO, error) {
@@ -70,10 +167,6 @@ func (r homepageRow) dto() (*mra.HomepageDTO, error) {
 	}, nil
 }
 
-const homepageSelect = `SELECT encounter_no,version,status,fields_json,field_states_json,field_updated_at_json,
- diagnoses_json,primary_diagnosis,confirmed_by,confirmed_at_ms,generated_at_ms,updated_at_ms
- FROM case_homepages`
-
 func getHomepageBy(
 	ctx context.Context, q sqlx.QueryerContext, encounterNo string,
 ) (*mra.HomepageDTO, error) {
@@ -86,18 +179,99 @@ func getHomepageByLock(
 	encounterNo string,
 	lock bool,
 ) (*mra.HomepageDTO, error) {
-	query := homepageSelect + " WHERE encounter_no=?"
+	query := `SELECT v.narrative FROM inpatient_documents d
+ JOIN document_versions v ON v.document_id=d.document_id
+  AND v.version_no=d.current_version
+ WHERE d.encounter_no=? AND d.doc_type='HOMEPAGE'`
 	if lock {
 		query += " FOR UPDATE"
 	}
-	var row homepageRow
-	if err := sqlx.GetContext(ctx, q, &row, query, encounterNo); err != nil {
+	var narrative string
+	if err := sqlx.GetContext(ctx, q, &narrative, query, encounterNo); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, errno.ErrNotFound
 		}
 		return nil, err
 	}
-	return row.dto()
+	homepage := &mra.HomepageDTO{}
+	if err := json.Unmarshal([]byte(narrative), homepage); err != nil {
+		return nil, err
+	}
+	if homepage.EncounterNo != encounterNo {
+		return nil, errno.ErrInternal.WithMsg("homepage document encounter mismatch")
+	}
+	return homepage, nil
+}
+
+func writeHomepageDocumentTx(
+	ctx context.Context, tx *sqlx.Tx, homepage *mra.HomepageDTO,
+	actorID, reason, requestID string, now int64,
+) error {
+	if homepage == nil || homepage.EncounterNo == "" || homepage.Version < 1 {
+		return errno.ErrInvalidParam
+	}
+	encounter, err := getEncounterBy(ctx, tx, "encounter_no=?", homepage.EncounterNo, false)
+	if err != nil {
+		return notFound(err)
+	}
+	documentID := homepageDocumentID(homepage.EncounterNo)
+	versionID := documentID + "_V" + strconv.FormatInt(int64(homepage.Version), 10)
+	narrative, err := json.Marshal(homepage)
+	if err != nil {
+		return err
+	}
+	documentStatus := "DRAFT"
+	if homepage.Status == "CONFIRMED" {
+		documentStatus = "SIGNED"
+	}
+	var existing string
+	err = tx.GetContext(ctx, &existing, `SELECT document_id FROM inpatient_documents
+ WHERE encounter_no=? AND doc_type='HOMEPAGE' FOR UPDATE`, homepage.EncounterNo)
+	if errors.Is(err, sql.ErrNoRows) {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO inpatient_documents
+ (document_id,encounter_no,case_no,patient_id,doc_type,title,template_id,template_version,
+  current_version,status,created_by,request_id,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,?,'HOMEPAGE','病案首页','',0,?,?,?,?,?,?)`,
+			documentID, homepage.EncounterNo, encounter.CaseNo, encounter.PatientId,
+			homepage.Version, documentStatus, actorID, requestID,
+			homepage.GeneratedAtMs, now,
+		); err != nil {
+			return duplicateConflict(err, "homepage document already exists")
+		}
+	} else if err != nil {
+		return err
+	} else {
+		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_documents SET
+ current_version=?,status=?,updated_at_ms=? WHERE document_id=?`,
+			homepage.Version, documentStatus, now, existing); err != nil {
+			return err
+		}
+		documentID = existing
+		versionID = documentID + "_V" + strconv.FormatInt(int64(homepage.Version), 10)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO document_versions
+ (version_id,document_id,version_no,sections_json,narrative,source_type,author_id,
+  reason,citations_json,created_at_ms)
+ VALUES(?,?,?,?,?,'SYSTEM',?,?,'[]',?)`,
+		versionID, documentID, homepage.Version, "{}", string(narrative),
+		actorID, reason, now,
+	); err != nil {
+		return duplicateConflict(err, "homepage version already exists")
+	}
+	if homepage.Status == "CONFIRMED" {
+		sum := sha256.Sum256(narrative)
+		if _, err := tx.ExecContext(ctx, `UPDATE document_versions SET
+ signed=1,signature_id=?,signer_id=?,signature_statement=?,
+ signature_content_hash=?,signed_at_ms=?,signature_request_id=?
+ WHERE version_id=?`,
+			documentID+"_SIG_"+strconv.FormatInt(int64(homepage.Version), 10),
+			homepage.ConfirmedBy, "病案首页已确认", hex.EncodeToString(sum[:]),
+			homepage.ConfirmedAtMs, requestID, versionID,
+		); err != nil {
+			return duplicateConflict(err, "homepage confirmation already applied")
+		}
+	}
+	return nil
 }
 
 func (s *Store) GetHomepage(
@@ -190,35 +364,14 @@ func (s *Store) RefreshHomepage(
 		if previous != nil {
 			nextVersion = previous.Version + 1
 		}
-		fieldsJSON, _ := jsonValue(fields)
-		statesJSON, _ := jsonValue(fieldStates)
-		fieldUpdatedJSON, _ := jsonValue(fieldUpdatedAt)
-		diagnosesJSON, _ := jsonValue(diagnoses)
-		beforeJSON, _ := jsonValue(previous)
-		afterJSON, _ := jsonValue(map[string]any{
-			"fields": fields, "field_states": fieldStates, "diagnoses": diagnoses,
-		})
-		if previous == nil {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO case_homepages
- (encounter_no,version,status,fields_json,field_states_json,field_updated_at_json,diagnoses_json,primary_diagnosis,
- confirmed_by,confirmed_at_ms,generated_at_ms,updated_at_ms,request_id)
- VALUES(?,?, 'DRAFT',?,?,?,?,?, '',0,?,?,?)`,
-				encounterNo, nextVersion, fieldsJSON, statesJSON, fieldUpdatedJSON, diagnosesJSON, primary,
-				now, now, requestID); err != nil {
-				return duplicateConflict(err, "homepage request already applied")
-			}
-		} else {
-			if _, err := tx.ExecContext(ctx, `UPDATE case_homepages SET
- version=?,status='DRAFT',fields_json=?,field_states_json=?,field_updated_at_json=?,diagnoses_json=?,
- primary_diagnosis=?,confirmed_by='',confirmed_at_ms=0,generated_at_ms=?,updated_at_ms=?
- WHERE encounter_no=?`, nextVersion, fieldsJSON, statesJSON, fieldUpdatedJSON, diagnosesJSON, primary,
-				now, now, encounterNo); err != nil {
-				return err
-			}
+		next := &mra.HomepageDTO{
+			EncounterNo: encounterNo, Version: nextVersion, Status: "DRAFT",
+			Fields: fields, FieldStates: fieldStates, Diagnoses: diagnoses,
+			PrimaryDiagnosis: primary, FieldUpdatedAtMs: fieldUpdatedAt,
+			GeneratedAtMs: now, UpdatedAtMs: now,
 		}
-		if err := s.insertHomepageRevision(
-			ctx, tx, encounterNo, nextVersion, actorID, reason,
-			beforeJSON, afterJSON, requestID, now,
+		if err := writeHomepageDocumentTx(
+			ctx, tx, next, actorID, reason, requestID, now,
 		); err != nil {
 			return err
 		}
@@ -259,23 +412,6 @@ func stateNonZero(value int64) string {
 	return "AUTO_FILLED"
 }
 
-func (s *Store) insertHomepageRevision(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	encounterNo string,
-	version int32,
-	actorID, reason string,
-	before, after []byte,
-	requestID string,
-	nowMS int64,
-) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO homepage_revisions
- (revision_id,encounter_no,version,actor_id,reason,before_json,after_json,request_id,created_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?)`, newID("HPR_"), encounterNo, version, actorID,
-		reason, before, after, requestID, nowMS)
-	return err
-}
-
 func (s *Store) UpdateHomepage(
 	ctx context.Context,
 	homepage *mra.HomepageDTO,
@@ -310,7 +446,6 @@ func (s *Store) UpdateHomepage(
 		if current.Version != expectedVersion {
 			return errno.ErrSessionBusy.WithMsg("homepage version conflict")
 		}
-		beforeJSON, _ := jsonValue(current)
 		changed := false
 		for _, field := range changedFields {
 			if value, ok := homepage.Fields[field]; ok && current.Fields[field] != value {
@@ -337,22 +472,8 @@ func (s *Store) UpdateHomepage(
 		for _, field := range changedFields {
 			current.FieldUpdatedAtMs[field] = now
 		}
-		fieldsJSON, _ := jsonValue(current.Fields)
-		statesJSON, _ := jsonValue(current.FieldStates)
-		fieldUpdatedJSON, _ := jsonValue(current.FieldUpdatedAtMs)
-		diagnosesJSON, _ := jsonValue(current.Diagnoses)
-		afterJSON, _ := jsonValue(map[string]any{
-			"version": nextVersion, "fields": current.Fields,
-		})
-		if _, err := tx.ExecContext(ctx, `UPDATE case_homepages SET
- version=?,status='DRAFT',fields_json=?,field_states_json=?,field_updated_at_json=?,diagnoses_json=?,
- confirmed_by='',confirmed_at_ms=0,updated_at_ms=? WHERE encounter_no=?`,
-			nextVersion, fieldsJSON, statesJSON, fieldUpdatedJSON, diagnosesJSON, now, homepage.EncounterNo); err != nil {
-			return err
-		}
-		if err := s.insertHomepageRevision(
-			ctx, tx, homepage.EncounterNo, nextVersion, actorID, reason,
-			beforeJSON, afterJSON, requestID, now,
+		if err := writeHomepageDocumentTx(
+			ctx, tx, current, actorID, reason, requestID, now,
 		); err != nil {
 			return err
 		}
@@ -403,27 +524,17 @@ func (s *Store) ConfirmHomepage(
 		if !slices.Contains(diagnoses, primary) {
 			return errno.ErrInvalidParam.WithMsg("primary diagnosis must be in discharge diagnoses")
 		}
-		beforeJSON, _ := jsonValue(current)
 		if current.FieldUpdatedAtMs == nil {
 			current.FieldUpdatedAtMs = map[string]int64{}
 		}
 		current.FieldUpdatedAtMs["diagnoses"] = now
 		current.FieldUpdatedAtMs["primary_diagnosis"] = now
-		fieldUpdatedJSON, _ := jsonValue(current.FieldUpdatedAtMs)
-		diagnosesJSON, _ := jsonValue(diagnoses)
-		if _, err := tx.ExecContext(ctx, `UPDATE case_homepages SET
- status='CONFIRMED',field_updated_at_json=?,diagnoses_json=?,primary_diagnosis=?,confirmed_by=?,confirmed_at_ms=?,
- updated_at_ms=? WHERE encounter_no=?`,
-			fieldUpdatedJSON, diagnosesJSON, primary, actorID, now, now, encounterNo); err != nil {
-			return err
-		}
+		current.Version++
 		current.Status, current.Diagnoses, current.PrimaryDiagnosis = "CONFIRMED", diagnoses, primary
 		current.ConfirmedBy, current.ConfirmedAtMs, current.UpdatedAtMs = actorID, now, now
-		afterJSON, _ := jsonValue(current)
-		if err := s.insertHomepageRevision(
-			ctx, tx, encounterNo, current.Version, actorID, reason,
-			beforeJSON, afterJSON, requestID, now,
-		); err != nil && !dbx.IsDuplicate(err) {
+		if err := writeHomepageDocumentTx(
+			ctx, tx, current, actorID, reason, requestID, now,
+		); err != nil {
 			return err
 		}
 		return s.audit(ctx, tx, actorID, "HOMEPAGE_CONFIRM", "homepage", encounterNo,
@@ -818,10 +929,12 @@ func (s *Store) ConfirmIcdMapping(
 			ConfirmedBy    string  `db:"confirmed_by"`
 			ConfirmedAtMs  int64   `db:"confirmed_at_ms"`
 			CreatedAtMs    int64   `db:"created_at_ms"`
+			RevisionsJSON  []byte  `db:"revisions_json"`
 		}
 		if err := sqlx.GetContext(ctx, tx, &row, `SELECT mapping_id,encounter_no,diagnosis,
  diagnosis_role,code,catalog_version,confidence,source,status,evidence,confirmed_by,
- confirmed_at_ms,created_at_ms FROM icd_mappings WHERE mapping_id=? FOR UPDATE`, mappingID); err != nil {
+  confirmed_at_ms,created_at_ms,revisions_json FROM icd_mappings
+  WHERE mapping_id=? FOR UPDATE`, mappingID); err != nil {
 			return notFound(err)
 		}
 		var encounterAccess struct {
@@ -850,19 +963,31 @@ func (s *Store) ConfirmIcdMapping(
 		if count != 1 && code != "" {
 			return errno.ErrInvalidParam.WithMsg("code is not in selected ICD catalog")
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO icd_mapping_revisions
- (revision_id,mapping_id,encounter_no,before_code,after_code,before_catalog_version,
- after_catalog_version,before_status,after_status,actor_id,reason,request_id,created_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			newID("ICDR_"), mappingID, row.EncounterNo, row.Code, code,
-			row.CatalogVersion, catalogVersion, row.Status, "CONFIRMED",
-			actorID, reason, requestID, now); err != nil {
+		revisions, err := decodeICDRevisionRecords(row.RevisionsJSON)
+		if err != nil {
+			return err
+		}
+		revisions = append(revisions, icdMappingRevisionRecord{
+			RevisionId:           newID("ICDR_"),
+			BeforeCode:           row.Code,
+			AfterCode:            code,
+			BeforeCatalogVersion: row.CatalogVersion,
+			AfterCatalogVersion:  catalogVersion,
+			BeforeStatus:         row.Status,
+			AfterStatus:          "CONFIRMED",
+			ActorId:              actorID,
+			Reason:               reason,
+			RequestId:            requestID,
+			CreatedAtMs:          now,
+		})
+		revisionsJSON, err := jsonValue(revisions)
+		if err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE icd_mappings SET
  code=?,catalog_version=?,source='DOCTOR',status='CONFIRMED',confirmed_by=?,
- confirmed_at_ms=? WHERE mapping_id=?`,
-			code, catalogVersion, actorID, now, mappingID); err != nil {
+ confirmed_at_ms=?,revisions_json=? WHERE mapping_id=?`,
+			code, catalogVersion, actorID, now, revisionsJSON, mappingID); err != nil {
 			return err
 		}
 		row.Code, row.CatalogVersion, row.Source, row.Status = code, catalogVersion, "DOCTOR", "CONFIRMED"
@@ -900,6 +1025,31 @@ func (s *Store) ConfirmIcdMapping(
 		Evidence: row.Evidence, ConfirmedBy: row.ConfirmedBy,
 		ConfirmedAtMs: row.ConfirmedAtMs, CreatedAtMs: row.CreatedAtMs,
 	}, nil
+}
+
+type icdMappingRevisionRecord struct {
+	RevisionId           string `json:"revision_id"`
+	BeforeCode           string `json:"before_code"`
+	AfterCode            string `json:"after_code"`
+	BeforeCatalogVersion string `json:"before_catalog_version"`
+	AfterCatalogVersion  string `json:"after_catalog_version"`
+	BeforeStatus         string `json:"before_status"`
+	AfterStatus          string `json:"after_status"`
+	ActorId              string `json:"actor_id"`
+	Reason               string `json:"reason"`
+	RequestId            string `json:"request_id"`
+	CreatedAtMs          int64  `json:"created_at_ms"`
+}
+
+func decodeICDRevisionRecords(raw []byte) ([]icdMappingRevisionRecord, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return []icdMappingRevisionRecord{}, nil
+	}
+	var records []icdMappingRevisionRecord
+	if err := json.Unmarshal(raw, &records); err != nil {
+		return nil, err
+	}
+	return records, nil
 }
 
 func cleanStringList(values []string) []string {

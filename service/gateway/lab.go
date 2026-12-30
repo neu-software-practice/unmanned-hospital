@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bytedance/gopkg/cloud/metainfo"
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
@@ -39,6 +40,9 @@ func (g *Gateway) requireStation(role, token string) app.HandlerFunc {
 		c.Set("role", role)
 		if role == roleLab {
 			c.Set("sub", "LAB_001")
+			// MRA handlers derive actors from Kitex metainfo; keep the fixed
+			// lab station identity on the request context for the inpatient bridge.
+			ctx = metainfo.WithPersistentValue(ctx, "x-staff-id", "LAB_001")
 		}
 		c.Next(ctx)
 	}
@@ -73,16 +77,27 @@ func (g *Gateway) labTransition(action string, outpatient app.HandlerFunc) app.H
 			reply(c, errno.ErrNotFound, nil)
 			return
 		}
-		if action == "CALL" {
-			reply(c, errno.OK, inpatientLabView(record, ""))
-			return
+		now := time.Now().UnixMilli()
+		transitionAction := action
+		dataJSON := ""
+		reason := "检验工作台处理"
+		switch action {
+		case "CALL":
+			// 叫号不改变临床申请状态，但把叫号时间写入记录数据供检验端和患者端查看。
+			transitionAction = "CALL"
+			reason = "检验叫号"
+			encoded, _ := json.Marshal(map[string]any{"called_at_ms": now})
+			dataJSON = string(encoded)
+		case "START":
+			encoded, _ := json.Marshal(map[string]any{"performed_at_ms": now})
+			dataJSON = string(encoded)
 		}
 		transition, err := invoke(
 			ctx, 2*time.Second, 0,
 			g.clients.MedicalRecordAssistant.TransitionInpatientRecord,
 			&mra.TransitionInpatientRecordReq{
-				RecordId: id, Action: action, ExpectedVersion: record.Version,
-				Reason: "检验工作台处理", RequestId: c.GetString("request_id"),
+				RecordId: id, Action: transitionAction, ExpectedVersion: record.Version,
+				Reason: reason, DataJson: dataJSON, RequestId: c.GetString("request_id"),
 				DoctorId: "LAB_001",
 			},
 		)
@@ -94,7 +109,7 @@ func (g *Gateway) labTransition(action string, outpatient app.HandlerFunc) app.H
 			reply(c, errno.Errno{Code: transition.Base.Code, Msg: transition.Base.Msg}, nil)
 			return
 		}
-		reply(c, errno.OK, inpatientLabView(transition.Record, ""))
+		reply(c, errno.OK, inpatientLabView(transition.Record, nil))
 	}
 }
 
@@ -133,15 +148,16 @@ func (g *Gateway) labPublish(ctx context.Context, c *app.RequestContext) {
 	content, _ := json.Marshal(map[string]any{
 		"report_text": strings.TrimSpace(input.ReportText),
 	})
+	publishedAt := time.Now().UnixMilli()
 	result, err := invoke(
 		ctx, 2*time.Second, 0,
 		g.clients.MedicalRecordAssistant.PublishClinicalResultVersion,
 		&mra.PublishClinicalResultReq{
 			RequestRecordId: id, ResultKind: resultKind,
 			SourceSystem: "INPATIENT_LAB", SourceResultId: id,
-			SourceVersion: strconv.FormatInt(time.Now().UnixMilli(), 10),
+			SourceVersion: strconv.FormatInt(publishedAt, 10),
 			Summary:       strings.TrimSpace(input.Summary), ContentJson: string(content),
-			PublishedAtMs: time.Now().UnixMilli(),
+			PublishedAtMs: publishedAt,
 			RequestId:     c.GetString("request_id"), OperatorId: "LAB_001",
 		},
 	)
@@ -153,10 +169,25 @@ func (g *Gateway) labPublish(ctx context.Context, c *app.RequestContext) {
 		reply(c, errno.Errno{Code: result.Base.Code, Msg: result.Base.Msg}, nil)
 		return
 	}
-	reply(c, errno.OK, map[string]any{
-		"exam_id": id, "status": "PUBLISHED", "summary": input.Summary,
-		"report_text": input.ReportText,
-	})
+	publishedRecord := *record
+	publishedRecord.Status = "REPORTED"
+	clinicalResult := result.ClinicalResult_
+	if clinicalResult == nil {
+		clinicalResult = &mra.ClinicalResultDTO{
+			RequestRecordId: id, Summary: strings.TrimSpace(input.Summary),
+			ContentJson: string(content), PublishedAtMs: publishedAt,
+		}
+	}
+	if clinicalResult.Summary == "" {
+		clinicalResult.Summary = strings.TrimSpace(input.Summary)
+	}
+	if clinicalResult.PublishedAtMs == 0 {
+		clinicalResult.PublishedAtMs = publishedAt
+	}
+	if clinicalResult.ContentJson == "" {
+		clinicalResult.ContentJson = string(content)
+	}
+	reply(c, errno.OK, inpatientLabView(&publishedRecord, clinicalResult))
 }
 
 func (g *Gateway) labOrders(ctx context.Context, c *app.RequestContext) {
@@ -186,7 +217,59 @@ func (g *Gateway) labOrders(ctx context.Context, c *app.RequestContext) {
 		reply(c, errno.ErrCacheUnavailable.WithMsg("门诊检验队列响应无效"), nil)
 		return
 	}
+	outpatientTotal := page.Total
+	items := page.Items
+	if len(items) > int(limit) {
+		items = items[:limit]
+	}
+	var inpatientRecords []*mra.InpatientRecordDTO
 	if g.clients.MedicalRecordAssistant != nil {
+		inpatientRecords, status = g.listInpatientLabRecords(ctx)
+		if status.Code != 0 {
+			reply(c, status, nil)
+			return
+		}
+	}
+	results, status := g.inpatientLabResults(ctx, inpatientRecords)
+	if status.Code != 0 {
+		reply(c, status, nil)
+		return
+	}
+	wanted := strings.ToUpper(strings.TrimSpace(c.Query("status")))
+	var matchedInpatient []map[string]any
+	for _, record := range inpatientRecords {
+		view := inpatientLabView(record, results[record.RecordId])
+		if !labStatusMatches(wanted, stringValue(view["status"])) {
+			continue
+		}
+		matchedInpatient = append(matchedInpatient, view)
+	}
+	total := outpatientTotal + int64(len(matchedInpatient))
+	for index, view := range matchedInpatient {
+		if len(items) >= int(limit) {
+			break
+		}
+		globalIndex := outpatientTotal + int64(index)
+		if globalIndex < int64(offset) {
+			continue
+		}
+		encoded, _ := json.Marshal(view)
+		items = append(items, encoded)
+	}
+	if items == nil {
+		items = []json.RawMessage{}
+	}
+	reply(c, errno.OK, struct {
+		Items []json.RawMessage `json:"items"`
+		Total int64             `json:"total"`
+	}{Items: items, Total: total})
+}
+
+func (g *Gateway) listInpatientLabRecords(
+	ctx context.Context,
+) ([]*mra.InpatientRecordDTO, errno.Errno) {
+	var records []*mra.InpatientRecordDTO
+	for offset := int32(0); ; offset += 100 {
 		list, err := invoke(
 			ctx, 500*time.Millisecond, 1,
 			g.clients.MedicalRecordAssistant.ListInpatientRecords,
@@ -196,32 +279,68 @@ func (g *Gateway) labOrders(ctx context.Context, c *app.RequestContext) {
 			},
 		)
 		if err != nil || list == nil || list.Base == nil {
-			reply(c, errno.ErrCacheUnavailable.WithMsg("住院检验队列不可用"), nil)
-			return
+			return nil, errno.ErrCacheUnavailable.WithMsg("住院检验队列不可用")
 		}
 		if list.Base.Code != 0 {
-			reply(c, errno.Errno{Code: list.Base.Code, Msg: list.Base.Msg}, nil)
-			return
+			return nil, errno.Errno{Code: list.Base.Code, Msg: list.Base.Msg}
 		}
-		wanted := strings.ToUpper(strings.TrimSpace(c.Query("status")))
 		for _, record := range list.Records {
-			if !isLabWorkbenchRequest(record) {
-				continue
+			if isLabWorkbenchRequest(record) {
+				records = append(records, record)
 			}
-			view := inpatientLabView(record, "")
-			if wanted != "" && wanted != "ALL" &&
-				strings.ToUpper(stringValue(view["status"])) != wanted {
-				continue
-			}
-			encoded, _ := json.Marshal(view)
-			page.Items = append(page.Items, encoded)
-			page.Total++
+		}
+		if len(list.Records) < 100 {
+			return records, errno.OK
 		}
 	}
-	if len(page.Items) > int(limit) {
-		page.Items = page.Items[:int(limit)]
+}
+
+func (g *Gateway) inpatientLabResults(
+	ctx context.Context, records []*mra.InpatientRecordDTO,
+) (map[string]*mra.ClinicalResultDTO, errno.Errno) {
+	results := map[string]*mra.ClinicalResultDTO{}
+	if g.clients.MedicalRecordAssistant == nil {
+		return results, errno.OK
 	}
-	reply(c, errno.OK, page)
+	encounters := map[string]bool{}
+	for _, record := range records {
+		if record == nil || record.EncounterNo == "" {
+			continue
+		}
+		switch strings.ToUpper(strings.TrimSpace(record.Status)) {
+		case "REPORTED", "REVIEWED", "CLOSED":
+			encounters[record.EncounterNo] = true
+		}
+	}
+	for encounterNo := range encounters {
+		for offset := int32(0); ; offset += 100 {
+			list, err := invoke(
+				ctx, 500*time.Millisecond, 1,
+				g.clients.MedicalRecordAssistant.ListClinicalResults,
+				&mra.ListClinicalResultsReq{
+					EncounterNo: encounterNo, DoctorId: "LAB_001",
+					Limit: 100, Offset: offset,
+				},
+			)
+			if err != nil || list == nil || list.Base == nil {
+				return nil, errno.ErrCacheUnavailable.WithMsg("住院检验结果不可用")
+			}
+			if list.Base.Code != 0 {
+				return nil, errno.Errno{Code: list.Base.Code, Msg: list.Base.Msg}
+			}
+			for _, item := range list.Results {
+				if item != nil && item.RequestRecordId != "" {
+					if _, exists := results[item.RequestRecordId]; !exists {
+						results[item.RequestRecordId] = item
+					}
+				}
+			}
+			if len(list.Results) < 100 {
+				break
+			}
+		}
+	}
+	return results, errno.OK
 }
 
 func (g *Gateway) findInpatientLabRecord(
@@ -291,7 +410,9 @@ func (g *Gateway) forwardOutpatientLabPublish(
 	reply(c, status, data)
 }
 
-func inpatientLabView(record *mra.InpatientRecordDTO, _ string) map[string]any {
+func inpatientLabView(
+	record *mra.InpatientRecordDTO, result *mra.ClinicalResultDTO,
+) map[string]any {
 	if record == nil {
 		return map[string]any{}
 	}
@@ -311,11 +432,52 @@ func inpatientLabView(record *mra.InpatientRecordDTO, _ string) map[string]any {
 	if name == "" {
 		name = code
 	}
-	return map[string]any{
+	view := map[string]any{
 		"exam_id": record.RecordId, "encounter_id": record.EncounterNo,
 		"patient_id": record.PatientId, "code": code,
 		"name": name, "status": status,
 		"created_at_ms": record.CreatedAtMs, "source": "INPATIENT",
+	}
+	if calledAt := labInt64(data["called_at_ms"]); calledAt > 0 {
+		view["called_at_ms"] = calledAt
+	}
+	if performedAt := labInt64(data["performed_at_ms"]); performedAt > 0 {
+		view["performed_at_ms"] = performedAt
+	}
+	if result != nil {
+		view["status"] = "PUBLISHED"
+		view["summary"] = result.Summary
+		view["published_at_ms"] = result.PublishedAtMs
+		content := map[string]any{}
+		_ = json.Unmarshal([]byte(result.ContentJson), &content)
+		view["report_text"] = stringValue(content["report_text"])
+	}
+	return view
+}
+
+func labStatusMatches(wanted, status string) bool {
+	if wanted == "" || wanted == "ALL" {
+		return true
+	}
+	if wanted == "HISTORY" {
+		return status == "PUBLISHED" || status == "REVIEWED"
+	}
+	return strings.EqualFold(wanted, status)
+}
+
+func labInt64(value any) int64 {
+	switch number := value.(type) {
+	case float64:
+		return int64(number)
+	case int64:
+		return number
+	case int:
+		return int64(number)
+	case json.Number:
+		parsed, _ := number.Int64()
+		return parsed
+	default:
+		return 0
 	}
 }
 

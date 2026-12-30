@@ -144,7 +144,7 @@ func (s *Service) ImportStandardPackage(
 	ctx context.Context, req *mra.ImportStandardPackageReq,
 ) (*mra.ImportStandardPackageResp, error) {
 	if req == nil ||
-		req.DoctorId != "TECH_ADMIN" ||
+		!isAdminActor(req.DoctorId) ||
 		!slices.Contains(
 			[]string{"ICD10", "TERMINOLOGY", "TEMPLATE", "QC_RULE", "CLINICAL_RULE"},
 			req.PackageKind,

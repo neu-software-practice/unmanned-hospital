@@ -56,7 +56,7 @@ func (s *Service) CreateInpatientScaleRule(
 	}
 	_ = config
 	if err := s.authorizeStaff(
-		ctx, req.OperatorId, "", "", "WARD_STANDARD_MANAGE",
+		ctx, req.OperatorId, "", "", "SCALE_RULE_MANAGE",
 	); err != nil {
 		return nil, err
 	}
@@ -84,7 +84,7 @@ func (s *Service) RetireInpatientScaleRule(
 		return nil, errno.ErrInvalidParam.WithMsg("invalid scale rule retirement")
 	}
 	if err := s.authorizeStaff(
-		ctx, req.OperatorId, "", "", "WARD_STANDARD_MANAGE",
+		ctx, req.OperatorId, "", "", "SCALE_RULE_MANAGE",
 	); err != nil {
 		return nil, err
 	}
@@ -107,7 +107,7 @@ func (s *Service) ListInpatientScaleRules(
 		return nil, errno.ErrInvalidParam
 	}
 	if err := s.authorizeStaff(
-		ctx, req.OperatorId, "", "", "WARD_STANDARD_VIEW",
+		ctx, req.OperatorId, "", "", "SCALE_RULE_VIEW",
 	); err != nil {
 		return nil, err
 	}

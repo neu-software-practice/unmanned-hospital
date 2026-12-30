@@ -110,45 +110,6 @@ func TestManualBedStatusCannotBypassReservationOrCleaningWorkflow(t *testing.T) 
 	}
 }
 
-func TestConfirmCareTaskIsIdempotentOnlyAfterDispatch(t *testing.T) {
-	if got, err := confirmCareTaskStatus(taskDispatched); err != nil || got != taskCompleted {
-		t.Fatalf("DISPATCHED -> %q, %v; want COMPLETED", got, err)
-	}
-	if got, err := confirmCareTaskStatus(taskCompleted); err != nil || got != taskCompleted {
-		t.Fatalf("COMPLETED -> %q, %v; want idempotent COMPLETED", got, err)
-	}
-	if _, err := confirmCareTaskStatus("EXECUTING"); err == nil {
-		t.Fatal("unsupported care-task state was accepted")
-	}
-}
-
-func TestCareTaskInputValidation(t *testing.T) {
-	valid := &mra.CreateCareTaskReq{
-		EncounterNo: "ENC_1",
-		TaskName:    "测量体温",
-		TaskKind:    "VITAL_SIGNS",
-		Priority:    "NORMAL",
-		DueAtMs:     1000,
-		SourceId:    "CARE_1",
-		RequestId:   "REQ_1",
-		DoctorId:    "DOC_1",
-	}
-	if err := validateCareTask(valid); err != nil {
-		t.Fatal(err)
-	}
-	cases := []*mra.CreateCareTaskReq{
-		{},
-		{EncounterNo: "E", TaskName: "", TaskKind: "VITAL_SIGNS", Priority: "NORMAL", DueAtMs: 1, SourceId: "S", RequestId: "R", DoctorId: "D"},
-		{EncounterNo: "E", TaskName: "T", TaskKind: "VITAL_SIGNS", Priority: "URGENT", DueAtMs: 1, SourceId: "S", RequestId: "R", DoctorId: "D"},
-		{EncounterNo: "E", TaskName: "T", TaskKind: "VITAL_SIGNS", Priority: "NORMAL", DueAtMs: 0, SourceId: "S", RequestId: "R", DoctorId: "D"},
-	}
-	for i, req := range cases {
-		if err := validateCareTask(req); err == nil {
-			t.Fatalf("case %d accepted invalid task: %+v", i, req)
-		}
-	}
-}
-
 func TestManualBedStatusValidation(t *testing.T) {
 	if err := validateBedStatusChange("AVAILABLE", "CLEANING"); err == nil {
 		t.Fatal("manual status change bypassed the bed cleaning workflow")
