@@ -98,7 +98,7 @@ public class BookingService {
     }
 
     private boolean slotExpired(LocalDate date, String timeSlot, LocalDateTime now) {
-        if (date.equals(now.toLocalDate()) && clock.millis() < temporary24HourUntil) {
+        if ("PM".equals(timeSlot) && date.equals(now.toLocalDate()) && clock.millis() < temporary24HourUntil) {
             return false;
         }
         LocalTime end = "AM".equals(timeSlot) ? LocalTime.of(12, 0) : LocalTime.of(17, 0);

@@ -186,6 +186,10 @@ func TestScheduleAdminModelLimitOnlyAppliesToDraftGeneration(t *testing.T) {
 				r.Header.Get("X-Schedule-Admin-ID") != "scheduler" {
 				t.Error("missing analytics period or trusted administrator identity")
 			}
+		case "GET /v1/admin/schedules/resources":
+			if r.URL.Query().Get("date") != "2026-12-29" || r.Header.Get("X-Schedule-Admin-ID") != "scheduler" {
+				t.Error("missing resource date or trusted administrator identity")
+			}
 		case "GET /v1/admin/exam-rooms":
 			if r.Header.Get("X-Schedule-Admin-ID") != "scheduler" {
 				t.Error("missing administrator identity")
@@ -236,6 +240,7 @@ func TestScheduleAdminModelLimitOnlyAppliesToDraftGeneration(t *testing.T) {
 	for _, request := range []struct{ method, path, body string }{
 		{"GET", "/v1/admin/schedules?week_start=2026-12-21", ""},
 		{"GET", "/v1/admin/schedules/analytics?week_start=2026-12-21&history_weeks=4", ""},
+		{"GET", "/v1/admin/schedules/resources?date=2026-12-29", ""},
 		{"GET", "/v1/admin/exam-rooms", ""},
 		{"GET", "/v1/admin/qa-quality/overview?from=2026-12-14&to=2026-12-21", ""},
 		{"GET", "/v1/admin/schedules/revisions?week_start=2026-12-21&department=%E5%85%A8%E7%A7%91", ""},

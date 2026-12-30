@@ -100,15 +100,19 @@ class BookingServiceTest {
     }
 
     @Test
-    void temporary24HourOpeningKeepsTodayPeriodsBookableAfterNormalHours() {
+    void temporaryOpeningExtendsAfternoonButNeverReopensExpiredMorning() {
         LocalDate today = LocalDate.now(clock);
         insertSlot("TODAY_AM_24H", today, "AM", true);
         insertSlot("TODAY_PM_24H", today, "PM", true);
-        clock.set(LocalTime.of(17, 20));
+        clock.set(LocalTime.of(23, 15));
         org.springframework.test.util.ReflectionTestUtils.setField(booking, "temporary24HourUntil", clock.millis() + 60_000);
         assertThat(booking.availableSlots(null, null, today))
                 .extracting(BookingService.Slot::slotId)
-                .containsExactly("TODAY_AM_24H", "TODAY_PM_24H");
+                .containsExactly("TODAY_PM_24H");
+        assertThatThrownBy(() -> booking.book(FIRST_PATIENT, "TODAY_AM_24H", "temporary-expired-am"))
+                .isInstanceOf(ApiException.class).hasMessage("号源已停诊或过期，请重新选择");
+        assertThatThrownBy(() -> booking.bookFromTriage(FIRST_PATIENT, "TODAY_AM_24H", "temporary-triage-am"))
+                .isInstanceOf(ApiException.class).hasMessage("号源已停诊或过期，请重新选择");
         assertThat(booking.book(FIRST_PATIENT, "TODAY_PM_24H", "temporary-pm").status()).isEqualTo("BOOKED");
     }
 

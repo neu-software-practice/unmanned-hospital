@@ -58,6 +58,7 @@ func (g *Gateway) registerScheduleAdmin(h *server.Hertz) {
 	admin.GET("/doctors", route(g, 500*time.Millisecond, 1, nil, g.clients.Record.ListDoctors))
 	admin.GET("/schedules", g.triage.forward(2*time.Second))
 	admin.GET("/schedules/analytics", g.triage.forward(5*time.Second))
+	admin.GET("/schedules/resources", g.triage.forward(5*time.Second))
 	admin.GET("/knowledge", g.triage.forward(2*time.Second))
 	admin.GET("/knowledge/:id/feedback", g.triage.forward(2*time.Second))
 	admin.POST("/knowledge", jsonLimit, g.triage.forward(5*time.Second))

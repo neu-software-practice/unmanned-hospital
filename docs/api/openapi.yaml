@@ -1065,6 +1065,32 @@ paths:
       parameters: [{"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WeeklyScheduleEdit"}}}}
       responses: {"200": {"$ref": "#/components/responses/WeeklyScheduleReplyResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/admin/schedules/resources:
+    get:
+      summary: "统计指定日期实际已发布号源"
+      operationId: "getScheduleResources"
+      tags: ["weekly-scheduling"]
+      security: [{"ScheduleAdmin": []}]
+      parameters:
+        - {"name": "date", "in": "query", "required": true, "schema": {"type": "string", "format": "date"}}
+      responses:
+        "200":
+          description: "成功；按已发布号源统计，不依赖周排班草稿状态，容量非剩余量"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: integer}
+                  msg: {type: string}
+                  data:
+                    type: object
+                    properties:
+                      date: {type: string, format: date}
+                      doctors: {type: integer, format: int64}
+                      capacity: {type: integer, format: int64}
+                      departments: {type: integer, format: int64}
+        default: {"$ref": "#/components/responses/Failure"}
   /v1/admin/schedules/analytics:
     get:
       summary: "分析历史门诊需求与医生负载"
