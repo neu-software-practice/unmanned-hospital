@@ -18,6 +18,7 @@ lint:
 	golangci-lint run --build-tags=integration ./test ./service/pharmacy/biz ./service/billing/handler ./service/record/handler ./service/medicalrecordassistant/dal ./service/medicalrecordagent/dal
 
 migrate:
+	$(COMPOSE) exec -T mysql sh -ec 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot hospital_triage' < deploy/migrate-online-exams.sql
 	@set -e; \
 	for f in migrations/pharmacy/*.up.sql; do \
 		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-pharmacy-local mysql mysql -upharmacy hospital_pharmacy < "$$f"; \

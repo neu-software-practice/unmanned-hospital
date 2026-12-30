@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bytedance/gopkg/cloud/metainfo"
@@ -53,7 +56,7 @@ func setup() *mock {
 }
 
 func (m *mock) TryLock(ctx context.Context, _ string) (func(), error) {
-	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 14*time.Second {
+	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > contract.ConsultTurnTimeout {
 		return nil, errors.New("missing consult deadline before session lock")
 	}
 	if m.locked {
@@ -601,4 +604,51 @@ func TestDeterministicEmergencyPreGuard(t *testing.T) {
 			t.Fatalf("expected negated chat message to proceed to LLM, got %d calls", len(m.inputs))
 		}
 	})
+}
+
+type slowModelTransport time.Duration
+
+func (delay slowModelTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	defer req.Body.Close()
+	select {
+	case <-req.Context().Done():
+		return nil, req.Context().Err()
+	case <-time.After(time.Duration(delay)):
+		const body = `{"choices":[{"message":{"tool_calls":[{"function":{"name":"ask_patient","arguments":"{\"question\":\"追问\"}"}}]}}]}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
+}
+
+func TestSlowAIChat(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := setup()
+		m.steps = []engine.Decision{step(engine.KindAsk)}
+		r, err := m.StartSession(t.Context(), start(fsm.ModeAI))
+		expect(t, r, err, fsm.StateConsulting, 0)
+		client := openaicompat.New("https://model.invalid", "test", "test")
+		m.Service.Engine = engine.Model{Client: client}
+		req := &c.ChatReq{SessionId: r.SessionId, PatientId: "P", Message: "回复"}
+		client.HTTP.Transport = slowModelTransport(18 * time.Second)
+		r, err = m.Chat(t.Context(), req)
+		expect(t, r, err, fsm.StateConsulting, 0)
+
+		turns := m.sessions[req.SessionId].TurnCount
+		client.HTTP.Transport = slowModelTransport(time.Minute)
+		r, err = m.Chat(t.Context(), req)
+		expect(t, r, err, "", 50401)
+		if m.sessions[req.SessionId].TurnCount != turns || m.locked {
+			t.Fatal("timeout advanced the session or left the lock held")
+		}
+	})
+}
+
+func TestAIUsesHospitalCatalogWithoutIssuingAnOrder(t *testing.T) {
+	m := setup()
+	m.steps = []engine.Decision{step(engine.KindAdviseExam)}
+	ctx := metainfo.WithPersistentValue(t.Context(), contract.ExamCatalogHeader, `[{"code":"CBC","name":"血常规","price_cents":2000}]`)
+	r, err := m.StartSession(ctx, start(fsm.ModeAI))
+	expect(t, r, err, fsm.StateWaitExam, 0)
+	if len(m.inputs) != 1 || len(m.inputs[0].ExamCatalog) != 1 || m.inputs[0].ExamCatalog[0].PriceCents != 2000 || len(m.orders) != 0 {
+		t.Fatal("missing catalog or unexpected billing")
+	}
 }

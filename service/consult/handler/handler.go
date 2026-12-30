@@ -2,11 +2,13 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/bytedance/gopkg/cloud/metainfo"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/base"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/biz"
 )
@@ -27,11 +29,21 @@ func dispatch[Q, T any, P interface {
 	*T
 	SetBase(*base.BaseResp)
 }](ctx context.Context, service *biz.Service, q Q, fn func(*biz.Service, context.Context, Q) (P, error)) (P, error) {
-	ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
+	timeout := 14 * time.Second
+	switch any(q).(type) {
+	case *consult.StartSessionReq, *consult.ChatReq, *consult.SubmitExamResultReq:
+		timeout = contract.ConsultTurnTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	var items []contract.ConsultExamItem
+	if raw := metaValue(ctx, contract.ExamCatalogHeader); raw != "" && json.Unmarshal([]byte(raw), &items) != nil {
+		items = nil
+	}
 	ctx = biz.WithRequestMeta(ctx, biz.RequestMeta{
-		RequestID: metaValue(ctx, "x-request-id"),
-		TraceID:   metaValue(ctx, "traceparent"),
+		ExamCatalog: items,
+		RequestID:   metaValue(ctx, "x-request-id"),
+		TraceID:     metaValue(ctx, "traceparent"),
 	})
 	r, err := fn(service, ctx, q)
 	if err == nil {

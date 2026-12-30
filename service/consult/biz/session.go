@@ -252,7 +252,7 @@ func (s *Service) withSession(
 	if blank(id) {
 		return nil, errno.ErrInvalidParam
 	}
-	ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, contract.ConsultTurnTimeout)
 	defer cancel()
 	unlock, err := s.Locks.TryLock(ctx, id)
 	if err != nil {

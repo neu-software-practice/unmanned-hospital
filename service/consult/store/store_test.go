@@ -40,7 +40,11 @@ func TestSnapshotsLockAndQueue(t *testing.T) {
 	if _, err := s.TryLock(ctx, "S"); !errors.Is(err, errno.ErrSessionBusy) {
 		t.Fatal(err)
 	}
-	m.FastForward(25 * time.Second)
+	m.FastForward(contract.ConsultRPCDeadline)
+	if _, err := s.TryLock(ctx, "S"); !errors.Is(err, errno.ErrSessionBusy) {
+		t.Fatal("lock expired before the caller deadline", err)
+	}
+	m.FastForward(contract.ConsultLockTTL - contract.ConsultRPCDeadline)
 	next, err := s.TryLock(ctx, "S")
 	if err != nil {
 		t.Fatal(err)

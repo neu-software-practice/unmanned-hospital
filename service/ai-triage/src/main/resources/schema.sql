@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS ai_triage_appointment_summaries (
 
 CREATE TABLE IF NOT EXISTS ai_triage_encounters (
     encounter_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
-    appointment_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+    appointment_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL UNIQUE,
     doctor_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     doctor_name VARCHAR(100) NOT NULL,
     department VARCHAR(100) NOT NULL,

@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class ExaminationService implements EncounterSignGuard {
-    // The laboratory demo has its own price list and simulated receipts. It never debits a wallet.
+    // One catalog for clinic orders, consultation advice and patient confirmation.
     record Item(String code, String name, long priceCents) {}
     static final List<Item> CATALOG = List.of(
             new Item("CBC", "血常规", 2000),
@@ -51,13 +51,14 @@ class ExaminationService implements EncounterSignGuard {
                               String leaseId, Long leaseUntilMs, int attempts, long availableAtMs,
                               Long paidAtMs, boolean autoPayEligible) {}
 
-    private static final String FIELDS = "SELECT x.*, e.appointment_id, a.patient_id, e.doctor_id, "
+    private static final String FIELDS = "SELECT x.*, e.appointment_id, COALESCE(a.patient_id, o.patient_id) AS patient_id, e.doctor_id, "
             + "e.doctor_name, e.department, s.called_at_ms, s.performed_at_ms, "
             + "t.order_no AS billing_order_no, t.billing_status AS billing_status ";
     private static final String FROM = """
               FROM ai_triage_exam_orders x
               JOIN ai_triage_encounters e ON x.encounter_id = e.encounter_id
-              JOIN ai_triage_appointments a ON a.appointment_id = e.appointment_id
+              LEFT JOIN ai_triage_appointments a ON a.appointment_id = e.appointment_id
+              LEFT JOIN ai_triage_online_exam_visits o ON o.encounter_id = e.encounter_id AND e.appointment_id IS NULL
               LEFT JOIN ai_triage_lab_states s ON s.exam_id = x.exam_id
               LEFT JOIN ai_triage_exam_settlements t ON t.exam_id = x.exam_id
              WHERE
@@ -118,9 +119,9 @@ class ExaminationService implements EncounterSignGuard {
 
     Page patientOrders(String patient, String visit, int limit, int offset) {
         if (visit == null || visit.isEmpty()) {
-            return page("a.patient_id=:patient", Map.of("patient", patient), limit, offset);
+            return page("COALESCE(a.patient_id, o.patient_id)=:patient", Map.of("patient", patient), limit, offset);
         }
-        return page("a.patient_id=:patient AND x.encounter_id=:visit", Map.of("patient", patient, "visit", visit), limit, offset);
+        return page("COALESCE(a.patient_id, o.patient_id)=:patient AND x.encounter_id=:visit", Map.of("patient", patient, "visit", visit), limit, offset);
     }
 
     Page labQueue(String operator, String status, int limit, int offset) {
@@ -142,7 +143,7 @@ class ExaminationService implements EncounterSignGuard {
     }
 
     Exam patientExam(String patient, String id) {
-        return jdbc.sql(DETAIL + " AND a.patient_id=:patient").param("id", id).param("patient", patient)
+        return jdbc.sql(DETAIL + " AND COALESCE(a.patient_id, o.patient_id)=:patient").param("id", id).param("patient", patient)
                 .query(ExaminationService::read).optional().orElseThrow(ExaminationService::notFound);
     }
 
@@ -173,9 +174,62 @@ class ExaminationService implements EncounterSignGuard {
         String note = comment == null ? "" : text(comment, 500, false);
         boolean signed = jdbc.sql("""
                 SELECT signed_at_ms IS NOT NULL FROM ai_triage_encounters
-                 WHERE encounter_id=:visit AND doctor_id=:doctor FOR UPDATE
+                 WHERE encounter_id=:visit AND doctor_id=:doctor AND appointment_id IS NOT NULL FOR UPDATE
                 """).param("visit", visit).param("doctor", doctor).query(Boolean.class).optional()
                 .orElseThrow(() -> new ApiException(40401, "门诊就诊记录不存在"));
+        return create(visit, request, item, note, signed, true);
+    }
+
+    record OnlineAdvice(String sessionId, int turnNo, String patientId, String doctorId, String doctorName,
+                        List<String> names, String code, long priceCents) {}
+    record OnlineOptions(int turnNo, List<Item> items, List<Exam> orders) {}
+
+    // Only the gateway can supply the verified snapshot. A quote never creates
+    // an encounter. The same turn and code always refer to the same order.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public OnlineOptions online(OnlineAdvice input) {
+        if (input == null || input.sessionId() == null || !input.sessionId().matches("SES_[a-zA-Z0-9_-]{1,60}")
+                || input.turnNo() < 1 || input.patientId() == null || input.patientId().isBlank()
+                || input.names() == null || input.names().isEmpty()) {
+            throw new ApiException(40001, "检查建议无效");
+        }
+        var items = CATALOG.stream().filter(i -> input.names().contains(i.name())).toList();
+        String visit = "ENC_ON_" + UUID.nameUUIDFromBytes((input.sessionId() + ":" + input.turnNo())
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if (input.code() != null && !input.code().isEmpty()) {
+            if (input.doctorId() == null || input.doctorId().isBlank() || input.doctorName() == null
+                    || input.doctorName().isBlank()) throw new ApiException(40901, "须由接诊医生审核");
+            var item = items.stream().filter(i -> i.code().equals(input.code())).findFirst()
+                    .orElseThrow(() -> new ApiException(40001, "项目不在本轮医生建议中"));
+            if (item.priceCents() != input.priceCents()) throw new ApiException(40901, "价格已变更，请重新确认");
+            jdbc.sql("""
+                    INSERT INTO ai_triage_encounters
+                    (encounter_id, appointment_id, doctor_id, doctor_name, department, started_at_ms,
+                     chief_complaint, present_illness, past_history, physical_examination, diagnosis, treatment)
+                    VALUES (:visit, NULL, :doctor, :name, '在线问诊', :now, '', '', '', '', '', '')
+                    ON DUPLICATE KEY UPDATE encounter_id=encounter_id
+                    """).param("visit", visit).param("doctor", input.doctorId()).param("name", input.doctorName())
+                    .param("now", System.currentTimeMillis()).update();
+            jdbc.sql("""
+                    INSERT INTO ai_triage_online_exam_visits (encounter_id, session_id, turn_no, patient_id)
+                    VALUES (:visit, :session, :turn, :patient)
+                    ON DUPLICATE KEY UPDATE encounter_id=encounter_id
+                    """).param("visit", visit).param("session", input.sessionId()).param("turn", input.turnNo())
+                    .param("patient", input.patientId()).update();
+            jdbc.sql("""
+                    SELECT 1 FROM ai_triage_online_exam_visits o JOIN ai_triage_encounters e ON e.encounter_id=o.encounter_id
+                    WHERE o.encounter_id=:visit AND o.session_id=:session AND o.turn_no=:turn
+                    AND o.patient_id=:patient AND e.doctor_id=:doctor AND e.appointment_id IS NULL FOR UPDATE
+                    """).param("visit", visit).param("session", input.sessionId()).param("turn", input.turnNo())
+                    .param("patient", input.patientId()).param("doctor", input.doctorId())
+                    .query(Integer.class).optional().orElseThrow(ExaminationService::notFound);
+            create(visit, "online:" + item.code(), item, "", false, false);
+        }
+        return new OnlineOptions(input.turnNo(), items, patientOrders(input.patientId(), visit, 100, 0).items());
+    }
+
+    private Exam create(String visit, String request, Item item, String note, boolean signed, boolean autoPay) {
+        String code = item.code();
         var previous = jdbc.sql(FIELDS + FROM + " x.encounter_id=:visit AND x.request_id=:request")
                 .param("visit", visit).param("request", request).query(ExaminationService::read).optional();
         if (previous.isPresent()) {
@@ -206,8 +260,8 @@ class ExaminationService implements EncounterSignGuard {
         jdbc.sql("""
                 INSERT INTO ai_triage_exam_settlements
                     (exam_id, action, auto_pay_eligible, available_at_ms, created_at_ms, updated_at_ms)
-                VALUES (:id, 'SYNC', TRUE, :now, :now, :now)
-                """).param("id", id).param("now", now).update();
+                VALUES (:id, 'SYNC', :autoPay, :now, :now, :now)
+                """).param("id", id).param("autoPay", autoPay).param("now", now).update();
         return exam(id);
     }
 

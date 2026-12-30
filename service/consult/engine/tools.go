@@ -64,8 +64,8 @@ var (
 		"finish_advice_only",
 		"无需开具处方药即可结束问诊：给出明确初步诊断与面向患者的健康管理医嘱。",
 		schema{
-			"diagnosis": strField("初步临床诊断或评估结论"),
-			"advice":    strField("面向患者的详细中文医嘱（休息、观察要点、复诊与急症警示）"),
+			"diagnosis": strField("一句话初步判断，不换行，说明不确定性"),
+			"advice":    strField("分别用「判断依据」「日常护理」「复诊提示」标记段落，说明判断依据和为何暂不追加检查、护理措施、复诊与急症警示。不要重复诊断标题。"),
 		},
 	)
 	examTool = tool(
@@ -124,6 +124,8 @@ var consultPrompt = func() string {
 【问诊与处置守则】
 - 每步必须调用恰好一个可用工具。
 - 主观信息优先：先围绕起病时间、诱因、性质、伴随症状和红旗征象进行鉴别追问；一次只问一个最具鉴别诊断价值的问题，口语化、患者易懂。
+- 每次决定结束或开方前，评估是否仍需辅助检查或线下就诊。若重要疑点需要检查才能澄清，及时调用 advise_exam 并说明每项检查的目的；不要等到追问次数用尽。不要为展示功能而推荐无指征的检查。急症优先调用 emergency。
+- exam_catalog 是院内可选检查目录，price_cents 单位为分。合适时 suggested_exams 逐项原样使用目录的 name，部位等要求写入 advice。目录未覆盖时保留准确的自定义名称，不拼凑近似项目或虚构价格。检查建议须经真人医生审核和患者确认才能开单，不声称已收费或已预约。
 - 追问配额（remaining_questions）用尽时，基于已有信息选择 advise_exam、finish_advice_only 或开方。
 - 开方流程：先调用 ready_to_prescribe（从下方白名单选最多 20 种通用名）查询实时规格与库存 → 再根据返回的 verified_drugs 调用 prescribe。
 - 盒数计算：boxes 必须按整个疗程所需总量 ÷ 每盒规格（spec）向上取整，且至少为 1 盒。

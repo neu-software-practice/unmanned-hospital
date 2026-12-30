@@ -25,6 +25,11 @@ class ExaminationController {
     record Order(String code, String note) {}
     record Report(String summary, String reportText) {}
 
+    @GetMapping("/exam-catalog")
+    Catalog patientCatalog(@RequestHeader("X-Patient-ID") String patient) {
+        return new Catalog(ExaminationService.CATALOG);
+    }
+
     @GetMapping("/doctor/exam-catalog")
     Catalog catalog(@RequestHeader("X-Doctor-ID") String doctor) {
         return new Catalog(ExaminationService.CATALOG);

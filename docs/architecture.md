@@ -76,7 +76,7 @@ flowchart LR
     Doctor["/doctor 医生多会话工作台"] -->|"HTTP :8080 (Doctor JWT)"| GW
     Staff["医生/工作人员/管理员端"] -->|"HTTP :8080 / :8090"| GW
 
-    GW -->|"Kitex RPC (慢池 15s)"| CON["consult (:8881/:6061) AI无人诊疗 · FSM强约束"]
+    GW -->|"Kitex RPC (慢池 40s)"| CON["consult (:8881/:6061) AI无人诊疗 · FSM强约束"]
     GW -->|"Kitex RPC (管理 2s/30s)"| PHA["pharmacy (:8882/:6062) 无人药房 · 读纯Redis / 写DB扣库存"]
     GW -->|"Kitex RPC"| BIL["billing (:8883/:6063) 钱包 · 门诊/住院支付 · 结算退款"]
     GW -->|"Kitex RPC (快池 500ms)"| REC["record (:8884/:6064) 电子病历 · 跨小时快照 · 异步归档"]

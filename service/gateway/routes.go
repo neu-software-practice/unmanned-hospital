@@ -14,6 +14,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
@@ -92,7 +93,7 @@ func (g *Gateway) Public(addr string, extra ...hertzconfig.Option) *server.Hertz
 		q.PatientId = c.GetString("sub")
 		return g.verifyMedia(c, q.MediaIds)
 	}, clients.ConsultSlow.TriageRecommend))
-	h.POST("/v1/consult/sessions", jsonLimit, patientRole, limitConsult, routeWithPolicy(g, 15*sec, 0, func(c *app.RequestContext, q *consult.StartSessionReq) errno.Errno {
+	h.POST("/v1/consult/sessions", jsonLimit, patientRole, limitConsult, g.withExamCatalog, routeWithPolicy(g, contract.ConsultRPCDeadline, 0, func(c *app.RequestContext, q *consult.StartSessionReq) errno.Errno {
 		if err := bindJSON(c, q); err.Code != 0 {
 			return err
 		}
@@ -102,14 +103,14 @@ func (g *Gateway) Public(addr string, extra ...hertzconfig.Option) *server.Hertz
 		}
 		return g.verifyMedia(c, q.MediaIds)
 	}, clients.ConsultSlow.StartSession, keepStepOnError))
-	h.POST("/v1/consult/sessions/:id/chat", jsonLimit, patientRole, limitConsult, routeWithPolicy(g, 15*sec, 0, func(c *app.RequestContext, q *consult.ChatReq) errno.Errno {
+	h.POST("/v1/consult/sessions/:id/chat", jsonLimit, patientRole, limitConsult, g.withExamCatalog, routeWithPolicy(g, contract.ConsultRPCDeadline, 0, func(c *app.RequestContext, q *consult.ChatReq) errno.Errno {
 		if err := bindJSON(c, q); err.Code != 0 {
 			return err
 		}
 		q.PatientId, q.SessionId = c.GetString("sub"), c.Param("id")
 		return g.verifyMedia(c, q.MediaIds)
 	}, clients.ConsultSlow.Chat, keepStepOnError))
-	h.POST("/v1/consult/sessions/:id/exam-results", jsonLimit, patientRole, limitConsult, routeWithPolicy(g, 15*sec, 0, func(c *app.RequestContext, q *consult.SubmitExamResultReq) errno.Errno {
+	h.POST("/v1/consult/sessions/:id/exam-results", jsonLimit, patientRole, limitConsult, g.withExamCatalog, routeWithPolicy(g, contract.ConsultRPCDeadline, 0, func(c *app.RequestContext, q *consult.SubmitExamResultReq) errno.Errno {
 		if err := bindJSON(c, q); err.Code != 0 {
 			return err
 		}
@@ -120,6 +121,10 @@ func (g *Gateway) Public(addr string, extra ...hertzconfig.Option) *server.Hertz
 		q.PatientId, q.SessionId = c.GetString("sub"), c.Param("id")
 		return errno.OK
 	}, clients.Consult.GetLiveSession, keepStepOnError))
+	if g.triage != nil {
+		h.GET("/v1/consult/sessions/:id/exams", patientRole, g.consultExams)
+		h.POST("/v1/consult/sessions/:id/exams", jsonLimit, patientRole, g.consultExams)
+	}
 	examJourneyEnabled := g.registerExamJourney(h)
 	g.registerPatientTriage(h, examJourneyEnabled)
 	g.registerScheduleAdmin(h)

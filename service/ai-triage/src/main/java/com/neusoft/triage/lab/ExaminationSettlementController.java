@@ -19,6 +19,11 @@ class ExaminationSettlementController {
     record Claim(String examId, String patientId, String doctorId) {}
     record Refund(String examId, String patientId, String orderNo) {}
 
+    @PostMapping("/online")
+    ExaminationService.OnlineOptions online(@RequestBody ExaminationService.OnlineAdvice input) {
+        return exams.online(input);
+    }
+
     @PostMapping("/claim")
     ExaminationService.Claim claim(@RequestBody(required = false) Claim input) {
         if (input == null || input.examId() == null && input.patientId() == null && input.doctorId() == null) {
