@@ -1009,34 +1009,28 @@ func decodeAssistantToolArguments(raw string) (map[string]any, error) {
 	return args, nil
 }
 
-type assistantArgError struct{}
-
-func (assistantArgError) Error() string { return "invalid tool arguments" }
-
-var errAssistantInvalidArg error = assistantArgError{}
-
-func assistantStringArg(args map[string]any, key string, maxRunes int) (string, bool, error) {
+func assistantStringArg(args map[string]any, key string, maxRunes int) (string, bool, bool) {
 	value, ok := args[key]
 	if !ok || value == nil {
-		return "", false, nil
+		return "", false, true
 	}
 	text, ok := value.(string)
 	if !ok || utf8.RuneCountInString(text) > maxRunes {
-		return "", false, errAssistantInvalidArg
+		return "", false, false
 	}
-	return strings.TrimSpace(text), true, nil
+	return strings.TrimSpace(text), true, true
 }
 
-func assistantBoolArg(args map[string]any, key string) (bool, bool, error) {
+func assistantBoolArg(args map[string]any, key string) (bool, bool, bool) {
 	value, ok := args[key]
 	if !ok || value == nil {
-		return false, false, nil
+		return false, false, true
 	}
 	flag, ok := value.(bool)
 	if !ok {
-		return false, false, errAssistantInvalidArg
+		return false, false, false
 	}
-	return flag, true, nil
+	return flag, true, true
 }
 
 func (b *doctorAssistantProposalBuilder) capabilityEnabled(
@@ -1104,8 +1098,8 @@ func (b *doctorAssistantProposalBuilder) buildProposal(
 func (b *doctorAssistantProposalBuilder) buildSummaryProposal(
 	ctx context.Context, args map[string]any,
 ) (*mra.DoctorAssistantToolProposal, string, string, error) {
-	goal, _, err := assistantStringArg(args, "goal", 500)
-	if err != nil {
+	goal, _, ok := assistantStringArg(args, "goal", 500)
+	if !ok {
 		return nil, "", "invalid_args", nil
 	}
 	if goal == "" {
@@ -1139,13 +1133,13 @@ func (b *doctorAssistantProposalBuilder) buildSummaryProposal(
 func (b *doctorAssistantProposalBuilder) buildTreatmentProposal(
 	ctx context.Context, args map[string]any,
 ) (*mra.DoctorAssistantToolProposal, string, string, error) {
-	docType, present, err := assistantStringArg(args, "doc_type", 64)
-	if err != nil || !present ||
+	docType, present, ok := assistantStringArg(args, "doc_type", 64)
+	if !ok || !present ||
 		(docType != "DAILY_PROGRESS_NOTE" && docType != "DISCHARGE_SUMMARY") {
 		return nil, "", "invalid_args", nil
 	}
-	archiveAfter, _, err := assistantBoolArg(args, "archive_after")
-	if err != nil {
+	archiveAfter, _, ok := assistantBoolArg(args, "archive_after")
+	if !ok {
 		return nil, "", "invalid_args", nil
 	}
 	required := []string{
@@ -1245,12 +1239,12 @@ func (b *doctorAssistantProposalBuilder) buildArchiveProposal(
 func (b *doctorAssistantProposalBuilder) buildGenerateDocumentProposal(
 	_ context.Context, args map[string]any,
 ) (*mra.DoctorAssistantToolProposal, string, string, error) {
-	docType, present, err := assistantStringArg(args, "doc_type", 64)
-	if err != nil || !present || !slices.Contains(assistantDocumentTypes, docType) {
+	docType, present, ok := assistantStringArg(args, "doc_type", 64)
+	if !ok || !present || !slices.Contains(assistantDocumentTypes, docType) {
 		return nil, "", "invalid_args", nil
 	}
-	notes, _, err := assistantStringArg(args, "clinician_notes", 2000)
-	if err != nil {
+	notes, _, ok := assistantStringArg(args, "clinician_notes", 2000)
+	if !ok {
 		return nil, "", "invalid_args", nil
 	}
 	if b.encounter.Status == "ARCHIVED" {
@@ -1286,12 +1280,12 @@ func (b *doctorAssistantProposalBuilder) buildGenerateDocumentProposal(
 func (b *doctorAssistantProposalBuilder) buildCheckQualityProposal(
 	ctx context.Context, args map[string]any,
 ) (*mra.DoctorAssistantToolProposal, string, string, error) {
-	documentID, _, err := assistantStringArg(args, "document_id", 64)
-	if err != nil {
+	documentID, _, ok := assistantStringArg(args, "document_id", 64)
+	if !ok {
 		return nil, "", "invalid_args", nil
 	}
-	docType, _, err := assistantStringArg(args, "doc_type", 64)
-	if err != nil {
+	docType, _, ok := assistantStringArg(args, "doc_type", 64)
+	if !ok {
 		return nil, "", "invalid_args", nil
 	}
 	if docType != "" && !slices.Contains(assistantDocumentTypes, docType) {
@@ -1330,19 +1324,19 @@ func (b *doctorAssistantProposalBuilder) buildCheckQualityProposal(
 func (b *doctorAssistantProposalBuilder) buildReviseSignedProposal(
 	ctx context.Context, args map[string]any,
 ) (*mra.DoctorAssistantToolProposal, string, string, error) {
-	documentID, _, err := assistantStringArg(args, "document_id", 64)
-	if err != nil {
+	documentID, _, ok := assistantStringArg(args, "document_id", 64)
+	if !ok {
 		return nil, "", "invalid_args", nil
 	}
-	docType, _, err := assistantStringArg(args, "doc_type", 64)
-	if err != nil {
+	docType, _, ok := assistantStringArg(args, "doc_type", 64)
+	if !ok {
 		return nil, "", "invalid_args", nil
 	}
 	if docType != "" && !slices.Contains(assistantDocumentTypes, docType) {
 		return nil, "", "invalid_args", nil
 	}
-	notes, _, err := assistantStringArg(args, "clinician_notes", 2000)
-	if err != nil {
+	notes, _, ok := assistantStringArg(args, "clinician_notes", 2000)
+	if !ok {
 		return nil, "", "invalid_args", nil
 	}
 	if documentID == "" && docType == "" {

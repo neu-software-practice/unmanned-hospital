@@ -15,7 +15,6 @@ type handlerQualityListStore struct {
 	documentID string
 	limit      int32
 	offset     int32
-	doctorID   string
 	calls      int
 }
 

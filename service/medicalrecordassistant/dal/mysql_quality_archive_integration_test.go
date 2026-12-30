@@ -242,7 +242,7 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 (defect_id,run_id,encounter_no,rule_code,rule_version,source,category,location,severity,status,
  blocking,message,evidence_json,created_at_ms)
 VALUES(?,?,?,?,1,'AI','COMPLETENESS','ai_optional_reason','WARNING','OPEN',0,?,'[]',?)`,
-		aiDefectID, blockedRun.RunId, encounterNo, "AI defect", now); err != nil {
+		aiDefectID, blockedRun.RunId, encounterNo, "AI_OPTIONAL_REASON", "AI defect", now); err != nil {
 		t.Fatal(err)
 	}
 	aiRemediated, err := store.SubmitDefectRemediation(
