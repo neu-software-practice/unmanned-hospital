@@ -15,6 +15,7 @@ func TestConsultationSurgeryAndTransfusionTransitions(t *testing.T) {
 		want    string
 	}{
 		{"REQUESTED", "ASSIGN", "REQUESTED"},
+		{"REQUESTED", "CALL", "REQUESTED"},
 		{"REQUESTED", "ACCEPT", "ACCEPTED"},
 		{"IN_PROGRESS", "REPORT", "REPORTED"},
 		{"REPORTED", "SECOND_REVIEW", "REVIEWED"},
@@ -24,6 +25,7 @@ func TestConsultationSurgeryAndTransfusionTransitions(t *testing.T) {
 		{"REQUESTED", "EMERGENCY_INSERT", "SCHEDULED"},
 		{"SCHEDULED", "PREPARE", "PREPARED"},
 		{"PREPARED", "START", "IN_PROGRESS"},
+		{"IN_PROGRESS", "COMPLETE", "COMPLETED"},
 		{"COMPLETED", "TO_RECOVERY", "IN_RECOVERY"},
 		{"IN_RECOVERY", "RETURN_WARD", "POSTOP_WARD"},
 		{"POSTOP_WARD", "CLOSE", "CLOSED"},

@@ -457,7 +457,7 @@ func (s *Store) GetNurseStationBoard(
  c.profile_json,b.isolation_kind FROM inpatient_encounters e
  JOIN beds b ON b.bed_id=e.bed_id
  JOIN inpatient_cases c ON c.case_no=e.case_no
- WHERE b.nurse_station_id=? AND e.status IN ('ADMITTED','IN_HOSPITAL','DISCHARGE_PENDING')
+ WHERE b.nurse_station_id=? AND e.status IN ('ADMITTED','IN_HOSPITAL')
  ORDER BY b.room_no,b.bed_no`, nurseStationID); err != nil {
 		return nil, err
 	}

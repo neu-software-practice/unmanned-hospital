@@ -31,6 +31,7 @@ func TestMapping(t *testing.T) {
 		{OK, http.StatusOK},
 		{ErrInvalidParam, http.StatusBadRequest},
 		{ErrUnauthorized, http.StatusUnauthorized},
+		{ErrForbidden, http.StatusForbidden},
 		{ErrNotFound, http.StatusNotFound},
 		{ErrSessionBusy, http.StatusConflict},
 		{ErrInsufficientStock, http.StatusConflict},

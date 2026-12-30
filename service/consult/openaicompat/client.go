@@ -21,7 +21,7 @@ const (
 	DeepSeekBaseURL = "https://api.deepseek.com/v1"
 	QwenBaseURL     = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 	OpenAIBaseURL   = "https://api.openai.com/v1"
-	defaultTimeout  = 12 * time.Second
+	defaultTimeout  = 30 * time.Second
 )
 
 var (

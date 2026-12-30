@@ -82,23 +82,6 @@ func (s *Store) CreateInpatientRecord(
 			actorID, now, now); err != nil {
 			return duplicateConflict(err, "record business number, source or request already applied")
 		}
-		if item.ResourceType == "CHARGE" && item.EncounterNo != "" &&
-			item.Status != "VOIDED" && item.Status != "REVERSED" {
-			if err := s.invalidatePreSettlementsTx(ctx, tx, item.EncounterNo, item.RecordId,
-				actorID, requestID, now); err != nil {
-				return err
-			}
-		}
-		if item.ResourceType == "CHARGE" {
-			if err := s.enqueueOutboxTx(ctx, tx, "CHARGE", item.RecordId, "CHARGE_CREATED",
-				map[string]any{
-					"record_id": item.RecordId, "encounter_no": item.EncounterNo,
-					"patient_id": patientID, "amount_cents": item.AmountCents,
-					"source_type": item.SourceType, "source_id": item.SourceId,
-				}, requestID, now); err != nil {
-				return err
-			}
-		}
 		if (item.ResourceType == "ORDER" ||
 			item.ResourceType == "MEDICATION_ORDER") && item.EncounterNo != "" {
 			if err := s.enqueueOutboxTx(
@@ -167,6 +150,14 @@ func (s *Store) GetInpatientRecord(
 	return row.dto(), nil
 }
 
+func (s *Store) TransitionApplied(
+	ctx context.Context, requestID, recordID string,
+) (bool, error) {
+	return s.operationApplied(
+		ctx, s.db, requestID, "INPATIENT_RECORD_TRANSITION", recordID,
+	)
+}
+
 func (s *Store) TransitionInpatientRecord(
 	ctx context.Context, recordID, action, nextStatus, reason, dataJSON,
 	secondaryActorID string, effectiveAtMS, expectedVersion int64,
@@ -206,23 +197,6 @@ func (s *Store) TransitionInpatientRecord(
  row_version=row_version+1,updated_at_ms=? WHERE record_id=? AND row_version=?`,
 			nextStatus, mergedData, now, recordID, expectedVersion); err != nil {
 			return err
-		}
-		if row.ResourceType == "CHARGE" &&
-			(nextStatus == "VOIDED" || nextStatus == "REVERSED") {
-			if err := s.invalidatePreSettlementsTx(ctx, tx, row.EncounterNo, row.RecordId,
-				actorID, requestID, now); err != nil {
-				return err
-			}
-		}
-		if row.ResourceType == "CHARGE" {
-			if err := s.enqueueOutboxTx(ctx, tx, "CHARGE", row.RecordId, "CHARGE_"+nextStatus,
-				map[string]any{
-					"record_id": row.RecordId, "encounter_no": row.EncounterNo,
-					"amount_cents": row.AmountCents, "from": row.Status, "to": nextStatus,
-					"reason": reason,
-				}, requestID, now); err != nil {
-				return err
-			}
 		}
 		if (row.ResourceType == "ORDER" ||
 			row.ResourceType == "MEDICATION_ORDER") && row.EncounterNo != "" {
@@ -377,31 +351,6 @@ func (s *Store) ListInpatientRecords(
 	return out, nil
 }
 
-func (s *Store) invalidatePreSettlementsTx(
-	ctx context.Context, tx *sqlx.Tx, encounterNo, changedRecordID,
-	actorID, requestID string, now int64,
-) error {
-	var ids []string
-	if err := sqlx.SelectContext(ctx, tx, &ids, `SELECT record_id FROM inpatient_records
- WHERE encounter_no=? AND resource_type='SETTLEMENT' AND status='PRE_SETTLED' FOR UPDATE`,
-		encounterNo); err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_records SET status='OPEN',
- row_version=row_version+1,updated_at_ms=? WHERE record_id=? AND status='PRE_SETTLED'`,
-			now, id); err != nil {
-			return err
-		}
-		if err := s.lifecycleEvent(ctx, tx, "SETTLEMENT", id, "INVALIDATED",
-			map[string]any{"changed_record_id": changedRecordID},
-			now, now, actorID, requestID); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (s *Store) confirmDischargeApplicationTx(
 	ctx context.Context, tx *sqlx.Tx, record *inpatientRecordRow,
 	nextStatus string, effectiveAtMS int64,
@@ -414,8 +363,7 @@ func (s *Store) confirmDischargeApplicationTx(
 	if err := dischargeGateTx(ctx, tx, record); err != nil {
 		return err
 	}
-	if encounter.Status != "DISCHARGE_PENDING" && encounter.Status != "IN_HOSPITAL" &&
-		encounter.Status != "ADMITTED" {
+	if encounter.Status != "IN_HOSPITAL" && encounter.Status != "ADMITTED" {
 		return errno.ErrInvalidParam.WithMsg("encounter cannot be discharged")
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE inpatient_encounters SET
@@ -483,8 +431,8 @@ func dischargeGateTx(ctx context.Context, tx *sqlx.Tx, record *inpatientRecordRo
 	if count == 0 {
 		return errno.ErrInvalidParam.WithMsg("signed discharge summary is required")
 	}
-	if err := tx.GetContext(ctx, &count, `SELECT COUNT(*) FROM case_homepages
- WHERE encounter_no=? AND status='CONFIRMED'`, encounterNo); err != nil {
+	if err := tx.GetContext(ctx, &count, `SELECT COUNT(*) FROM inpatient_documents
+ WHERE encounter_no=? AND doc_type='HOMEPAGE' AND status='SIGNED'`, encounterNo); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return errno.ErrInvalidParam.WithMsg("confirmed case homepage is required")
 		}
@@ -492,23 +440,6 @@ func dischargeGateTx(ctx context.Context, tx *sqlx.Tx, record *inpatientRecordRo
 	}
 	if count == 0 {
 		return errno.ErrInvalidParam.WithMsg("confirmed case homepage is required")
-	}
-	var activeChargeCents int64
-	if err := tx.GetContext(ctx, &activeChargeCents, `SELECT COALESCE(SUM(amount_cents),0)
- FROM inpatient_records WHERE encounter_no=? AND resource_type='CHARGE' AND status='ACTIVE'`,
-		encounterNo); err != nil {
-		return err
-	}
-	if activeChargeCents > 0 {
-		var settledCoverage int64
-		if err := tx.GetContext(ctx, &settledCoverage, `SELECT COALESCE(MAX(amount_cents),0)
- FROM inpatient_records WHERE encounter_no=? AND resource_type='SETTLEMENT' AND status='SETTLED'`,
-			encounterNo); err != nil {
-			return err
-		}
-		if settledCoverage < activeChargeCents {
-			return errno.ErrInvalidParam.WithMsg("active inpatient charges are not fully settled")
-		}
 	}
 	var activeDevices int
 	if err := tx.GetContext(ctx, &activeDevices, `SELECT COUNT(*) FROM inpatient_care_devices

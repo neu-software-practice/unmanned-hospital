@@ -34,14 +34,17 @@ func (s *Service) CreatePreAdmission(
 		len(req.PreliminaryDiagnosis) > 1000 ||
 		!slices.Contains(admissionPriorities, req.Priority) ||
 		len(req.Attention) > 1000 ||
+		(req.Source == "OUTPATIENT" &&
+			!validText(req.SourceEncounterId, 64)) ||
+		(req.Source != "OUTPATIENT" &&
+			strings.TrimSpace(req.SourceEncounterId) != "") ||
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid pre-admission request")
 	}
-	if err := s.requireCaseAccess(ctx, req.DoctorId, req.CaseNo); err != nil {
-		return nil, err
-	}
-	if err := s.requireWardAccess(ctx, req.DoctorId, req.WardId); err != nil {
+	if err := s.authorizeAdmissionActor(
+		ctx, req.DoctorId, req.CaseNo, req.WardId,
+	); err != nil {
 		return nil, err
 	}
 	now := s.now().UnixMilli()
@@ -65,6 +68,7 @@ func (s *Service) CreatePreAdmission(
 		PreAdmissionNo:       s.id("PRE_"),
 		CaseNo:               req.CaseNo,
 		Source:               req.Source,
+		SourceEncounterId:    strings.TrimSpace(req.SourceEncounterId),
 		Department:           strings.TrimSpace(req.Department),
 		PreferredWardId:      req.WardId,
 		PreferredBedId:       req.BedId,
@@ -96,7 +100,9 @@ func (s *Service) GetPreAdmission(
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requireCaseAccess(ctx, req.DoctorId, item.CaseNo); err != nil {
+	if err := s.authorizeAdmissionActor(
+		ctx, req.DoctorId, item.CaseNo, item.PreferredWardId,
+	); err != nil {
 		return nil, err
 	}
 	if err := s.auditRead(ctx, req.DoctorId, "PRE_ADMISSION_READ", "pre_admission",
@@ -121,7 +127,9 @@ func (s *Service) ListPreAdmissions(
 		return nil, errno.ErrInvalidParam
 	}
 	if req.WardId != "" {
-		if err := s.requireWardAccess(ctx, req.DoctorId, req.WardId); err != nil {
+		if err := s.authorizeAdmissionActor(
+			ctx, req.DoctorId, "", req.WardId,
+		); err != nil {
 			return nil, err
 		}
 	}
@@ -133,7 +141,9 @@ func (s *Service) ListPreAdmissions(
 	}
 	visible := make([]*mra.PreAdmissionDTO, 0, len(items))
 	for _, item := range items {
-		if err := s.requireCaseAccess(ctx, req.DoctorId, item.CaseNo); err == nil {
+		if err := s.authorizeAdmissionActor(
+			ctx, req.DoctorId, item.CaseNo, item.PreferredWardId,
+		); err == nil {
 			visible = append(visible, item)
 		}
 	}
@@ -163,14 +173,13 @@ func (s *Service) ReservePreAdmissionBed(
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requireCaseAccess(ctx, req.DoctorId, current.CaseNo); err != nil {
-		return nil, err
-	}
 	bed, err := s.facilities.GetBed(ctx, req.BedId)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requireWardAccess(ctx, req.DoctorId, bed.WardId); err != nil {
+	if err := s.authorizeAdmissionActor(
+		ctx, req.DoctorId, current.CaseNo, bed.WardId,
+	); err != nil {
 		return nil, err
 	}
 	now := s.now().UnixMilli()
@@ -207,7 +216,9 @@ func (s *Service) CancelPreAdmission(
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requireCaseAccess(ctx, req.DoctorId, current.CaseNo); err != nil {
+	if err := s.authorizeAdmissionActor(
+		ctx, req.DoctorId, current.CaseNo, current.PreferredWardId,
+	); err != nil {
 		return nil, err
 	}
 	item, err := s.inpatient.CancelPreAdmission(ctx, req.PreAdmissionNo,
@@ -241,10 +252,9 @@ func (s *Service) AdmitPreAdmission(
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requireCaseAccess(ctx, req.DoctorId, current.CaseNo); err != nil {
-		return nil, err
-	}
-	if err := s.requireWardAccess(ctx, req.DoctorId, current.PreferredWardId); err != nil {
+	if err := s.authorizeAdmissionActor(
+		ctx, req.DoctorId, current.CaseNo, current.PreferredWardId,
+	); err != nil {
 		return nil, err
 	}
 	if req.AttendingDoctorId != req.DoctorId {

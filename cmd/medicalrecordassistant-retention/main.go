@@ -39,8 +39,6 @@ func main() {
 	}
 	err = dbx.WithTx(ctx, db, func(tx *sqlx.Tx) error {
 		for _, statement := range []string{
-			`DELETE b FROM export_blobs b JOIN export_tasks t ON t.task_id=b.task_id
- WHERE t.status IN ('READY','FAILED') AND t.completed_at_ms>0 AND t.completed_at_ms<?`,
 			`DELETE FROM export_tasks WHERE status IN ('READY','FAILED')
  AND completed_at_ms>0 AND completed_at_ms<?`,
 			`DELETE FROM work_dead_letters WHERE created_at_ms<?`,

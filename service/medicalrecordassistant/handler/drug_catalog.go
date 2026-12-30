@@ -26,3 +26,9 @@ func (c *drugCatalogClient) DispenseDrugs(
 ) (*pharmacy.DispenseDrugsResp, error) {
 	return c.client.DispenseDrugs(ctx, req)
 }
+
+func (c *drugCatalogClient) CancelDispense(
+	ctx context.Context, req *pharmacy.CancelDispenseReq,
+) (*pharmacy.CancelDispenseResp, error) {
+	return c.client.CancelDispense(ctx, req)
+}

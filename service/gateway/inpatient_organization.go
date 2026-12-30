@@ -37,6 +37,33 @@ func (g *Gateway) registerInpatientOrganization(
 	}
 
 	if registerAdmin {
+		admin.GET("/staff", route(g, read, 1, func(c *app.RequestContext, q *mra.ListInpatientStaffReq) errno.Errno {
+			limit, err := parseQueryInt(c.Query("limit"))
+			if err != nil {
+				return errno.ErrInvalidParam
+			}
+			offset, err := parseQueryInt(c.Query("offset"))
+			if err != nil {
+				return errno.ErrInvalidParam
+			}
+			q.StaffKind, q.Status = c.Query("staff_kind"), c.Query("status")
+			q.OperatorId, q.Limit, q.Offset = "TECH_ADMIN", limit, offset
+			return errno.OK
+		}, clients.MedicalRecordAssistant.ListInpatientStaff))
+		admin.POST("/wards", route(g, write, 0, func(c *app.RequestContext, q *mra.CreateWardReq) errno.Errno {
+			if err := bindJSON(c, q, "name", "department"); err.Code != 0 {
+				return err
+			}
+			q.DoctorId = "TECH_ADMIN"
+			return requireRequestIDHeader(c, &q.RequestId)
+		}, clients.MedicalRecordAssistant.CreateWard))
+		admin.POST("/beds", route(g, write, 0, func(c *app.RequestContext, q *mra.CreateBedReq) errno.Errno {
+			if err := bindJSON(c, q, "ward_id", "room_no", "bed_no", "allowed_gender"); err.Code != 0 {
+				return err
+			}
+			q.DoctorId = "TECH_ADMIN"
+			return requireRequestIDHeader(c, &q.RequestId)
+		}, clients.MedicalRecordAssistant.CreateBed))
 		admin.POST("/campuses", route(g, write, 0, func(c *app.RequestContext, q *mra.CreateCampusReq) errno.Errno {
 			if err := bindJSON(c, q, "name"); err.Code != 0 {
 				return err
@@ -190,7 +217,7 @@ func (g *Gateway) registerInpatientOrganization(
 		}, clients.MedicalRecordAssistant.AssignBedNurseStation))
 
 		admin.PUT("/staff-credentials/:staff_id", route(g, write, 0, func(c *app.RequestContext, q *mra.UpsertStaffCredentialReq) errno.Errno {
-			if err := bindJSON(c, q, "staff_kind", "job_role", "status", "permissions", "reason"); err.Code != 0 {
+			if err := bindJSON(c, q, "staff_kind", "job_role", "status", "reason"); err.Code != 0 {
 				return err
 			}
 			q.TargetStaffId = c.Param("staff_id")

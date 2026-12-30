@@ -32,7 +32,7 @@ func (s *Service) PreviewWardStandardImpact(
 		}
 		var chargeCount int32
 		var chargeAmount int64
-		for _, status := range []string{"IN_HOSPITAL", "ADMITTED", "DISCHARGE_PENDING"} {
+		for _, status := range []string{"IN_HOSPITAL", "ADMITTED"} {
 			const pageSize int32 = 100
 			for offset := int32(0); ; offset += pageSize {
 				encounters, listErr := s.encounters.ListEncounters(

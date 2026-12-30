@@ -287,7 +287,7 @@ func (s *Service) shadowNursingAdministrationPrecheck(
 	if task.AssignedStaffId != "" && s.organization != nil {
 		allowed, _, _, authErr := s.organization.GetStaffAuthorization(
 			ctx, task.AssignedStaffId, "NURSE", input.WardID,
-			"ORDER_EXECUTE", atMS,
+			"NURSING_TASK_EXECUTE", atMS,
 		)
 		if authErr != nil || !allowed {
 			blockers = append(blockers, "ASSIGNED_NURSE_NOT_AUTHORIZED")

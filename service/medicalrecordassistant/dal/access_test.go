@@ -100,10 +100,31 @@ func TestRequirePatientAccessUsesActualAuthorizationColumnsAndBoundaries(t *test
 				}
 				return
 			}
-			if !errors.Is(err, errno.ErrNotFound) {
-				t.Fatalf("RequirePatientAccess() error = %v, want %v", err, errno.ErrNotFound)
+			want := errno.ErrNotFound
+			if tt.ward != nil {
+				want = errno.ErrForbidden
+			}
+			if !errors.Is(err, want) {
+				t.Fatalf("RequirePatientAccess() error = %v, want %v", err, want)
 			}
 		})
+	}
+}
+
+func TestRequireCaseAccessUsesActivePatientGrant(t *testing.T) {
+	const nowMS int64 = 1_800_000_000_000
+	store := newAccessTestStore(t, nowMS)
+	if _, err := store.db.Exec(`INSERT INTO inpatient_cases
+(case_no, patient_id, owner_doctor_id) VALUES ('CASE_GRANT', 'PAT_GRANT', 'DOC_OWNER')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`INSERT INTO inpatient_staff_patient_grants
+(grant_id, staff_id, patient_id, active, valid_until_ms)
+VALUES ('DPG_GRANT', 'DOC_1', 'PAT_GRANT', 1, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RequireCaseAccess(t.Context(), "DOC_1", "CASE_GRANT"); err != nil {
+		t.Fatalf("patient grant did not authorize its inpatient case: %v", err)
 	}
 }
 
@@ -117,19 +138,18 @@ func newAccessTestStore(t *testing.T, nowMS int64) *Store {
 	rawDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = rawDB.Close() })
 
-	// These columns mirror the relevant medicalrecordassistant migration tables. In
-	// particular, doctor_patient_grants intentionally has no valid_from_ms.
+	// These columns mirror the unified inpatient authorization tables.
 	schema := []string{
-		`CREATE TABLE doctor_patient_grants (
+		`CREATE TABLE inpatient_staff_patient_grants (
 			grant_id TEXT PRIMARY KEY,
-			doctor_id TEXT NOT NULL,
+			staff_id TEXT NOT NULL,
 			patient_id TEXT NOT NULL,
 			active INTEGER NOT NULL,
 			valid_until_ms INTEGER NOT NULL
 		)`,
-		`CREATE TABLE doctor_ward_assignments (
+		`CREATE TABLE inpatient_staff_ward_assignments (
 			assignment_id TEXT PRIMARY KEY,
-			doctor_id TEXT NOT NULL,
+			staff_id TEXT NOT NULL,
 			ward_id TEXT NOT NULL,
 			active INTEGER NOT NULL,
 			valid_from_ms INTEGER NOT NULL,
@@ -164,8 +184,8 @@ func seedPatientAccessFixture(
 	t.Helper()
 
 	if grant != nil {
-		_, err := db.Exec(`INSERT INTO doctor_patient_grants
-(grant_id, doctor_id, patient_id, active, valid_until_ms)
+		_, err := db.Exec(`INSERT INTO inpatient_staff_patient_grants
+(grant_id, staff_id, patient_id, active, valid_until_ms)
 VALUES (?, ?, ?, ?, ?)`,
 			"DPG_1", "DOC_1", "PAT_1", grant.active, grant.validUntilMS)
 		if err != nil {
@@ -186,8 +206,8 @@ VALUES (?, ?, ?, ?, ?)`,
 		"ENC_1", "CASE_1", "PAT_1", "WARD_1"); err != nil {
 		t.Fatalf("insert encounter: %v", err)
 	}
-	if _, err := db.Exec(`INSERT INTO doctor_ward_assignments
-(assignment_id, doctor_id, ward_id, active, valid_from_ms, valid_until_ms)
+	if _, err := db.Exec(`INSERT INTO inpatient_staff_ward_assignments
+(assignment_id, staff_id, ward_id, active, valid_from_ms, valid_until_ms)
 VALUES (?, ?, ?, ?, ?, ?)`,
 		"DWA_1", "DOC_1", "WARD_1", ward.active, ward.validFromMS, ward.validUntilMS); err != nil {
 		t.Fatalf("insert ward assignment: %v", err)

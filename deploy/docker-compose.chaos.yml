@@ -6,8 +6,8 @@ services:
   gateway:
     environment:
       FAULT_POINTS: "${GATEWAY_FAULT_POINTS:-}"
-      GATEWAY_RATE_LIMIT_RATE: "${GATEWAY_RATE_LIMIT_RATE:-5}"
-      GATEWAY_RATE_LIMIT_BURST: "${GATEWAY_RATE_LIMIT_BURST:-10}"
+      GATEWAY_RATE_LIMIT_RATE: "${GATEWAY_RATE_LIMIT_RATE:-20}"
+      GATEWAY_RATE_LIMIT_BURST: "${GATEWAY_RATE_LIMIT_BURST:-40}"
     volumes:
       - fault-markers:/var/run/fault
   consult:

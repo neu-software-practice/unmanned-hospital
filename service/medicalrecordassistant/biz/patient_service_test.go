@@ -76,12 +76,11 @@ func TestPatientRecordFilterNeverExposesClinicalOrDraftDischargeRecords(t *testi
 		{ResourceType: "INFORMED_CONSENT", Status: "CONFIRMED"},
 		{ResourceType: "DISCHARGE_APPLICATION", Status: "REQUESTED"},
 		{ResourceType: "DISCHARGE_APPLICATION", Status: "CONFIRMED"},
-		{ResourceType: "CHARGE", Status: "ACTIVE"},
 		{ResourceType: "PATIENT_SERVICE", Status: "PUBLISHED"},
 	}
 	filtered := service.filterPatientVisibleRecords(records)
-	if len(filtered) != 6 {
-		t.Fatalf("filtered records=%+v, want 6 patient-visible records", filtered)
+	if len(filtered) != 5 {
+		t.Fatalf("filtered records=%+v, want 5 patient-visible records", filtered)
 	}
 	for _, record := range filtered {
 		if record.ResourceType == "ORDER" ||
@@ -101,6 +100,40 @@ func TestObservationRiskAppliesServerRanges(t *testing.T) {
 	abnormal, risk = observationRisk("TEMPERATURE_C", 36.5, true, false, "NONE")
 	if abnormal || risk != "NONE" {
 		t.Fatalf("normal temperature abnormal=%v risk=%q", abnormal, risk)
+	}
+}
+
+func TestPatientPortalCodecPreservesAbsentActiveEncounter(t *testing.T) {
+	portal := &mra.PatientInpatientPortalDTO{PatientId: "P1"}
+	encoded := make([]byte, portal.BLength())
+	written := portal.FastWrite(encoded)
+	decoded := mra.NewPatientInpatientPortalDTO()
+	read, err := decoded.FastRead(encoded[:written])
+	if err != nil {
+		t.Fatalf("decode patient portal: %v", err)
+	}
+	if read != written {
+		t.Fatalf("decoded %d bytes, want %d", read, written)
+	}
+	if decoded.ActiveEncounter != nil {
+		t.Fatalf("absent active encounter decoded as %+v, want nil", decoded.ActiveEncounter)
+	}
+}
+
+func TestHomepageCodecPreservesAbsentHomepage(t *testing.T) {
+	response := &mra.GetHomepageResp{Base: errno.OkBaseResp()}
+	encoded := make([]byte, response.BLength())
+	written := response.FastWrite(encoded)
+	decoded := mra.NewGetHomepageResp()
+	read, err := decoded.FastRead(encoded[:written])
+	if err != nil {
+		t.Fatalf("decode homepage response: %v", err)
+	}
+	if read != written {
+		t.Fatalf("decoded %d bytes, want %d", read, written)
+	}
+	if decoded.Homepage != nil {
+		t.Fatalf("absent homepage decoded as %+v, want nil", decoded.Homepage)
 	}
 }
 

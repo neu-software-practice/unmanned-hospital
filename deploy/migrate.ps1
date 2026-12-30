@@ -34,6 +34,19 @@ function Invoke-ComposeSql {
     }
 }
 
+$containerId = docker @composeArgs ps -q mysql
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($containerId)) {
+    throw 'Could not resolve the MySQL container for the online-exam migration.'
+}
+docker cp 'deploy/migrate-online-exams.sql' "${containerId}:/tmp/codex-online-exams.sql"
+if ($LASTEXITCODE -ne 0) {
+    throw 'Could not copy the online-exam migration into MySQL.'
+}
+docker @composeArgs exec -T mysql sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot hospital_triage < /tmp/codex-online-exams.sql'
+if ($LASTEXITCODE -ne 0) {
+    throw 'Online-exam migration failed.'
+}
+
 Get-ChildItem -LiteralPath 'migrations/pharmacy' -Filter '*.up.sql' | Sort-Object Name | ForEach-Object {
     Invoke-ComposeSql -Database 'hospital_pharmacy' -Username 'pharmacy' -Password 'hospital-pharmacy-local' -Path $_.FullName
 }

@@ -2,13 +2,10 @@ package dal
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -32,6 +29,7 @@ type preAdmissionRow struct {
 	CaseNo                 string `db:"case_no"`
 	PatientId              string `db:"patient_id"`
 	Source                 string `db:"source"`
+	SourceEncounterId      string `db:"source_encounter_id"`
 	Department             string `db:"department"`
 	PreferredWardId        string `db:"preferred_ward_id"`
 	PreferredBedId         string `db:"preferred_bed_id"`
@@ -59,6 +57,7 @@ func (r preAdmissionRow) dto() *mra.PreAdmissionDTO {
 		CaseNo:                 r.CaseNo,
 		PatientId:              r.PatientId,
 		Source:                 r.Source,
+		SourceEncounterId:      r.SourceEncounterId,
 		Department:             r.Department,
 		PreferredWardId:        r.PreferredWardId,
 		PreferredBedId:         r.PreferredBedId,
@@ -81,24 +80,30 @@ func (r preAdmissionRow) dto() *mra.PreAdmissionDTO {
 	}
 }
 
-const preAdmissionSelect = `SELECT p.pre_admission_no,p.case_no,p.patient_id,p.source,p.department,
- p.preferred_ward_id,p.preferred_bed_id,COALESCE(r.reservation_no,'') AS reservation_no,
+const preAdmissionSelect = `SELECT p.pre_admission_no,p.case_no,p.patient_id,p.source,
+ COALESCE(p.source_encounter_id,'') AS source_encounter_id,p.department,
+ COALESCE(NULLIF(p.preferred_ward_id,''),p.ward_id) AS preferred_ward_id,
+ COALESCE(NULLIF(p.preferred_bed_id,''),p.bed_id) AS preferred_bed_id,
+ COALESCE(r.reservation_no,'') AS reservation_no,
  COALESCE(r.bed_id,'') AS reserved_bed_id,COALESCE(r.expires_at_ms,0) AS reservation_expires_at_ms,
- p.admission_reason,p.preliminary_diagnosis,p.expected_admitted_at_ms,p.priority,p.attention,p.status,
- p.encounter_no,p.cancellation_reason,p.cancelled_at_ms,p.version,p.demo,p.created_at_ms,p.updated_at_ms
- FROM pre_admissions p
+ p.admission_reason,p.preliminary_diagnosis,p.expected_admitted_at_ms,p.priority,p.attention,
+ p.pre_status AS status,
+ CASE WHEN p.pre_status='ADMITTED' THEN p.encounter_no ELSE '' END AS encounter_no,
+ p.cancellation_reason,p.cancelled_at_ms,p.version,p.demo,p.created_at_ms,p.updated_at_ms
+ FROM inpatient_encounters p
  LEFT JOIN bed_reservations r ON r.pre_admission_no=p.pre_admission_no
- AND r.active_pre_admission_slot=1`
+ AND r.active_pre_admission_slot=1
+ WHERE p.pre_admission_no IS NOT NULL`
 
 func getPreAdmissionBy(
 	ctx context.Context, q sqlx.QueryerContext, where string, arg any, lock bool,
 ) (*preAdmissionRow, error) {
-	query := preAdmissionSelect + " WHERE " + where
+	query := preAdmissionSelect + " AND " + where
 	if lock {
 		// Lock only the authoritative pre-admission row; the active reservation is locked separately.
 		if err := sqlx.GetContext(ctx, q, &struct {
 			PreAdmissionNo string `db:"pre_admission_no"`
-		}{}, "SELECT p.pre_admission_no FROM pre_admissions p WHERE "+where+" FOR UPDATE", arg); err != nil {
+		}{}, "SELECT p.pre_admission_no FROM inpatient_encounters p WHERE "+where+" FOR UPDATE", arg); err != nil {
 			return nil, err
 		}
 	}
@@ -117,18 +122,11 @@ func (s *Store) lifecycleEvent(
 	effectiveAtMS, recordedAtMS int64,
 	actorID, requestID string,
 ) error {
-	raw, err := jsonValue(payload)
-	if err != nil {
-		return err
-	}
-	sum := sha256.Sum256([]byte(strings.Join([]string{requestID, aggregateType, eventType, aggregateID}, ":")))
-	idempotencyKey := hex.EncodeToString(sum[:])
-	_, err = q.ExecContext(ctx, `INSERT INTO inpatient_lifecycle_events
- (event_id,aggregate_type,aggregate_id,event_type,payload_json,effective_at_ms,recorded_at_ms,actor_id,request_id,idempotency_key)
- VALUES(?,?,?,?,?,?,?,?,?,?)`,
-		newID("EVT_"), aggregateType, aggregateID, eventType, raw,
-		effectiveAtMS, recordedAtMS, actorID, requestID, idempotencyKey)
-	return err
+	return s.audit(ctx, q, actorID, eventType, aggregateType, aggregateID, requestID,
+		map[string]any{"_lifecycle": map[string]any{
+			"effective_at_ms": effectiveAtMS,
+			"payload":         payload,
+		}}, recordedAtMS)
 }
 
 func (s *Store) preAdmissionByRequest(
@@ -136,7 +134,8 @@ func (s *Store) preAdmissionByRequest(
 ) (*mra.PreAdmissionDTO, error) {
 	var preAdmissionNo string
 	if err := s.db.GetContext(ctx, &preAdmissionNo,
-		"SELECT pre_admission_no FROM pre_admissions WHERE request_id=?", requestID); err != nil {
+		`SELECT pre_admission_no FROM inpatient_encounters
+ WHERE request_id=? AND pre_admission_no IS NOT NULL`, requestID); err != nil {
 		return nil, notFound(err)
 	}
 	return s.GetPreAdmission(ctx, preAdmissionNo)
@@ -166,29 +165,51 @@ func (s *Store) CreatePreAdmission(
 		}
 		var active int
 		if err := sqlx.GetContext(ctx, tx, &active, `SELECT COUNT(*) FROM inpatient_encounters
- WHERE patient_id=? AND status IN ('ADMITTED','IN_HOSPITAL','DISCHARGE_PENDING')`, caseItem.PatientId); err != nil {
+ WHERE patient_id=? AND status IN ('ADMITTED','IN_HOSPITAL')`, caseItem.PatientId); err != nil {
 			return err
 		}
 		if active > 0 {
 			return errno.ErrSessionBusy.WithMsg("patient already has an active admission")
 		}
 		var existingActive int
-		if err := sqlx.GetContext(ctx, tx, &existingActive, `SELECT COUNT(*) FROM pre_admissions
- WHERE patient_id=? AND active_patient_slot=1`, caseItem.PatientId); err != nil {
+		if err := sqlx.GetContext(ctx, tx, &existingActive, `SELECT COUNT(*)
+ FROM inpatient_encounters WHERE patient_id=? AND pre_status IN ('PENDING','WAITING','RESERVED')`,
+			caseItem.PatientId); err != nil {
 			return err
 		}
 		if existingActive > 0 {
 			return errno.ErrSessionBusy.WithMsg("patient already has an active pre-admission")
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO pre_admissions
- (pre_admission_no,case_no,patient_id,source,department,preferred_ward_id,preferred_bed_id,
- admission_reason,preliminary_diagnosis,expected_admitted_at_ms,priority,attention,status,
- encounter_no,cancellation_reason,cancelled_at_ms,version,demo,request_id,active_patient_slot,
- created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, '','',0,1,?,?,1,?,?)`,
-			item.PreAdmissionNo, item.CaseNo, caseItem.PatientId, item.Source, item.Department,
-			item.PreferredWardId, item.PreferredBedId, item.AdmissionReason, item.PreliminaryDiagnosis,
-			item.ExpectedAdmittedAtMs, item.Priority, item.Attention, status, item.Demo, requestID, now, now)
+		if item.Source == "OUTPATIENT" && item.SourceEncounterId != "" {
+			var duplicateSource int
+			if err := sqlx.GetContext(ctx, tx, &duplicateSource, `SELECT COUNT(*)
+ FROM inpatient_encounters
+ WHERE source_encounter_id=? AND source_encounter_id<>''
+ AND status<>'CANCELLED'
+ AND (status IN ('ADMITTED','IN_HOSPITAL') OR pre_status IN ('PENDING','WAITING','RESERVED','ADMITTED'))`,
+				item.SourceEncounterId); err != nil {
+				return err
+			}
+			if duplicateSource > 0 {
+				return errno.ErrSessionBusy.WithMsg(
+					"outpatient encounter already has an inpatient registration")
+			}
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO inpatient_encounters
+ (encounter_no,case_no,patient_id,department,ward_id,bed_id,attending_doctor_id,
+ responsible_nursing_resource,nursing_level,condition_level,chief_complaint,admission_diagnosis,
+ status,admitted_at_ms,recorded_at_ms,demo,request_id,created_at_ms,updated_at_ms,
+ pre_status,pre_admission_no,source,source_encounter_id,preferred_ward_id,preferred_bed_id,
+ admission_reason,preliminary_diagnosis,expected_admitted_at_ms,priority,attention)
+ VALUES(?,?,?,?,?,?,'','','','',?,?,'PRE_ADMISSION',0,?,?,?,?,?,?,?,?,
+ NULLIF(?,''),?,?,?,?,?,?,?)`,
+			item.PreAdmissionNo, item.CaseNo, caseItem.PatientId, item.Department,
+			item.PreferredWardId, item.PreferredBedId,
+			item.AdmissionReason, item.PreliminaryDiagnosis, now,
+			item.Demo, requestID, now, now, status, item.PreAdmissionNo, item.Source,
+			item.SourceEncounterId, item.PreferredWardId, item.PreferredBedId,
+			item.AdmissionReason, item.PreliminaryDiagnosis,
+			item.ExpectedAdmittedAtMs, item.Priority, item.Attention)
 		if err != nil {
 			return duplicateConflict(err, "active pre-admission already exists")
 		}
@@ -209,7 +230,10 @@ func (s *Store) CreatePreAdmission(
 			}
 		}
 		if err := s.lifecycleEvent(ctx, tx, "PRE_ADMISSION", item.PreAdmissionNo, "CREATED",
-			map[string]any{"source": item.Source, "ward_id": item.PreferredWardId, "reason": reason},
+			map[string]any{
+				"source": item.Source, "source_encounter_id": item.SourceEncounterId,
+				"ward_id": item.PreferredWardId, "reason": reason,
+			},
 			now, now, actorID, requestID); err != nil {
 			return err
 		}
@@ -258,7 +282,7 @@ func (s *Store) GetPreAdmission(
 func (s *Store) ListPreAdmissions(
 	ctx context.Context, patientID, wardID, status string, limit, offset int32,
 ) ([]*mra.PreAdmissionDTO, error) {
-	query := preAdmissionSelect + " WHERE 1=1"
+	query := preAdmissionSelect + " AND 1=1"
 	args := []any{}
 	if patientID != "" {
 		query += " AND p.patient_id=?"
@@ -269,10 +293,10 @@ func (s *Store) ListPreAdmissions(
 		args = append(args, wardID)
 	}
 	if status != "" {
-		query += " AND p.status=?"
+		query += " AND p.pre_status=?"
 		args = append(args, status)
 	}
-	query += " ORDER BY p.created_at_ms DESC,p.pre_admission_no DESC LIMIT ? OFFSET ?"
+	query += " ORDER BY p.created_at_ms DESC,p.encounter_no DESC LIMIT ? OFFSET ?"
 	args = append(args, limit, offset)
 	var rows []preAdmissionRow
 	if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
@@ -467,8 +491,9 @@ func (s *Store) reservePreAdmissionBedTx(
 		reservationActive, now, expiresAtMS, reason, actorID, requestID); err != nil {
 		return duplicateConflict(err, "bed or pre-admission already has an active reservation")
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE pre_admissions
- SET preferred_ward_id=?,preferred_bed_id=?,department=?,status=?,version=version+1,updated_at_ms=?
+	if _, err := tx.ExecContext(ctx, `UPDATE inpatient_encounters
+ SET preferred_ward_id=?,preferred_bed_id=?,department=?,pre_status=?,
+ version=version+1,updated_at_ms=?
  WHERE pre_admission_no=?`, bed.WardID, bedID, bed.Department,
 		preAdmissionReserved, now, locked.PreAdmissionNo); err != nil {
 		return err
@@ -539,8 +564,9 @@ func (s *Store) CancelPreAdmission(
  WHERE pre_admission_no=? AND active_pre_admission_slot=1`, now, preAdmissionNo); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE pre_admissions SET status=?,
- cancellation_reason=?,cancelled_at_ms=?,active_patient_slot=NULL,version=version+1,updated_at_ms=?
+		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_encounters
+ SET status='CANCELLED_ADMISSION',pre_status=?,cancellation_reason=?,
+ cancelled_at_ms=?,version=version+1,updated_at_ms=?
  WHERE pre_admission_no=? AND version=?`, preAdmissionCancelled, reason, now, now,
 			preAdmissionNo, expectedVersion); err != nil {
 			return err
@@ -643,7 +669,7 @@ func (s *Store) AdmitPreAdmission(
 		}
 		var active int
 		if err := sqlx.GetContext(ctx, tx, &active, `SELECT COUNT(*) FROM inpatient_encounters
- WHERE patient_id=? AND status IN ('ADMITTED','IN_HOSPITAL','DISCHARGE_PENDING')`, row.PatientId); err != nil {
+ WHERE patient_id=? AND status IN ('ADMITTED','IN_HOSPITAL')`, row.PatientId); err != nil {
 			return err
 		}
 		if active > 0 {
@@ -665,15 +691,22 @@ func (s *Store) AdmitPreAdmission(
 ),'')`, reservation.WardID, now, now); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO inpatient_encounters
- (encounter_no,case_no,patient_id,department,ward_id,bed_id,attending_doctor_id,responsible_nursing_resource,
- nursing_level,condition_level,chief_complaint,admission_diagnosis,status,admitted_at_ms,discharged_at_ms,
- recorded_at_ms,version,standard_id,demo,request_id,active_bed_slot,active_case_slot,created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'IN_HOSPITAL',?,0,?,1,?,?,?,1,1,?,?)`,
-			item.EncounterNo, row.CaseNo, row.PatientId, bed.Department, reservation.WardID,
-			reservation.BedID, item.AttendingDoctorId, item.ResponsibleNursingResource,
-			item.NursingLevel, item.ConditionLevel, item.ChiefComplaint, item.AdmissionDiagnosis,
-			admittedAt, item.RecordedAtMs, standardID, item.Demo, requestID, now, now)
+		encounterNo = item.EncounterNo
+		if encounterNo == "" {
+			encounterNo = row.PreAdmissionNo
+		}
+		item.EncounterNo = encounterNo
+		_, err = tx.ExecContext(ctx, `UPDATE inpatient_encounters SET
+ encounter_no=?,department=?,ward_id=?,bed_id=?,attending_doctor_id=?,responsible_nursing_resource=?,
+ nursing_level=?,condition_level=?,chief_complaint=?,admission_diagnosis=?,
+ status='IN_HOSPITAL',admitted_at_ms=?,discharged_at_ms=0,recorded_at_ms=?,
+ version=version+1,standard_id=?,demo=?,active_bed_slot=1,
+ active_case_slot=1,pre_status='ADMITTED',updated_at_ms=?
+ WHERE pre_admission_no=? AND version=?`,
+			encounterNo, bed.Department, reservation.WardID, reservation.BedID, item.AttendingDoctorId,
+			item.ResponsibleNursingResource, item.NursingLevel, item.ConditionLevel,
+			item.ChiefComplaint, item.AdmissionDiagnosis, admittedAt, item.RecordedAtMs,
+			standardID, item.Demo, now, preAdmissionNo, expectedVersion)
 		if err != nil {
 			return duplicateConflict(err, "bed or active encounter conflict")
 		}
@@ -691,11 +724,6 @@ func (s *Store) AdmitPreAdmission(
 		if _, err := tx.ExecContext(ctx, `UPDATE bed_reservations
  SET status='CONSUMED',ended_at_ms=?,active_bed_slot=NULL,active_pre_admission_slot=NULL
  WHERE reservation_no=? AND status='ACTIVE'`, now, reservation.ReservationNo); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE pre_admissions SET status=?,encounter_no=?,
- encounter_slot=1,active_patient_slot=NULL,version=version+1,updated_at_ms=? WHERE pre_admission_no=? AND version=?`,
-			preAdmissionAdmitted, item.EncounterNo, now, preAdmissionNo, expectedVersion); err != nil {
 			return err
 		}
 		if err := s.event(ctx, tx, item.EncounterNo, "ADMISSION",
@@ -1021,8 +1049,9 @@ func (s *Store) expireReservation(ctx context.Context, reservationNo string, now
  active_bed_slot=NULL,active_pre_admission_slot=NULL WHERE reservation_no=?`, now, reservationNo); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE pre_admissions SET status=?,preferred_bed_id='',
- version=version+1,updated_at_ms=? WHERE pre_admission_no=? AND status=?`,
+		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_encounters
+ SET pre_status=?,preferred_bed_id='',version=version+1,updated_at_ms=?
+ WHERE pre_admission_no=? AND pre_status=?`,
 			preAdmissionWaiting, now, preAdmissionNo, preAdmissionReserved); err != nil {
 			return err
 		}

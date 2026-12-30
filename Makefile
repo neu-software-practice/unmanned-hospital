@@ -1,6 +1,6 @@
 COMPOSE = docker compose $(foreach file,$(wildcard deploy/.env.local deploy/.env.local.triage deploy/.env),--env-file $(file)) -f deploy/docker-compose.yml -f deploy/docker-compose.exam.yml -f deploy/docker-compose.navigation-voice.yml
 
-.PHONY: generate build test lint migrate seed warmup up down smoke load chaos
+.PHONY: generate build test lint migrate seed warmup up observability-up down smoke load chaos
 generate:
 	GOBIN=$(CURDIR)/bin go install github.com/cloudwego/kitex/tool/cmd/kitex@v0.16.4
 	@set -e; for file in idl/*.thrift; do \
@@ -27,6 +27,7 @@ migrate:
 ifeq ($(OS),Windows_NT)
 	powershell -NoProfile -ExecutionPolicy Bypass -File deploy/migrate.ps1
 else
+	$(COMPOSE) exec -T mysql sh -ec 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot hospital_triage' < deploy/migrate-online-exams.sql
 	@set -e; \
 	for f in migrations/pharmacy/*.up.sql; do \
 		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-pharmacy-local mysql mysql -upharmacy hospital_pharmacy < "$$f"; \
@@ -37,7 +38,7 @@ else
 	for f in migrations/record/*.up.sql; do \
 		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-record-local mysql mysql -urecord hospital_record < "$$f"; \
 	done; \
-	$(COMPOSE) exec -T mysql mysql -uroot < deploy/migrate-medicalrecordassistant-db.sql; \
+	bash deploy/migrate-medicalrecordassistant-db.sh; \
 	for f in migrations/medicalrecordassistant/*.up.sql; do \
 		$(COMPOSE) exec -T -e MYSQL_PWD=hospital-medicalrecordassistant-local mysql mysql --default-character-set=utf8mb4 -umedicalrecordassistant hospital_medicalrecordassistant < "$$f"; \
 	done; \
@@ -82,26 +83,31 @@ up:
 	@powershell -NoProfile -ExecutionPolicy Bypass -File deploy/up.ps1
 else
 up: deploy/.env.local deploy/.env.local.triage
-	$(COMPOSE) up -d --wait --remove-orphans mysql redis kafka prometheus jaeger
-	$(COMPOSE) exec -T mysql mysql -uroot < deploy/init.sql
-	$(COMPOSE) exec -T mysql mysql -uroot < deploy/init-ai-triage.sql
+	$(COMPOSE) up -d --wait --remove-orphans mysql redis kafka
+	$(COMPOSE) exec -T mysql sh -ec 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot' < deploy/init.sql
+	$(COMPOSE) exec -T mysql sh -ec 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot' < deploy/init-ai-triage.sql
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events --partitions 3 --replication-factor 1
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic consult.events.dlq --partitions 3 --replication-factor 1
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic inpatient.events --partitions 3 --replication-factor 1
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic inpatient.events.dlq --partitions 3 --replication-factor 1
 	+$(MAKE) migrate
-	+$(MAKE) build
+	+$(MAKE) seed
 	$(COMPOSE) up -d --build --force-recreate --wait --remove-orphans gateway consult pharmacy billing record medicalrecordassistant medicalrecordagent pay-mock ai-triage exam-scheduling
 	+$(MAKE) warmup
 
 endif
 
+observability-up: deploy/.env.local deploy/.env.local.triage
+	$(COMPOSE) --profile observability up -d --wait prometheus jaeger
+
 down:
-	$(COMPOSE) down
+	$(COMPOSE) --profile observability down
 
 smoke: warmup
 	@set -e; address=$$($(COMPOSE) port gateway 8080); \
-	GATEWAY_PORT=$${address##*:} go test -tags=integration -count=1 -v ./test
+	pay_address=$$($(COMPOSE) port pay-mock 9080); \
+	GATEWAY_PORT=$${address##*:} PAY_MOCK_PORT=$${pay_address##*:} \
+	go test -tags=integration -count=1 -v ./test
 
 load:
 	bash test/load/run.sh

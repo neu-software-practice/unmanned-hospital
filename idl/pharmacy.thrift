@@ -40,7 +40,7 @@ struct DispenseDrugsReq {
     1: string order_no              // 必填非空，幂等键（事务首句先 INSERT dispense_orders 抢唯一键锁）
     2: string prescription_id       // 必填非空
     3: list<DispenseItem> items     // 非空无重复 drug_id；按 drug_id ASC 排序扣减防死锁
-    4: optional string source       // ONLINE / OUTPATIENT；省略按 ONLINE 处理
+    4: optional string source       // ONLINE / OUTPATIENT / INPATIENT；省略按 ONLINE 处理
     5: optional i64 paid_at_ms      // 付款时间戳（毫秒）；省略或 <=0 按发药时间处理
     6: optional list<DispenseOrderItem> item_details // 可选处方快照，省略时由药房在发药事务内回填药名与规格
 }
@@ -158,7 +158,7 @@ struct ListPickupQueueReq {
 
 struct PickupQueueEntry {
     1: string order_no
-    2: string source                 // ONLINE / OUTPATIENT
+    2: string source                 // ONLINE / OUTPATIENT；INPATIENT 不进患者取药队列
     3: i64 paid_at_ms
     4: list<DispenseOrderItem> items
 }

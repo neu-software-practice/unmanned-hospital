@@ -15,6 +15,7 @@ import (
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/pharmacy"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/inpatientadapter"
 )
 
 var inpatientRecordTypes = []string{
@@ -22,7 +23,7 @@ var inpatientRecordTypes = []string{
 	"MEDICATION_DISPENSE", "BLOOD_PRODUCT_CHECK", "SURGERY_SAFETY_CHECK",
 	"CLINICAL_REQUEST", "SPECIMEN", "CRITICAL_VALUE", "SAFETY_EVENT", "ISOLATION",
 	"OCCUPATIONAL_EXPOSURE", "ADVERSE_EVENT", "CONSUMABLE_USAGE", "IMPLANT_USAGE",
-	"PRICE_ITEM", "CHARGE", "SETTLEMENT", "PAYMENT", "REFUND", "DISCHARGE_APPLICATION",
+	"DISCHARGE_APPLICATION",
 	"PATIENT_SERVICE", "PATIENT_CONFIRMATION", "FOLLOW_UP", "COMPLAINT", "RESCUE", "TRANSFER",
 	"MDT", "MEDICATION_RECONCILIATION", "PHARMACIST_REVIEW", "MEDICATION_RETURN",
 	"INFORMED_CONSENT",
@@ -50,14 +51,6 @@ func initialRecordStatus(resourceType string) (string, error) {
 		return "OPEN", nil
 	case "CONSUMABLE_USAGE", "IMPLANT_USAGE":
 		return "RECORDED", nil
-	case "PRICE_ITEM":
-		return "DRAFT", nil
-	case "CHARGE":
-		return "ACTIVE", nil
-	case "SETTLEMENT":
-		return "OPEN", nil
-	case "PAYMENT", "REFUND":
-		return "PENDING", nil
 	case "PATIENT_SERVICE", "PATIENT_CONFIRMATION":
 		return "DRAFT", nil
 	case "INFORMED_CONSENT":
@@ -78,67 +71,12 @@ func initialRecordStatus(resourceType string) (string, error) {
 func (s *Service) authorizeClinicalActor(
 	ctx context.Context, actorID, resourceType, encounterNo, wardID, action string,
 ) error {
-	doctorAction := doctorMayPerformClinicalAction(resourceType)
-	if encounterNo != "" && doctorAction {
-		if err := s.requireEncounterAccess(ctx, actorID, encounterNo); err == nil {
-			return nil
-		}
-	}
-	if actorID == "TECH_ADMIN" {
-		if resourceType == "PRICE_ITEM" {
-			return nil
-		}
-		return errno.ErrNotFound
-	}
-	if !doctorAction && doctorOnlyClinicalAction(resourceType) {
-		return errno.ErrNotFound
-	}
-	staffAction := action
-	requiredKind := ""
-	switch resourceType {
-	case "PRICE_ITEM":
-		staffAction = "PRICE_MANAGE"
-	case "CHARGE", "SETTLEMENT", "PAYMENT", "REFUND":
-		staffAction = "BILLING_MANAGE"
-	case "ORDER", "ORDER_GROUP", "ORDER_SET", "MEDICATION_ORDER",
-		"MEDICATION_ADMINISTRATION":
-		if resourceType == "MEDICATION_ADMINISTRATION" {
-			staffAction, requiredKind = "ORDER_EXECUTE", "NURSE"
-		} else {
-			return errno.ErrNotFound
-		}
-	case "MEDICATION_DISPENSE":
-		staffAction, requiredKind = "ORDER_EXECUTE", "PHARMACIST"
-	case "CLINICAL_REQUEST", "SPECIMEN":
-		staffAction = "CLINICAL_REQUEST_EXECUTE"
-	case "MDT":
-		return errno.ErrNotFound
-	case "CRITICAL_VALUE", "SAFETY_EVENT", "ISOLATION", "OCCUPATIONAL_EXPOSURE",
-		"ADVERSE_EVENT", "COMPLAINT":
-		staffAction = "SAFETY_EVENT_MANAGE"
-	case "CONSUMABLE_USAGE", "IMPLANT_USAGE":
-		staffAction = "CONSUMABLE_MANAGE"
-	}
-	return s.authorizeStaff(ctx, actorID, requiredKind, wardID, staffAction)
-}
-
-func doctorMayPerformClinicalAction(resourceType string) bool {
-	return slices.Contains([]string{
-		"ORDER", "ORDER_GROUP", "ORDER_SET", "MEDICATION_ORDER",
-		"SURGERY_SAFETY_CHECK", "BLOOD_PRODUCT_CHECK",
-		"CLINICAL_REQUEST", "SPECIMEN", "CRITICAL_VALUE",
-		"SAFETY_EVENT", "ISOLATION", "OCCUPATIONAL_EXPOSURE", "ADVERSE_EVENT",
-		"CONSUMABLE_USAGE", "IMPLANT_USAGE", "DISCHARGE_APPLICATION",
-		"COMPLAINT", "RESCUE", "TRANSFER", "MDT",
-		"MEDICATION_RECONCILIATION", "INFORMED_CONSENT",
-	}, resourceType)
-}
-
-func doctorOnlyClinicalAction(resourceType string) bool {
-	return slices.Contains([]string{
-		"ORDER", "ORDER_GROUP", "ORDER_SET", "MEDICATION_ORDER",
-		"MDT", "RESCUE",
-	}, resourceType)
+	return s.authorize(ctx, authorizationRequest{
+		ActorID: actorID, WardID: wardID, EncounterNo: encounterNo,
+		ResourceType: resourceType, Action: action,
+		DenyAdmin: true, AllowScopeOnly: resourceType == "",
+		FallbackKind: actorDoctor,
+	})
 }
 
 func (s *Service) CreateInpatientRecord(
@@ -157,13 +95,20 @@ func (s *Service) CreateInpatientRecord(
 	}
 	if existing, lookupErr := s.clinical.FindInpatientRecordByRequest(ctx, req.RequestId); lookupErr == nil {
 		encounterNo, wardID := existing.EncounterNo, existing.WardId
+		var existingEncounter *mra.EncounterDTO
 		if encounterNo != "" {
 			if encounter, err := s.encounters.GetEncounter(ctx, encounterNo); err == nil {
 				wardID = encounter.WardId
+				existingEncounter = encounter
 			}
 		}
 		if err := s.authorizeClinicalActor(ctx, req.DoctorId, existing.ResourceType,
 			encounterNo, wardID, "INPATIENT_RECORD_CREATE"); err != nil {
+			return nil, err
+		}
+		if err := s.syncClinicalRequest(
+			ctx, existing, existingEncounter, req.RequestId,
+		); err != nil {
 			return nil, err
 		}
 		return &mra.CreateInpatientRecordResp{Base: errno.OkBaseResp(), Record: existing}, nil
@@ -173,12 +118,6 @@ func (s *Service) CreateInpatientRecord(
 	status, err := initialRecordStatus(req.ResourceType)
 	if err != nil {
 		return nil, err
-	}
-	if slices.Contains([]string{"PRICE_ITEM", "CHARGE", "SETTLEMENT", "PAYMENT", "REFUND"},
-		req.ResourceType) {
-		return nil, errno.ErrInvalidParam.WithMsg(
-			"inpatient price and financial records are owned by billing; use the inpatient billing commands",
-		)
 	}
 	if req.ResourceType == "RESCUE" {
 		return nil, errno.ErrInvalidParam.WithMsg(
@@ -203,40 +142,12 @@ func (s *Service) CreateInpatientRecord(
 			return nil, err
 		}
 		wardID = encounter.WardId
-	} else if req.ResourceType != "PRICE_ITEM" && req.ResourceType != "OCCUPATIONAL_EXPOSURE" {
+	} else if req.ResourceType != "OCCUPATIONAL_EXPOSURE" {
 		return nil, errno.ErrInvalidParam.WithMsg("encounter_no is required for this record type")
 	}
 	if err := s.authorizeClinicalActor(ctx, req.DoctorId, req.ResourceType,
 		req.EncounterNo, wardID, "INPATIENT_RECORD_CREATE"); err != nil {
 		return nil, err
-	}
-	if req.ResourceType == "CHARGE" &&
-		(!validText(req.SourceType, 40) || !validText(req.SourceId, 64) ||
-			req.AmountCents <= 0) {
-		return nil, errno.ErrInvalidParam.WithMsg("charge requires a positive amount and traceable source")
-	}
-	if req.ResourceType == "PRICE_ITEM" &&
-		(req.SourceType != "VERSION" || req.SourceId == "" || !validText(req.DataJson, 8192)) {
-		return nil, errno.ErrInvalidParam.WithMsg("price item requires a versioned source")
-	}
-	if req.ResourceType == "PRICE_ITEM" {
-		priceData := map[string]any{}
-		if err := json.Unmarshal([]byte(req.DataJson), &priceData); err != nil {
-			return nil, errno.ErrInvalidParam.WithMsg("price item data must be a JSON object")
-		}
-		if !validText(stringValue(priceData["item_code"]), 64) ||
-			!validText(stringValue(priceData["category"]), 64) ||
-			!validText(stringValue(priceData["billing_mode"]), 64) ||
-			int64Value(priceData["price_cents"]) <= 0 {
-			return nil, errno.ErrInvalidParam.WithMsg(
-				"price item requires item_code, category, billing_mode and positive price_cents",
-			)
-		}
-	}
-	if req.ResourceType == "PAYMENT" || req.ResourceType == "REFUND" {
-		if req.AmountCents <= 0 || req.SourceType != "SETTLEMENT" || req.SourceId == "" {
-			return nil, errno.ErrInvalidParam.WithMsg("financial transaction requires amount and settlement")
-		}
 	}
 	if slices.Contains([]string{"SURGERY_SAFETY_CHECK", "BLOOD_PRODUCT_CHECK"},
 		req.ResourceType) {
@@ -304,9 +215,6 @@ func (s *Service) CreateInpatientRecord(
 		}
 	}
 	dedupeKey := ""
-	if req.ResourceType == "CHARGE" {
-		dedupeKey = recordDedupeKey(req.SourceType, req.SourceId, req.BusinessNo)
-	}
 	if req.EffectiveAtMs == 0 {
 		req.EffectiveAtMs = s.now().UnixMilli()
 	}
@@ -320,7 +228,91 @@ func (s *Service) CreateInpatientRecord(
 	if err != nil {
 		return nil, err
 	}
+	if err := s.syncClinicalRequest(ctx, item, encounter, req.RequestId); err != nil {
+		return nil, err
+	}
 	return &mra.CreateInpatientRecordResp{Base: errno.OkBaseResp(), Record: item}, nil
+}
+
+func (s *Service) syncClinicalRequest(
+	ctx context.Context, record *mra.InpatientRecordDTO,
+	encounter *mra.EncounterDTO, requestID string,
+) error {
+	if record == nil || record.ResourceType != "CLINICAL_REQUEST" {
+		return nil
+	}
+	if encounter == nil && record.EncounterNo != "" {
+		current, err := s.encounters.GetEncounter(ctx, record.EncounterNo)
+		if err != nil {
+			return err
+		}
+		encounter = current
+	}
+	if encounter == nil {
+		return errno.ErrInvalidParam.WithMsg(
+			"clinical request has no encounter for external synchronization",
+		)
+	}
+	handled, err := s.syncClinicalRequestAdapter(ctx, record, encounter)
+	if err != nil || handled {
+		return err
+	}
+	if s.requestSync != nil {
+		return s.requestSync.SyncClinicalRequest(
+			ctx, record, encounter, requestID,
+		)
+	}
+	return nil
+}
+
+func (s *Service) syncClinicalRequestAdapter(
+	ctx context.Context, record *mra.InpatientRecordDTO,
+	encounter *mra.EncounterDTO,
+) (bool, error) {
+	data := map[string]any{}
+	if err := json.Unmarshal([]byte(record.DataJson), &data); err != nil {
+		return false, errno.ErrInvalidParam.WithMsg(
+			"clinical request data must be a JSON object",
+		)
+	}
+	domain := inpatientadapter.Domain("")
+	switch strings.ToUpper(stringValue(data["request_kind"])) {
+	case "LAB", "LABORATORY":
+		domain = inpatientadapter.DomainLaboratory
+	case "IMAGING", "EXAM", "FUNCTION":
+		domain = inpatientadapter.DomainImaging
+	case "SURGERY":
+		domain = inpatientadapter.DomainSurgery
+	case "TRANSFUSION":
+		domain = inpatientadapter.DomainBloodProduct
+	case "NUTRITION":
+		domain = inpatientadapter.DomainNutrition
+	default:
+		return false, nil
+	}
+	adapter := s.externalAdapters[domain]
+	if adapter == nil {
+		return false, nil
+	}
+	receipt, err := adapter.Submit(ctx, inpatientadapter.Command{
+		Domain:      domain,
+		Operation:   "SYNC_" + strings.ToUpper(strings.TrimSpace(record.Status)),
+		RequestID:   record.RecordId + ":" + formatInt64(record.Version),
+		EncounterNo: record.EncounterNo,
+		PatientID:   encounter.PatientId,
+		Payload:     json.RawMessage(record.DataJson),
+	})
+	if err != nil {
+		return true, errno.ErrCacheUnavailable.WithMsg(
+			"inpatient external adapter is unavailable: " + err.Error(),
+		)
+	}
+	if receipt.State == inpatientadapter.ReceiptFailed {
+		return true, errno.ErrInternal.WithMsg(
+			"inpatient external adapter rejected the request: " + receipt.Reason,
+		)
+	}
+	return true, nil
 }
 
 func recordDedupeKey(parts ...string) string {
@@ -543,6 +535,24 @@ func (s *Service) TransitionInpatientRecord(
 		current.EncounterNo, current.WardId, "INPATIENT_RECORD_TRANSITION"); err != nil {
 		return nil, err
 	}
+	if replayStore, ok := s.clinical.(interface {
+		TransitionApplied(context.Context, string, string) (bool, error)
+	}); ok {
+		applied, replayErr := replayStore.TransitionApplied(
+			ctx, req.RequestId, req.RecordId,
+		)
+		if replayErr != nil {
+			return nil, replayErr
+		}
+		if applied {
+			if err := s.syncClinicalRequest(ctx, current, nil, req.RequestId); err != nil {
+				return nil, err
+			}
+			return &mra.TransitionInpatientRecordResp{
+				Base: errno.OkBaseResp(), Record: current,
+			}, nil
+		}
+	}
 	if slices.Contains([]string{
 		"PRICE_ITEM", "CHARGE", "SETTLEMENT", "PAYMENT", "REFUND",
 	}, current.ResourceType) {
@@ -603,6 +613,15 @@ func (s *Service) TransitionInpatientRecord(
 		req.EffectiveAtMs, req.ExpectedVersion, req.DoctorId, req.RequestId)
 	if err != nil {
 		return nil, err
+	}
+	if item != nil && item.ResourceType == "CLINICAL_REQUEST" {
+		encounter, getErr := s.encounters.GetEncounter(ctx, item.EncounterNo)
+		if getErr != nil {
+			return nil, getErr
+		}
+		if err := s.syncClinicalRequest(ctx, item, encounter, req.RequestId); err != nil {
+			return nil, err
+		}
 	}
 	return &mra.TransitionInpatientRecordResp{Base: errno.OkBaseResp(), Record: item}, nil
 }
@@ -728,14 +747,14 @@ func nextRecordStatus(resourceType, current, action string) (string, error) {
 	case "CLINICAL_REQUEST":
 		transitions := map[string]map[string]string{
 			"REQUESTED": {
-				"ASSIGN": "REQUESTED", "ACCEPT": "ACCEPTED", "REJECT": "REJECTED",
+				"ASSIGN": "REQUESTED", "CALL": "REQUESTED", "ACCEPT": "ACCEPTED", "REJECT": "REJECTED",
 				"CANCEL": "CANCELLED", "SCHEDULE": "SCHEDULED",
 				"ADD_ON": "SCHEDULED", "EMERGENCY_INSERT": "SCHEDULED",
 				"CROSSMATCH": "CROSSMATCHED",
 			},
 			"REJECTED":          {"RETURN": "REQUESTED"},
 			"ACCEPTED":          {"START": "IN_PROGRESS", "RETURN": "RETURNED", "CANCEL": "CANCELLED"},
-			"IN_PROGRESS":       {"REPORT": "REPORTED", "RETURN": "RETURNED", "CANCEL": "CANCELLED"},
+			"IN_PROGRESS":       {"REPORT": "REPORTED", "RETURN": "RETURNED", "CANCEL": "CANCELLED", "COMPLETE": "COMPLETED"},
 			"REPORTED":          {"RETURN": "RETURNED", "SECOND_REVIEW": "REVIEWED", "CLOSE": "CLOSED"},
 			"REVIEWED":          {"CLOSE": "CLOSED"},
 			"RETURNED":          {"RETURN": "REQUESTED", "ASSIGN": "RETURNED"},
@@ -791,48 +810,6 @@ func nextRecordStatus(resourceType, current, action string) (string, error) {
 			}
 			if action == "RETIRE" {
 				return "RETIRED", nil
-			}
-		}
-	case "PRICE_ITEM":
-		if current == "DRAFT" && action == "PUBLISH" {
-			return "PUBLISHED", nil
-		}
-	case "CHARGE":
-		if current == "ACTIVE" {
-			if action == "VOID" {
-				return "VOIDED", nil
-			}
-			if action == "REVERSE" {
-				return "REVERSED", nil
-			}
-		}
-	case "SETTLEMENT":
-		transitions := map[string]map[string]string{
-			"OPEN":               {"PRE_SETTLE": "PRE_SETTLED", "CANCEL": "OPEN"},
-			"PRE_SETTLED":        {"SETTLE": "SETTLED", "REOPEN": "OPEN", "ADJUST": "ADJUSTMENT_PENDING"},
-			"SETTLED":            {"ADJUST": "ADJUSTMENT_PENDING"},
-			"ADJUSTMENT_PENDING": {"CONFIRM_ADJUSTMENT": "SETTLED"},
-		}
-		if next := transitions[current][action]; next != "" {
-			return next, nil
-		}
-	case "PAYMENT", "REFUND":
-		if current == "PENDING" && slices.Contains([]string{"SUCCEED", "FAIL", "MARK_UNKNOWN"}, action) {
-			switch action {
-			case "SUCCEED":
-				return "SUCCEEDED", nil
-			case "FAIL":
-				return "FAILED", nil
-			default:
-				return "UNKNOWN", nil
-			}
-		}
-		if current == "UNKNOWN" {
-			if action == "SUCCEED" {
-				return "SUCCEEDED", nil
-			}
-			if action == "FAIL" {
-				return "FAILED", nil
 			}
 		}
 	case "DISCHARGE_APPLICATION":
@@ -1135,10 +1112,6 @@ func validateRecordTransitionSafety(
 				requireDouble = true
 			}
 		}
-	case "CHARGE":
-		if action == "VOID" || action == "REVERSE" {
-			requireDouble = true
-		}
 	case "DISCHARGE_APPLICATION":
 		if action == "CONFIRM" {
 			requireDouble = true
@@ -1219,11 +1192,11 @@ func (s *Service) ListInpatientRecords(
 		return nil, errno.ErrInvalidParam
 	}
 	if req.EncounterNo != "" {
-		if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
-			if err := s.authorizeStaff(ctx, req.DoctorId, "", req.WardId,
-				"INPATIENT_RECORD_VIEW"); err != nil {
-				return nil, err
-			}
+		if err := s.authorizeClinicalActor(
+			ctx, req.DoctorId, "", req.EncounterNo, req.WardId,
+			"INPATIENT_RECORD_VIEW",
+		); err != nil {
+			return nil, err
 		}
 	}
 	items, err := s.clinical.ListInpatientRecords(ctx,

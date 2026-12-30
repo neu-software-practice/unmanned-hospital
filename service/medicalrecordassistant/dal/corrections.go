@@ -36,13 +36,12 @@ func (s *Store) CreateInpatientCorrection(
 		data["secondary_actor_id"] = secondaryActorID
 		data["corrected_at_ms"] = now
 		if correctionType == "WRONG_ADMISSION" {
-			if encounter.Status != "ADMITTED" && encounter.Status != "IN_HOSPITAL" &&
-				encounter.Status != "DISCHARGE_PENDING" {
+			if encounter.Status != "ADMITTED" && encounter.Status != "IN_HOSPITAL" {
 				return errno.ErrInvalidParam.WithMsg("only active admission can be corrected")
 			}
 			var activeCharges int64
 			if err := tx.GetContext(ctx, &activeCharges, `SELECT COALESCE(SUM(amount_cents),0)
- FROM inpatient_records WHERE encounter_no=? AND resource_type='CHARGE' AND status='ACTIVE'`,
+ FROM inpatient_charges WHERE encounter_no=? AND status='ACTIVE'`,
 				encounter.EncounterNo); err != nil {
 				return err
 			}

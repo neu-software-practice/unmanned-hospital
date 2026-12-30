@@ -30,10 +30,9 @@ func TestMedicalRecordAssistantM1M2OpenAPIContract(t *testing.T) {
 		"/v1/medical-record-assistant/wards":                                         {"get", "post"},
 		"/v1/medical-record-assistant/beds":                                          {"get", "post"},
 		"/v1/medical-record-assistant/beds/{bed_id}/status":                          {"patch"},
-		"/v1/medical-record-assistant/encounters":                                    {"get", "post"},
+		"/v1/medical-record-assistant/encounters":                                    {"get"},
 		"/v1/medical-record-assistant/encounters/{encounter_no}":                     {"get", "patch"},
 		"/v1/medical-record-assistant/encounters/{encounter_no}/transfer-bed":        {"post"},
-		"/v1/medical-record-assistant/encounters/{encounter_no}/discharge":           {"post"},
 		"/v1/medical-record-assistant/encounters/{encounter_no}/events":              {"get"},
 		"/v1/medical-record-assistant/pre-admissions":                                {"get", "post"},
 		"/v1/medical-record-assistant/pre-admissions/{pre_admission_no}":             {"get"},
@@ -46,6 +45,9 @@ func TestMedicalRecordAssistantM1M2OpenAPIContract(t *testing.T) {
 		"/v1/medical-record-assistant/bed-occupancy-history":                         {"get"},
 		"/v1/inpatient/admin/nurse-stations":                                         {"get", "post"},
 		"/v1/inpatient/admin/campuses":                                               {"get", "post"},
+		"/v1/inpatient/admin/staff":                                                  {"get"},
+		"/v1/inpatient/admin/wards":                                                  {"post"},
+		"/v1/inpatient/admin/beds":                                                   {"post"},
 		"/v1/inpatient/admin/departments":                                            {"get", "post"},
 		"/v1/inpatient/admin/departments/{department_id}/status":                     {"patch"},
 		"/v1/inpatient/admin/patient-merge-candidates":                               {"get", "post"},
@@ -95,11 +97,9 @@ func TestMedicalRecordAssistantM1M2OpenAPIContract(t *testing.T) {
 		"/v1/inpatient/admin/prices":                                                 {"post"},
 		"/v1/inpatient/staff/approval-requests":                                      {"post"},
 		"/v1/inpatient/staff/approval-requests/{approval_id}/decide":                 {"post"},
+		"/v1/inpatient/staff/charges":                                                {"post"},
 		"/v1/inpatient/staff/charges/{charge_id}/adjustments":                        {"post"},
-		"/v1/inpatient/staff/charges/automatic":                                      {"post"},
 		"/v1/inpatient/staff/encounters/{encounter_no}/settlements":                  {"post"},
-		"/v1/inpatient/staff/financial-transactions":                                 {"post"},
-		"/v1/inpatient/staff/financial-transactions/{record_id}/complete":            {"post"},
 		"/v1/inpatient/staff/billing/orders/{order_no}/refund":                       {"post"},
 		"/v1/inpatient/staff/consumable-usages":                                      {"get"},
 		"/v1/inpatient/staff/consumable-batches/{batch_no}/recall":                   {"post"},
@@ -148,10 +148,6 @@ func TestMedicalRecordAssistantM1M2OpenAPIContract(t *testing.T) {
 		"/v1/inpatient/staff/care-devices/{device_id}/review":                        {"post"},
 		"/v1/inpatient/doctor/care-devices/{device_id}/remove":                       {"post"},
 		"/v1/inpatient/staff/care-devices/{device_id}/remove":                        {"post"},
-		"/v1/medical-record-assistant/care-sources":                                  {"get", "post"},
-		"/v1/medical-record-assistant/care-sources/{source_id}":                      {"patch"},
-		"/v1/medical-record-assistant/care-tasks":                                    {"get", "post"},
-		"/v1/medical-record-assistant/care-tasks/{task_id}/confirm":                  {"post"},
 		"/v1/medical-record-assistant/document-templates":                            {"get", "post"},
 		"/v1/medical-record-assistant/documents":                                     {"get", "post"},
 		"/v1/medical-record-assistant/documents/{document_id}":                       {"get"},
@@ -174,18 +170,14 @@ func TestMedicalRecordAssistantM1M2OpenAPIContract(t *testing.T) {
 		"/v1/medical-record-assistant/encounters/{encounter_no}/icd-suggestions":     {"post"},
 		"/v1/medical-record-assistant/icd-mappings/{mapping_id}/confirm":             {"post"},
 		"/v1/medical-record-assistant/encounters/{encounter_no}/archive":             {"get", "post"},
-		"/v1/medical-record-assistant/archives/search":                               {"get"},
 		"/v1/medical-record-assistant/export-tasks":                                  {"post"},
 		"/v1/medical-record-assistant/export-tasks/{task_id}":                        {"get"},
 		"/v1/medical-record-assistant/export-tasks/{task_id}/content":                {"get"},
-		"/v1/medical-record-assistant/statistics":                                    {"get"},
-		"/v1/medical-record-assistant/statistics.csv":                                {"get"},
 		"/v1/medical-record-assistant/terminology-suggestions":                       {"post"},
-		"/admin/medical-record-assistant/doctor-ward-assignments":                    {"post"},
-		"/admin/medical-record-assistant/doctor-patient-grants":                      {"post"},
+		"/admin/medical-record-assistant/doctor-ward-assignments":                    {"get", "post"},
+		"/admin/medical-record-assistant/doctor-patient-grants":                      {"get", "post"},
 		"/admin/medical-record-assistant/document-templates/{template_id}/publish":   {"patch"},
 		"/admin/medical-record-assistant/document-templates/rollback":                {"post"},
-		"/admin/medical-record-assistant/archive-search-index/rebuild":               {"post"},
 		"/v1/patient/medical-record-assistant/archives":                              {"get"},
 		"/v1/patient/inpatient/portal":                                               {"get"},
 		"/v1/patient/inpatient/records":                                              {"get"},
@@ -227,6 +219,12 @@ func TestMedicalRecordAssistantM1M2OpenAPIContract(t *testing.T) {
 			}
 			if strings.HasPrefix(path, "/v1/inpatient/doctor/") {
 				want = []any{map[string]any{"Doctor": []any{}}}
+			}
+			if strings.HasPrefix(path, "/v1/medical-record-assistant/pre-admissions") {
+				want = []any{
+					map[string]any{"Doctor": []any{}},
+					map[string]any{"Staff": []any{}},
+				}
 			}
 			if !reflect.DeepEqual(security, want) {
 				t.Errorf("%s %s security=%v, want doctor JWT", method, path, security)

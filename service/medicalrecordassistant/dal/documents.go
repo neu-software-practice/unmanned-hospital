@@ -3,7 +3,11 @@ package dal
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/jmoiron/sqlx"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
@@ -218,16 +222,30 @@ func insertDeadlinesForEncounter(
 	if base <= 0 || base > nowMS {
 		base = nowMS
 	}
+	items := make([]deadlineRow, 0, len(templates))
 	for _, template := range templates {
 		due := base + int64(template.minutes)*60_000
-		if _, err := tx.ExecContext(ctx, `INSERT INTO document_deadlines
- (deadline_id,encounter_no,doc_type,template_id,template_version,due_at_ms,status,created_at_ms)
- VALUES(?,?,?,?,?,?,'PENDING',?)`,
-			newID("DL_"), encounterNo, template.docType, template.templateID, template.version, due, nowMS); err != nil {
-			return err
-		}
+		items = append(items, deadlineRow{
+			DeadlineId:      newID("DL_"),
+			EncounterNo:     encounterNo,
+			DocType:         template.docType,
+			TemplateId:      template.templateID,
+			TemplateVersion: template.version,
+			DueAtMs:         due,
+			Status:          "PENDING",
+			CreatedAtMs:     nowMS,
+		})
 	}
-	return nil
+	raw, err := jsonValue(items)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE inpatient_encounters
+ SET document_deadlines_json=? WHERE encounter_no=?`, raw, encounterNo)
+	if err != nil {
+		return err
+	}
+	return dbx.MustAffectOne(result)
 }
 
 type deadlineTemplate struct {
@@ -348,6 +366,9 @@ func (s *Store) CreateDocument(
 		if err := tx.GetContext(ctx, &encounter, `SELECT case_no,patient_id,status,department
  FROM inpatient_encounters WHERE encounter_no=? FOR UPDATE`, encounterNo); err != nil {
 			return notFound(err)
+		}
+		if err := requireAdmittedStatus(encounter.Status); err != nil {
+			return err
 		}
 		if replay, err := s.documentByRequestScope(
 			ctx, tx, requestID, encounterNo, docType, actorID, false,
@@ -473,26 +494,33 @@ func (s *Store) insertDocumentVersion(
 }
 
 type documentVersionRow struct {
-	VersionId         string `db:"version_id"`
-	DocumentId        string `db:"document_id"`
-	VersionNo         int32  `db:"version_no"`
-	SectionsJSON      []byte `db:"sections_json"`
-	Narrative         string `db:"narrative"`
-	SourceType        string `db:"source_type"`
-	AuthorId          string `db:"author_id"`
-	ModelProvider     string `db:"model_provider"`
-	ModelName         string `db:"model_name"`
-	PromptVersion     string `db:"prompt_version"`
-	GenerationTaskId  string `db:"generation_task_id"`
-	RevisionOfVersion int32  `db:"revision_of_version"`
-	Reason            string `db:"reason"`
-	CitationsJSON     []byte `db:"citations_json"`
-	CreatedAtMs       int64  `db:"created_at_ms"`
+	VersionId          string `db:"version_id"`
+	DocumentId         string `db:"document_id"`
+	VersionNo          int32  `db:"version_no"`
+	SectionsJSON       []byte `db:"sections_json"`
+	Narrative          string `db:"narrative"`
+	SourceType         string `db:"source_type"`
+	AuthorId           string `db:"author_id"`
+	ModelProvider      string `db:"model_provider"`
+	ModelName          string `db:"model_name"`
+	PromptVersion      string `db:"prompt_version"`
+	GenerationTaskId   string `db:"generation_task_id"`
+	RevisionOfVersion  int32  `db:"revision_of_version"`
+	Reason             string `db:"reason"`
+	CitationsJSON      []byte `db:"citations_json"`
+	CreatedAtMs        int64  `db:"created_at_ms"`
+	Signed             bool   `db:"signed"`
+	SignatureId        string `db:"signature_id"`
+	SignerId           string `db:"signer_id"`
+	SignatureStatement string `db:"signature_statement"`
+	SignatureHash      string `db:"signature_content_hash"`
+	SignedAtMs         int64  `db:"signed_at_ms"`
 }
 
 const versionSelect = `SELECT version_id,document_id,version_no,sections_json,narrative,source_type,
  author_id,model_provider,model_name,prompt_version,generation_task_id,revision_of_version,reason,
- citations_json,created_at_ms FROM document_versions`
+ citations_json,created_at_ms,signed,signature_id,signer_id,signature_statement,
+ signature_content_hash,signed_at_ms FROM document_versions`
 
 func (s *Store) documentVersionDTO(
 	ctx context.Context, q sqlx.QueryerContext, row documentVersionRow,
@@ -528,13 +556,14 @@ func (s *Store) documentVersionDTO(
 		Citations:         citations,
 		CreatedAtMs:       row.CreatedAtMs,
 	}
-	signature, err := s.signatureForVersion(ctx, q, row.VersionId)
-	if err != nil && !errors.Is(err, errno.ErrNotFound) {
-		return nil, err
-	}
-	if signature != nil {
+	if row.Signed && row.SignatureId != "" {
 		out.Signed = true
-		out.Signature = signature
+		out.Signature = &mra.DocumentSignatureDTO{
+			SignatureId: row.SignatureId, DocumentId: row.DocumentId,
+			VersionId: row.VersionId, SignerId: row.SignerId,
+			Statement: row.SignatureStatement, ContentHash: row.SignatureHash,
+			SignedAtMs: row.SignedAtMs,
+		}
 	}
 	return out, nil
 }
@@ -583,6 +612,14 @@ func (s *Store) documentDTO(
 }
 
 func (s *Store) GetDocument(ctx context.Context, documentID string) (*mra.DocumentDTO, error) {
+	if strings.HasPrefix(documentID, "HOME_") {
+		homepage, err := getHomepageBy(
+			ctx, s.db, strings.TrimPrefix(documentID, "HOME_"),
+		)
+		if err == nil {
+			return homepageValueDocumentDTO(homepage)
+		}
+	}
 	row, err := getDocumentBy(ctx, s.db, "document_id=?", documentID, false)
 	if err != nil {
 		return nil, notFound(err)
@@ -593,13 +630,18 @@ func (s *Store) GetDocument(ctx context.Context, documentID string) (*mra.Docume
 func (s *Store) ListDocuments(
 	ctx context.Context, encounterNo, docType, status string, limit, offset int32,
 ) ([]*mra.DocumentDTO, error) {
-	query := documentSelect + " WHERE 1=1"
+	includeHomepage := docType == "" || docType == "HOMEPAGE"
+	fetchLimit := limit + offset
+	if fetchLimit <= 0 {
+		fetchLimit = 20
+	}
+	query := documentSelect + " WHERE doc_type<>'HOMEPAGE'"
 	args := []any{}
 	if encounterNo != "" {
 		query += " AND encounter_no=?"
 		args = append(args, encounterNo)
 	}
-	if docType != "" {
+	if docType != "" && docType != "HOMEPAGE" {
 		query += " AND doc_type=?"
 		args = append(args, docType)
 	}
@@ -607,19 +649,51 @@ func (s *Store) ListDocuments(
 		query += " AND status=?"
 		args = append(args, status)
 	}
-	query += " ORDER BY updated_at_ms DESC,document_id DESC LIMIT ? OFFSET ?"
-	args = append(args, limit, offset)
-	var rows []documentRow
-	if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
-		return nil, err
+	query += " ORDER BY updated_at_ms DESC,document_id DESC"
+	if includeHomepage {
+		query += " LIMIT ?"
+		args = append(args, fetchLimit)
+	} else {
+		query += " LIMIT ? OFFSET ?"
+		args = append(args, limit, offset)
 	}
-	out := make([]*mra.DocumentDTO, 0, len(rows))
-	for _, row := range rows {
-		item, err := s.documentDTO(ctx, s.db, row)
+	var rows []documentRow
+	out := make([]*mra.DocumentDTO, 0, fetchLimit)
+	if docType != "HOMEPAGE" {
+		if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			item, err := s.documentDTO(ctx, s.db, row)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, item)
+		}
+	}
+	if includeHomepage {
+		homepageDocuments, err := s.listHomepageDocuments(
+			ctx, encounterNo, status, fetchLimit,
+		)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, item)
+		out = append(out, homepageDocuments...)
+		sort.SliceStable(out, func(i, j int) bool {
+			if out[i].UpdatedAtMs == out[j].UpdatedAtMs {
+				return out[i].DocumentId > out[j].DocumentId
+			}
+			return out[i].UpdatedAtMs > out[j].UpdatedAtMs
+		})
+		start := int(offset)
+		if start >= len(out) {
+			return []*mra.DocumentDTO{}, nil
+		}
+		end := start + int(limit)
+		if end > len(out) {
+			end = len(out)
+		}
+		out = out[start:end]
 	}
 	return out, nil
 }
@@ -812,10 +886,29 @@ func (s *Store) SubmitDocument(
 		if err := dbx.MustAffectOne(result); err != nil {
 			return errno.ErrSessionBusy.WithMsg("document version conflict")
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE document_deadlines SET
- status='COMPLETED',completed_at_ms=?,completed_document_id=?,completed_version=?
- WHERE encounter_no=? AND doc_type=? AND status='PENDING'`,
-			now, documentID, row.CurrentVersion, row.EncounterNo, row.DocType); err != nil {
+		encounter, err := getEncounterBy(ctx, tx, "encounter_no=?", row.EncounterNo, true)
+		if err != nil {
+			return notFound(err)
+		}
+		deadlines, err := decodeDocumentDeadlines(encounter.DocumentDeadlinesJSON)
+		if err != nil {
+			return err
+		}
+		for index := range deadlines {
+			if deadlines[index].DocType != row.DocType || deadlines[index].Status != "PENDING" {
+				continue
+			}
+			deadlines[index].Status = "COMPLETED"
+			deadlines[index].CompletedAtMs = now
+			deadlines[index].CompletedDocumentId = documentID
+			deadlines[index].CompletedVersion = row.CurrentVersion
+		}
+		raw, err := jsonValue(deadlines)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_encounters
+ SET document_deadlines_json=? WHERE encounter_no=?`, raw, row.EncounterNo); err != nil {
 			return err
 		}
 		if err := s.event(
@@ -866,10 +959,16 @@ func (s *Store) SignDocument(
 			return notFound(err)
 		}
 		signatureID := newID("SIG_")
-		if _, err := tx.ExecContext(ctx, `INSERT INTO document_signatures
- (signature_id,document_id,version_id,signer_id,statement,content_hash,signed_at_ms,request_id)
- VALUES(?,?,?,?,?,?,?,?)`,
-			signatureID, documentID, versionRow.VersionId, actorID, statement, contentHash, signedAtMS, requestID); err != nil {
+		result, err := tx.ExecContext(ctx, `UPDATE document_versions SET
+ signed=1,signature_id=?,signer_id=?,signature_statement=?,
+ signature_content_hash=?,signed_at_ms=?,signature_request_id=?
+ WHERE version_id=? AND signed=0`,
+			signatureID, actorID, statement, contentHash, signedAtMS, requestID,
+			versionRow.VersionId)
+		if err != nil {
+			return duplicateConflict(err, "document signature already exists")
+		}
+		if err := dbx.MustAffectOne(result); err != nil {
 			return duplicateConflict(err, "document signature already exists")
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_documents
@@ -959,6 +1058,7 @@ func (s *Store) ReviseDocument(
 func (s *Store) ListDocumentVersions(
 	ctx context.Context, documentID string, limit, offset int32,
 ) ([]*mra.DocumentVersionDTO, error) {
+	homepage := strings.HasPrefix(documentID, "HOME_")
 	var rows []documentVersionRow
 	if err := sqlx.SelectContext(ctx, s.db, &rows,
 		versionSelect+" WHERE document_id=? ORDER BY version_no ASC LIMIT ? OFFSET ?",
@@ -971,67 +1071,88 @@ func (s *Store) ListDocumentVersions(
 		if err != nil {
 			return nil, err
 		}
+		if homepage {
+			projectHomepageVersion(item, row.Narrative)
+		}
 		out = append(out, item)
+	}
+	if homepage && len(out) == 0 && offset == 0 {
+		// Older migrated deployments may only carry the current homepage
+		// projection. Keep that response shape when no version rows exist.
+		document, err := s.GetDocument(ctx, documentID)
+		if err != nil {
+			return []*mra.DocumentVersionDTO{}, err
+		}
+		if document != nil && document.Current != nil {
+			out = append(out, document.Current)
+		}
 	}
 	return out, nil
 }
 
-type signatureRow struct {
-	SignatureId string `db:"signature_id"`
-	DocumentId  string `db:"document_id"`
-	VersionId   string `db:"version_id"`
-	SignerId    string `db:"signer_id"`
-	Statement   string `db:"statement"`
-	ContentHash string `db:"content_hash"`
-	SignedAtMs  int64  `db:"signed_at_ms"`
-}
-
-func (s *Store) signatureForVersion(
-	ctx context.Context, q sqlx.QueryerContext, versionID string,
-) (*mra.DocumentSignatureDTO, error) {
-	var row signatureRow
-	err := sqlx.GetContext(ctx, q, &row, `SELECT signature_id,document_id,version_id,signer_id,
- statement,content_hash,signed_at_ms FROM document_signatures WHERE version_id=?`, versionID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, errno.ErrNotFound
+func projectHomepageVersion(item *mra.DocumentVersionDTO, narrative string) {
+	if item == nil {
+		return
 	}
-	if err != nil {
-		return nil, err
+	homepage := &mra.HomepageDTO{}
+	if json.Unmarshal([]byte(narrative), homepage) != nil || homepage.EncounterNo == "" {
+		return
 	}
-	return &mra.DocumentSignatureDTO{
-		SignatureId: row.SignatureId,
-		DocumentId:  row.DocumentId,
-		VersionId:   row.VersionId,
-		SignerId:    row.SignerId,
-		Statement:   row.Statement,
-		ContentHash: row.ContentHash,
-		SignedAtMs:  row.SignedAtMs,
-	}, nil
+	if item.Sections == nil {
+		item.Sections = map[string]string{}
+	}
+	for key, value := range homepage.Fields {
+		item.Sections[key] = value
+	}
+	item.Sections["diagnoses"] = strings.Join(homepage.Diagnoses, "；")
+	item.Sections["primary_diagnosis"] = homepage.PrimaryDiagnosis
+	if homepage.Status == "CONFIRMED" {
+		item.Signed = true
+		if item.Signature == nil && homepage.ConfirmedBy != "" {
+			item.Signature = &mra.DocumentSignatureDTO{
+				SignatureId: item.DocumentId + "_SIG_" + strconv.FormatInt(int64(item.VersionNo), 10),
+				DocumentId:  item.DocumentId, VersionId: item.VersionId,
+				SignerId: homepage.ConfirmedBy, Statement: "病案首页已确认",
+				SignedAtMs: homepage.ConfirmedAtMs,
+			}
+		}
+	}
 }
 
 type deadlineRow struct {
-	DeadlineId          string `db:"deadline_id"`
-	EncounterNo         string `db:"encounter_no"`
-	DocType             string `db:"doc_type"`
-	TemplateId          string `db:"template_id"`
-	TemplateVersion     int32  `db:"template_version"`
-	DueAtMs             int64  `db:"due_at_ms"`
-	Status              string `db:"status"`
-	CompletedAtMs       int64  `db:"completed_at_ms"`
-	CompletedDocumentId string `db:"completed_document_id"`
-	CompletedVersion    int32  `db:"completed_version"`
+	DeadlineId          string `db:"deadline_id" json:"deadline_id"`
+	EncounterNo         string `db:"encounter_no" json:"encounter_no"`
+	DocType             string `db:"doc_type" json:"doc_type"`
+	TemplateId          string `db:"template_id" json:"template_id"`
+	TemplateVersion     int32  `db:"template_version" json:"template_version"`
+	DueAtMs             int64  `db:"due_at_ms" json:"due_at_ms"`
+	Status              string `db:"status" json:"status"`
+	CompletedAtMs       int64  `db:"completed_at_ms" json:"completed_at_ms"`
+	CompletedDocumentId string `db:"completed_document_id" json:"completed_document_id"`
+	CompletedVersion    int32  `db:"completed_version" json:"completed_version"`
+	CreatedAtMs         int64  `db:"created_at_ms" json:"created_at_ms"`
 }
 
-func (s *Store) ListDocumentDeadlines(
-	ctx context.Context, encounterNo, status string, limit, offset int32,
-) ([]*mra.DocumentDeadlineDTO, error) {
+func decodeDocumentDeadlines(raw []byte) ([]deadlineRow, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return []deadlineRow{}, nil
+	}
 	var rows []deadlineRow
-	if err := sqlx.SelectContext(ctx, s.db, &rows, `SELECT deadline_id,encounter_no,doc_type,
- template_id,template_version,due_at_ms,status,completed_at_ms,completed_document_id,completed_version
- FROM document_deadlines WHERE encounter_no=? ORDER BY due_at_ms,deadline_id`, encounterNo); err != nil {
+	if err := json.Unmarshal(raw, &rows); err != nil {
 		return nil, err
 	}
-	now := s.now().UnixMilli()
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].DueAtMs == rows[j].DueAtMs {
+			return rows[i].DeadlineId < rows[j].DeadlineId
+		}
+		return rows[i].DueAtMs < rows[j].DueAtMs
+	})
+	return rows, nil
+}
+
+func documentDeadlineDTOs(
+	rows []deadlineRow, status string, now int64,
+) []*mra.DocumentDeadlineDTO {
 	filtered := make([]*mra.DocumentDeadlineDTO, 0, len(rows))
 	for _, row := range rows {
 		state := row.Status
@@ -1054,6 +1175,25 @@ func (s *Store) ListDocumentDeadlines(
 			CompletedVersion:    row.CompletedVersion,
 		})
 	}
+	return filtered
+}
+
+func (s *Store) ListDocumentDeadlines(
+	ctx context.Context, encounterNo, status string, limit, offset int32,
+) ([]*mra.DocumentDeadlineDTO, error) {
+	var raw []byte
+	if err := s.db.GetContext(ctx, &raw, `SELECT document_deadlines_json
+ FROM inpatient_encounters WHERE encounter_no=?`, encounterNo); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return []*mra.DocumentDeadlineDTO{}, nil
+		}
+		return nil, err
+	}
+	rows, err := decodeDocumentDeadlines(raw)
+	if err != nil {
+		return nil, err
+	}
+	filtered := documentDeadlineDTOs(rows, status, s.now().UnixMilli())
 	start := int(offset)
 	if start >= len(filtered) {
 		return []*mra.DocumentDeadlineDTO{}, nil

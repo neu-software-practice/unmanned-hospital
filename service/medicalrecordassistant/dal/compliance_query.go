@@ -2,7 +2,10 @@ package dal
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"sort"
 
 	"github.com/jmoiron/sqlx"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
@@ -56,40 +59,68 @@ func (s *Store) ListInpatientAudit(
 	return out, nil
 }
 
-type caseRevisionRow struct {
-	RevisionId    string `db:"revision_id"`
-	CaseNo        string `db:"case_no"`
-	Version       int64  `db:"version"`
-	SourceType    string `db:"source_type"`
-	ActorId       string `db:"actor_id"`
-	Reason        string `db:"reason"`
-	ChangedFields []byte `db:"changed_fields_json"`
-	BeforeJSON    []byte `db:"before_json"`
-	AfterJSON     []byte `db:"after_json"`
-	RequestId     string `db:"request_id"`
-	CreatedAtMs   int64  `db:"created_at_ms"`
+type caseRevisionRecord struct {
+	RevisionId       string `json:"revision_id"`
+	Version          int64  `json:"version"`
+	SourceType       string `json:"source_type"`
+	ActorId          string `json:"actor_id"`
+	Reason           string `json:"reason"`
+	ChangedFieldsRaw string `json:"changed_fields_json"`
+	BeforeJSON       string `json:"before_json"`
+	AfterJSON        string `json:"after_json"`
+	RequestId        string `json:"request_id"`
+	CreatedAtMs      int64  `json:"created_at_ms"`
+}
+
+func decodeCaseRevisionRecords(raw []byte) ([]caseRevisionRecord, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return []caseRevisionRecord{}, nil
+	}
+	var records []caseRevisionRecord
+	if err := json.Unmarshal(raw, &records); err != nil {
+		return nil, err
+	}
+	return records, nil
 }
 
 func (s *Store) ListCaseRevisions(
 	ctx context.Context, caseNo string, limit, offset int32,
 ) ([]*mra.CaseRevisionDTO, error) {
-	var rows []caseRevisionRow
-	if err := sqlx.SelectContext(ctx, s.db, &rows, `SELECT revision_id,case_no,
- version,source_type,actor_id,reason,changed_fields_json,before_json,after_json,
- request_id,created_at_ms FROM case_revisions WHERE case_no=?
- ORDER BY version DESC,revision_id DESC LIMIT ? OFFSET ?`,
-		caseNo, limit, offset); err != nil {
+	var raw []byte
+	if err := s.db.GetContext(ctx, &raw, `SELECT revisions_json FROM inpatient_cases
+ WHERE case_no=?`, caseNo); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return []*mra.CaseRevisionDTO{}, nil
+		}
 		return nil, err
 	}
-	out := make([]*mra.CaseRevisionDTO, 0, len(rows))
-	for _, row := range rows {
+	records, err := decodeCaseRevisionRecords(raw)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(records, func(i, j int) bool {
+		if records[i].Version == records[j].Version {
+			return records[i].RevisionId > records[j].RevisionId
+		}
+		return records[i].Version > records[j].Version
+	})
+	start := int(offset)
+	if start >= len(records) {
+		return []*mra.CaseRevisionDTO{}, nil
+	}
+	end := start + int(limit)
+	if end > len(records) {
+		end = len(records)
+	}
+	out := make([]*mra.CaseRevisionDTO, 0, end-start)
+	for _, row := range records[start:end] {
 		var changed []string
-		_ = json.Unmarshal(row.ChangedFields, &changed)
+		_ = json.Unmarshal([]byte(row.ChangedFieldsRaw), &changed)
 		out = append(out, &mra.CaseRevisionDTO{
-			RevisionId: row.RevisionId, CaseNo: row.CaseNo, Version: row.Version,
+			RevisionId: row.RevisionId, CaseNo: caseNo, Version: row.Version,
 			SourceType: row.SourceType, ActorId: row.ActorId, Reason: row.Reason,
-			ChangedFields: changed, BeforeJson: string(row.BeforeJSON),
-			AfterJson: string(row.AfterJSON), RequestId: row.RequestId,
+			ChangedFields: changed, BeforeJson: row.BeforeJSON,
+			AfterJson: row.AfterJSON, RequestId: row.RequestId,
 			CreatedAtMs: row.CreatedAtMs,
 		})
 	}

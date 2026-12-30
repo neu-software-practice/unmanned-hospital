@@ -43,22 +43,16 @@ func TestMySQLLifecycleReservationExpiryAdmissionAndCleaning(t *testing.T) {
 	caseNo := "CASE_LIFECYCLE_" + suffix
 	t.Cleanup(func() {
 		cleanup := context.Background()
-		_, _ = db.ExecContext(cleanup, `DELETE FROM inpatient_lifecycle_events
- WHERE aggregate_id IN (SELECT pre_admission_no FROM pre_admissions WHERE patient_id=?)
- OR aggregate_id IN (SELECT reservation_no FROM bed_reservations WHERE patient_id=?)`, patientID, patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM bed_cleaning_tasks WHERE ward_id=?", wardID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM bed_waitlist_entries WHERE patient_id=?", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM ward_standards WHERE ward_id=?", wardID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM bed_reservations WHERE patient_id=?", patientID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM pre_admissions WHERE patient_id=?", patientID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM document_deadlines WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM encounter_events WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM bed_occupancy_history WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_encounters WHERE patient_id=?", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM beds WHERE ward_id=?", wardID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM wards WHERE ward_id=?", wardID)
 		for _, candidatePatientID := range patientIDs {
-			_, _ = db.ExecContext(cleanup, "DELETE FROM case_revisions WHERE case_no IN (SELECT case_no FROM inpatient_cases WHERE patient_id=?)", candidatePatientID)
 			_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_cases WHERE patient_id=?", candidatePatientID)
 		}
 		_, _ = db.ExecContext(cleanup, "DELETE FROM audit_events WHERE request_id LIKE ?", "%"+suffix+"%")
@@ -114,6 +108,25 @@ func TestMySQLLifecycleReservationExpiryAdmissionAndCleaning(t *testing.T) {
 	}
 	if created.Status != preAdmissionWaiting {
 		t.Fatalf("empty-bed pre-admission status=%q, want WAITING", created.Status)
+	}
+	activeEncounter, err := store.GetEncounter(ctx, first)
+	if err != nil || activeEncounter.Status != "PRE_ADMISSION" ||
+		activeEncounter.WardId != wardID {
+		t.Fatalf("pre-admission encounter adapter=%+v err=%v", activeEncounter, err)
+	}
+	activeEncounters, err := store.ListEncounters(ctx, caseNo, wardID, "", 20, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundPreAdmission := false
+	for _, item := range activeEncounters {
+		if item.EncounterNo == first && item.Status == "PRE_ADMISSION" {
+			foundPreAdmission = true
+			break
+		}
+	}
+	if !foundPreAdmission {
+		t.Fatalf("unified encounter list omitted pre-admission: %+v", activeEncounters)
 	}
 	waitlist, err := store.ListBedWaitlist(ctx, wardID, "WAITING", 20, 0)
 	if err != nil || len(waitlist) != 1 || waitlist[0].PreAdmissionNo != first {

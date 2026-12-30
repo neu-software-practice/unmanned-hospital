@@ -22,6 +22,7 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record/recordservice"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/store"
 )
@@ -114,7 +115,7 @@ func (m consultations) Chat(ctx context.Context, q *consult.ChatReq, _ ...callop
 	rid, _ := metainfo.GetPersistentValue(ctx, "x-request-id")
 	trace, _ := metainfo.GetPersistentValue(ctx, "traceparent")
 	end, _ := ctx.Deadline()
-	if id != "P1" || q.PatientId != id || q.SessionId != "S1" || rid != "req1" || trace == "" || time.Until(end) < 14*time.Second {
+	if id != "P1" || q.PatientId != id || q.SessionId != "S1" || rid != "req1" || trace == "" || time.Until(end) < contract.ConsultTurnTimeout {
 		m.t.Errorf("metadata mismatch %v %s %s %s", q, id, rid, trace)
 	}
 	return &consult.ConsultStepResp{Base: errno.ToBaseResp(errno.ErrCacheUnavailable), FsmState: "S_BUSY"}, nil

@@ -127,6 +127,30 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	var outpatientImport biz.OutpatientImportSource
+	if strings.TrimSpace(cfg.TriageHTTPURL) != "" &&
+		strings.TrimSpace(cfg.TriageInternalToken) != "" {
+		outpatientImport, err = handler.NewOutpatientImportClient(
+			cfg.TriageHTTPURL, cfg.TriageInternalToken,
+		)
+		if err != nil {
+			log.Fatal(err)
+		}
+	} else if strings.TrimSpace(cfg.TriageHTTPURL) != "" {
+		log.Printf("outpatient import source disabled: TRIAGE_INTERNAL_TOKEN is empty")
+	}
+	var clinicalRequestSync biz.ClinicalRequestSync
+	if strings.TrimSpace(cfg.ExamSchedulingURL) != "" &&
+		strings.TrimSpace(cfg.ExamSchedulingToken) != "" {
+		clinicalRequestSync, err = handler.NewExamRequestSync(
+			cfg.ExamSchedulingURL, cfg.ExamSchedulingToken,
+		)
+		if err != nil {
+			log.Fatal(err)
+		}
+	} else if strings.TrimSpace(cfg.ExamSchedulingURL) != "" {
+		log.Printf("inpatient exam scheduling sync disabled: EXAM_SCHEDULING_INTERNAL_TOKEN is empty")
+	}
 	service := biz.NewService(biz.Dependencies{
 		Cases:              store,
 		Facilities:         store,
@@ -157,7 +181,6 @@ func main() {
 		Corrections:        store,
 		Rescues:            store,
 		CarePlans:          store,
-		Care:               store,
 		Documents:          store,
 		Generator:          generator,
 		Quality:            store,
@@ -166,9 +189,10 @@ func main() {
 		Archives:           store,
 		Access:             store,
 		ImportSource:       handler.NewRecordImportClient(recordClient, cfg.RecordImportToken),
+		OutpatientImport:   outpatientImport,
+		RequestSync:        clinicalRequestSync,
 		DrugCatalog:        handler.NewDrugCatalogClient(pharmacyClient),
 		DualControl:        store,
-		AutomaticBilling:   store,
 		AgentCapabilities:  store,
 		AgentRuntime:       store,
 		AgentGovernance:    store,
@@ -236,22 +260,6 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-time.After(15 * time.Second):
-			}
-		}
-	}()
-	go func() {
-		for {
-			processed, err := service.RunInpatientAutomaticBillingOnce(ctx)
-			if err != nil {
-				log.Printf("medicalrecordassistant inpatient automatic billing worker: %v", err)
-			}
-			if processed {
-				continue
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(30 * time.Second):
 			}
 		}
 	}()

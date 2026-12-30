@@ -3,7 +3,7 @@ package dal
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"sort"
 	"strings"
 
 	"github.com/jmoiron/sqlx"
@@ -33,6 +33,7 @@ type encounterRow struct {
 	StandardId                 string `db:"standard_id"`
 	Demo                       bool   `db:"demo"`
 	UpdatedAtMs                int64  `db:"updated_at_ms"`
+	DocumentDeadlinesJSON      []byte `db:"document_deadlines_json"`
 }
 
 func (r encounterRow) dto() *mra.EncounterDTO {
@@ -62,10 +63,24 @@ func (r encounterRow) dto() *mra.EncounterDTO {
 
 const encounterSelect = `SELECT encounter_no,case_no,patient_id,department,ward_id,bed_id,
  attending_doctor_id,responsible_nursing_resource,nursing_level,condition_level,chief_complaint,
- admission_diagnosis,status,admitted_at_ms,discharged_at_ms,recorded_at_ms,version,standard_id,demo,updated_at_ms
+ admission_diagnosis,status,admitted_at_ms,discharged_at_ms,recorded_at_ms,version,standard_id,demo,updated_at_ms,
+ document_deadlines_json
  FROM inpatient_encounters`
 
 func getEncounterBy(
+	ctx context.Context, q sqlx.QueryerContext, where string, arg any, lock bool,
+) (*encounterRow, error) {
+	row, err := getEncounterRowBy(ctx, q, where, arg, lock)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireAdmittedEncounter(row); err != nil {
+		return nil, err
+	}
+	return row, nil
+}
+
+func getEncounterRowBy(
 	ctx context.Context, q sqlx.QueryerContext, where string, arg any, lock bool,
 ) (*encounterRow, error) {
 	query := encounterSelect + " WHERE " + where
@@ -79,119 +94,20 @@ func getEncounterBy(
 	return &row, nil
 }
 
-func (s *Store) encounterByRequest(
-	ctx context.Context, requestID string,
-) (*mra.EncounterDTO, error) {
-	var row encounterRow
-	if err := s.db.GetContext(ctx, &row,
-		encounterSelect+" WHERE request_id=?", requestID); err != nil {
-		return nil, notFound(err)
+func requireAdmittedEncounter(row *encounterRow) error {
+	if row == nil {
+		return nil
 	}
-	return row.dto(), nil
+	return requireAdmittedStatus(row.Status)
 }
 
-func (s *Store) AdmitPatient(
-	ctx context.Context,
-	item *mra.EncounterDTO,
-	actorID, reason, requestID string,
-) (*mra.EncounterDTO, error) {
-	if existing, err := s.encounterByRequest(ctx, requestID); err == nil {
-		return existing, nil
-	} else if !errors.Is(err, errno.ErrNotFound) {
-		return nil, err
+func requireAdmittedStatus(status string) error {
+	if status != "PRE_ADMISSION" {
+		return nil
 	}
-	now := s.now().UnixMilli()
-	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
-		caseRow, err := getCaseBy(ctx, tx, "case_no=?", item.CaseNo, true)
-		if err != nil {
-			return notFound(err)
-		}
-		caseItem, err := caseRow.dto()
-		if err != nil {
-			return err
-		}
-		var bed struct {
-			WardId        string `db:"ward_id"`
-			Department    string `db:"department"`
-			Status        string `db:"status"`
-			AllowedGender string `db:"allowed_gender"`
-			Demo          bool   `db:"bed_demo"`
-			WardEnabled   bool   `db:"ward_enabled"`
-		}
-		if err := tx.GetContext(ctx, &bed, `SELECT b.ward_id,w.department,b.status,b.allowed_gender,
- b.demo AS bed_demo,w.enabled AS ward_enabled
- FROM beds b JOIN wards w ON w.ward_id=b.ward_id WHERE b.bed_id=? FOR UPDATE`, item.BedId); err != nil {
-			return notFound(err)
-		}
-		if !bed.WardEnabled || bed.WardId != item.WardId {
-			return errno.ErrInvalidParam.WithMsg("bed does not belong to an enabled ward")
-		}
-		if bed.Status != "AVAILABLE" {
-			return errno.ErrSessionBusy.WithMsg("bed is unavailable")
-		}
-		if !genderAllowed(bed.AllowedGender, caseItem.Profile) {
-			return errno.ErrInvalidParam.WithMsg("bed is not allowed for this patient")
-		}
-		if result, err := tx.ExecContext(ctx, `UPDATE beds
- SET status='OCCUPIED',version=version+1,updated_at_ms=? WHERE bed_id=? AND status='AVAILABLE'`,
-			now, item.BedId); err != nil {
-			return err
-		} else if dbx.MustAffectOne(result) != nil {
-			return errno.ErrSessionBusy.WithMsg("bed is unavailable")
-		}
-		var standardID string
-		if err := tx.GetContext(ctx, &standardID, `SELECT COALESCE((
- SELECT standard_id FROM ward_standards WHERE ward_id=? AND status='PUBLISHED'
- AND effective_from_ms<=? AND (effective_until_ms=0 OR effective_until_ms>?)
- ORDER BY standard_version DESC LIMIT 1
-),'')`, item.WardId, now, now); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO inpatient_encounters
- (encounter_no,case_no,patient_id,department,ward_id,bed_id,attending_doctor_id,responsible_nursing_resource,
- nursing_level,condition_level,chief_complaint,admission_diagnosis,status,admitted_at_ms,discharged_at_ms,
- recorded_at_ms,version,standard_id,demo,request_id,active_bed_slot,active_case_slot,created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,1,?,?)`,
-			item.EncounterNo, item.CaseNo, caseItem.PatientId, bed.Department, item.WardId, item.BedId,
-			item.AttendingDoctorId, item.ResponsibleNursingResource, item.NursingLevel, item.ConditionLevel,
-			item.ChiefComplaint, item.AdmissionDiagnosis, item.Status, item.AdmittedAtMs, item.DischargedAtMs,
-			item.RecordedAtMs, 1, standardID, bed.Demo, requestID, now, now)
-		if err != nil {
-			return duplicateConflict(err, "bed or active encounter conflict")
-		}
-		if err := insertDeadlinesForEncounter(
-			ctx, tx, item.EncounterNo, item.AdmittedAtMs, item.RecordedAtMs, now,
-		); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO bed_occupancy_history
- (occupancy_id,encounter_no,bed_id,started_at_ms,ended_at_ms,reason,actor_id,request_id)
- VALUES(?,?,?,?,0,?,?,?)`,
-			newID("OCC_"), item.EncounterNo, item.BedId, item.AdmittedAtMs,
-			reason, actorID, requestID); err != nil {
-			return err
-		}
-		if err := s.event(
-			ctx, tx, item.EncounterNo, "ADMISSION",
-			map[string]any{"case_no": item.CaseNo, "ward_id": item.WardId, "bed_id": item.BedId, "reason": reason},
-			item.AdmittedAtMs, now, actorID, requestID,
-		); err != nil {
-			return err
-		}
-		return s.audit(
-			ctx, tx, actorID, "ADMISSION", "encounter", item.EncounterNo, requestID,
-			map[string]any{"case_no": item.CaseNo, "bed_id": item.BedId}, now,
-		)
-	})
-	if err != nil {
-		if errno.CodeOf(err) == errno.ErrSessionBusy.Code {
-			if existing, getErr := s.encounterByRequest(ctx, requestID); getErr == nil {
-				return existing, nil
-			}
-		}
-		return nil, err
-	}
-	return s.GetEncounter(ctx, item.EncounterNo)
+	return errno.ErrInvalidParam.WithMsg(
+		"pre-admission must be confirmed before writing clinical data",
+	)
 }
 
 func genderAllowed(allowed string, profile *mra.CaseProfile) bool {
@@ -204,8 +120,16 @@ func genderAllowed(allowed string, profile *mra.CaseProfile) bool {
 func (s *Store) GetEncounter(
 	ctx context.Context, encounterNo string,
 ) (*mra.EncounterDTO, error) {
-	row, err := getEncounterBy(ctx, s.db, "encounter_no=?", encounterNo, false)
+	row, err := getEncounterRowBy(ctx, s.db, "encounter_no=?", encounterNo, false)
 	if err != nil {
+		preAdmission, preErr := getPreAdmissionBy(
+			ctx, s.db, "p.pre_admission_no=?", encounterNo, false,
+		)
+		if preErr == nil {
+			if encounter, ok := preAdmissionEncounterDTO(preAdmission); ok {
+				return encounter, nil
+			}
+		}
 		return nil, notFound(err)
 	}
 	return row.dto(), nil
@@ -214,7 +138,12 @@ func (s *Store) GetEncounter(
 func (s *Store) ListEncounters(
 	ctx context.Context, caseNo, wardID, status string, limit, offset int32,
 ) ([]*mra.EncounterDTO, error) {
-	query := encounterSelect + " WHERE 1=1"
+	includePreAdmissions := status == "" || status == "PRE_ADMISSION"
+	fetchLimit := limit + offset
+	if fetchLimit <= 0 {
+		fetchLimit = 20
+	}
+	query := encounterSelect + " WHERE (pre_status IS NULL OR pre_status='ADMITTED')"
 	args := []any{}
 	if caseNo != "" {
 		query += " AND case_no=?"
@@ -224,21 +153,116 @@ func (s *Store) ListEncounters(
 		query += " AND ward_id=?"
 		args = append(args, wardID)
 	}
-	if status != "" {
+	if status != "" && status != "PRE_ADMISSION" {
 		query += " AND status=?"
 		args = append(args, status)
 	}
-	query += " ORDER BY admitted_at_ms DESC,encounter_no DESC LIMIT ? OFFSET ?"
-	args = append(args, limit, offset)
-	var rows []encounterRow
+	out := make([]*mra.EncounterDTO, 0, fetchLimit)
+	if status != "PRE_ADMISSION" {
+		query += " ORDER BY admitted_at_ms DESC,encounter_no DESC"
+		if includePreAdmissions {
+			query += " LIMIT ?"
+			args = append(args, fetchLimit)
+		} else {
+			query += " LIMIT ? OFFSET ?"
+			args = append(args, limit, offset)
+		}
+		var rows []encounterRow
+		if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			out = append(out, row.dto())
+		}
+	}
+	if includePreAdmissions {
+		preAdmissions, err := s.listPreAdmissionEncounterDTOs(
+			ctx, caseNo, wardID, fetchLimit,
+		)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, preAdmissions...)
+		if len(preAdmissions) > 0 {
+			sort.SliceStable(out, func(i, j int) bool {
+				if out[i].UpdatedAtMs == out[j].UpdatedAtMs {
+					return out[i].EncounterNo > out[j].EncounterNo
+				}
+				return out[i].UpdatedAtMs > out[j].UpdatedAtMs
+			})
+		}
+		start := int(offset)
+		if start >= len(out) {
+			return []*mra.EncounterDTO{}, nil
+		}
+		end := start + int(limit)
+		if end > len(out) {
+			end = len(out)
+		}
+		out = out[start:end]
+	}
+	return out, nil
+}
+
+func (s *Store) listPreAdmissionEncounterDTOs(
+	ctx context.Context, caseNo, wardID string, limit int32,
+) ([]*mra.EncounterDTO, error) {
+	query := preAdmissionSelect + ` AND p.pre_status IN (?,?,?)`
+	args := []any{
+		preAdmissionPending, preAdmissionWaiting, preAdmissionReserved,
+	}
+	if caseNo != "" {
+		query += " AND p.case_no=?"
+		args = append(args, caseNo)
+	}
+	if wardID != "" {
+		query += " AND p.preferred_ward_id=?"
+		args = append(args, wardID)
+	}
+	query += " ORDER BY p.updated_at_ms DESC,p.encounter_no DESC LIMIT ?"
+	args = append(args, limit)
+	var rows []preAdmissionRow
 	if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
 		return nil, err
 	}
 	out := make([]*mra.EncounterDTO, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, row.dto())
+	for index := range rows {
+		if encounter, ok := preAdmissionEncounterDTO(&rows[index]); ok {
+			out = append(out, encounter)
+		}
 	}
 	return out, nil
+}
+
+func preAdmissionEncounterDTO(row *preAdmissionRow) (*mra.EncounterDTO, bool) {
+	if row == nil || row.EncounterNo != "" {
+		return nil, false
+	}
+	switch row.Status {
+	case preAdmissionPending, preAdmissionWaiting, preAdmissionReserved:
+	default:
+		return nil, false
+	}
+	bedID := row.ReservedBedId
+	if bedID == "" {
+		bedID = row.PreferredBedId
+	}
+	return &mra.EncounterDTO{
+		EncounterNo:                row.PreAdmissionNo,
+		CaseNo:                     row.CaseNo,
+		PatientId:                  row.PatientId,
+		Department:                 row.Department,
+		WardId:                     row.PreferredWardId,
+		BedId:                      bedID,
+		ResponsibleNursingResource: row.Attention,
+		ChiefComplaint:             row.AdmissionReason,
+		AdmissionDiagnosis:         row.PreliminaryDiagnosis,
+		Status:                     "PRE_ADMISSION",
+		Version:                    row.Version,
+		Demo:                       row.Demo,
+		RecordedAtMs:               row.CreatedAtMs,
+		UpdatedAtMs:                row.UpdatedAtMs,
+	}, true
 }
 
 func (s *Store) UpdateEncounter(
@@ -527,7 +551,7 @@ func (s *Store) DischargeEncounter(
 		if row.Version != expectedVersion {
 			return errno.ErrSessionBusy.WithMsg("encounter version conflict")
 		}
-		if row.Status != "ADMITTED" && row.Status != "IN_HOSPITAL" && row.Status != "DISCHARGE_PENDING" {
+		if row.Status != "ADMITTED" && row.Status != "IN_HOSPITAL" {
 			return errno.ErrInvalidParam.WithMsg("encounter cannot be discharged")
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_encounters SET

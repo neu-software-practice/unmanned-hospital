@@ -37,11 +37,11 @@ try {
         Invoke-Compose exec -T gateway sh /tmp/hospital-warmup.sh
     }
     if ($WarmupOnly) { Warm-PharmacyCache; return }
-    Write-Host "[1/6] Starting infrastructure"
+    Write-Host "[1/7] Starting infrastructure"
     Invoke-Compose up -d --wait --remove-orphans mysql redis kafka prometheus jaeger
     $mysql = & docker @composeArgs ps -q mysql
     if ($LASTEXITCODE -ne 0 -or !$mysql) { throw 'MySQL container is unavailable.' }
-    Write-Host "[2/6] Initializing database structure"
+    Write-Host "[2/7] Initializing database structure"
     foreach ($file in @('deploy/init.sql','deploy/init-ai-triage.sql')) {
         & docker cp $file "${mysql}:/tmp/hospital-init.sql"
         if ($LASTEXITCODE -ne 0) { throw "Cannot copy initialization SQL: $file" }
@@ -50,15 +50,17 @@ try {
     foreach ($topic in @('consult.events','consult.events.dlq','inpatient.events','inpatient.events.dlq')) {
         Invoke-Compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic $topic --partitions 3 --replication-factor 1
     }
-    Write-Host "[3/6] Applying schema migrations"
+    Write-Host "[3/7] Applying schema migrations"
     & (Join-Path $PSScriptRoot 'migrate.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Database migration failed.' }
-    Write-Host "[4/6] Building Go programs"
+    Write-Host "[4/7] Building Go programs"
     & (Join-Path $PSScriptRoot 'build.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Go build failed.' }
-    # No seed invocation: startup must not create demonstration business data.
-    Write-Host "[5/6] Building Java containers and starting services"
+    Write-Host "[5/7] Building Java containers and starting services"
     Invoke-Compose up -d --build --force-recreate --wait --remove-orphans gateway consult pharmacy billing record medicalrecordassistant medicalrecordagent pay-mock ai-triage exam-scheduling
-    Write-Host "[6/6] Warming pharmacy cache"
+    Write-Host "[6/7] Seeding local demonstration data"
+    & (Join-Path $PSScriptRoot 'seed.ps1')
+    if ($LASTEXITCODE -ne 0) { throw 'Local demonstration data seeding failed.' }
+    Write-Host "[7/7] Warming pharmacy cache"
     Warm-PharmacyCache
 } finally { Pop-Location }

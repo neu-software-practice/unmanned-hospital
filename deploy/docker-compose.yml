@@ -52,6 +52,7 @@ services:
       retries: 6
   prometheus:
     image: prom/prometheus:v3.5.0
+    profiles: ["observability"]
     ports: ["127.0.0.1:9090:9090"]
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -62,6 +63,7 @@ services:
       retries: 10
   jaeger:
     image: jaegertracing/all-in-one:1.76.0
+    profiles: ["observability"]
     ports: ["127.0.0.1:16686:16686", "127.0.0.1:4317:4317"]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:14269/"]
@@ -236,6 +238,8 @@ services:
       PHARMACY_ADDR: "${PHARMACY_ADDR:-pharmacy:8882}"
       BILLING_ADDR: "${BILLING_ADDR:-billing:8883}"
       RECORD_IMPORT_TOKEN: "${MEDICALRECORDASSISTANT_INTERNAL_TOKEN:-${CASEASSISTANT_INTERNAL_TOKEN:-medicalrecordassistant-local-internal}}"
+      TRIAGE_HTTP_URL: "${TRIAGE_HTTP_URL:-http://ai-triage:8890}"
+      TRIAGE_INTERNAL_TOKEN: "${TRIAGE_INTERNAL_TOKEN:-${LOCAL_TRIAGE_INTERNAL_TOKEN:-}}"
       MEDICALRECORDAGENT_CREDENTIAL_SECRET: "${MEDICALRECORDAGENT_CREDENTIAL_SECRET:-medicalrecordagent-local-credential-secret}"
       MEDICALRECORDASSISTANT_EXTERNAL_ADAPTERS_JSON: "${MEDICALRECORDASSISTANT_EXTERNAL_ADAPTERS_JSON:-}"
       MEDICALRECORDASSISTANT_LLM_ENABLED: "${MEDICALRECORDASSISTANT_LLM_ENABLED:-${CASEASSISTANT_LLM_ENABLED:-false}}"
@@ -294,7 +298,7 @@ services:
     command: /app/pay-mock
     environment:
       HTTP_ADDR: ":9080"
-    ports: ["127.0.0.1:9080:9080"]
+    ports: ["127.0.0.1:${PAY_MOCK_PORT:-9080}:9080"]
 
 volumes:
   media:

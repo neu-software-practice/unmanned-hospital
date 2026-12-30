@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
-	"unicode/utf8"
 
 	"github.com/jmoiron/sqlx"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
@@ -141,9 +140,6 @@ func (s *Store) CreateArchive(
 			now, encounterNo); err != nil {
 			return err
 		}
-		if err := s.indexArchive(ctx, tx, archiveID, snapshot, now); err != nil {
-			return err
-		}
 		if err := s.event(ctx, tx, encounterNo, "CASE_ARCHIVED",
 			map[string]any{"archive_id": archiveID, "snapshot_hash": hash, "requested_by": actorID},
 			now, now, "ARCHIVER", requestID); err != nil {
@@ -201,10 +197,9 @@ func (s *Store) validateArchiveGate(
 			SignatureHash string `db:"signature_hash"`
 		}
 		if err := sqlx.GetContext(ctx, q, &document, `SELECT d.document_id,v.version_id,v.source_type,
- v.sections_json,v.narrative,s.content_hash AS signature_hash FROM inpatient_documents d
+ v.sections_json,v.narrative,v.signature_content_hash AS signature_hash FROM inpatient_documents d
  JOIN document_versions v ON v.document_id=d.document_id AND v.version_no=d.current_version
- JOIN document_signatures s ON s.version_id=v.version_id
- WHERE d.encounter_no=? AND d.doc_type=? AND d.status='SIGNED'`,
+ WHERE d.encounter_no=? AND d.doc_type=? AND d.status='SIGNED' AND v.signed=1`,
 			encounter.EncounterNo, docType); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return errno.ErrInvalidParam.WithMsg("required signed document is missing: " + docType)
@@ -225,14 +220,14 @@ func (s *Store) validateArchiveGate(
 		}
 	}
 	now := s.now().UnixMilli()
-	var overdue int
-	if err := sqlx.GetContext(ctx, q, &overdue, `SELECT COUNT(*) FROM document_deadlines
- WHERE encounter_no=? AND status='PENDING' AND due_at_ms<?`,
-		encounter.EncounterNo, now); err != nil {
+	deadlines, err := decodeDocumentDeadlines(encounter.DocumentDeadlinesJSON)
+	if err != nil {
 		return err
 	}
-	if overdue > 0 {
-		return errno.ErrInvalidParam.WithMsg("required document deadline is overdue")
+	for _, deadline := range deadlines {
+		if deadline.Status == "PENDING" && deadline.DueAtMs < now {
+			return errno.ErrInvalidParam.WithMsg("required document deadline is overdue")
+		}
 	}
 	homepage, err := getHomepageBy(ctx, q, encounter.EncounterNo)
 	if err != nil {
@@ -251,10 +246,10 @@ type archiveSnapshot struct {
 	ArchiveVersion   int                       `json:"archive_version"`
 	ArchivedAtMs     int64                     `json:"archived_at_ms"`
 	StandardProfile  string                    `json:"standard_profile"`
+	WardName         string                    `json:"ward_name"`
 	Case             *mra.InpatientCaseDTO     `json:"case"`
 	Encounter        *mra.EncounterDTO         `json:"encounter"`
 	Documents        []*mra.DocumentDTO        `json:"documents"`
-	Homepage         *mra.HomepageDTO          `json:"homepage"`
 	Defects          []*mra.QualityDefectDTO   `json:"defects"`
 	ICDMappings      []*mra.IcdSuggestionDTO   `json:"icd_mappings"`
 	StandardPackages []*mra.StandardPackageDTO `json:"standard_packages"`
@@ -275,6 +270,13 @@ func (s *Store) buildArchiveSnapshot(
 	if err != nil {
 		return nil, nil, err
 	}
+	wardName := ""
+	if encounter.WardId != "" {
+		if err := sqlx.GetContext(ctx, tx, &wardName,
+			`SELECT name FROM wards WHERE ward_id=?`, encounter.WardId); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, nil, err
+		}
+	}
 	var documentRows []documentRow
 	if err := sqlx.SelectContext(ctx, tx, &documentRows,
 		documentSelect+" WHERE encounter_no=? ORDER BY doc_type FOR UPDATE", encounter.EncounterNo); err != nil {
@@ -287,10 +289,6 @@ func (s *Store) buildArchiveSnapshot(
 			return nil, nil, err
 		}
 		documents = append(documents, document)
-	}
-	homepage, err := getHomepageByLock(ctx, tx, encounter.EncounterNo, true)
-	if err != nil {
-		return nil, nil, err
 	}
 	var defectRows []qualityDefectRow
 	if err := sqlx.SelectContext(ctx, tx, &defectRows,
@@ -320,9 +318,10 @@ func (s *Store) buildArchiveSnapshot(
 		packages = append(packages, packageRow.dto())
 	}
 	return &archiveSnapshot{
-		ArchiveVersion: 1, ArchivedAtMs: s.now().UnixMilli(),
-		StandardProfile: "DEMO_CASE_V1", Case: caseDTO, Encounter: encounter.dto(),
-		Documents: documents, Homepage: homepage, Defects: defects,
+		ArchiveVersion: 2, ArchivedAtMs: s.now().UnixMilli(),
+		StandardProfile: "DEMO_CASE_V1", WardName: wardName,
+		Case: caseDTO, Encounter: encounter.dto(),
+		Documents: documents, Defects: defects,
 		ICDMappings: icdMappings, StandardPackages: packages,
 	}, documents, nil
 }
@@ -393,202 +392,6 @@ func documentContentHashForStore(sections map[string]string, narrative string) s
 	return canonical.DocumentContentHash(sections, narrative)
 }
 
-func (s *Store) indexArchive(
-	ctx context.Context, tx *sqlx.Tx, archiveID string, snapshot *archiveSnapshot, nowMS int64,
-) error {
-	docTypes := []string{}
-	documentText := strings.Builder{}
-	for _, document := range snapshot.Documents {
-		docTypes = append(docTypes, document.DocType)
-		if document.Current == nil {
-			continue
-		}
-		documentText.WriteString(document.Title)
-		documentText.WriteString("\n")
-		documentText.WriteString(document.Current.Narrative)
-		documentText.WriteString("\n")
-		keys := make([]string, 0, len(document.Current.Sections))
-		for key := range document.Current.Sections {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
-			documentText.WriteString(document.Current.Sections[key])
-			documentText.WriteString("\n")
-		}
-	}
-	diagnosisText := strings.Join(snapshot.Homepage.Diagnoses, "；")
-	for _, mapping := range snapshot.ICDMappings {
-		diagnosisText += "；" + mapping.Diagnosis + " " + mapping.Code
-		var catalog struct {
-			Term         string `db:"term"`
-			SynonymsJSON []byte `db:"synonyms_json"`
-		}
-		if err := sqlx.GetContext(ctx, tx, &catalog, `SELECT i.term,i.synonyms_json
- FROM standard_catalog_items i JOIN standard_packages p ON p.package_id=i.package_id
- WHERE p.package_kind='ICD10' AND p.version=? AND i.item_code=?`, mapping.CatalogVersion, mapping.Code); err == nil {
-			diagnosisText += " " + catalog.Term
-			var synonyms []string
-			if json.Unmarshal(catalog.SynonymsJSON, &synonyms) == nil {
-				diagnosisText += " " + strings.Join(synonyms, " ")
-			}
-		}
-	}
-	typesJSON, _ := jsonValue(docTypes)
-	_, err := tx.ExecContext(ctx, `INSERT INTO archive_search_index
- (archive_id,encounter_no,case_no,patient_id,department,attending_doctor_id,doc_types_json,
- diagnosis_text,document_text,archived_at_ms,snapshot_hash)
- VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		archiveID, snapshot.Encounter.EncounterNo, snapshot.Case.CaseNo,
-		snapshot.Encounter.PatientId, snapshot.Encounter.Department,
-		snapshot.Encounter.AttendingDoctorId, typesJSON, diagnosisText,
-		documentText.String(), nowMS, "")
-	if err != nil {
-		return err
-	}
-	// The snapshot hash is already stored in case_archives; keep the index row consistent.
-	_, err = tx.ExecContext(ctx, `UPDATE archive_search_index i
- JOIN case_archives a ON a.archive_id=i.archive_id SET i.snapshot_hash=a.snapshot_hash
- WHERE i.archive_id=?`, archiveID)
-	return err
-}
-
-func (s *Store) SearchArchives(
-	ctx context.Context,
-	query, department, docType, doctorID string,
-	fromMS, toMS int64,
-	limit, offset int32,
-) ([]*mra.ArchiveSearchResultDTO, error) {
-	sqlQuery := `SELECT i.archive_id,i.encounter_no,i.case_no,i.patient_id,i.department,
- i.attending_doctor_id,i.doc_types_json,i.diagnosis_text,i.document_text,i.snapshot_hash,
- i.archived_at_ms
- FROM archive_search_index i
- JOIN inpatient_encounters e ON e.encounter_no=i.encounter_no
- JOIN inpatient_cases c ON c.case_no=e.case_no
- LEFT JOIN doctor_ward_assignments a ON a.ward_id=e.ward_id AND a.doctor_id=?
- WHERE (i.attending_doctor_id=? OR c.owner_doctor_id=? OR (
-   a.assignment_id IS NOT NULL AND ` + accessCondition("a") + `
- ))`
-	args := []any{doctorID, doctorID, doctorID, s.now().UnixMilli(), s.now().UnixMilli()}
-	if strings.TrimSpace(query) != "" {
-		term := strings.TrimSpace(query)
-		likeTerm := "%" + escapeLike(term) + "%"
-		sqlQuery += ` AND (MATCH(i.diagnosis_text,i.document_text) AGAINST (? IN NATURAL LANGUAGE MODE)
- OR i.diagnosis_text LIKE ? ESCAPE '\\' OR i.document_text LIKE ? ESCAPE '\\'
- OR i.case_no=? OR i.encounter_no=?)`
-		args = append(args, term, likeTerm, likeTerm, term, term)
-	}
-	if department != "" {
-		sqlQuery += " AND i.department=?"
-		args = append(args, department)
-	}
-	if docType != "" {
-		sqlQuery += " AND JSON_CONTAINS(i.doc_types_json, JSON_QUOTE(?))"
-		args = append(args, docType)
-	}
-	if fromMS > 0 {
-		sqlQuery += " AND i.archived_at_ms>=?"
-		args = append(args, fromMS)
-	}
-	if toMS > 0 {
-		sqlQuery += " AND i.archived_at_ms<=?"
-		args = append(args, toMS)
-	}
-	sqlQuery += " ORDER BY i.archived_at_ms DESC,i.archive_id DESC LIMIT ? OFFSET ?"
-	args = append(args, limit, offset)
-	var rows []struct {
-		ArchiveId         string `db:"archive_id"`
-		EncounterNo       string `db:"encounter_no"`
-		CaseNo            string `db:"case_no"`
-		PatientId         string `db:"patient_id"`
-		Department        string `db:"department"`
-		AttendingDoctorId string `db:"attending_doctor_id"`
-		DocTypesJSON      []byte `db:"doc_types_json"`
-		DiagnosisText     string `db:"diagnosis_text"`
-		DocumentText      string `db:"document_text"`
-		SnapshotHash      string `db:"snapshot_hash"`
-		ArchivedAtMs      int64  `db:"archived_at_ms"`
-	}
-	if err := sqlx.SelectContext(ctx, s.db, &rows, sqlQuery, args...); err != nil {
-		return nil, err
-	}
-	out := make([]*mra.ArchiveSearchResultDTO, 0, len(rows))
-	for _, row := range rows {
-		location := "document"
-		snippet := row.DocumentText
-		if strings.Contains(row.DiagnosisText, strings.TrimSpace(query)) {
-			location = "diagnosis"
-			snippet = row.DiagnosisText
-		}
-		snippet = truncateRunes(strings.TrimSpace(snippet), 240)
-		out = append(out, &mra.ArchiveSearchResultDTO{
-			ArchiveId: row.ArchiveId, EncounterNo: row.EncounterNo,
-			CaseNo: row.CaseNo, PatientId: row.PatientId, Department: row.Department,
-			AttendingDoctorId: row.AttendingDoctorId, MatchLocation: location,
-			Snippet: snippet, SnapshotHash: row.SnapshotHash,
-			ArchivedAtMs: row.ArchivedAtMs,
-		})
-	}
-	return out, nil
-}
-
-func (s *Store) RebuildArchiveSearchIndex(
-	ctx context.Context, actorID, requestID string,
-) (int32, error) {
-	if actorID != "TECH_ADMIN" {
-		return 0, errno.ErrUnauthorized
-	}
-	var rows []struct {
-		ArchiveId    string `db:"archive_id"`
-		SnapshotJSON string `db:"snapshot_json"`
-		SnapshotHash string `db:"snapshot_hash"`
-		CreatedAtMs  int64  `db:"created_at_ms"`
-	}
-	if err := sqlx.SelectContext(ctx, s.db, &rows, `SELECT archive_id,snapshot_json,
- snapshot_hash,created_at_ms FROM case_archives ORDER BY created_at_ms,archive_id`); err != nil {
-		return 0, err
-	}
-	rebuilt := int32(0)
-	for _, row := range rows {
-		var snapshot archiveSnapshot
-		if err := json.Unmarshal([]byte(row.SnapshotJSON), &snapshot); err != nil {
-			return rebuilt, err
-		}
-		if snapshot.Encounter == nil || snapshot.Case == nil {
-			continue
-		}
-		err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM archive_search_index WHERE archive_id=?`, row.ArchiveId); err != nil {
-				return err
-			}
-			if err := s.indexArchive(ctx, tx, row.ArchiveId, &snapshot, row.CreatedAtMs); err != nil {
-				return err
-			}
-			_, err := tx.ExecContext(ctx, `UPDATE archive_search_index SET snapshot_hash=?
- WHERE archive_id=?`, row.SnapshotHash, row.ArchiveId)
-			return err
-		})
-		if err != nil {
-			return rebuilt, err
-		}
-		rebuilt++
-	}
-	return rebuilt, nil
-}
-
-func truncateRunes(value string, limit int) string {
-	if utf8.RuneCountInString(value) <= limit {
-		return value
-	}
-	return string([]rune(value)[:limit]) + "…"
-}
-
-func escapeLike(value string) string {
-	value = strings.ReplaceAll(value, `\`, `\\`)
-	value = strings.ReplaceAll(value, `%`, `\%`)
-	return strings.ReplaceAll(value, `_`, `\_`)
-}
-
 type exportTaskRow struct {
 	TaskId        string `db:"task_id"`
 	ArchiveId     string `db:"archive_id"`
@@ -635,11 +438,8 @@ func (s *Store) CreateExportTask(
 	}
 	now := s.now().UnixMilli()
 	err := dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
-		var archive struct {
-			SnapshotJSON string `db:"snapshot_json"`
-			ManifestJSON []byte `db:"manifest_json"`
-		}
-		if err := tx.GetContext(ctx, &archive, `SELECT a.snapshot_json,a.manifest_json
+		var exists string
+		if err := tx.GetContext(ctx, &exists, `SELECT a.archive_id
  FROM case_archives a WHERE a.archive_id=?`, archiveID); err != nil {
 			return notFound(err)
 		}
@@ -648,10 +448,9 @@ func (s *Store) CreateExportTask(
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO export_tasks
  (task_id,archive_id,export_kind,status,requested_by,request_id,
- archive_content,archive_manifest_json,created_at_ms,updated_at_ms)
- VALUES(?,?,?,'PENDING',?,?,?,?,?,?)`,
-			taskID, archiveID, kind, actorID, requestID,
-			archive.SnapshotJSON, archive.ManifestJSON, now, now); err != nil {
+ created_at_ms,updated_at_ms)
+ VALUES(?,?,?,'PENDING',?,?,?,?)`,
+			taskID, archiveID, kind, actorID, requestID, now, now); err != nil {
 			return duplicateConflict(err, "export request already applied")
 		}
 		return s.audit(ctx, tx, actorID, "EXPORT_REQUEST", "export_task", taskID,
@@ -691,20 +490,35 @@ func (s *Store) GetExportContent(
 ) (string, string, string, []byte, error) {
 	var row struct {
 		ArchiveId   string `db:"archive_id"`
+		ExportKind  string `db:"export_kind"`
 		FileName    string `db:"file_name"`
 		ContentType string `db:"content_type"`
 		ContentHash string `db:"content_hash"`
-		Content     []byte `db:"content"`
+		Manifest    []byte `db:"manifest_json"`
+		Snapshot    string `db:"snapshot_json"`
 	}
-	if err := s.db.GetContext(ctx, &row, `SELECT t.archive_id,t.file_name,t.content_type,t.content_hash,b.content
- FROM export_tasks t JOIN export_blobs b ON b.task_id=t.task_id
+	if err := s.db.GetContext(ctx, &row, `SELECT t.archive_id,t.export_kind,t.file_name,
+ t.content_type,t.content_hash,a.manifest_json,a.snapshot_json
+ FROM export_tasks t JOIN case_archives a ON a.archive_id=t.archive_id
  WHERE t.task_id=? AND t.status='READY'`, taskID); err != nil {
 		return "", "", "", nil, notFound(err)
 	}
 	if err := s.requireArchiveAccess(ctx, s.db, actorID, row.ArchiveId); err != nil {
 		return "", "", "", nil, err
 	}
-	return row.FileName, row.ContentType, row.ContentHash, row.Content, nil
+	content, _, _, err := buildExportArtifact(
+		row.ExportKind, row.Manifest, row.Snapshot,
+	)
+	if err != nil {
+		return "", "", "", nil, err
+	}
+	sum := sha256.Sum256(content)
+	if hex.EncodeToString(sum[:]) != row.ContentHash {
+		return "", "", "", nil, errno.ErrInternal.WithMsg(
+			"generated export content no longer matches archived hash",
+		)
+	}
+	return row.FileName, row.ContentType, row.ContentHash, content, nil
 }
 
 func (s *Store) ProcessOneExport(ctx context.Context) (bool, error) {
@@ -713,8 +527,8 @@ func (s *Store) ProcessOneExport(ctx context.Context) (bool, error) {
 		TaskID       string `db:"task_id"`
 		ArchiveID    string `db:"archive_id"`
 		ExportKind   string `db:"export_kind"`
-		Content      string `db:"archive_content"`
-		ManifestJSON []byte `db:"archive_manifest_json"`
+		Content      string `db:"snapshot_json"`
+		ManifestJSON []byte `db:"manifest_json"`
 		Attempts     int32  `db:"attempts"`
 		MaxAttempts  int32  `db:"max_attempts"`
 	}
@@ -747,9 +561,11 @@ func (s *Store) ProcessOneExport(ctx context.Context) (bool, error) {
    AND attempts>=max_attempts`, now, now, now); err != nil {
 			return err
 		}
-		err := tx.GetContext(ctx, &task, `SELECT task_id,archive_id,export_kind,
- archive_content,archive_manifest_json,attempts,max_attempts FROM export_tasks
- WHERE status='PENDING' ORDER BY created_at_ms,task_id LIMIT 1 FOR UPDATE SKIP LOCKED`)
+		err := tx.GetContext(ctx, &task, `SELECT t.task_id,t.archive_id,t.export_kind,
+ a.snapshot_json,a.manifest_json,t.attempts,t.max_attempts
+ FROM export_tasks t JOIN case_archives a ON a.archive_id=t.archive_id
+ WHERE t.status='PENDING' ORDER BY t.created_at_ms,t.task_id
+ LIMIT 1 FOR UPDATE SKIP LOCKED`)
 		if err != nil {
 			return err
 		}
@@ -780,10 +596,6 @@ func (s *Store) ProcessOneExport(ctx context.Context) (bool, error) {
 	sum := sha256.Sum256(content)
 	hash := hex.EncodeToString(sum[:])
 	err = dbx.WithTx(ctx, s.db, func(tx *sqlx.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO export_blobs(task_id,content,created_at_ms)
- VALUES(?,?,?)`, task.TaskID, content, now); err != nil {
-			return err
-		}
 		_, err := tx.ExecContext(ctx, `UPDATE export_tasks SET
  status='READY',file_name=?,content_type=?,content_hash=?,content_size=?,
  completed_at_ms=?,updated_at_ms=?,lease_expires_at_ms=0
@@ -872,11 +684,19 @@ func safeFileName(value string) string {
 }
 
 func renderArchivePDF(label, encounterNo, manifest, snapshotJSON string) []byte {
+	generatedAt := time.UnixMilli(0).UTC()
+	var snapshotMetadata struct {
+		ArchivedAtMs int64 `json:"archived_at_ms"`
+	}
+	if json.Unmarshal([]byte(snapshotJSON), &snapshotMetadata) == nil &&
+		snapshotMetadata.ArchivedAtMs > 0 {
+		generatedAt = time.UnixMilli(snapshotMetadata.ArchivedAtMs).UTC()
+	}
 	lines := []string{
 		label,
 		"Encounter: " + encounterNo,
 		"Source: MEDICALRECORDASSISTANT_ARCHIVE",
-		"Generated-At: " + time.Now().UTC().Format(time.RFC3339),
+		"Generated-At: " + generatedAt.Format(time.RFC3339),
 		"Notice: DEMO layout; the selected national format has not been certified.",
 		"The immutable content and integrity hashes are stored in the archive manifest.",
 	}
@@ -917,6 +737,7 @@ func renderArchivePDF(label, encounterNo, manifest, snapshotJSON string) []byte 
 				} `json:"signature"`
 			} `json:"current"`
 		} `json:"documents"`
+		// Older immutable snapshots kept the homepage outside documents.
 		Homepage struct {
 			Version   int32             `json:"version"`
 			Status    string            `json:"status"`
@@ -956,19 +777,23 @@ func renderArchivePDF(label, encounterNo, manifest, snapshotJSON string) []byte 
 					document.Current.Signature.SignerId, document.Current.Signature.SignedAtMs))
 			}
 		}
-		lines = append(lines, "",
-			fmt.Sprintf("=== HOMEPAGE v%d %s ===", snapshot.Homepage.Version, snapshot.Homepage.Status),
-		)
-		fields := make([]string, 0, len(snapshot.Homepage.Fields))
-		for field := range snapshot.Homepage.Fields {
-			fields = append(fields, field)
-		}
-		sort.Strings(fields)
-		for _, field := range fields {
-			lines = append(lines, "["+field+"] "+snapshot.Homepage.Fields[field])
-		}
-		if len(snapshot.Homepage.Diagnoses) > 0 {
-			lines = append(lines, "Diagnoses: "+strings.Join(snapshot.Homepage.Diagnoses, "；"))
+		if snapshot.Homepage.Version > 0 || len(snapshot.Homepage.Fields) > 0 ||
+			len(snapshot.Homepage.Diagnoses) > 0 {
+			lines = append(lines, "",
+				fmt.Sprintf("=== HOMEPAGE v%d %s ===",
+					snapshot.Homepage.Version, snapshot.Homepage.Status),
+			)
+			fields := make([]string, 0, len(snapshot.Homepage.Fields))
+			for field := range snapshot.Homepage.Fields {
+				fields = append(fields, field)
+			}
+			sort.Strings(fields)
+			for _, field := range fields {
+				lines = append(lines, "["+field+"] "+snapshot.Homepage.Fields[field])
+			}
+			if len(snapshot.Homepage.Diagnoses) > 0 {
+				lines = append(lines, "Diagnoses: "+strings.Join(snapshot.Homepage.Diagnoses, "；"))
+			}
 		}
 		if len(snapshot.ICDMappings) > 0 {
 			lines = append(lines, "", "=== ICD-10 MAPPINGS ===")
@@ -1070,123 +895,4 @@ func pdfUnicodeText(value string) string {
 	}
 	out.WriteString(">")
 	return out.String()
-}
-
-func (s *Store) GetStatistics(
-	ctx context.Context, fromMS, toMS int64, actorID string,
-) ([]*mra.StatisticRowDTO, error) {
-	if fromMS <= 0 {
-		fromMS = 0
-	}
-	if toMS <= 0 {
-		toMS = int64(^uint64(0) >> 1)
-	}
-	out := []*mra.StatisticRowDTO{}
-	add := func(dataset, grouping, dimension, metric string, value int64) {
-		out = append(out, &mra.StatisticRowDTO{
-			Dataset: dataset, Grouping: grouping, Dimension: dimension,
-			Metric: metric, Value: value,
-		})
-	}
-	queries := []struct {
-		grouping, metric, sql string
-	}{
-		{"doctor", "documents", `SELECT CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
- d.created_by AS dimension,COUNT(*) AS value FROM inpatient_documents d JOIN inpatient_encounters e
- ON e.encounter_no=d.encounter_no WHERE e.attending_doctor_id=? AND d.created_at_ms BETWEEN ? AND ?
- GROUP BY e.demo,d.created_by`},
-		{"doctor", "manual_document_versions", `SELECT CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
- v.author_id AS dimension,COUNT(*) AS value FROM document_versions v
- JOIN inpatient_documents d ON d.document_id=v.document_id
- JOIN inpatient_encounters e ON e.encounter_no=d.encounter_no
- WHERE e.attending_doctor_id=? AND v.source_type='MANUAL' AND v.created_at_ms BETWEEN ? AND ?
- GROUP BY e.demo,v.author_id`},
-		{"doctor", "ai_document_generations", `SELECT CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
- g.requested_by AS dimension,COUNT(*) AS value FROM document_generation_tasks g
- JOIN inpatient_encounters e ON e.encounter_no=g.encounter_no
- WHERE e.attending_doctor_id=? AND g.status='READY' AND g.completed_at_ms BETWEEN ? AND ?
- GROUP BY e.demo,g.requested_by`},
-		{"doctor", "care_tasks_dispatched", `SELECT CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
- t.dispatched_by AS dimension,COUNT(*) AS value FROM care_tasks t
- JOIN inpatient_encounters e ON e.encounter_no=t.encounter_no
- WHERE e.attending_doctor_id=? AND t.dispatched_at_ms BETWEEN ? AND ?
- GROUP BY e.demo,t.dispatched_by`},
-		{"doctor", "care_tasks_completed", `SELECT CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
- t.completed_by AS dimension,COUNT(*) AS value FROM care_tasks t
- JOIN inpatient_encounters e ON e.encounter_no=t.encounter_no
- WHERE e.attending_doctor_id=? AND t.status='COMPLETED' AND t.completed_at_ms BETWEEN ? AND ?
- GROUP BY e.demo,t.completed_by`},
-		{"source_type", "care_tasks_completed", `SELECT CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
- s.source_type AS dimension,COUNT(*) AS value FROM care_tasks t JOIN inpatient_encounters e ON e.encounter_no=t.encounter_no
- JOIN care_sources s ON s.source_id=t.source_id WHERE t.status='COMPLETED'
- AND e.attending_doctor_id=? AND t.completed_at_ms BETWEEN ? AND ? GROUP BY e.demo,s.source_type`},
-		{"defect_category", "quality_defects", `SELECT CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
- d.category AS dimension,COUNT(*) AS value FROM quality_defects d JOIN inpatient_encounters e
- ON e.encounter_no=d.encounter_no WHERE e.attending_doctor_id=? AND d.created_at_ms BETWEEN ? AND ?
- GROUP BY e.demo,d.category`},
-		{"defect_category", "blocking_defects", `SELECT CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
- d.category AS dimension,COUNT(*) AS value FROM quality_defects d JOIN inpatient_encounters e
- ON e.encounter_no=d.encounter_no WHERE e.attending_doctor_id=? AND d.created_at_ms BETWEEN ? AND ? AND d.blocking=1
- GROUP BY e.demo,d.category`},
-		{"defect_category", "resolved_quality_defects", `SELECT CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
- d.category AS dimension,COUNT(*) AS value FROM quality_defects d JOIN inpatient_encounters e
- ON e.encounter_no=d.encounter_no WHERE e.attending_doctor_id=? AND d.status='RESOLVED'
- AND d.closed_at_ms BETWEEN ? AND ? GROUP BY e.demo,d.category`},
-		{"diagnosis", "confirmed_primary_diagnoses", `SELECT CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
- h.primary_diagnosis AS dimension,COUNT(*) AS value FROM case_homepages h JOIN inpatient_encounters e
- ON e.encounter_no=h.encounter_no WHERE e.attending_doctor_id=? AND h.status='CONFIRMED'
- AND h.updated_at_ms BETWEEN ? AND ? GROUP BY e.demo,h.primary_diagnosis`},
-		{"encounter", "average_length_of_stay_minutes", `SELECT CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
- 'ALL' AS dimension,CAST(ROUND(AVG(TIMESTAMPDIFF(MINUTE,FROM_UNIXTIME(e.admitted_at_ms/1000),
- FROM_UNIXTIME(e.discharged_at_ms/1000)))) AS SIGNED) AS value FROM inpatient_encounters e
- WHERE e.attending_doctor_id=? AND e.discharged_at_ms>0 AND e.discharged_at_ms BETWEEN ? AND ?
- GROUP BY e.demo`},
-		{"symptom", "chief_complaint_counts", `SELECT CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
- e.chief_complaint AS dimension,COUNT(*) AS value FROM inpatient_encounters e
- WHERE e.attending_doctor_id=? AND e.admitted_at_ms BETWEEN ? AND ? AND e.chief_complaint<>''
- GROUP BY e.demo,e.chief_complaint`},
-		{"coding", "confirmed_icd_codes", `SELECT CASE WHEN e.demo=1 THEN 'DEMO' ELSE 'REAL' END AS dataset,
- CONCAT(m.code,':',m.catalog_version) AS dimension,COUNT(*) AS value FROM icd_mappings m
- JOIN inpatient_encounters e ON e.encounter_no=m.encounter_no
- WHERE e.attending_doctor_id=? AND m.status='CONFIRMED' AND m.confirmed_at_ms BETWEEN ? AND ?
- GROUP BY e.demo,m.code,m.catalog_version`},
-	}
-	nowMS := s.now().UnixMilli()
-	scopeClause := `(e.attending_doctor_id=?
- OR EXISTS (SELECT 1 FROM inpatient_cases c WHERE c.case_no=e.case_no AND c.owner_doctor_id=?)
- OR EXISTS (SELECT 1 FROM doctor_ward_assignments a WHERE a.ward_id=e.ward_id
-   AND a.doctor_id=? AND a.active=1
-   AND (a.valid_from_ms=0 OR a.valid_from_ms<=?)
-   AND (a.valid_until_ms=0 OR a.valid_until_ms>?)))`
-	for _, query := range queries {
-		var rows []struct {
-			Dataset   string `db:"dataset"`
-			Dimension string `db:"dimension"`
-			Value     int64  `db:"value"`
-		}
-		sqlText := strings.ReplaceAll(query.sql, "e.attending_doctor_id=?", scopeClause)
-		if err := sqlx.SelectContext(
-			ctx, s.db, &rows, sqlText,
-			actorID, actorID, actorID, nowMS, nowMS, fromMS, toMS,
-		); err != nil {
-			return nil, err
-		}
-		for _, row := range rows {
-			add(row.Dataset, query.grouping, row.Dimension, query.metric, row.Value)
-		}
-	}
-	if len(out) > 0 {
-		for _, dataset := range []string{"REAL", "DEMO"} {
-			for _, metric := range []string{"exam_data_availability", "surgery_data_availability",
-				"prescription_data_availability", "charge_data_availability"} {
-				add(dataset, "external_data", "NOT_CONNECTED", metric, 0)
-			}
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		left := out[i].Dataset + "\x00" + out[i].Grouping + "\x00" + out[i].Metric + "\x00" + out[i].Dimension
-		right := out[j].Dataset + "\x00" + out[j].Grouping + "\x00" + out[j].Metric + "\x00" + out[j].Dimension
-		return left < right
-	})
-	return out, nil
 }

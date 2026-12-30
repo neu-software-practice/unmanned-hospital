@@ -331,25 +331,11 @@ func (s *Store) loadQualityInput(
 			Version:  version,
 		})
 	}
-	var deadlineRows []deadlineRow
-	if err := sqlx.SelectContext(ctx, q, &deadlineRows, `SELECT deadline_id,encounter_no,doc_type,
- template_id,template_version,due_at_ms,status,completed_at_ms,completed_document_id,completed_version
- FROM document_deadlines WHERE encounter_no=? ORDER BY due_at_ms,deadline_id`, encounterNo); err != nil {
+	deadlineRows, err := decodeDocumentDeadlines(encounter.DocumentDeadlinesJSON)
+	if err != nil {
 		return nil, err
 	}
-	deadlines := make([]*mra.DocumentDeadlineDTO, 0, len(deadlineRows))
-	for _, row := range deadlineRows {
-		state := row.Status
-		if state == "PENDING" && nowMS > row.DueAtMs {
-			state = "OVERDUE"
-		}
-		deadlines = append(deadlines, &mra.DocumentDeadlineDTO{
-			DeadlineId: row.DeadlineId, EncounterNo: row.EncounterNo, DocType: row.DocType,
-			TemplateId: row.TemplateId, TemplateVersion: row.TemplateVersion,
-			DueAtMs: row.DueAtMs, Status: state, CompletedAtMs: row.CompletedAtMs,
-			CompletedDocumentId: row.CompletedDocumentId, CompletedVersion: row.CompletedVersion,
-		})
-	}
+	deadlines := documentDeadlineDTOs(deadlineRows, "", nowMS)
 	homepage, err := getHomepageBy(ctx, q, encounterNo)
 	if err != nil && !errors.Is(err, errno.ErrNotFound) {
 		return nil, err
@@ -470,7 +456,7 @@ func (s *Store) ListQualityDefects(
 	nowMS := s.now().UnixMilli()
 	query += ` AND encounter_no IN (SELECT e.encounter_no FROM inpatient_encounters e
  JOIN inpatient_cases c ON c.case_no=e.case_no
- LEFT JOIN doctor_ward_assignments a ON a.ward_id=e.ward_id AND a.doctor_id=?
+ LEFT JOIN inpatient_staff_ward_assignments a ON a.ward_id=e.ward_id AND a.staff_id=?
  WHERE e.encounter_no=quality_defects.encounter_no AND (
    e.attending_doctor_id=? OR c.owner_doctor_id=? OR (
      a.assignment_id IS NOT NULL AND ` + accessCondition("a") + `

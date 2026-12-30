@@ -1,3 +1,14 @@
+-- Online consultations have no appointment. Preserve the encounter FK and
+-- bind each doctor-approved advice turn to its authenticated patient.
+CREATE TABLE IF NOT EXISTS ai_triage_online_exam_visits (
+    encounter_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    session_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    turn_no INT NOT NULL,
+    patient_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    UNIQUE (session_id, turn_no),
+    FOREIGN KEY (encounter_id) REFERENCES ai_triage_encounters(encounter_id)
+) DEFAULT CHARACTER SET utf8mb4;
+
 CREATE TABLE IF NOT EXISTS ai_triage_exam_orders (
     exam_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
     encounter_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,

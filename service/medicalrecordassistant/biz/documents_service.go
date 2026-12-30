@@ -16,13 +16,14 @@ import (
 var supportedDocumentTypes = []string{
 	"ADMISSION_RECORD", "FIRST_PROGRESS_NOTE", "DAILY_PROGRESS_NOTE",
 	"DISCHARGE_SUMMARY", "NURSING_RECORD", "HANDOVER_RECORD", "RESCUE_RECORD",
+	"HOMEPAGE",
 }
 
 func (s *Service) CreateDocumentTemplate(
 	ctx context.Context, req *mra.CreateDocumentTemplateReq,
 ) (*mra.CreateDocumentTemplateResp, error) {
 	if req == nil ||
-		req.DoctorId != "TECH_ADMIN" ||
+		!isAdminActor(req.DoctorId) ||
 		!slices.Contains(supportedDocumentTypes, req.DocType) ||
 		!validText(req.Name, 128) ||
 		req.DueMinutes <= 0 ||
@@ -82,7 +83,7 @@ func (s *Service) SetDocumentTemplatePublished(
 	ctx context.Context, req *mra.SetDocumentTemplatePublishedReq,
 ) (*mra.SetDocumentTemplatePublishedResp, error) {
 	if req == nil ||
-		req.DoctorId != "TECH_ADMIN" ||
+		!isAdminActor(req.DoctorId) ||
 		!validText(req.TemplateId, 64) ||
 		!validText(req.Reason, 500) ||
 		!validText(req.RequestId, 128) {
@@ -101,7 +102,7 @@ func (s *Service) RollbackDocumentTemplate(
 	ctx context.Context, req *mra.RollbackDocumentTemplateReq,
 ) (*mra.RollbackDocumentTemplateResp, error) {
 	if req == nil ||
-		req.DoctorId != "TECH_ADMIN" ||
+		!isAdminActor(req.DoctorId) ||
 		!slices.Contains(supportedDocumentTypes, req.DocType) ||
 		req.TargetVersion <= 0 ||
 		!validText(req.Reason, 500) ||
@@ -127,6 +128,11 @@ func (s *Service) CreateDocumentDraft(
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document draft request")
+	}
+	if req.DocType == "HOMEPAGE" {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"homepage is read through the document adapter and written through homepage commands",
+		)
 	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
@@ -165,6 +171,8 @@ func defaultDocumentTitle(docType string) string {
 		return "交接班记录"
 	case "RESCUE_RECORD":
 		return "抢救记录"
+	case "HOMEPAGE":
+		return "病案首页"
 	default:
 		return "入院记录"
 	}
@@ -235,6 +243,11 @@ func (s *Service) UpdateDocumentVersion(
 		utf8.RuneCountInString(req.Narrative) > 50000 {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document update")
 	}
+	if strings.HasPrefix(req.DocumentId, "HOME_") {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"homepage is read through the document adapter and written through homepage commands",
+		)
+	}
 	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
 		return nil, err
 	}
@@ -285,6 +298,11 @@ func (s *Service) SubmitDocument(
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document submission")
 	}
+	if strings.HasPrefix(req.DocumentId, "HOME_") {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"homepage is read through the document adapter and written through homepage commands",
+		)
+	}
 	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
 		return nil, err
 	}
@@ -326,6 +344,11 @@ func (s *Service) SignDocument(
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid document signature")
+	}
+	if strings.HasPrefix(req.DocumentId, "HOME_") {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"homepage is read through the document adapter and written through homepage commands",
+		)
 	}
 	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
 		return nil, err
@@ -380,6 +403,11 @@ func (s *Service) ReviseDocument(
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam
+	}
+	if strings.HasPrefix(req.DocumentId, "HOME_") {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"homepage is read through the document adapter and written through homepage commands",
+		)
 	}
 	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil {
 		return nil, err

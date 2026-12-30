@@ -24,6 +24,25 @@ type ImportSource interface {
 	) (*record.GetInpatientCaseImportSourceResp, error)
 }
 
+type OutpatientImportData struct {
+	SourceSnapshotID string
+	SourceVersion    string
+	FetchedAtMs      int64
+	PastVisits       []*mra.CasePastVisitDTO
+}
+
+type OutpatientImportSource interface {
+	GetOutpatientImportSource(
+		context.Context, string, string,
+	) (*OutpatientImportData, error)
+}
+
+type ClinicalRequestSync interface {
+	SyncClinicalRequest(
+		context.Context, *mra.InpatientRecordDTO, *mra.EncounterDTO, string,
+	) error
+}
+
 type DrugCatalog interface {
 	QueryDrugSpecs(
 		context.Context, *pharmacy.QueryDrugSpecsReq,
@@ -31,6 +50,9 @@ type DrugCatalog interface {
 	DispenseDrugs(
 		context.Context, *pharmacy.DispenseDrugsReq,
 	) (*pharmacy.DispenseDrugsResp, error)
+	CancelDispense(
+		context.Context, *pharmacy.CancelDispenseReq,
+	) (*pharmacy.CancelDispenseResp, error)
 }
 
 type CaseStore interface {
@@ -82,9 +104,6 @@ type FacilityStore interface {
 }
 
 type EncounterStore interface {
-	AdmitPatient(
-		context.Context, *mra.EncounterDTO, string, string, string,
-	) (*mra.EncounterDTO, error)
 	GetEncounter(context.Context, string) (*mra.EncounterDTO, error)
 	ListEncounters(
 		context.Context, string, string, string, int32, int32,
@@ -150,25 +169,6 @@ type InpatientStore interface {
 		context.Context, string, string, int32, int32,
 	) ([]*mra.BedOccupancyDTO, error)
 	ExpireBedReservationsOnce(context.Context) (bool, error)
-}
-
-type CareStore interface {
-	CreateCareSource(
-		context.Context, *mra.CareSourceDTO, string, string,
-	) (*mra.CareSourceDTO, error)
-	UpdateCareSource(
-		context.Context, string, string, []string, bool, string, string, string,
-	) (*mra.CareSourceDTO, error)
-	ListCareSources(
-		context.Context, string, bool, int32, int32,
-	) ([]*mra.CareSourceDTO, error)
-	CreateCareTask(
-		context.Context, *mra.CareTaskDTO, string, string,
-	) (*mra.CareTaskDTO, error)
-	ConfirmCareTask(context.Context, string, string, string) (*mra.CareTaskDTO, error)
-	ListCareTasks(
-		context.Context, string, string, string, int32, int32,
-	) ([]*mra.CareTaskDTO, error)
 }
 
 type DocumentStore interface {
@@ -292,18 +292,13 @@ type ArchiveStore interface {
 		context.Context, string, string, string, string, string,
 	) (*mra.ArchiveDTO, error)
 	GetArchive(context.Context, string, string) (*mra.ArchiveDTO, error)
-	SearchArchives(
-		context.Context, string, string, string, string, int64, int64, int32, int32,
-	) ([]*mra.ArchiveSearchResultDTO, error)
 	CreateExportTask(
 		context.Context, string, string, string, string, string,
 	) (*mra.ExportTaskDTO, error)
 	GetExportTask(context.Context, string, string) (*mra.ExportTaskDTO, error)
 	GetExportContent(context.Context, string, string) (string, string, string, []byte, error)
 	ProcessOneExport(context.Context) (bool, error)
-	GetStatistics(context.Context, int64, int64, string) ([]*mra.StatisticRowDTO, error)
 	ListPatientArchives(context.Context, string, int32, int32) ([]*mra.ArchiveDTO, error)
-	RebuildArchiveSearchIndex(context.Context, string, string) (int32, error)
 }
 
 type AccessStore interface {
@@ -312,13 +307,18 @@ type AccessStore interface {
 	RequireCaseAccess(context.Context, string, string) error
 	RequireEncounterAccess(context.Context, string, string) error
 	RequireDocumentAccess(context.Context, string, string) error
-	RequireCareTaskAccess(context.Context, string, string) error
 	UpsertDoctorWardAssignment(
 		context.Context, string, string, string, bool, int64, int64, string, string, string,
 	) (*mra.DoctorWardAssignmentDTO, error)
+	ListDoctorWardAssignments(
+		context.Context, string, string, bool, int32, int32,
+	) ([]*mra.DoctorWardAssignmentDTO, error)
 	UpsertDoctorPatientGrant(
 		context.Context, string, string, bool, int64, string, string, string,
 	) error
+	ListDoctorPatientGrants(
+		context.Context, string, string, bool, int32, int32,
+	) ([]*mra.InpatientPatientGrantDTO, error)
 	AuditAccess(context.Context, string, string, string, string, string) error
 }
 
@@ -352,7 +352,6 @@ type Dependencies struct {
 	Corrections        CorrectionStore
 	Rescues            RescueStore
 	CarePlans          CarePlanStore
-	Care               CareStore
 	Documents          DocumentStore
 	Generator          DocumentGenerator
 	Quality            QualityStore
@@ -361,9 +360,10 @@ type Dependencies struct {
 	Archives           ArchiveStore
 	Access             AccessStore
 	ImportSource       ImportSource
+	OutpatientImport   OutpatientImportSource
+	RequestSync        ClinicalRequestSync
 	DrugCatalog        DrugCatalog
 	DualControl        DualControlStore
-	AutomaticBilling   AutomaticBillingStore
 	AgentCapabilities  AgentCapabilityStore
 	AgentRuntime       AgentRuntimeStore
 	AgentGovernance    AgentGovernanceStore
@@ -400,7 +400,6 @@ type Service struct {
 	corrections        CorrectionStore
 	rescues            RescueStore
 	carePlans          CarePlanStore
-	care               CareStore
 	documents          DocumentStore
 	generator          DocumentGenerator
 	quality            QualityStore
@@ -409,9 +408,10 @@ type Service struct {
 	archives           ArchiveStore
 	access             AccessStore
 	importSource       ImportSource
+	outpatientImport   OutpatientImportSource
+	requestSync        ClinicalRequestSync
 	drugCatalog        DrugCatalog
 	dualControl        DualControlStore
-	automaticBilling   AutomaticBillingStore
 	agentCapabilities  AgentCapabilityStore
 	agentRuntime       AgentRuntimeStore
 	agentGovernance    AgentGovernanceStore
@@ -461,7 +461,6 @@ func NewService(deps Dependencies) *Service {
 		corrections:        deps.Corrections,
 		rescues:            deps.Rescues,
 		carePlans:          deps.CarePlans,
-		care:               deps.Care,
 		documents:          deps.Documents,
 		generator:          deps.Generator,
 		quality:            deps.Quality,
@@ -470,9 +469,10 @@ func NewService(deps Dependencies) *Service {
 		archives:           deps.Archives,
 		access:             deps.Access,
 		importSource:       deps.ImportSource,
+		outpatientImport:   deps.OutpatientImport,
+		requestSync:        deps.RequestSync,
 		drugCatalog:        deps.DrugCatalog,
 		dualControl:        deps.DualControl,
-		automaticBilling:   deps.AutomaticBilling,
 		agentCapabilities:  deps.AgentCapabilities,
 		agentRuntime:       deps.AgentRuntime,
 		agentGovernance:    deps.AgentGovernance,
@@ -706,6 +706,31 @@ func (s *Service) CreateImportCandidate(
 			candidate.Status = "NO_CHANGES"
 		}
 	}
+	if s.outpatientImport != nil {
+		outpatient, fetchErr := s.outpatientImport.GetOutpatientImportSource(
+			ctx, req.PatientId, req.RequestId,
+		)
+		if fetchErr == nil && outpatient != nil {
+			candidate.PastVisits = mergePastVisits(
+				candidate.PastVisits,
+				outpatient.PastVisits,
+				outpatient.SourceSnapshotID,
+				outpatient.SourceVersion,
+			)
+			if candidate.SourceSnapshotId == "" {
+				candidate.SourceSnapshotId = outpatient.SourceSnapshotID
+				candidate.SourceVersion = outpatient.SourceVersion
+			}
+			if outpatient.FetchedAtMs > 0 &&
+				(candidate.FetchedAtMs <= 0 ||
+					outpatient.FetchedAtMs > candidate.FetchedAtMs) {
+				candidate.FetchedAtMs = outpatient.FetchedAtMs
+			}
+			if candidate.Status == "NO_CHANGES" && len(candidate.PastVisits) > 0 {
+				candidate.Status = "PENDING"
+			}
+		}
+	}
 	saved, err := s.cases.SaveImportCandidate(ctx, candidate, req.DoctorId, req.RequestId)
 	if err != nil {
 		return nil, err
@@ -714,6 +739,43 @@ func (s *Service) CreateImportCandidate(
 		Base:      errno.OkBaseResp(),
 		Candidate: saved,
 	}, nil
+}
+
+func mergePastVisits(
+	existing, additional []*mra.CasePastVisitDTO,
+	defaultSnapshot, defaultVersion string,
+) []*mra.CasePastVisitDTO {
+	out := make([]*mra.CasePastVisitDTO, 0, len(existing)+len(additional))
+	seen := make(map[string]struct{}, len(existing)+len(additional))
+	appendVisit := func(visit *mra.CasePastVisitDTO) {
+		if visit == nil {
+			return
+		}
+		key := strings.TrimSpace(visit.SessionId)
+		if key == "" {
+			return
+		}
+		if _, duplicate := seen[key]; duplicate {
+			return
+		}
+		copyVisit := *visit
+		copyVisit.SessionId = key
+		if copyVisit.SourceSnapshotId == "" {
+			copyVisit.SourceSnapshotId = defaultSnapshot
+		}
+		if copyVisit.SourceVersion == "" {
+			copyVisit.SourceVersion = defaultVersion
+		}
+		seen[key] = struct{}{}
+		out = append(out, &copyVisit)
+	}
+	for _, visit := range existing {
+		appendVisit(visit)
+	}
+	for _, visit := range additional {
+		appendVisit(visit)
+	}
+	return out
 }
 
 func pastVisitsFromImportSource(
@@ -839,7 +901,7 @@ func (s *Service) AcceptImportCandidate(
 			states[k] = v
 		}
 	}
-	if len(changed) == 0 {
+	if len(changed) == 0 && len(candidate.PastVisits) == 0 {
 		return nil, errno.ErrInvalidParam.WithMsg("selection does not change the case")
 	}
 	accepted, err := s.cases.AcceptImportCandidate(

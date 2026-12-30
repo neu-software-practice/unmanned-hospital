@@ -63,6 +63,7 @@ class PatientHttpApi implements ResponseBodyAdvice<Object> {
     static boolean isServicePath(String path) {
         return path.equals(WECHAT_LOGIN) || path.equals("/internal/outpatient/claim")
                 || path.equals("/internal/outpatient/ack")
+                || path.equals("/internal/outpatient/exams/online")
                 || path.equals("/internal/outpatient/exams/claim")
                 || path.equals("/internal/outpatient/exams/ack")
                 || path.equals("/internal/outpatient/exams/refund");

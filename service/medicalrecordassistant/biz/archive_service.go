@@ -1,13 +1,9 @@
 package biz
 
 import (
-	"bytes"
 	"context"
-	"encoding/csv"
-	"fmt"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
@@ -48,34 +44,6 @@ func (s *Service) GetArchive(
 		return nil, err
 	}
 	return &mra.GetArchiveResp{Base: errno.OkBaseResp(), Archive: item}, nil
-}
-
-func (s *Service) SearchArchives(
-	ctx context.Context, req *mra.SearchArchivesReq,
-) (*mra.SearchArchivesResp, error) {
-	if req == nil ||
-		!validText(req.DoctorId, 64) ||
-		utf8.RuneCountInString(req.Query) > 500 ||
-		utf8.RuneCountInString(req.Department) > 128 ||
-		(req.DocType != "" && !slices.Contains(supportedDocumentTypes, req.DocType)) ||
-		req.FromMs < 0 ||
-		req.ToMs < 0 ||
-		(req.FromMs > 0 && req.ToMs > 0 && req.FromMs > req.ToMs) ||
-		req.Offset < 0 {
-		return nil, errno.ErrInvalidParam.WithMsg("invalid archive search")
-	}
-	items, err := s.archives.SearchArchives(
-		ctx, strings.TrimSpace(req.Query), strings.TrimSpace(req.Department),
-		req.DocType, req.DoctorId, req.FromMs, req.ToMs,
-		normalizedLimit(req.Limit), req.Offset,
-	)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.auditRead(ctx, req.DoctorId, "ARCHIVE_SEARCH", "archive", "search"); err != nil {
-		return nil, err
-	}
-	return &mra.SearchArchivesResp{Base: errno.OkBaseResp(), Results: items}, nil
 }
 
 func (s *Service) CreateExportTask(
@@ -147,56 +115,4 @@ func (s *Service) RunExportOnce(ctx context.Context) (bool, error) {
 		}
 	}
 	return processed, err
-}
-
-func (s *Service) GetStatistics(
-	ctx context.Context, req *mra.GetStatisticsReq,
-) (*mra.GetStatisticsResp, error) {
-	if req == nil ||
-		req.FromMs < 0 ||
-		req.ToMs < 0 ||
-		(req.FromMs > 0 && req.ToMs > 0 && req.FromMs > req.ToMs) ||
-		!validText(req.DoctorId, 64) {
-		return nil, errno.ErrInvalidParam
-	}
-	rows, err := s.archives.GetStatistics(ctx, req.FromMs, req.ToMs, req.DoctorId)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.auditRead(ctx, req.DoctorId, "STATISTICS_READ", "statistics", "summary"); err != nil {
-		return nil, err
-	}
-	return &mra.GetStatisticsResp{
-		Base: errno.OkBaseResp(), Rows: rows, GeneratedAtMs: s.now().UnixMilli(),
-	}, nil
-}
-
-func (s *Service) GetStatisticsCsv(
-	ctx context.Context, req *mra.GetStatisticsReq,
-) (*mra.GetStatisticsCsvResp, error) {
-	rows, err := s.GetStatistics(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	var buffer bytes.Buffer
-	writer := csv.NewWriter(&buffer)
-	if err := writer.Write([]string{"dataset", "grouping", "dimension", "metric", "value"}); err != nil {
-		return nil, err
-	}
-	for _, row := range rows.Rows {
-		if err := writer.Write([]string{
-			row.Dataset, row.Grouping, row.Dimension, row.Metric,
-			fmt.Sprintf("%d", row.Value),
-		}); err != nil {
-			return nil, err
-		}
-	}
-	writer.Flush()
-	if err := writer.Error(); err != nil {
-		return nil, err
-	}
-	return &mra.GetStatisticsCsvResp{
-		Base: errno.OkBaseResp(), FileName: "medicalrecordassistant-statistics.csv",
-		ContentType: "text/csv; charset=utf-8", Content: buffer.Bytes(),
-	}, nil
 }

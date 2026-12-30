@@ -110,14 +110,14 @@ func TestTTHeader(t *testing.T) {
 			t.Fatal(err)
 		}
 		ctx := metainfo.WithPersistentValue(t.Context(), "x-doctor-id", "DOC_DEMO_01")
-		resp, err := c.ListCareSources(ctx, &mra.ListCareSourcesReq{
-			WardId:   "WARD_DEMO_01",
+		resp, err := c.ListCases(ctx, &mra.ListCasesReq{
 			DoctorId: "DOC_DEMO_01",
+			Limit:    20,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resp.GetBase().GetCode() != 0 || len(resp.Sources) != 4 {
+		if resp.GetBase().GetCode() != 0 || len(resp.Cases) == 0 {
 			t.Fatalf("unexpected medicalrecordassistant response: %v", resp)
 		}
 		deadlines, err := c.ListDocumentDeadlines(ctx, &mra.ListDocumentDeadlinesReq{
@@ -163,7 +163,11 @@ func TestHTTP(t *testing.T) {
 			check("http://127.0.0.1:"+p+path, 200)
 		}
 	}
-	check("http://127.0.0.1:9080/livez", 200)
+	payMockPort := os.Getenv("PAY_MOCK_PORT")
+	if payMockPort == "" {
+		payMockPort = "9080"
+	}
+	check("http://127.0.0.1:"+payMockPort+"/livez", 200)
 	check(gatewayBase()+"/v1/does-not-exist", 404)
 	check("http://127.0.0.1:8090/does-not-exist", 404)
 }

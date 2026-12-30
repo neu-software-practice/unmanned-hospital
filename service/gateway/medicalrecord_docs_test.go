@@ -104,7 +104,7 @@ func TestMedicalRecordHTTPRoutesMatchOpenAPI(t *testing.T) {
 	}
 }
 
-func TestLegacyCaseAssistantRoutesRemainRegistered(t *testing.T) {
+func TestLegacyCaseAssistantRoutesAreNotRegistered(t *testing.T) {
 	g := New(config.GatewayConfig{
 		MediaDir: t.TempDir(), JWTSecret: "route-audit", AdminToken: "route-audit",
 	}, Clients{
@@ -130,8 +130,8 @@ func TestLegacyCaseAssistantRoutesRemainRegistered(t *testing.T) {
 		"GET /v1/patient/case-assistant/archives",
 		"POST /admin/case-assistant/doctor-patient-grants",
 	} {
-		if _, ok := routes[operation]; !ok {
-			t.Errorf("legacy case-assistant route is not registered: %s", operation)
+		if _, ok := routes[operation]; ok {
+			t.Errorf("legacy case-assistant route is still registered: %s", operation)
 		}
 	}
 }

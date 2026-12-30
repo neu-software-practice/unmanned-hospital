@@ -20,8 +20,8 @@
 - 会诊、手术与麻醉、输血、多学科讨论、抢救和安全事件；
 - 住院文书模板、版本、提交、签署、修订和服务器权威时限；
 - 既有 AI 文书草稿和独立 AI 质控任务；
-- 病案首页、标准术语、ICD-10 映射、质控、归档、检索、导出和统计；
-- 住院价格、自动计费、人工调整、结算快照、支付与退款衔接；
+- 病案首页、标准术语、ICD-10 映射、质控、归档和导出；
+- 住院价格、人工收费项、人工调整、结算快照、支付与退款衔接；
 - 高值耗材追溯与召回、通知、工作量、纠错和审计；
 - 患者本人住院门户和已归档病案的只读查询。
 
@@ -128,7 +128,6 @@ X-Admin-ID: <可审计管理员编号>
 /admin/medical-record-assistant/doctor-ward-assignments
 /admin/medical-record-assistant/doctor-patient-grants
 /admin/medical-record-assistant/document-templates/*
-/admin/medical-record-assistant/archive-search-index/rebuild
 /admin/medical-record-assistant/agent-governance*
 /admin/medical-record-assistant/inpatient-adapters
 ```
@@ -241,7 +240,7 @@ X-Request-ID: 7f65d2b3-8b83-4cc3-a783-f6d74b3b0c41
 | 更新住院周期 | `PATCH /encounters/{encounter_no}` |
 | 转床和事件时间线 | `POST /encounters/{encounter_no}/transfer-bed`、`GET /encounters/{encounter_no}/events` |
 
-`POST /encounters` 和 `POST /encounters/{encounter_no}/discharge` 已停用。正式入院必须经过预入院和有效床位预留；正式出院使用医生临床工作流中的 `DISCHARGE_APPLICATION`，由服务端重新执行全部出院门禁。
+`POST /encounters` 和 `POST /encounters/{encounter_no}/discharge` 已从演示收敛分支删除。正式入院必须经过预入院和有效床位预留；正式出院使用医生临床工作流中的 `DISCHARGE_APPLICATION`，由服务端重新执行全部出院门禁。
 
 ### 4.3 医嘱、护理和临床工作流
 
@@ -326,24 +325,23 @@ POST /icd-mappings/{mapping_id}/confirm
 
 未接入的数据必须保持 `NOT_CONNECTED`，人工数据明确标记 `MANUAL_IMPORT`。ICD-10 映射必须由医生确认。
 
-### 4.6 归档、检索、导出和统计
+病案存在且医生有访问权、但首页尚未生成时，`GET homepage` 返回成功且省略 `homepage` 字段，前端按“尚未生成”处理并提供刷新入口。病案不存在或无访问权仍返回 `40401`。`GET` 不会隐式生成草稿；只有显式调用 `POST .../homepage/refresh` 后才创建草稿。
+
+### 4.6 归档和导出
 
 前缀：`/v1/medical-record-assistant`
 
 ```text
 POST /encounters/{encounter_no}/archive
 GET  /encounters/{encounter_no}/archive
-GET  /archives/search
 POST /export-tasks
 GET  /export-tasks/{task_id}
 GET  /export-tasks/{task_id}/content
-GET  /statistics
-GET  /statistics.csv
 ```
 
 归档失败必须展示未通过的业务门禁。导出内容位于 `data.content`，是 Base64 字符串；界面结合 `content_type`、`file_name` 和 `content_hash` 生成下载并校验。
 
-`REAL` 与 `DEMO` 必须分开显示，不得合并统计。
+演示收敛分支已删除全文归档检索、统计、CSV 导出和索引重建入口。归档本身仍保留不可变快照、哈希、详情、患者归档列表和异步导出能力。
 
 ### 4.7 护士站、组织与授权管理
 
@@ -407,8 +405,22 @@ GET /v1/patient/medical-record-assistant/archives
 
 ### 5.1 首次建档与入院
 
-1. `POST /v1/medical-record-assistant/cases` 创建或取得患者住院病案。
-2. 需要基础健康资料时创建导入候选，展示字段差异，只接受用户选中的字段。
+首次联调不能直接从创建病案开始。管理员必须先完成以下初始化；管理接口使用管理网关 `8090`。本地执行 `make up` 时，演示病区 `WARD_DEMO_01` 的标准、护士站与床位归属已由 seed 幂等补齐。
+
+1. 创建并启用病区、科室和床位。医生如果不是病区常驻人员，先调用 `POST /admin/medical-record-assistant/doctor-ward-assignments` 授予有效病区访问权；未获得病区权限的医生不能在该病区创建或维护床位。
+2. 调用 `POST /v1/inpatient/admin/ward-standards` 为病区创建服务标准草稿，至少把本次要使用的护理等级写入 `supported_care_levels`；再调用 `POST /v1/inpatient/admin/ward-standards/{standard_id}/publish`，携带创建结果中的 `expected_version` 发布。入院只接受生效中的已发布标准。
+3. 调用 `POST /v1/inpatient/admin/nurse-stations` 创建启用中的护士站，再调用 `PATCH /v1/inpatient/admin/beds/{bed_id}/nurse-station`，用床位当前版本绑定默认护士站。
+4. 通过 `PUT /v1/inpatient/admin/staff-credentials/{staff_id}` 为医生、护士、收费员等执行人员配置当前有效的人员资质和所需权限；需要临时跨病区或换班覆盖时，再通过 `POST /v1/inpatient/admin/coverage-assignments` 创建覆盖授权。没有人员资质的医生仍可凭有效就诊访问权读写普通观察记录，但其他受人员授权保护的动作仍需对应资质。复用现有检验工作台时，网关固定身份 `LAB_001` 需要 `CLINICAL_REQUEST_EXECUTE`、`CLINICAL_RESULT_PUBLISH` 和 `INPATIENT_RECORD_VIEW`，并覆盖其处理病区；入院登记员需要 `REGISTRAR` 资质、病区覆盖和 `ADMISSION_MANAGE`。
+5. 医生创建病案前，管理员调用 `POST /admin/medical-record-assistant/doctor-patient-grants` 授予医生-患者访问权。具备病区访问权不会自动替代该患者授权；未授权时 `POST /v1/medical-record-assistant/cases` 返回 `404`。
+
+所有写请求必须携带独立的 `X-Request-ID`；网络重试复用原值。创建、发布和绑定结果中的版本号应传给下一步或保存，不能凭本地状态推测。
+
+门诊转住院不再要求先手工创建病案和患者授权。医生对已签门诊就诊调用创建预入院接口时，传 `source=OUTPATIENT` 和 `source_encounter_id`，`case_no` 可省略；网关向 `ai-triage` 核对就诊归属及 `COMPLETED` 状态，随后通过住院管理能力建立或取得病案，并把原门诊就诊编号保存在预入院记录中。门诊医生仍须具备目标病区访问权。具备 `REGISTRAR` 资质、有效病区覆盖和 `ADMISSION_MANAGE` 权限的 `STAFF` 用户可以调用同一组预入院、床位预留、取消和正式入院入口。
+
+完成上述前置条件后执行：
+
+1. 普通来源先调用 `POST /v1/medical-record-assistant/cases` 创建或取得患者住院病案；门诊转住院由预入院入口按 `source_encounter_id` 自动完成这一步。
+2. 需要基础健康资料时创建导入候选，展示字段差异，只接受用户选中的字段。候选同时读取 `record` 基础资料和 `ai-triage` 已签正式门诊记录；已签记录写入既往就诊字段，重复导入不新增同一门诊就诊。
 3. 查询病区和空闲床位。
 4. 调用 `POST /v1/medical-record-assistant/pre-admissions` 创建预入院。没有可用床位时进入等待队列；指定空闲床位时服务端完成预留。
 5. 需要单独锁定时调用 `POST .../pre-admissions/{pre_admission_no}/reserve-bed`。
@@ -436,7 +448,7 @@ GET /v1/patient/medical-record-assistant/archives
 5. 调用归档接口，保存 `archive_id`、`snapshot_version` 和 `snapshot_hash`。
 6. 创建导出任务并轮询；`READY` 后再下载内容。
 
-不要再调用 `POST /v1/medical-record-assistant/encounters/{encounter_no}/discharge`。该接口已停用，不能绕过出院申请与双人确认。
+`POST /v1/medical-record-assistant/encounters/{encounter_no}/discharge` 已删除，客户端不能绕过出院申请与双人确认。
 
 ### 5.4 真实护理任务与观察
 
@@ -471,6 +483,14 @@ make up
 make smoke
 ```
 
+`make up` 只启动核心服务，不会拉取 Prometheus 和 Jaeger。需要指标和链路观测时，在核心服务启动后额外执行：
+
+```text
+make observability-up
+```
+
+宿主机 `9080` 被占用时，在 `deploy/.env` 或启动环境中设置 `PAY_MOCK_PORT=19080`；容器内服务仍通过 `pay-mock:9080` 调用，不需要修改 `PAY_MOCK_BASE_URL`。离线环境可跳过 `make observability-up`，核心住院流程不依赖观测镜像。
+
 迁移目录：
 
 ```text
@@ -480,7 +500,7 @@ migrations/billing
 
 后端契约测试、普通 Go 测试、竞态检查、lint 和构建是重新发布前的必跑项。正式环境验收还必须使用真实 MySQL、Kafka 和部署网络重新执行迁移、启动、备份恢复与端到端流程。
 
-从旧版 `caseassistant` 部署升级时，`make migrate` 会在目标库为空时把 `hospital_caseassistant` 的基础表迁移到 `hospital_medicalrecordassistant`；两个库都非空时会拒绝自动合并，要求先人工核对。迁移后必须使用 `MEDICALRECORDASSISTANT_MYSQL_DSN` 指向新库，并同步更新新的数据库备份/恢复账号；旧的 `CASEASSISTANT_MYSQL_DSN`、`CASEASSISTANT_DB_USER`、`CASEASSISTANT_DB_PASSWORD`、`CASEASSISTANT_RESTORE_USER` 和 `CASEASSISTANT_RESTORE_PASSWORD` 不再用于数据库连接。非数据库应用配置和备份加密密钥仍可使用旧的 `CASEASSISTANT_*` 变量。网关保留 `/v1/case-assistant`、`/v1/patient/case-assistant` 和 `/admin/case-assistant` 过渡别名，待所有客户端完成更名后再移除。
+从旧版 `caseassistant` 部署升级时，`make migrate` 会在目标库为空时把 `hospital_caseassistant` 的基础表迁移到 `hospital_medicalrecordassistant`；两个库都非空时会拒绝自动合并，要求先人工核对。迁移后必须使用 `MEDICALRECORDASSISTANT_MYSQL_DSN` 指向新库，并同步更新新的数据库备份/恢复账号；旧的 `CASEASSISTANT_MYSQL_DSN`、`CASEASSISTANT_DB_USER`、`CASEASSISTANT_DB_PASSWORD`、`CASEASSISTANT_RESTORE_USER` 和 `CASEASSISTANT_RESTORE_PASSWORD` 不再用于数据库连接。非数据库应用配置和备份加密密钥仍可使用旧的 `CASEASSISTANT_*` 变量。演示收敛分支已移除 `/v1/case-assistant`、`/v1/patient/case-assistant` 和 `/admin/case-assistant` 过渡别名，客户端统一使用 `medical-record-assistant`。
 
 ## 8. 前端自助接入索引
 
@@ -561,7 +581,7 @@ type Response<T> = {
 
 ### 8.4 普通住院与文书 AI 接口索引
 
-以下操作属于普通住院核心的 `medicalrecordassistant` 服务。`POST /encounters` 和直接 `discharge` 仅用于兼容旧客户端，前端不得作为正式流程调用。
+以下操作属于普通住院核心的 `medicalrecordassistant` 服务。旧 `POST /encounters` 和直接 `discharge` 已删除。
 
 | 方法 | 路径 | 用途 | `operationId` |
 | --- | --- | --- | --- |
@@ -579,18 +599,10 @@ type Response<T> = {
 | POST | `/v1/medical-record-assistant/beds` | 创建床位 | `createMedicalRecordAssistantBed` |
 | PATCH | `/v1/medical-record-assistant/beds/{bed_id}/status` | 更新空闲床位状态 | `updateMedicalRecordAssistantBedStatus` |
 | GET | `/v1/medical-record-assistant/encounters` | 查询住院周期 | `listMedicalRecordAssistantEncounters` |
-| POST | `/v1/medical-record-assistant/encounters` | **已停用**，正式入院走预入院流程 | `admitMedicalRecordAssistantPatient` |
 | GET | `/v1/medical-record-assistant/encounters/{encounter_no}` | 读取住院周期 | `getMedicalRecordAssistantEncounter` |
 | PATCH | `/v1/medical-record-assistant/encounters/{encounter_no}` | 更新医护分工、护理级别和病情 | `updateMedicalRecordAssistantEncounter` |
 | POST | `/v1/medical-record-assistant/encounters/{encounter_no}/transfer-bed` | 原子转床 | `transferMedicalRecordAssistantBed` |
-| POST | `/v1/medical-record-assistant/encounters/{encounter_no}/discharge` | **已停用**，正式出院走 `DISCHARGE_APPLICATION` | `dischargeMedicalRecordAssistantEncounter` |
 | GET | `/v1/medical-record-assistant/encounters/{encounter_no}/events` | 查询住院事件时间线 | `listMedicalRecordAssistantEncounterEvents` |
-| GET | `/v1/medical-record-assistant/care-sources` | 查询模拟护理执行来源 | `listMedicalRecordAssistantCareSources` |
-| POST | `/v1/medical-record-assistant/care-sources` | 创建模拟护理执行来源 | `createMedicalRecordAssistantCareSource` |
-| PATCH | `/v1/medical-record-assistant/care-sources/{source_id}` | 更新模拟护理执行来源 | `updateMedicalRecordAssistantCareSource` |
-| GET | `/v1/medical-record-assistant/care-tasks` | 分页查询护理任务 | `listMedicalRecordAssistantCareTasks` |
-| POST | `/v1/medical-record-assistant/care-tasks` | 创建护理任务并立即派遣 | `createMedicalRecordAssistantCareTask` |
-| POST | `/v1/medical-record-assistant/care-tasks/{task_id}/confirm` | 确认护理任务完成 | `confirmMedicalRecordAssistantCareTask` |
 | GET | `/v1/medical-record-assistant/document-templates` | 查询版本化文书模板 | `listMedicalRecordAssistantDocumentTemplates` |
 | POST | `/v1/medical-record-assistant/document-templates` | 创建不可变文书模板版本 | `createMedicalRecordAssistantDocumentTemplate` |
 | GET | `/v1/medical-record-assistant/documents` | 查询住院文书 | `listMedicalRecordAssistantDocuments` |
@@ -619,12 +631,9 @@ type Response<T> = {
 | POST | `/v1/medical-record-assistant/icd-mappings/{mapping_id}/confirm` | 人工确认 ICD-10 映射 | `confirmMedicalRecordAssistantIcdMapping` |
 | POST | `/v1/medical-record-assistant/encounters/{encounter_no}/archive` | 执行受控归档 | `createMedicalRecordAssistantArchive` |
 | GET | `/v1/medical-record-assistant/encounters/{encounter_no}/archive` | 查询住院归档 | `getMedicalRecordAssistantArchive` |
-| GET | `/v1/medical-record-assistant/archives/search` | 全文检索本人授权归档 | `searchMedicalRecordAssistantArchives` |
 | POST | `/v1/medical-record-assistant/export-tasks` | 创建导出任务 | `createMedicalRecordAssistantExportTask` |
 | GET | `/v1/medical-record-assistant/export-tasks/{task_id}` | 查询导出任务 | `getMedicalRecordAssistantExportTask` |
 | GET | `/v1/medical-record-assistant/export-tasks/{task_id}/content` | 下载已完成导出内容 | `getMedicalRecordAssistantExportContent` |
-| GET | `/v1/medical-record-assistant/statistics` | 查询授权范围统计 | `getMedicalRecordAssistantStatistics` |
-| GET | `/v1/medical-record-assistant/statistics.csv` | 导出授权范围 CSV | `getMedicalRecordAssistantStatisticsCsv` |
 | POST | `/v1/medical-record-assistant/terminology-suggestions` | 提供标准术语建议 | `suggestMedicalRecordAssistantTerminology` |
 | GET | `/v1/patient/medical-record-assistant/archives` | 患者查看本人归档病案 | `listPatientMedicalRecordAssistantArchives` |
 | GET | `/v1/medical-record-assistant/pre-admissions` | 查询预入院 | `listMedicalRecordAssistantPreAdmissions` |
@@ -643,10 +652,11 @@ type Response<T> = {
 | 方法 | 路径 | 用途 | `operationId` |
 | --- | --- | --- | --- |
 | POST | `/admin/medical-record-assistant/doctor-ward-assignments` | 授权医生访问病区 | `upsertMedicalRecordAssistantDoctorWardAssignment` |
+| GET | `/admin/medical-record-assistant/doctor-ward-assignments` | 查询医生病区授权 | `listMedicalRecordAssistantDoctorWardAssignments` |
 | POST | `/admin/medical-record-assistant/doctor-patient-grants` | 授权医生处理指定患者 | `upsertMedicalRecordAssistantDoctorPatientGrant` |
+| GET | `/admin/medical-record-assistant/doctor-patient-grants` | 查询医生患者例外授权 | `listMedicalRecordAssistantDoctorPatientGrants` |
 | PATCH | `/admin/medical-record-assistant/document-templates/{template_id}/publish` | 发布或停用文书模板版本 | `setMedicalRecordAssistantTemplatePublished` |
 | POST | `/admin/medical-record-assistant/document-templates/rollback` | 回滚文书模板发布版本 | `rollbackMedicalRecordAssistantTemplate` |
-| POST | `/admin/medical-record-assistant/archive-search-index/rebuild` | 重建归档检索索引 | `rebuildMedicalRecordAssistantArchiveSearchIndex` |
 
 ### 8.5 住院临床、护理、安全、财务和患者端接口索引
 
@@ -659,6 +669,7 @@ type Response<T> = {
 | PATCH | `/v1/inpatient/admin/beds/{bed_id}/nurse-station` | 设置床位默认护士站 | `assignInpatientBedNurseStation` |
 | PUT | `/v1/inpatient/admin/staff-credentials/{staff_id}` | 更新医护岗位、职称、能级和权限 | `upsertInpatientStaffCredential` |
 | GET | `/v1/inpatient/admin/staff-credentials/{staff_id}/authorization` | 检查指定病区和时间的操作授权 | `getInpatientStaffAuthorization` |
+| GET | `/v1/inpatient/admin/staff` | 查询当前住院人员与角色 | `listInpatientStaff` |
 | GET | `/v1/inpatient/admin/coverage-assignments` | 查询临时覆盖授权 | `listInpatientCoverageAssignments` |
 | POST | `/v1/inpatient/admin/coverage-assignments` | 创建临时覆盖授权 | `createInpatientCoverageAssignment` |
 | POST | `/v1/inpatient/admin/coverage-assignments/{coverage_id}/cancel` | 取消临时覆盖授权 | `cancelInpatientCoverageAssignment` |
@@ -729,10 +740,8 @@ type Response<T> = {
 | GET | `/v1/inpatient/doctor/clinical-results` | 医生查询临床结果版本 | `listInpatientClinicalResults` |
 | POST | `/v1/inpatient/staff/medication-orders/{record_id}/dispense` | 药房配发药品医嘱 | `dispenseInpatientMedication` |
 | POST | `/v1/inpatient/staff/prices/resolve` | 解析收费项目和价格版本 | `resolveInpatientPrice` |
-| POST | `/v1/inpatient/staff/charges/automatic` | 生成自动费用 | `createAutomaticInpatientCharge` |
+| POST | `/v1/inpatient/staff/charges` | 生成单条人工费用 | `createInpatientCharge` |
 | POST | `/v1/inpatient/staff/encounters/{encounter_no}/settlements` | 生成自费结算单 | `createInpatientSettlement` |
-| POST | `/v1/inpatient/staff/financial-transactions` | 旧财务迁移入口，新前端不调用 | `createInpatientFinancialTransaction` |
-| POST | `/v1/inpatient/staff/financial-transactions/{record_id}/complete` | 旧财务迁移入口，新前端不调用 | `completeInpatientFinancialTransaction` |
 | GET | `/v1/inpatient/staff/consumable-usages` | 反查高值耗材和植入物 | `listInpatientConsumableUsages` |
 | POST | `/v1/inpatient/staff/consumable-batches/{batch_no}/recall` | 召回耗材批次 | `recallInpatientConsumableBatch` |
 | GET | `/v1/inpatient/staff/workload` | 查询医护工作量 | `queryInpatientWorkload` |
@@ -752,6 +761,8 @@ type Response<T> = {
 | POST | `/v1/patient/inpatient/requests` | 患者提交请求 | `submitPatientInpatientRequest` |
 | GET | `/v1/inpatient/admin/campuses` | 查询院区 | `listHospitalCampuses` |
 | POST | `/v1/inpatient/admin/campuses` | 创建院区 | `createHospitalCampus` |
+| POST | `/v1/inpatient/admin/wards` | 管理员创建病区 | `createHospitalWard` |
+| POST | `/v1/inpatient/admin/beds` | 管理员创建床位 | `createHospitalBed` |
 | GET | `/v1/inpatient/admin/departments` | 查询科室 | `listHospitalDepartments` |
 | POST | `/v1/inpatient/admin/departments` | 创建科室 | `createHospitalDepartment` |
 | PATCH | `/v1/inpatient/admin/departments/{department_id}/status` | 启停科室 | `setHospitalDepartmentDisabled` |

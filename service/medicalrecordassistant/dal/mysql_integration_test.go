@@ -19,7 +19,7 @@ import (
 )
 
 // Run with -tags=integration and MYSQL_DSN pointing at a migrated hospital_medicalrecordassistant DB.
-func TestMySQLCaseAdmissionAndCareFlow(t *testing.T) {
+func TestMySQLCaseAdmissionFlow(t *testing.T) {
 	if os.Getenv("MYSQL_DSN") == "" {
 		t.Skip("requires MYSQL_DSN")
 	}
@@ -37,15 +37,12 @@ func TestMySQLCaseAdmissionAndCareFlow(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup := context.Background()
 		_, _ = db.ExecContext(cleanup, "DELETE FROM bed_cleaning_tasks WHERE ward_id IN (SELECT ward_id FROM wards WHERE name=?)", "测试病区-"+suffix)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM care_tasks WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM care_sources WHERE ward_id IN (SELECT ward_id FROM wards WHERE name=?)", "测试病区-"+suffix)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM encounter_events WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM bed_occupancy_history WHERE encounter_no IN (SELECT encounter_no FROM inpatient_encounters WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_encounters WHERE patient_id=?", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM beds WHERE ward_id IN (SELECT ward_id FROM wards WHERE name=?)", "测试病区-"+suffix)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM wards WHERE name=?", "测试病区-"+suffix)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM case_import_candidates WHERE patient_id=?", patientID)
-		_, _ = db.ExecContext(cleanup, "DELETE FROM case_revisions WHERE case_no IN (SELECT case_no FROM inpatient_cases WHERE patient_id=?)", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM inpatient_cases WHERE patient_id=?", patientID)
 		_, _ = db.ExecContext(cleanup, "DELETE FROM audit_events WHERE request_id LIKE ?", "%"+suffix+"%")
 	})
@@ -91,6 +88,15 @@ func TestMySQLCaseAdmissionAndCareFlow(t *testing.T) {
 	}, "DOC_1", "重复建档", "REQ_CASE_"+suffix)
 	if err != nil || again.CaseNo != created.CaseNo {
 		t.Fatalf("duplicate case create = %+v, %v", again, err)
+	}
+	var ownerGrantCount int
+	if err := db.GetContext(ctx, &ownerGrantCount, `SELECT COUNT(*)
+ FROM inpatient_staff_patient_grants WHERE staff_id=? AND patient_id=?`,
+		"DOC_1", patientID); err != nil {
+		t.Fatal(err)
+	}
+	if ownerGrantCount != 0 {
+		t.Fatalf("case owner created redundant patient grants: %d", ownerGrantCount)
 	}
 
 	candidate := &mra.ImportCandidateDTO{
@@ -139,6 +145,11 @@ func TestMySQLCaseAdmissionAndCareFlow(t *testing.T) {
 	)
 	if err != nil || accepted.Version != 2 || accepted.Profile.Allergies[0] != "头孢" {
 		t.Fatalf("accept import = %+v, %v", accepted, err)
+	}
+	revisions, err := store.ListCaseRevisions(ctx, accepted.CaseNo, 10, 0)
+	if err != nil || len(revisions) != 2 ||
+		revisions[0].Version != 2 || revisions[1].Version != 1 {
+		t.Fatalf("case revisions = %+v, %v", revisions, err)
 	}
 
 	ward, err := store.CreateWard(ctx, &mra.WardDTO{
@@ -194,7 +205,7 @@ func TestMySQLCaseAdmissionAndCareFlow(t *testing.T) {
 	for i := range 8 {
 		wg.Go(func() {
 			<-start
-			item, admitErr := store.AdmitPatient(ctx, &mra.EncounterDTO{
+			item, admitErr := store.admitPatientForFixture(ctx, &mra.EncounterDTO{
 				EncounterNo:        fmt.Sprintf("ENC_%s_%d", suffix, i),
 				CaseNo:             accepted.CaseNo,
 				WardId:             ward.WardId,
@@ -229,75 +240,6 @@ func TestMySQLCaseAdmissionAndCareFlow(t *testing.T) {
 		t.Fatalf("admission success=%d conflict=%d encounter=%v", success.Load(), conflict.Load(), admitted)
 	}
 
-	source, err := store.CreateCareSource(ctx, &mra.CareSourceDTO{
-		SourceId:       "CARE_" + suffix,
-		Name:           "护理设备",
-		SourceType:     "DEVICE",
-		WardId:         ward.WardId,
-		TaskCategories: []string{"VITAL_SIGNS"},
-		Enabled:        true,
-		Demo:           true,
-		CreatedAtMs:    now,
-	}, "DOC_1", "REQ_SOURCE_"+suffix)
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err = store.UpdateCareSource(
-		ctx,
-		source.SourceId,
-		"护理设备",
-		[]string{"VITAL_SIGNS", "RISK_REASSESS"},
-		true,
-		"DOC_1",
-		"扩展可处理任务",
-		"REQ_SOURCE_UPDATE_"+suffix,
-	)
-	if err != nil || !source.Enabled || len(source.TaskCategories) != 2 {
-		t.Fatalf("updated care source = %+v, %v", source, err)
-	}
-	taskReq := "REQ_TASK_" + suffix
-	task, err := store.CreateCareTask(ctx, &mra.CareTaskDTO{
-		TaskId:         "TASK_" + suffix,
-		EncounterNo:    admitted.EncounterNo,
-		TaskName:       "采集生命体征",
-		Requirements:   "体温、心率",
-		TaskKind:       "VITAL_SIGNS",
-		Priority:       "NORMAL",
-		DueAtMs:        now + 60_000,
-		SourceId:       source.SourceId,
-		Status:         "DISPATCHED",
-		DispatchedBy:   "DOC_1",
-		DispatchedAtMs: now,
-		Version:        1,
-	}, "DOC_1", taskReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	taskAgain, err := store.CreateCareTask(ctx, &mra.CareTaskDTO{
-		TaskId:         "TASK_" + suffix + "_DUP",
-		EncounterNo:    admitted.EncounterNo,
-		TaskName:       "采集生命体征",
-		Requirements:   "体温、心率",
-		TaskKind:       "VITAL_SIGNS",
-		Priority:       "NORMAL",
-		DueAtMs:        now + 60_000,
-		SourceId:       source.SourceId,
-		Status:         "DISPATCHED",
-		DispatchedBy:   "DOC_1",
-		DispatchedAtMs: now,
-		Version:        1,
-	}, "DOC_1", taskReq)
-	if err != nil || taskAgain.TaskId != task.TaskId {
-		t.Fatalf("idempotent task = %+v, %v; want ID %s", taskAgain, err, task.TaskId)
-	}
-	completed, err := store.ConfirmCareTask(ctx, task.TaskId, "DOC_1", "REQ_CONFIRM_"+suffix)
-	if err != nil || completed.Status != "COMPLETED" {
-		t.Fatalf("confirm task = %+v, %v", completed, err)
-	}
-	completedAgain, err := store.ConfirmCareTask(ctx, task.TaskId, "DOC_1", "REQ_CONFIRM_"+suffix)
-	if err != nil || completedAgain.Status != "COMPLETED" || completedAgain.CompletedAtMs != completed.CompletedAtMs {
-		t.Fatalf("repeat confirm task = %+v, %v", completedAgain, err)
-	}
 	transferRequest := "REQ_TRANSFER_" + suffix
 	transferred, err := store.TransferBed(
 		ctx, admitted.EncounterNo, bed2.BedId, "转入隔离观察", admitted.Version, "DOC_1", transferRequest,
@@ -334,7 +276,16 @@ func TestMySQLCaseAdmissionAndCareFlow(t *testing.T) {
 		t.Fatalf("discharge = %+v, %v", discharged, err)
 	}
 	events, err := store.ListEncounterEvents(ctx, admitted.EncounterNo, "", 20, 0)
-	if err != nil || len(events) < 6 {
-		t.Fatalf("events = %d, %v; want admission, transfer, update, care and discharge events", len(events), err)
+	if err != nil || len(events) != 4 {
+		t.Fatalf("events = %d, %v; want admission, transfer, update and discharge events", len(events), err)
+	}
+	eventTypes := make(map[string]bool, len(events))
+	for _, event := range events {
+		eventTypes[event.EventType] = true
+	}
+	for _, eventType := range []string{"ADMISSION", "BED_TRANSFER", "ENCOUNTER_UPDATE", "DISCHARGE"} {
+		if !eventTypes[eventType] {
+			t.Fatalf("missing encounter event %s in %+v", eventType, eventTypes)
+		}
 	}
 }

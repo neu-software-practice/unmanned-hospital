@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"strings"
 
 	"github.com/bytedance/gopkg/cloud/metainfo"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/idgen"
@@ -53,16 +54,24 @@ func (s *Service) requireEncounterAccess(ctx context.Context, doctorID, encounte
 	return s.access.RequireEncounterAccess(ctx, doctorID, encounterNo)
 }
 
+func (s *Service) authorizeAdmissionActor(
+	ctx context.Context, actorID, caseNo, wardID string,
+) error {
+	return s.authorize(ctx, authorizationRequest{
+		ActorID: actorID, RequiredKind: "REGISTRAR",
+		CaseNo: caseNo, WardID: wardID, Action: "ADMISSION_MANAGE",
+		DenyAdmin: true, AllowScopeOnly: true, FallbackKind: actorDoctor,
+	})
+}
+
 func (s *Service) requireDocumentAccess(ctx context.Context, doctorID, documentID string) error {
+	if strings.HasPrefix(documentID, "HOME_") {
+		return s.requireEncounterAccess(
+			ctx, doctorID, strings.TrimPrefix(documentID, "HOME_"),
+		)
+	}
 	if s.access == nil {
 		return nil
 	}
 	return s.access.RequireDocumentAccess(ctx, doctorID, documentID)
-}
-
-func (s *Service) requireCareTaskAccess(ctx context.Context, doctorID, taskID string) error {
-	if s.access == nil {
-		return nil
-	}
-	return s.access.RequireCareTaskAccess(ctx, doctorID, taskID)
 }

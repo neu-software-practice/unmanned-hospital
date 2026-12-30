@@ -13,9 +13,6 @@ import (
 func (s *Service) authorizePatientMerge(
 	ctx context.Context, actorID, action string,
 ) error {
-	if actorID == "TECH_ADMIN" {
-		return nil
-	}
 	return s.authorizeStaff(ctx, actorID, "", "", action)
 }
 

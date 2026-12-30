@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 
 	"github.com/jmoiron/sqlx"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/dbx"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
+	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/authz"
 )
 
 type nurseStationRow struct {
@@ -167,7 +167,6 @@ type staffCredentialRow struct {
 	ProfessionalTitle string `db:"professional_title"`
 	NursingLevel      string `db:"nursing_level"`
 	Status            string `db:"status"`
-	PermissionsJSON   []byte `db:"permissions_json"`
 	ValidFromMs       int64  `db:"valid_from_ms"`
 	ValidUntilMs      int64  `db:"valid_until_ms"`
 	CredentialVersion int64  `db:"credential_version"`
@@ -176,28 +175,24 @@ type staffCredentialRow struct {
 }
 
 func (r staffCredentialRow) dto() (*mra.StaffCredentialDTO, error) {
-	permissions, err := decodeJSON[[]string](r.PermissionsJSON)
-	if err != nil {
-		return nil, err
-	}
 	return &mra.StaffCredentialDTO{
 		CredentialId: r.CredentialId, StaffId: r.StaffId, StaffKind: r.StaffKind,
 		JobRole: r.JobRole, ProfessionalTitle: r.ProfessionalTitle, NursingLevel: r.NursingLevel,
-		Status: r.Status, Permissions: permissions, ValidFromMs: r.ValidFromMs,
+		Status: r.Status, Permissions: []string{}, ValidFromMs: r.ValidFromMs,
 		ValidUntilMs: r.ValidUntilMs, Version: r.CredentialVersion, Reason: r.Reason,
 		UpdatedAtMs: r.UpdatedAtMs,
 	}, nil
 }
 
 const staffProfileSelect = `SELECT credential_id,staff_id,staff_kind,job_role,
- professional_title,nursing_level,status,permissions_json,valid_from_ms,valid_until_ms,
- credential_version,reason,created_at_ms AS updated_at_ms FROM inpatient_staff_credentials`
+ professional_title,nursing_level,status,valid_from_ms,valid_until_ms,
+ credential_version,reason,updated_at_ms FROM inpatient_staff`
 
 func (s *Store) UpsertStaffCredential(
 	ctx context.Context, item *mra.StaffCredentialDTO, actorID, requestID string,
 ) (*mra.StaffCredentialDTO, error) {
 	var existingID string
-	if err := s.db.GetContext(ctx, &existingID, `SELECT credential_id FROM inpatient_staff_credentials
+	if err := s.db.GetContext(ctx, &existingID, `SELECT credential_id FROM inpatient_staff
  WHERE request_id=?`, requestID); err == nil {
 		credential, err := s.GetStaffCredentialByIdentity(ctx, item.StaffId)
 		if err == nil && credential.CredentialId == existingID {
@@ -213,12 +208,12 @@ func (s *Store) UpsertStaffCredential(
 			CredentialVersion int64  `db:"credential_version"`
 		}
 		err := tx.GetContext(ctx, &prior, `SELECT credential_id,credential_version
- FROM inpatient_staff_credentials WHERE staff_id=? AND active_staff_slot=1 FOR UPDATE`,
+ FROM inpatient_staff WHERE staff_id=? AND active_staff_slot=1 FOR UPDATE`,
 			item.StaffId)
 		if err == nil {
 			item.Version = prior.CredentialVersion + 1
 			existingID = prior.CredentialId
-			if _, err := tx.ExecContext(ctx, `UPDATE inpatient_staff_credentials
+			if _, err := tx.ExecContext(ctx, `UPDATE inpatient_staff
  SET active_staff_slot=NULL WHERE credential_id=?`, existingID); err != nil {
 				return err
 			}
@@ -227,18 +222,14 @@ func (s *Store) UpsertStaffCredential(
 		} else {
 			return err
 		}
-		raw, err := jsonValue(item.Permissions)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO inpatient_staff_credentials
+		if _, err := tx.ExecContext(ctx, `INSERT INTO inpatient_staff
  (credential_id,staff_id,staff_kind,job_role,professional_title,nursing_level,status,
- permissions_json,valid_from_ms,valid_until_ms,credential_version,active_staff_slot,reason,
- actor_id,request_id,created_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`,
+ valid_from_ms,valid_until_ms,credential_version,active_staff_slot,reason,
+ actor_id,request_id,created_at_ms,updated_at_ms)
+ VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?)`,
 			item.CredentialId, item.StaffId, item.StaffKind, item.JobRole, item.ProfessionalTitle,
-			item.NursingLevel, item.Status, raw, item.ValidFromMs, item.ValidUntilMs, item.Version,
-			item.Reason, actorID, requestID, now); err != nil {
+			item.NursingLevel, item.Status, item.ValidFromMs, item.ValidUntilMs, item.Version,
+			item.Reason, actorID, requestID, now, now); err != nil {
 			return duplicateConflict(err, "staff credential request already applied")
 		}
 		return s.audit(ctx, tx, actorID, "STAFF_CREDENTIAL_UPSERT", "staff_credential",
@@ -266,6 +257,36 @@ func (s *Store) GetStaffCredentialByIdentity(
 		return nil, notFound(err)
 	}
 	return row.dto()
+}
+
+func (s *Store) ListInpatientStaff(
+	ctx context.Context, staffKind, status string, limit, offset int32,
+) ([]*mra.StaffCredentialDTO, error) {
+	query := staffProfileSelect + " WHERE active_staff_slot=1"
+	args := []any{}
+	if staffKind != "" {
+		query += " AND staff_kind=?"
+		args = append(args, staffKind)
+	}
+	if status != "" {
+		query += " AND status=?"
+		args = append(args, status)
+	}
+	query += " ORDER BY staff_kind,job_role,staff_id LIMIT ? OFFSET ?"
+	args = append(args, limit, offset)
+	var rows []staffCredentialRow
+	if err := sqlx.SelectContext(ctx, s.db, &rows, query, args...); err != nil {
+		return nil, err
+	}
+	out := make([]*mra.StaffCredentialDTO, 0, len(rows))
+	for _, row := range rows {
+		item, err := row.dto()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, nil
 }
 
 func (s *Store) GetStaffAuthorization(
@@ -297,9 +318,7 @@ func (s *Store) GetStaffAuthorization(
 		allowed = false
 		reasons = append(reasons, "credential_outside_validity")
 	}
-	if action != "" && !slices.Contains(credential.Permissions, action) &&
-		!slices.Contains(credential.Permissions, credential.JobRole+":*") &&
-		!slices.Contains(credential.Permissions, "*") {
+	if action != "" && !authz.Allows(credential, action) {
 		allowed = false
 		reasons = append(reasons, "action_not_permitted")
 	}
@@ -317,26 +336,15 @@ func (s *Store) GetStaffAuthorization(
 func (s *Store) staffWardScope(
 	ctx context.Context, staffID, staffKind, wardID string, atMS int64,
 ) (bool, []string, error) {
-	if staffKind == "" || staffKind == "DOCTOR" {
-		var doctorCount int
-		if err := s.db.GetContext(ctx, &doctorCount, `SELECT COUNT(*) FROM doctor_ward_assignments
- WHERE doctor_id=? AND ward_id=? AND active=1
+	var count int
+	if err := s.db.GetContext(ctx, &count, `SELECT COUNT(*) FROM inpatient_staff_ward_assignments
+ WHERE staff_id=? AND ward_id=? AND active=1
  AND (valid_from_ms=0 OR valid_from_ms<=?) AND (valid_until_ms=0 OR valid_until_ms>?)`,
-			staffID, wardID, atMS, atMS); err != nil {
-			return false, nil, err
-		}
-		if doctorCount > 0 {
-			return true, []string{"doctor_ward_assignment"}, nil
-		}
-	}
-	var coverageCount int
-	if err := s.db.GetContext(ctx, &coverageCount, `SELECT COUNT(*) FROM temporary_coverage_assignments
- WHERE staff_id=? AND ward_id=? AND status='ACTIVE'
- AND valid_from_ms<=? AND valid_until_ms>?`, staffID, wardID, atMS, atMS); err != nil {
+		staffID, wardID, atMS, atMS); err != nil {
 		return false, nil, err
 	}
-	if coverageCount > 0 {
-		return true, []string{"temporary_coverage"}, nil
+	if count > 0 {
+		return true, []string{"inpatient_staff_ward_assignment"}, nil
 	}
 	return false, []string{"ward_scope_missing"}, nil
 }
@@ -370,18 +378,19 @@ func (r coverageRow) dto() (*mra.CoverageAssignmentDTO, error) {
 	}, nil
 }
 
-const coverageSelect = `SELECT coverage_id,staff_id,staff_kind,ward_id,nurse_station_id,
- coverage_role,scopes_json,valid_from_ms,valid_until_ms,status,reason,row_version,updated_at_ms
- FROM temporary_coverage_assignments`
+const coverageSelect = `SELECT assignment_id AS coverage_id,staff_id,staff_kind,ward_id,
+ nurse_station_id,assignment_role AS coverage_role,scopes_json,valid_from_ms,valid_until_ms,
+ status,reason,row_version,updated_at_ms FROM inpatient_staff_ward_assignments
+ WHERE source_kind='TEMPORARY_COVERAGE'`
 
 func (s *Store) CreateCoverageAssignment(
 	ctx context.Context, item *mra.CoverageAssignmentDTO, actorID, requestID string,
 ) (*mra.CoverageAssignmentDTO, error) {
 	var existingID string
 	if err := s.db.GetContext(ctx, &existingID,
-		"SELECT coverage_id FROM temporary_coverage_assignments WHERE request_id=?", requestID); err == nil {
+		"SELECT assignment_id FROM inpatient_staff_ward_assignments WHERE request_id=?", requestID); err == nil {
 		var row coverageRow
-		if err := s.db.GetContext(ctx, &row, coverageSelect+" WHERE coverage_id=?", existingID); err != nil {
+		if err := s.db.GetContext(ctx, &row, coverageSelect+" AND assignment_id=?", existingID); err != nil {
 			return nil, err
 		}
 		return row.dto()
@@ -415,14 +424,16 @@ func (s *Store) CreateCoverageAssignment(
 				return errno.ErrInvalidParam.WithMsg("nurse station must be enabled in coverage ward")
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO temporary_coverage_assignments
- (coverage_id,staff_id,staff_kind,ward_id,nurse_station_id,coverage_role,scopes_json,
- valid_from_ms,valid_until_ms,status,reason,row_version,active_slot,actor_id,request_id,
- created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE',?,1,1,?,?,?,?)`,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO inpatient_staff_ward_assignments
+ (assignment_id,staff_id,staff_kind,ward_id,nurse_station_id,assignment_role,scopes_json,
+ valid_from_ms,valid_until_ms,status,active,reason,row_version,active_slot,created_by,
+ request_id,created_at_ms,updated_at_ms,source_kind,scope_key)
+ VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE',1,?,1,1,?,?,?,?,'TEMPORARY_COVERAGE',?)`,
 			item.CoverageId, item.StaffId, item.StaffKind, item.WardId, item.NurseStationId,
 			item.CoverageRole, raw, item.ValidFromMs, item.ValidUntilMs, item.Reason,
-			actorID, requestID, now, now); err != nil {
+			actorID, requestID, now, now,
+			"COVER:"+item.StaffId+":"+item.WardId+":"+item.NurseStationId+":"+item.CoverageRole,
+		); err != nil {
 			return duplicateConflict(err, "active coverage assignment already exists")
 		}
 		return s.audit(ctx, tx, actorID, "COVERAGE_ASSIGN", "coverage", item.CoverageId,
@@ -435,7 +446,7 @@ func (s *Store) CreateCoverageAssignment(
 		return nil, err
 	}
 	var row coverageRow
-	if err := s.db.GetContext(ctx, &row, coverageSelect+" WHERE coverage_id=?", item.CoverageId); err != nil {
+	if err := s.db.GetContext(ctx, &row, coverageSelect+" AND assignment_id=?", item.CoverageId); err != nil {
 		return nil, notFound(err)
 	}
 	return row.dto()
@@ -453,7 +464,7 @@ func (s *Store) CancelCoverageAssignment(
 			return nil
 		}
 		var row coverageRow
-		if err := tx.GetContext(ctx, &row, coverageSelect+" WHERE coverage_id=? FOR UPDATE",
+		if err := tx.GetContext(ctx, &row, coverageSelect+" AND assignment_id=? FOR UPDATE",
 			coverageID); err != nil {
 			return notFound(err)
 		}
@@ -463,9 +474,11 @@ func (s *Store) CancelCoverageAssignment(
 		if row.Status == "CANCELLED" {
 			return nil
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE temporary_coverage_assignments
- SET status='CANCELLED',reason=?,row_version=row_version+1,active_slot=NULL,updated_at_ms=?
- WHERE coverage_id=? AND row_version=?`, reason, now, coverageID, expectedVersion); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE inpatient_staff_ward_assignments
+ SET status='CANCELLED',active=0,reason=?,row_version=row_version+1,
+ active_slot=NULL,updated_at_ms=?
+ WHERE assignment_id=? AND source_kind='TEMPORARY_COVERAGE' AND row_version=?`,
+			reason, now, coverageID, expectedVersion); err != nil {
 			return err
 		}
 		return s.audit(ctx, tx, actorID, "COVERAGE_CANCEL", "coverage", coverageID,
@@ -475,7 +488,7 @@ func (s *Store) CancelCoverageAssignment(
 		return nil, err
 	}
 	var row coverageRow
-	if err := s.db.GetContext(ctx, &row, coverageSelect+" WHERE coverage_id=?", coverageID); err != nil {
+	if err := s.db.GetContext(ctx, &row, coverageSelect+" AND assignment_id=?", coverageID); err != nil {
 		return nil, notFound(err)
 	}
 	return row.dto()
@@ -484,7 +497,7 @@ func (s *Store) CancelCoverageAssignment(
 func (s *Store) ListCoverageAssignments(
 	ctx context.Context, staffID, wardID, status string, limit, offset int32,
 ) ([]*mra.CoverageAssignmentDTO, error) {
-	query := coverageSelect + " WHERE 1=1"
+	query := coverageSelect
 	args := []any{}
 	if staffID != "" {
 		query += " AND staff_id=?"

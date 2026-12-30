@@ -97,3 +97,36 @@ func TestCPOEShadowPrecheckBlocksMedicationAndStaleEncounter(t *testing.T) {
 		t.Fatalf("blocked shadow result = %+v", result)
 	}
 }
+
+func TestNursingAdministrationShadowPrecheckUsesNursingExecutionAuthority(t *testing.T) {
+	service := NewService(Dependencies{Organization: &runtimeOrganizationStore{
+		staff: map[string]*mra.StaffCredentialDTO{
+			"NURSE-SHADOW": {
+				StaffId: "NURSE-SHADOW", StaffKind: "NURSE",
+				JobRole: "RESPONSIBLE_NURSE", Status: "ACTIVE",
+			},
+		},
+		tasks: map[string]*mra.NursingTaskDTO{
+			"TASK-SHADOW": {
+				TaskId: "TASK-SHADOW", WardId: "WARD-SHADOW",
+				NurseStationId: "NS-SHADOW", AssignedStaffId: "NURSE-SHADOW",
+				Status: "PENDING", Version: 3,
+			},
+		},
+		authorizedActions: []string{"NURSING_TASK_EXECUTE"},
+	}})
+	result, err := service.PrecheckAgentShadow(
+		t.Context(), AgentShadowPrecheckInput{
+			CapabilityID: "shadow.inpatient.medication.administration.precheck",
+			WardID:       "WARD-SHADOW", NurseStationID: "NS-SHADOW",
+			TargetID: "TASK-SHADOW", ExpectedVersion: 3, AtMS: 10_000,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(result.Blockers, "ASSIGNED_NURSE_NOT_AUTHORIZED") ||
+		!slices.Contains(result.Blockers, "LICENSED_NURSE_CONFIRMATION_REQUIRED") {
+		t.Fatalf("nursing shadow blockers=%v", result.Blockers)
+	}
+}

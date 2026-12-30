@@ -109,6 +109,34 @@ class ExaminationServiceTest {
     }
 
     @Test
+    void onlineOrdersRequireConfirmationAndReuseLabWorkflowWithoutAnAppointment() {
+        var names = List.of("血常规", "外院项目");
+        var quote = exams.online(new ExaminationService.OnlineAdvice("SES_test", 2, patient, null, null, names, "", 0));
+        assertThat(quote.items()).extracting(ExaminationService.Item::code).containsExactly("CBC");
+        assertThat(quote.orders()).isEmpty();
+        assertThatThrownBy(() -> exams.online(new ExaminationService.OnlineAdvice(
+                "SES_test", 2, patient, null, null, names, "CBC", 2000))).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> exams.online(new ExaminationService.OnlineAdvice(
+                "SES_test", 2, patient, doctor, "医生", names, "CBC", 1))).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> exams.online(new ExaminationService.OnlineAdvice(
+                "SES_test", 2, patient, doctor, "医生", names, "CT", 15000))).isInstanceOf(ApiException.class);
+        var input = new ExaminationService.OnlineAdvice("SES_test", 2, patient, doctor, "医生", names, "CBC", 2000);
+        var row = exams.online(input).orders().get(0);
+        assertThat(row.appointmentId()).isNull();
+        assertThat(row.status()).isEqualTo("UNPAID");
+        assertThat(exams.online(input).orders()).containsExactly(row);
+        assertThatThrownBy(() -> exams.patientExam("other", row.examId())).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> exams.order(doctor, row.encounterId(), "fake", "CT", "")).isInstanceOf(ApiException.class);
+        var task = exams.claim(row.examId(), patient, null);
+        assertThat(task.autoPayEligible()).isFalse();
+        exams.acknowledge(new ExaminationService.Ack(row.examId(), task.leaseId(), "ORD_" + row.examId(), "PAID", 2500L));
+        exams.accept(operator, row.examId());
+        exams.publish(operator, row.examId(), "结果摘要", "报告正文");
+        assertThat(exams.online(input).orders().get(0).summary()).isEqualTo("结果摘要");
+        assertThat(exams.review(doctor, row.examId()).status()).isEqualTo("REVIEWED");
+    }
+
+    @Test
     void paymentCallAcceptPerformAndPublishUseOrderedOutbox() throws Exception {
         var ct = exams.order(doctor, visit, UUID.randomUUID().toString(), "CT", "胸部");
         var us = exams.order(doctor, visit, UUID.randomUUID().toString(), "US", "腹部");

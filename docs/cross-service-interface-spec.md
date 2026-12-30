@@ -89,6 +89,7 @@
 
 - 取药端、检验科、药房分别使用独立的 `DISPENSER_TOKEN`、`LAB_TOKEN`、`PHARMACY_TOKEN`。缺省关闭对应入口。网关对工作站的 Bearer 凭据做等时比较，按角色和客户端地址限流，禁止将工作站密钥写入页面包。当前检验工作站身份固定为 `LAB_001`，网关注入 `X-Lab-ID`。患者和医生继续使用各自的 JWT。
 - 药房服务原生持有待取药队列与发药核销状态（`hospital_pharmacy.dispense_orders`）：药房端 `pharmacy.ListPickupQueue` 仅展示 `READY` 待取药发药单及药品明细（按 `paid_at_ms, order_no` 升序，禁止含取药码及患者标识）；自助发药机与药房人工核销均直调 `pharmacy.RedeemPickup` 预览或确认（药房人工确认还要求订单编号匹配；自助端对外将 `READY` 映射为 `PAID`）。物理核销完成后网关立即返回，并异步调用 `billing.MarkOrderPickedUp` 将总账订单状态收敛为 `PICKED_UP`（计费服务不再承担待取药队列扫描）。两端与患者模拟取药复用同一发药状态；二维码只编码取药码，重复扫码不可再次发药，核销后不可普通退款。
+- 住院核心调用药房时必须把 `source` 设为 `INPATIENT`。这类发药单仍使用既有库存扣减和 `CancelDispense` 回库能力，但不得进入患者待取药队列或药房人工取药队列。住院退药足量退回时，住院核心先调用 `CancelDispense`，成功后才记录本地退药事实。
 - 医生的库存写入权限由 `INVENTORY_MANAGER_IDS` 逗号分隔名单控制。库存更新要求提供最新 `data_version`，冲突时刷新重试。保留运维管理端的原接口。
 - 门诊检查按申请编号独立流转。创建时使用请求编号去重。检查费以 `EXAMINATION` 订单进入计费，请求约束与退款授权见 3.3 节。检验科叫号、受理、采样和发布均使用 `LAB_TOKEN` 并返回同一 Exam DTO；接诊医生用医生令牌确认已阅。未撤销且未阅的申请阻止签署。
 - 候诊摘要只在患者确认后入库。门诊医生辅助仅读取本人当前接诊的资料，医生决定是否使用建议。AI 超时不阻止手填。签署时可选七天随访，与病历同事务写入。
@@ -133,7 +134,7 @@
 | `gateway -> record`（认证） | `RegisterPatient` / `AuthPatient` / `AuthDoctor` | `1s` | 0 次 | `username` | 校验通过后由网关签发 `PATIENT` 或 `DOCTOR` JWT |
 | `gateway -> record`（门诊档案） | `GetPatientMedicalRecord` | `500ms` | 0 次 | 只读 | 前置门诊就诊详情授权查询为 HTTP `2s`，不重试。只允许在诊医生访问 |
 | `gateway -> consult`（患者） | `TriageRecommend` | `10s` | **0 次** | 天然幂等 | 结合症状/图片 + 在线医生主攻领域（70%）+ Redis 实时空闲度（30%）返回推荐医生列表 |
-| `gateway -> consult`（患者） | `StartSession` / `Chat` / `SubmitExamResult` | `15s` | **0 次** | `session_id` | `AI` 模式同步返回决策；`HUMAN` 模式入医生活跃池立即返 `S_WAIT_DOCTOR`（锁定模式不转 AI） |
+| `gateway -> consult`（患者） | `StartSession` / `Chat` / `SubmitExamResult` | `40s` | **0 次** | `session_id` | `AI` 模式同步返回决策；`HUMAN` 模式入医生活跃池立即返 `S_WAIT_DOCTOR`（锁定模式不转 AI） |
 | `gateway -> consult`（患者） | `GetLiveSession` | `200ms` | 1 次 | 天然幂等 | 纯读 Redis `SessionStore`（供 `S_WAIT_DOCTOR` 轮询，0 MySQL QPS） |
 | `gateway -> consult`（医生） | `ListDoctorSessions` / `GetDoctorSessionView` | `500ms` | 1 次 | 天然幂等 | 纯读 Redis 活跃池与会话快照，支持 1 对 N 多病人并发切换 |
 | `gateway -> consult`（医生） | `DoctorDecide` | `5s` | **0 次** | `session_id` | 医生点 4 大功能按钮驱动同一 `ApplyDecision()` 内核（含过敏/库存 Guard 与自动扣预存出码） |
@@ -166,6 +167,14 @@
 - 读取在病历助手的数据库事务外执行。网络失败、超时或来源未配置只记录本次导入状态，不阻止住院端读取、编辑、文书、任务、质控和归档。
 
 ---
+
+### 在线问诊的院内检查
+
+- 网关在患者发起问诊、回复和提交报告时，以已认证的患者身份向检查服务读取 `GET /v1/ai-triage/exam-catalog`。最多等待 400ms。通过 TTHeader 的 `x-consult-exam-catalog` 传递项目编码、名称和分为单位的价格。目录不可用时仍可问诊。AI 只能给出建议，患者可把建议带给真人医生独立审核。
+- 患者调用 `GET /v1/consult/sessions/:id/exams` 查看当前轮的 `turn_no`、精确匹配的 `items` 和本人已开的 `orders`。目录外的项目仍可手动报告。此查询不建单。
+- 患者确认单项时向同一路径发送 POST，正文为 `{"turn_no":2,"code":"CBC","price_cents":2000}`。网关从本人病历的 `S_WAIT_EXAM` 快照读取接诊医生和项目，校验真人医生的 `ADVISE_EXAM` 及实时状态。实时会话过期时使用可恢复快照。目录变价、轮次变化或未审核时不建单。
+- 内部接口 `POST /internal/outpatient/exams/online` 仅接受带内部令牌的网关调用。检查服务使用会话、轮次与项目编码去重，确认后原子写入线上就诊来源、检查单、结算任务。线上就诊没有挂号编号，不占号源。结算任务禁止自动扣款。缴费、调度、导航、报告与退款复用现有检查接口。患者可以核对已发布报告的摘要并回传。
+- 旧库先执行 `deploy/migrate-online-exams.sql`（已接入 `make migrate`），允许线上就诊的挂号编号为空。启动 ai-triage 时创建 `ai_triage_online_exam_visits`，保留线下挂号外键。新库直接使用更新后的 schema。
 
 ## 3. 冻结版 Thrift IDL（`idl/` 全量契约）
 
@@ -225,7 +234,7 @@ struct DispenseDrugsReq {
     1: string order_no              // 必填非空，幂等键（事务首句先 INSERT dispense_orders 抢唯一键锁）
     2: string prescription_id       // 必填非空
     3: list<DispenseItem> items     // 非空无重复 drug_id；按 drug_id ASC 排序扣减防死锁
-    4: optional string source       // ONLINE / OUTPATIENT；省略按 ONLINE 处理
+    4: optional string source       // ONLINE / OUTPATIENT / INPATIENT；省略按 ONLINE 处理
     5: optional i64 paid_at_ms      // 付款时间戳（毫秒）；省略或 <=0 按发药时间处理
     6: optional list<DispenseOrderItem> item_details // 可选处方快照，省略时由药房在发药事务内回填药名与规格
 }
@@ -343,7 +352,7 @@ struct ListPickupQueueReq {
 
 struct PickupQueueEntry {
     1: string order_no
-    2: string source                 // ONLINE / OUTPATIENT
+    2: string source                 // ONLINE / OUTPATIENT；INPATIENT 不进患者取药队列
     3: i64 paid_at_ms
     4: list<DispenseOrderItem> items
 }
@@ -1474,27 +1483,6 @@ struct EncounterDTO {
     20: string standard_id
 }
 
-struct AdmitPatientReq {
-    1: string case_no
-    2: string ward_id
-    3: string bed_id
-    4: string attending_doctor_id
-    5: string responsible_nursing_resource
-    6: string nursing_level
-    7: string condition_level
-    8: string chief_complaint
-    9: string admission_diagnosis
-    10: i64 effective_admitted_at_ms
-    11: string reason
-    12: string request_id
-    13: string doctor_id
-}
-
-struct AdmitPatientResp {
-    1: base.BaseResp base
-    2: EncounterDTO encounter
-}
-
 struct GetEncounterReq {
     1: string encounter_no
     2: string doctor_id
@@ -1551,20 +1539,6 @@ struct TransferBedResp {
     2: EncounterDTO encounter
 }
 
-struct DischargeEncounterReq {
-    1: string encounter_no
-    2: string reason
-    3: i64 effective_discharged_at_ms
-    4: i64 expected_version
-    5: string request_id
-    6: string doctor_id
-}
-
-struct DischargeEncounterResp {
-    1: base.BaseResp base
-    2: EncounterDTO encounter
-}
-
 struct EncounterEventDTO {
     1: string event_id
     2: string encounter_no
@@ -1587,123 +1561,6 @@ struct ListEncounterEventsReq {
 struct ListEncounterEventsResp {
     1: base.BaseResp base
     2: list<EncounterEventDTO> events
-}
-
-struct CareSourceDTO {
-    1: string source_id
-    2: string name
-    3: string source_type
-    4: string ward_id
-    5: list<string> task_categories
-    6: bool enabled
-    7: bool demo
-    8: i64 created_at_ms
-}
-
-struct CreateCareSourceReq {
-    1: string name
-    2: string source_type
-    3: string ward_id
-    4: list<string> task_categories
-    5: bool enabled
-    6: bool demo
-    7: string request_id
-    8: string doctor_id
-}
-
-struct CreateCareSourceResp {
-    1: base.BaseResp base
-    2: CareSourceDTO source
-}
-
-struct UpdateCareSourceReq {
-    1: string source_id
-    2: string name
-    3: list<string> task_categories
-    4: bool enabled
-    5: string reason
-    6: string request_id
-    7: string doctor_id
-}
-
-struct UpdateCareSourceResp {
-    1: base.BaseResp base
-    2: CareSourceDTO source
-}
-
-struct ListCareSourcesReq {
-    1: string ward_id
-    2: bool include_disabled
-    3: string doctor_id
-    4: i32 limit
-    5: i32 offset
-}
-
-struct ListCareSourcesResp {
-    1: base.BaseResp base
-    2: list<CareSourceDTO> sources
-}
-
-struct CareTaskDTO {
-    1: string task_id
-    2: string encounter_no
-    3: string task_name
-    4: string requirements
-    5: string task_kind
-    6: string priority
-    7: i64 due_at_ms
-    8: string source_id
-    9: string source_name
-    10: string source_type
-    11: string status
-    12: string dispatched_by
-    13: i64 dispatched_at_ms
-    14: string completed_by
-    15: i64 completed_at_ms
-    16: bool demo
-    17: i64 version
-}
-
-struct CreateCareTaskReq {
-    1: string encounter_no
-    2: string task_name
-    3: string requirements
-    4: string task_kind
-    5: string priority
-    6: i64 due_at_ms
-    7: string source_id
-    8: string request_id
-    9: string doctor_id
-}
-
-struct CreateCareTaskResp {
-    1: base.BaseResp base
-    2: CareTaskDTO task
-}
-
-struct ConfirmCareTaskReq {
-    1: string task_id
-    2: string request_id
-    3: string doctor_id
-}
-
-struct ConfirmCareTaskResp {
-    1: base.BaseResp base
-    2: CareTaskDTO task
-}
-
-struct ListCareTasksReq {
-    1: string encounter_no
-    2: string status
-    3: string source_id
-    4: string doctor_id
-    5: i32 limit
-    6: i32 offset
-}
-
-struct ListCareTasksResp {
-    1: base.BaseResp base
-    2: list<CareTaskDTO> tasks
 }
 
 struct DocumentTemplateDTO {
@@ -2134,7 +1991,7 @@ struct GetHomepageReq {
 
 struct GetHomepageResp {
     1: base.BaseResp base
-    2: HomepageDTO homepage
+    2: optional HomepageDTO homepage
 }
 
 struct RefreshHomepageReq {
@@ -2318,35 +2175,6 @@ struct GetArchiveResp {
     2: ArchiveDTO archive
 }
 
-struct ArchiveSearchResultDTO {
-    1: string archive_id
-    2: string encounter_no
-    3: string case_no
-    4: string patient_id
-    5: string department
-    6: string attending_doctor_id
-    7: string match_location
-    8: string snippet
-    9: string snapshot_hash
-    10: i64 archived_at_ms
-}
-
-struct SearchArchivesReq {
-    1: string query
-    2: string department
-    3: string doc_type
-    4: i64 from_ms
-    5: i64 to_ms
-    6: string doctor_id
-    7: i32 limit
-    8: i32 offset
-}
-
-struct SearchArchivesResp {
-    1: base.BaseResp base
-    2: list<ArchiveSearchResultDTO> results
-}
-
 struct CreateExportTaskReq {
     1: string archive_id
     2: string export_kind
@@ -2397,33 +2225,6 @@ struct GetExportContentResp {
     5: binary content
 }
 
-struct StatisticRowDTO {
-    1: string dataset
-    2: string grouping
-    3: string dimension
-    4: string metric
-    5: i64 value
-}
-
-struct GetStatisticsReq {
-    1: i64 from_ms
-    2: i64 to_ms
-    3: string doctor_id
-}
-
-struct GetStatisticsResp {
-    1: base.BaseResp base
-    2: list<StatisticRowDTO> rows
-    3: i64 generated_at_ms
-}
-
-struct GetStatisticsCsvResp {
-    1: base.BaseResp base
-    2: string file_name
-    3: string content_type
-    4: binary content
-}
-
 struct DoctorWardAssignmentDTO {
     1: string assignment_id
     2: string doctor_id
@@ -2436,6 +2237,18 @@ struct DoctorWardAssignmentDTO {
     9: string created_by
     10: i64 created_at_ms
     11: i64 updated_at_ms
+}
+
+struct InpatientPatientGrantDTO {
+    1: string grant_id
+    2: string doctor_id
+    3: string patient_id
+    4: bool active
+    5: i64 valid_until_ms
+    6: string reason
+    7: string created_by
+    8: i64 created_at_ms
+    9: i64 updated_at_ms
 }
 
 struct UpsertDoctorWardAssignmentReq {
@@ -2472,6 +2285,34 @@ struct UpsertDoctorPatientGrantResp {
     4: bool active
 }
 
+struct ListDoctorWardAssignmentsReq {
+    1: string staff_id
+    2: string ward_id
+    3: bool include_disabled
+    4: i32 limit
+    5: i32 offset
+    6: string operator_id
+}
+
+struct ListDoctorWardAssignmentsResp {
+    1: base.BaseResp base
+    2: list<DoctorWardAssignmentDTO> assignments
+}
+
+struct ListDoctorPatientGrantsReq {
+    1: string staff_id
+    2: string patient_id
+    3: bool include_disabled
+    4: i32 limit
+    5: i32 offset
+    6: string operator_id
+}
+
+struct ListDoctorPatientGrantsResp {
+    1: base.BaseResp base
+    2: list<InpatientPatientGrantDTO> grants
+}
+
 struct ListPatientArchivesReq {
     1: string patient_id
     2: i32 limit
@@ -2481,16 +2322,6 @@ struct ListPatientArchivesReq {
 struct ListPatientArchivesResp {
     1: base.BaseResp base
     2: list<ArchiveDTO> archives
-}
-
-struct RebuildArchiveSearchIndexReq {
-    1: string request_id
-    2: string doctor_id
-}
-
-struct RebuildArchiveSearchIndexResp {
-    1: base.BaseResp base
-    2: i32 rebuilt_count
 }
 
 struct PreAdmissionDTO {
@@ -2517,6 +2348,7 @@ struct PreAdmissionDTO {
     21: bool demo
     22: i64 created_at_ms
     23: i64 updated_at_ms
+    24: string source_encounter_id
 }
 
 struct CreatePreAdmissionReq {
@@ -2533,6 +2365,7 @@ struct CreatePreAdmissionReq {
     11: i64 reservation_expires_at_ms
     12: string request_id
     13: string doctor_id
+    14: string source_encounter_id
 }
 
 struct CreatePreAdmissionResp {
@@ -2770,6 +2603,19 @@ struct StaffCredentialDTO {
     11: i64 version
     12: string reason
     13: i64 updated_at_ms
+}
+
+struct ListInpatientStaffReq {
+    1: string staff_kind
+    2: string status
+    3: i32 limit
+    4: i32 offset
+    5: string operator_id
+}
+
+struct ListInpatientStaffResp {
+    1: base.BaseResp base
+    2: list<StaffCredentialDTO> staff
 }
 
 struct UpsertStaffCredentialReq {
@@ -3495,7 +3341,7 @@ struct CalculateInpatientEarlyWarningScoreResp {
 
 struct PatientInpatientPortalDTO {
     1: string patient_id
-    2: EncounterDTO active_encounter
+    2: optional EncounterDTO active_encounter
     3: list<EncounterDTO> encounters
     4: list<PreAdmissionDTO> pre_admissions
     5: list<NursingLevelDTO> nursing_levels
@@ -3891,23 +3737,6 @@ struct ResolveInpatientPriceResp {
     8: string explanation_json
 }
 
-struct CreateAutomaticInpatientChargeReq {
-    1: string encounter_no
-    2: string source_type
-    3: string source_id
-    4: string item_code
-    5: string charge_trigger
-    6: i32 quantity
-    7: i64 effective_at_ms
-    8: string request_id
-    9: string operator_id
-}
-
-struct CreateAutomaticInpatientChargeResp {
-    1: base.BaseResp base
-    2: InpatientRecordDTO charge
-}
-
 struct CreateInpatientSettlementReq {
     1: string encounter_no
     2: string request_id
@@ -3917,39 +3746,7 @@ struct CreateInpatientSettlementReq {
 
 struct CreateInpatientSettlementResp {
     1: base.BaseResp base
-    2: InpatientRecordDTO settlement
     3: InpatientSettlementDTO detail
-}
-
-struct CreateInpatientFinancialTransactionReq {
-    1: string source_record_id
-    2: string transaction_type
-    3: i64 amount_cents
-    4: string channel
-    5: string reason
-    6: string external_transaction_id
-    7: string secondary_actor_id
-    8: string request_id
-    9: string operator_id
-}
-
-struct CreateInpatientFinancialTransactionResp {
-    1: base.BaseResp base
-    2: InpatientRecordDTO transaction
-}
-
-struct CompleteInpatientFinancialTransactionReq {
-    1: string transaction_record_id
-    2: string action
-    3: string external_transaction_id
-    4: string reason
-    5: string request_id
-    6: string operator_id
-}
-
-struct CompleteInpatientFinancialTransactionResp {
-    1: base.BaseResp base
-    2: InpatientRecordDTO transaction
 }
 
 struct RefundInpatientBillingOrderReq {
@@ -5131,12 +4928,10 @@ service MedicalRecordAssistantService {
     CreateBedResp CreateBed(1: CreateBedReq req)
     ListBedsResp ListBeds(1: ListBedsReq req)
     UpdateBedStatusResp UpdateBedStatus(1: UpdateBedStatusReq req)
-    AdmitPatientResp AdmitPatient(1: AdmitPatientReq req)
     GetEncounterResp GetEncounter(1: GetEncounterReq req)
     ListEncountersResp ListEncounters(1: ListEncountersReq req)
     UpdateEncounterResp UpdateEncounter(1: UpdateEncounterReq req)
     TransferBedResp TransferBed(1: TransferBedReq req)
-    DischargeEncounterResp DischargeEncounter(1: DischargeEncounterReq req)
     ListEncounterEventsResp ListEncounterEvents(1: ListEncounterEventsReq req)
     CreatePreAdmissionResp CreatePreAdmission(1: CreatePreAdmissionReq req)
     GetPreAdmissionResp GetPreAdmission(1: GetPreAdmissionReq req)
@@ -5194,11 +4989,8 @@ service MedicalRecordAssistantService {
     CreateInpatientPriceRuleResp CreateInpatientPriceRule(1: CreateInpatientPriceRuleReq req)
     ResolveInpatientPriceResp ResolveInpatientPrice(1: ResolveInpatientPriceReq req)
     CreateInpatientChargeResp CreateInpatientCharge(1: CreateInpatientChargeReq req)
-    CreateAutomaticInpatientChargeResp CreateAutomaticInpatientCharge(1: CreateAutomaticInpatientChargeReq req)
     CreateInpatientSettlementResp CreateInpatientSettlement(1: CreateInpatientSettlementReq req)
     ListInpatientBillingResp ListInpatientBilling(1: ListInpatientBillingReq req)
-    CreateInpatientFinancialTransactionResp CreateInpatientFinancialTransaction(1: CreateInpatientFinancialTransactionReq req)
-    CompleteInpatientFinancialTransactionResp CompleteInpatientFinancialTransaction(1: CompleteInpatientFinancialTransactionReq req)
     RefundInpatientBillingOrderResp RefundInpatientBillingOrder(1: RefundInpatientBillingOrderReq req)
     CreateInpatientVerbalOrderResp CreateInpatientVerbalOrder(1: CreateInpatientVerbalOrderReq req)
     ConfirmInpatientVerbalOrderResp ConfirmInpatientVerbalOrder(1: ConfirmInpatientVerbalOrderReq req)
@@ -5250,13 +5042,6 @@ service MedicalRecordAssistantService {
     RecordInpatientEducationResp RecordInpatientEducation(1: RecordInpatientEducationReq req)
     ListInpatientEducationResp ListInpatientEducation(1: ListInpatientEducationReq req)
 
-    CreateCareSourceResp CreateCareSource(1: CreateCareSourceReq req)
-    UpdateCareSourceResp UpdateCareSource(1: UpdateCareSourceReq req)
-    ListCareSourcesResp ListCareSources(1: ListCareSourcesReq req)
-    CreateCareTaskResp CreateCareTask(1: CreateCareTaskReq req)
-    ConfirmCareTaskResp ConfirmCareTask(1: ConfirmCareTaskReq req)
-    ListCareTasksResp ListCareTasks(1: ListCareTasksReq req)
-
     CreateDocumentTemplateResp CreateDocumentTemplate(1: CreateDocumentTemplateReq req)
     ListDocumentTemplatesResp ListDocumentTemplates(1: ListDocumentTemplatesReq req)
     SetDocumentTemplatePublishedResp SetDocumentTemplatePublished(1: SetDocumentTemplatePublishedReq req)
@@ -5292,17 +5077,16 @@ service MedicalRecordAssistantService {
 
     CreateArchiveResp CreateArchive(1: CreateArchiveReq req)
     GetArchiveResp GetArchive(1: GetArchiveReq req)
-    SearchArchivesResp SearchArchives(1: SearchArchivesReq req)
     CreateExportTaskResp CreateExportTask(1: CreateExportTaskReq req)
     GetExportTaskResp GetExportTask(1: GetExportTaskReq req)
     GetExportContentResp GetExportContent(1: GetExportContentReq req)
-    GetStatisticsResp GetStatistics(1: GetStatisticsReq req)
-    GetStatisticsCsvResp GetStatisticsCsv(1: GetStatisticsReq req)
 
     UpsertDoctorWardAssignmentResp UpsertDoctorWardAssignment(1: UpsertDoctorWardAssignmentReq req)
+    ListDoctorWardAssignmentsResp ListDoctorWardAssignments(1: ListDoctorWardAssignmentsReq req)
     UpsertDoctorPatientGrantResp UpsertDoctorPatientGrant(1: UpsertDoctorPatientGrantReq req)
+    ListDoctorPatientGrantsResp ListDoctorPatientGrants(1: ListDoctorPatientGrantsReq req)
+    ListInpatientStaffResp ListInpatientStaff(1: ListInpatientStaffReq req)
     ListPatientArchivesResp ListPatientArchives(1: ListPatientArchivesReq req)
-    RebuildArchiveSearchIndexResp RebuildArchiveSearchIndex(1: RebuildArchiveSearchIndexReq req)
 
     CreateDualControlApprovalResp CreateDualControlApproval(1: CreateDualControlApprovalReq req)
     DecideDualControlApprovalResp DecideDualControlApproval(1: DecideDualControlApprovalReq req)
@@ -5842,7 +5626,7 @@ type EventPublisher interface {
 
 ## 6. 统一错误码（`pkg/errno`）与第 7 节标准枚举
 
-- 错误码保持 10 个核心常量不变：`0(OK)`、`40001(ErrInvalidParam)`、`40101(ErrUnauthorized)`、`40401(ErrNotFound)`、`40901(ErrSessionBusy)`、`40902(ErrInsufficientStock)`、`42901(ErrRateLimited)`、`50001(ErrInternal)`、`50301(ErrCacheUnavailable)`、`50401(ErrUpstreamTimeout)`。
+- 错误码使用 11 个核心常量：`0(OK)`、`40001(ErrInvalidParam)`、`40101(ErrUnauthorized)`、`40301(ErrForbidden)`、`40401(ErrNotFound)`、`40901(ErrSessionBusy)`、`40902(ErrInsufficientStock)`、`42901(ErrRateLimited)`、`50001(ErrInternal)`、`50301(ErrCacheUnavailable)`、`50401(ErrUpstreamTimeout)`。`40301` 仅用于身份有效但没有动作或数据范围权限；对象不存在仍返回 `40401`。
 - 标准枚举：
   - **`consult_mode`**：`AI`、`HUMAN`
   - **`fsm_state`**：`S0_LOAD_RECORD`、`S1_CONSULTING`、`S_WAIT_DOCTOR`、`S_WAIT_EXAM`、`S2_QUERY_DRUG`、`S3_PRESCRIBE`、`S4_WAIT_PAY`、`S4_COMPLETED`、`S5_PAID_DISPENSED`、`S_BUSY`、`S_EMERGENCY`

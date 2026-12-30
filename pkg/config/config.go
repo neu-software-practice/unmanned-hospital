@@ -57,6 +57,10 @@ type MedicalRecordAssistantConfig struct {
 	PharmacyAddr          string
 	BillingAddr           string
 	RecordImportToken     string
+	TriageHTTPURL         string
+	TriageInternalToken   string
+	ExamSchedulingURL     string
+	ExamSchedulingToken   string
 	KafkaBrokers          []string
 	LLMEnabled            bool
 	LLMBaseURL            string
@@ -213,8 +217,8 @@ func LoadGateway() GatewayConfig {
 		TriageInternalToken:       os.Getenv("TRIAGE_INTERNAL_TOKEN"),
 		ScheduleAdminUsername:     os.Getenv("SCHEDULE_ADMIN_USERNAME"),
 		ScheduleAdminPasswordHash: os.Getenv("SCHEDULE_ADMIN_PASSWORD_HASH"),
-		RateLimitRate:             envInt("GATEWAY_RATE_LIMIT_RATE", 5),
-		RateLimitBurst:            envInt("GATEWAY_RATE_LIMIT_BURST", 10),
+		RateLimitRate:             envInt("GATEWAY_RATE_LIMIT_RATE", 20),
+		RateLimitBurst:            envInt("GATEWAY_RATE_LIMIT_BURST", 40),
 		ConsultMaxInFlight:        envInt("GATEWAY_CONSULT_MAX_IN_FLIGHT", 200),
 	}
 }
@@ -286,7 +290,11 @@ func LoadMedicalRecordAssistant() MedicalRecordAssistantConfig {
 			"MEDICALRECORDASSISTANT_INTERNAL_TOKEN",
 			"CASEASSISTANT_INTERNAL_TOKEN",
 		),
-		KafkaBrokers: kafkaBrokers(),
+		TriageHTTPURL:       os.Getenv("TRIAGE_HTTP_URL"),
+		TriageInternalToken: os.Getenv("TRIAGE_INTERNAL_TOKEN"),
+		ExamSchedulingURL:   os.Getenv("EXAM_SCHEDULING_HTTP_URL"),
+		ExamSchedulingToken: os.Getenv("EXAM_SCHEDULING_INTERNAL_TOKEN"),
+		KafkaBrokers:        kafkaBrokers(),
 		LLMEnabled: envBoolAlias(
 			"MEDICALRECORDASSISTANT_LLM_ENABLED", "CASEASSISTANT_LLM_ENABLED",
 		),

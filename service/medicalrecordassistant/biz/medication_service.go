@@ -94,12 +94,14 @@ func (s *Service) DispenseInpatientMedication(
 	if s.drugCatalog == nil {
 		return nil, errno.ErrCacheUnavailable.WithMsg("pharmacy service is unavailable")
 	}
+	source := "INPATIENT"
 	dispenseCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	dispenseResponse, err := s.drugCatalog.DispenseDrugs(dispenseCtx,
 		&pharmacy.DispenseDrugsReq{
 			OrderNo:        order.BusinessNo,
 			PrescriptionId: order.RecordId,
 			Items:          []*pharmacy.DispenseItem{{DrugId: drugID, Boxes: boxes}},
+			Source:         &source,
 		})
 	cancel()
 	if err != nil || dispenseResponse == nil || dispenseResponse.Base == nil {

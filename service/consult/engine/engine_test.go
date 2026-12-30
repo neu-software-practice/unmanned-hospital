@@ -119,9 +119,9 @@ func mockModelWithCall(call openaicompat.Call) Model {
 func TestModelInvalidToolOutputWrapping(t *testing.T) {
 	ctx := t.Context()
 	stepCases := []struct {
-		name        string
-		call        openaicompat.Call
-		wantSubstr  string
+		name       string
+		call       openaicompat.Call
+		wantSubstr string
 	}{
 		{
 			name:       "unexpected tool name",
@@ -211,5 +211,32 @@ func TestModelNilMediaReader(t *testing.T) {
 	}
 	if httpCalled {
 		t.Fatal("expected nil Media guard to fail before HTTP request")
+	}
+}
+
+func TestEvaluateExpandsEquivalentDoctors(t *testing.T) {
+	doctors := []Candidate{
+		{ID: "A", Department: "内科", Specialties: []string{"呼吸"}},
+		{ID: "B", Department: "内科", Specialties: []string{"消化"}},
+		{ID: "C", Department: "内科", Specialties: []string{"呼吸"}},
+		{ID: "D", Department: "儿科", Specialties: []string{"呼吸"}},
+	}
+	m := mockModelWithCall(openaicompat.Call{Name: "evaluate_doctor_match", Arguments: `{"matches":[
+		{"doctor_id":"D","specialty_score":50,"match_reason":"儿科"},
+		{"doctor_id":"A","specialty_score":90,"match_reason":"呼吸"},
+		{"doctor_id":"B","specialty_score":10,"match_reason":"消化"}]}`})
+	r, err := m.Evaluate(t.Context(), "咳嗽", nil, doctors)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"A": 90, "B": 10, "C": 90, "D": 50}
+	for _, match := range r.Matches {
+		if want[match.ID] != match.Score || match.Reason == "" {
+			t.Fatalf("unexpected match: %+v", match)
+		}
+		delete(want, match.ID)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing matches: %v", want)
 	}
 }
