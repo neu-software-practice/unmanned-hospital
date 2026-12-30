@@ -737,6 +737,13 @@ func renderArchivePDF(label, encounterNo, manifest, snapshotJSON string) []byte 
 				} `json:"signature"`
 			} `json:"current"`
 		} `json:"documents"`
+		// Older immutable snapshots kept the homepage outside documents.
+		Homepage struct {
+			Version   int32             `json:"version"`
+			Status    string            `json:"status"`
+			Fields    map[string]string `json:"fields"`
+			Diagnoses []string          `json:"diagnoses"`
+		} `json:"homepage"`
 		ICDMappings []struct {
 			Diagnosis      string `json:"diagnosis"`
 			DiagnosisRole  string `json:"diagnosis_role"`
@@ -768,6 +775,24 @@ func renderArchivePDF(label, encounterNo, manifest, snapshotJSON string) []byte 
 			if document.Current.Signature != nil {
 				lines = append(lines, fmt.Sprintf("Signature: signer=%s at_ms=%d",
 					document.Current.Signature.SignerId, document.Current.Signature.SignedAtMs))
+			}
+		}
+		if snapshot.Homepage.Version > 0 || len(snapshot.Homepage.Fields) > 0 ||
+			len(snapshot.Homepage.Diagnoses) > 0 {
+			lines = append(lines, "",
+				fmt.Sprintf("=== HOMEPAGE v%d %s ===",
+					snapshot.Homepage.Version, snapshot.Homepage.Status),
+			)
+			fields := make([]string, 0, len(snapshot.Homepage.Fields))
+			for field := range snapshot.Homepage.Fields {
+				fields = append(fields, field)
+			}
+			sort.Strings(fields)
+			for _, field := range fields {
+				lines = append(lines, "["+field+"] "+snapshot.Homepage.Fields[field])
+			}
+			if len(snapshot.Homepage.Diagnoses) > 0 {
+				lines = append(lines, "Diagnoses: "+strings.Join(snapshot.Homepage.Diagnoses, "；"))
 			}
 		}
 		if len(snapshot.ICDMappings) > 0 {

@@ -70,6 +70,19 @@ const encounterSelect = `SELECT encounter_no,case_no,patient_id,department,ward_
 func getEncounterBy(
 	ctx context.Context, q sqlx.QueryerContext, where string, arg any, lock bool,
 ) (*encounterRow, error) {
+	row, err := getEncounterRowBy(ctx, q, where, arg, lock)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireAdmittedEncounter(row); err != nil {
+		return nil, err
+	}
+	return row, nil
+}
+
+func getEncounterRowBy(
+	ctx context.Context, q sqlx.QueryerContext, where string, arg any, lock bool,
+) (*encounterRow, error) {
 	query := encounterSelect + " WHERE " + where
 	if lock {
 		query += " FOR UPDATE"
@@ -79,6 +92,22 @@ func getEncounterBy(
 		return nil, err
 	}
 	return &row, nil
+}
+
+func requireAdmittedEncounter(row *encounterRow) error {
+	if row == nil {
+		return nil
+	}
+	return requireAdmittedStatus(row.Status)
+}
+
+func requireAdmittedStatus(status string) error {
+	if status != "PRE_ADMISSION" {
+		return nil
+	}
+	return errno.ErrInvalidParam.WithMsg(
+		"pre-admission must be confirmed before writing clinical data",
+	)
 }
 
 func genderAllowed(allowed string, profile *mra.CaseProfile) bool {
@@ -91,7 +120,7 @@ func genderAllowed(allowed string, profile *mra.CaseProfile) bool {
 func (s *Store) GetEncounter(
 	ctx context.Context, encounterNo string,
 ) (*mra.EncounterDTO, error) {
-	row, err := getEncounterBy(ctx, s.db, "encounter_no=?", encounterNo, false)
+	row, err := getEncounterRowBy(ctx, s.db, "encounter_no=?", encounterNo, false)
 	if err != nil {
 		preAdmission, preErr := getPreAdmissionBy(
 			ctx, s.db, "p.pre_admission_no=?", encounterNo, false,

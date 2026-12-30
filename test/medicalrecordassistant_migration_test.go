@@ -42,6 +42,17 @@ func TestInpatientAggregateMigrationsPreserveHistoricalData(t *testing.T) {
 			t.Fatalf("homepage migration is missing %q", statement)
 		}
 	}
+	exportMigration := readMigration(t,
+		"../migrations/medicalrecordassistant/000050_rebuild_archive_exports.up.sql")
+	for _, statement := range []string{
+		"requeue_legacy_archive_exports",
+		"AUD_MIGRATION_050_REBUILD_ARCHIVE_EXPORTS",
+		"status=''READY'' AND export_kind IN (''PDF'',''PRINT'')",
+	} {
+		if !strings.Contains(exportMigration, statement) {
+			t.Fatalf("archive export migration is missing %q", statement)
+		}
+	}
 	homepageDown := readMigration(t,
 		"../migrations/medicalrecordassistant/000043_homepage_into_documents.down.sql")
 	for _, statement := range []string{

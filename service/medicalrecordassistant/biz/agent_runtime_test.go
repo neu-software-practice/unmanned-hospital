@@ -46,10 +46,11 @@ type runtimeWorkloadStore struct {
 
 type runtimeOrganizationStore struct {
 	OrganizationStore
-	shifts    []*mra.WardShiftDTO
-	coverages []*mra.CoverageAssignmentDTO
-	staff     map[string]*mra.StaffCredentialDTO
-	tasks     map[string]*mra.NursingTaskDTO
+	shifts            []*mra.WardShiftDTO
+	coverages         []*mra.CoverageAssignmentDTO
+	staff             map[string]*mra.StaffCredentialDTO
+	tasks             map[string]*mra.NursingTaskDTO
+	authorizedActions []string
 }
 
 func (s *runtimeOrganizationStore) GetNursingTask(
@@ -71,9 +72,25 @@ func (s *runtimeOrganizationStore) ListCoverageAssignments(
 }
 
 func (s *runtimeOrganizationStore) GetStaffAuthorization(
-	_ context.Context, staffID, _, _, _ string, _ int64,
+	_ context.Context, staffID, _, _, action string, _ int64,
 ) (bool, []string, *mra.StaffCredentialDTO, error) {
-	return s.staff[staffID] != nil, []string{"active"}, s.staff[staffID], nil
+	credential := s.staff[staffID]
+	if credential == nil {
+		return false, []string{"missing"}, nil, nil
+	}
+	if len(s.authorizedActions) > 0 {
+		allowed := false
+		for _, candidate := range s.authorizedActions {
+			if candidate == action {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return false, []string{"action_not_permitted"}, credential, nil
+		}
+	}
+	return true, []string{"active"}, credential, nil
 }
 
 func (s *runtimeWorkloadStore) QueryInpatientWorkload(

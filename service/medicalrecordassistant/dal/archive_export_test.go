@@ -73,7 +73,9 @@ func TestExportArtifactProducesHashedPdfAndExplicitDemoNotice(t *testing.T) {
 		!bytes.HasPrefix(content, []byte("%PDF-1.4")) ||
 		!containsPDFText(content, "has not been certified") ||
 		!containsPDFText(content, "高血压") ||
-		!containsPDFText(content, "出院小结") {
+		!containsPDFText(content, "出院小结") ||
+		!containsPDFText(content, "HOMEPAGE v1 CONFIRMED") ||
+		!containsPDFText(content, "好转") {
 		t.Fatalf("pdf export name=%q type=%q content=%q", name, contentType, content)
 	}
 	if !bytes.HasSuffix(content, []byte("%%EOF\n")) {

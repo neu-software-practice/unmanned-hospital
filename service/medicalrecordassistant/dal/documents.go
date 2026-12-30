@@ -367,6 +367,9 @@ func (s *Store) CreateDocument(
  FROM inpatient_encounters WHERE encounter_no=? FOR UPDATE`, encounterNo); err != nil {
 			return notFound(err)
 		}
+		if err := requireAdmittedStatus(encounter.Status); err != nil {
+			return err
+		}
 		if replay, err := s.documentByRequestScope(
 			ctx, tx, requestID, encounterNo, docType, actorID, false,
 		); err == nil {
