@@ -203,7 +203,7 @@ func (s *Service) assistantOpenQualityDefects(
 		return nil
 	}
 	resp, err := s.ListQualityDefects(ctx, &mra.ListQualityDefectsReq{
-		EncounterNo: encounterNo, DoctorId: doctorID, Limit: 10, Offset: 0,
+		EncounterNo: encounterNo, DoctorId: doctorID, Limit: 100, Offset: 0,
 	})
 	if err != nil || resp == nil {
 		return nil
@@ -701,22 +701,36 @@ type doctorAssistantProposalBuilder struct {
 	capabilitiesLoaded bool
 }
 
-type assistantChatContent struct {
-	Reply       string   `json:"reply"`
-	Suggestions []string `json:"suggestions"`
-}
-
 func parseAssistantChatContent(raw string) (bool, string, []string) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return false, "", nil
 	}
 	candidate := stripAssistantContentFence(trimmed)
-	var parsed assistantChatContent
+	var parsed struct {
+		Reply       json.RawMessage `json:"reply"`
+		Suggestions json.RawMessage `json:"suggestions"`
+	}
 	if err := json.Unmarshal([]byte(candidate), &parsed); err != nil {
 		return false, trimmed, nil
 	}
-	return true, strings.TrimSpace(parsed.Reply), parsed.Suggestions
+	var reply string
+	if len(parsed.Reply) == 0 || json.Unmarshal(parsed.Reply, &reply) != nil {
+		return false, trimmed, nil
+	}
+	var suggestions []string
+	if len(parsed.Suggestions) > 0 {
+		if err := json.Unmarshal(parsed.Suggestions, &suggestions); err != nil {
+			var single string
+			if json.Unmarshal(parsed.Suggestions, &single) == nil &&
+				strings.TrimSpace(single) != "" {
+				suggestions = []string{single}
+			} else {
+				suggestions = nil
+			}
+		}
+	}
+	return true, strings.TrimSpace(reply), suggestions
 }
 
 func stripAssistantContentFence(value string) string {
@@ -820,6 +834,8 @@ func assistantSkipReply(reason string) string {
 		return "没有找到符合条件的文书；请先选择或创建对应的文书后再试。"
 	case "encounter_archived":
 		return "本次住院已归档，文书为只读状态，无法再检查或修订。"
+	case "encounter_discharged":
+		return "本次住院已出院，不能新建文书初稿；如需修改已签署文书，请使用修订功能。"
 	case "document_generation_unavailable":
 		return "AI 文书生成模型当前未就绪，暂时无法生成文书初稿；请稍后再试或在页面中查看。"
 	case "invalid_args":
@@ -1237,6 +1253,12 @@ func (b *doctorAssistantProposalBuilder) buildGenerateDocumentProposal(
 	if err != nil {
 		return nil, "", "invalid_args", nil
 	}
+	if b.encounter.Status == "ARCHIVED" {
+		return nil, "", "encounter_archived", nil
+	}
+	if b.encounter.Status == "DISCHARGED" {
+		return nil, "", "encounter_discharged", nil
+	}
 	status := assistantModelStatus(
 		b.service.assistantAI.DocumentGeneration,
 		AssistantDocumentGenerationProvider,
@@ -1328,6 +1350,13 @@ func (b *doctorAssistantProposalBuilder) buildReviseSignedProposal(
 	}
 	if b.encounter.Status == "ARCHIVED" {
 		return nil, "", "encounter_archived", nil
+	}
+	status := assistantModelStatus(
+		b.service.assistantAI.DocumentGeneration,
+		AssistantDocumentGenerationProvider,
+	)
+	if !status.Ready {
+		return nil, "", "document_generation_unavailable", nil
 	}
 	doc, reason, err := b.resolveDocument(ctx, documentID, docType, true)
 	if err != nil {

@@ -916,6 +916,32 @@ func TestDoctorAssistantChatGenerateDocumentProposal(t *testing.T) {
 			t.Fatalf("response = %+v", resp)
 		}
 	})
+
+	for _, test := range []struct {
+		name      string
+		status    string
+		wantReply string
+	}{
+		{"archived encounter rejected", "ARCHIVED", "已归档"},
+		{"discharged encounter rejected", "DISCHARGED", "已出院"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newChatFixture()
+			f.encounters.encounter.Status = test.status
+			f.reply("", engine.ChatToolCall{
+				ID: "call_1", Name: assistantToolGenerateDocument,
+				Arguments: `{"doc_type":"DISCHARGE_SUMMARY"}`,
+			})
+			resp, err := f.service.DoctorAssistantChat(t.Context(), newChatRequest())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(resp.Proposals) != 0 ||
+				!strings.Contains(resp.Reply, test.wantReply) {
+				t.Fatalf("response = %+v", resp)
+			}
+		})
+	}
 }
 
 func TestDoctorAssistantChatCheckQualityProposal(t *testing.T) {
@@ -1050,6 +1076,22 @@ func TestDoctorAssistantChatReviseSignedProposal(t *testing.T) {
 		if len(resp.Proposals) != 1 ||
 			resp.Proposals[0].ActionKey != "revise" {
 			t.Fatalf("proposals = %+v", resp.Proposals)
+		}
+	})
+
+	t.Run("document generation model not ready", func(t *testing.T) {
+		f := newChatFixture()
+		f.service.assistantAI.DocumentGeneration.Enabled = false
+		f.reply("", engine.ChatToolCall{
+			ID: "call_1", Name: assistantToolReviseSigned,
+			Arguments: `{"document_id":"DOC_1"}`,
+		})
+		resp, err := f.service.DoctorAssistantChat(t.Context(), newChatRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Proposals) != 0 || !strings.Contains(resp.Reply, "未就绪") {
+			t.Fatalf("response = %+v", resp)
 		}
 	})
 
@@ -1406,6 +1448,39 @@ func TestDoctorAssistantChatParsesJSONContentAndSuggestions(t *testing.T) {
 			resp.Suggestions[1] != "帮我汇总这个患者的住院资料" {
 			t.Fatalf("response = %+v proposals=%+v suggestions=%+v",
 				resp, resp.Proposals, resp.Suggestions)
+		}
+	})
+
+	t.Run("malformed suggestions do not leak raw JSON as reply", func(t *testing.T) {
+		for _, content := range []string{
+			`{"reply":"请查看病情变化。","suggestions":123}`,
+			`{"reply":"请查看病情变化。","suggestions":["有效建议",{"bad":true}]}`,
+		} {
+			f := newChatFixture()
+			f.reply(content)
+			resp, err := f.service.DoctorAssistantChat(t.Context(), newChatRequest())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.Reply != "请查看病情变化。" ||
+				strings.Contains(resp.Reply, "{") ||
+				len(resp.Suggestions) < 2 || len(resp.Suggestions) > 4 {
+				t.Fatalf("content=%s response=%+v suggestions=%+v",
+					content, resp, resp.Suggestions)
+			}
+		}
+	})
+
+	t.Run("string suggestions are tolerated", func(t *testing.T) {
+		f := newChatFixture()
+		f.reply(`{"reply":"请查看病情变化。","suggestions":"帮我汇总这个患者的住院资料"}`)
+		resp, err := f.service.DoctorAssistantChat(t.Context(), newChatRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.Reply != "请查看病情变化。" ||
+			len(resp.Suggestions) < 2 || len(resp.Suggestions) > 4 {
+			t.Fatalf("response = %+v suggestions=%+v", resp, resp.Suggestions)
 		}
 	})
 
