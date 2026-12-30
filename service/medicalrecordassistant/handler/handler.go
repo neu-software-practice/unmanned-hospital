@@ -745,6 +745,33 @@ func (h *Handler) GetAssistantAiStatus(
 	return dispatch(ctx, h.service, req, (*biz.Service).GetAssistantAiStatus)
 }
 
+func (h *Handler) DoctorAssistantChat(
+	ctx context.Context, req *mra.DoctorAssistantChatReq,
+) (*mra.DoctorAssistantChatResp, error) {
+	doctorID := metaValue(ctx, "x-doctor-id")
+	if doctorID == "" {
+		doctorID = metaValue(ctx, "x-staff-id")
+	}
+	if doctorID == "" || isNil(req) {
+		return &mra.DoctorAssistantChatResp{
+			Base: errno.ToBaseResp(errno.ErrUnauthorized),
+		}, nil
+	}
+	req.DoctorId = &doctorID
+	resp, err := h.service.DoctorAssistantChat(ctx, req)
+	if err == nil {
+		return resp, nil
+	}
+	if !errno.IsBusiness(err) {
+		return nil, err
+	}
+	if isNil(resp) {
+		resp = &mra.DoctorAssistantChatResp{}
+	}
+	resp.SetBase(errno.ToBaseResp(err))
+	return resp, nil
+}
+
 func (h *Handler) ListPatientArchives(
 	ctx context.Context, req *mra.ListPatientArchivesReq,
 ) (*mra.ListPatientArchivesResp, error) {

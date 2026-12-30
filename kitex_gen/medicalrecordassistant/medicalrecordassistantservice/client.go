@@ -202,6 +202,7 @@ type Client interface {
 	ResolveAgentGovernedCapability(ctx context.Context, req *medicalrecordassistant.ResolveAgentGovernedCapabilityReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ResolveAgentGovernedCapabilityResp, err error)
 	ListInpatientAdapterStatuses(ctx context.Context, req *medicalrecordassistant.ListInpatientAdapterStatusesReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListInpatientAdapterStatusesResp, err error)
 	GetAssistantAiStatus(ctx context.Context, req *medicalrecordassistant.GetAssistantAiStatusReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetAssistantAiStatusResp, err error)
+	DoctorAssistantChat(ctx context.Context, req *medicalrecordassistant.DoctorAssistantChatReq, callOptions ...callopt.Option) (r *medicalrecordassistant.DoctorAssistantChatResp, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -1186,4 +1187,9 @@ func (p *kMedicalRecordAssistantServiceClient) ListInpatientAdapterStatuses(ctx 
 func (p *kMedicalRecordAssistantServiceClient) GetAssistantAiStatus(ctx context.Context, req *medicalrecordassistant.GetAssistantAiStatusReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetAssistantAiStatusResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.GetAssistantAiStatus(ctx, req)
+}
+
+func (p *kMedicalRecordAssistantServiceClient) DoctorAssistantChat(ctx context.Context, req *medicalrecordassistant.DoctorAssistantChatReq, callOptions ...callopt.Option) (r *medicalrecordassistant.DoctorAssistantChatResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.DoctorAssistantChat(ctx, req)
 }

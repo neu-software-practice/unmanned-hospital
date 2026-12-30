@@ -375,6 +375,7 @@ type Dependencies struct {
 	AgentGovernance    AgentGovernanceStore
 	ExternalAdapters   []inpatientadapter.Adapter
 	AssistantAI        AssistantAIConfig
+	AssistantChat      AssistantChatClient
 }
 
 type Service struct {
@@ -424,6 +425,7 @@ type Service struct {
 	agentGovernance    AgentGovernanceStore
 	externalAdapters   map[inpatientadapter.Domain]inpatientadapter.Adapter
 	assistantAI        AssistantAIConfig
+	assistantChat      AssistantChatClient
 	now                func() time.Time
 	id                 func(string) string
 }
@@ -486,6 +488,7 @@ func NewService(deps Dependencies) *Service {
 		agentGovernance:    deps.AgentGovernance,
 		externalAdapters:   adapters,
 		assistantAI:        deps.AssistantAI,
+		assistantChat:      deps.AssistantChat,
 		now:                time.Now,
 		id:                 func(prefix string) string { return prefix + idgenNewText() },
 	}

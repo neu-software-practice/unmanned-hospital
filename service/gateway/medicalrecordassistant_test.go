@@ -40,6 +40,9 @@ type medicalRecordAssistantCalls struct {
 	nurseStation    *mra.CreateNurseStationReq
 	nurseBoard      *mra.GetNurseStationBoardReq
 	patientPortal   *mra.GetPatientInpatientPortalReq
+	chat            *mra.DoctorAssistantChatReq
+	chatFailureCode int32
+	chatFailureMsg  string
 }
 
 func contextDoctorID(ctx context.Context) string {
@@ -232,6 +235,33 @@ func (c *medicalRecordAssistantCalls) GetCase(
 	context.Context, *mra.GetCaseReq, ...callopt.Option,
 ) (*mra.GetCaseResp, error) {
 	return &mra.GetCaseResp{Base: errno.ToBaseResp(errno.ErrNotFound)}, nil
+}
+
+func (c *medicalRecordAssistantCalls) DoctorAssistantChat(
+	_ context.Context, req *mra.DoctorAssistantChatReq, _ ...callopt.Option,
+) (*mra.DoctorAssistantChatResp, error) {
+	c.chat = req
+	if c.chatFailureCode != 0 {
+		return &mra.DoctorAssistantChatResp{
+			Base: &base.BaseResp{Code: c.chatFailureCode, Msg: c.chatFailureMsg},
+		}, nil
+	}
+	return &mra.DoctorAssistantChatResp{
+		Base:  errno.OkBaseResp(),
+		Reply: "好的，我可以调用「汇总住院资料」帮你处理，请先确认下面的参数后再继续。",
+		Proposals: []*mra.DoctorAssistantToolProposal{{
+			ProposalId: "PROP_1", ActionKey: "summary",
+			TaskKind:    "DOCTOR_INPATIENT_SUMMARY",
+			DisplayName: "汇总住院资料",
+			Summary:     "只查看本次住院资料并生成摘要，不会修改病历",
+			Goal:        "汇总本次住院的临床资料，供医生快速了解病情",
+			InputJson:   `{"limit":20}`,
+			ParamsJson:  `{"encounter_no":"ENC_1","patient_id":"P1","goal":"汇总本次住院的临床资料，供医生快速了解病情","input_json":"{\"limit\":20}"}`,
+		}},
+		ContextVersion: 7,
+		Model:          "doc-model",
+		PromptVersion:  "medicalrecordassistant.doctor_assistant.chat.zh-CN.v1",
+	}, nil
 }
 
 func TestMedicalRecordAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
@@ -666,5 +696,130 @@ func TestOutpatientConversionRequiresAuthenticatedDoctorIdentity(t *testing.T) {
 		calls.patientGrant != nil || calls.create != nil {
 		t.Fatalf("staff outpatient conversion response=%s triage=%d grant=%+v case=%+v",
 			response.Body.String(), triageCalls, calls.patientGrant, calls.create)
+	}
+}
+
+func TestMedicalRecordAssistantDoctorChatRoute(t *testing.T) {
+	calls := &medicalRecordAssistantCalls{}
+	cfg := config.GatewayConfig{
+		JWTSecret: "test-case-secret", AdminToken: "admin-secret", MediaDir: t.TempDir(),
+	}
+	consult := consultations{t: t}
+	billing := &bills{}
+	g := New(cfg, Clients{
+		Consult: consult, ConsultSlow: consult, Billing: billing, BillingPay: billing,
+		Record: records{}, Pharmacy: drugs{}, PharmacyAdmin: drugs{},
+		MedicalRecordAssistant: calls,
+	})
+	h := g.Public(":8080")
+	token, err := g.sign(roleDoctor, "DOC_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const chatPath = "/v1/medical-record-assistant/assistant/chat"
+	body := `{
+		"encounter_no":"ENC_1","patient_id":"P1","message":"帮我汇总患者情况",
+		"doctor_id":"DOC_FORGED",
+		"history":[
+			{"role":"user","content":"患者今天怎么样"},
+			{"role":"assistant","content":"总体平稳"}
+		]
+	}`
+	resp := send(h, "POST", chatPath, token, body)
+	if resp.Code != 200 || calls.chat == nil {
+		t.Fatalf("chat response=%s request=%+v", resp.Body.String(), calls.chat)
+	}
+	if calls.chat.DoctorId == nil || *calls.chat.DoctorId != "DOC_1" ||
+		calls.chat.RequestId != "req1" ||
+		calls.chat.EncounterNo != "ENC_1" ||
+		calls.chat.Message != "帮我汇总患者情况" ||
+		calls.chat.PatientId == nil || *calls.chat.PatientId != "P1" ||
+		len(calls.chat.History) != 2 ||
+		calls.chat.History[0].Role != "user" ||
+		calls.chat.History[1].Role != "assistant" {
+		t.Fatalf("chat request = %+v", calls.chat)
+	}
+	var decoded struct {
+		Code int `json:"code"`
+		Data struct {
+			Reply          string `json:"reply"`
+			ContextVersion int64  `json:"context_version"`
+			Model          string `json:"model"`
+			PromptVersion  string `json:"prompt_version"`
+			Proposals      []struct {
+				ProposalId  string `json:"proposal_id"`
+				ActionKey   string `json:"action_key"`
+				TaskKind    string `json:"task_kind"`
+				DisplayName string `json:"display_name"`
+				Summary     string `json:"summary"`
+				Goal        string `json:"goal"`
+				InputJson   string `json:"input_json"`
+				ParamsJson  string `json:"params_json"`
+			} `json:"proposals"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &decoded); err != nil ||
+		decoded.Code != 0 ||
+		decoded.Data.Reply == "" ||
+		decoded.Data.ContextVersion != 7 ||
+		decoded.Data.Model != "doc-model" ||
+		decoded.Data.PromptVersion != "medicalrecordassistant.doctor_assistant.chat.zh-CN.v1" ||
+		len(decoded.Data.Proposals) != 1 ||
+		decoded.Data.Proposals[0].ProposalId != "PROP_1" ||
+		decoded.Data.Proposals[0].ActionKey != "summary" ||
+		decoded.Data.Proposals[0].TaskKind != "DOCTOR_INPATIENT_SUMMARY" ||
+		decoded.Data.Proposals[0].DisplayName != "汇总住院资料" ||
+		decoded.Data.Proposals[0].Goal == "" ||
+		decoded.Data.Proposals[0].InputJson != `{"limit":20}` ||
+		decoded.Data.Proposals[0].ParamsJson == "" {
+		t.Fatalf("decode chat response: %v %s", err, resp.Body.String())
+	}
+
+	calls.chat = nil
+	missingRequestID := ut.PerformRequest(
+		h.Engine, http.MethodPost, chatPath,
+		&ut.Body{Body: strings.NewReader(body), Len: len(body)},
+		ut.Header{Key: "Authorization", Value: "Bearer " + token},
+	)
+	if missingRequestID.Code != 400 || calls.chat != nil {
+		t.Fatalf("missing request id response=%s request=%+v",
+			missingRequestID.Body.String(), calls.chat)
+	}
+
+	mismatched := send(
+		h, "POST", chatPath, token,
+		`{"encounter_no":"ENC_1","message":"帮我汇总","request_id":"other"}`,
+	)
+	if mismatched.Code != 400 || calls.chat != nil {
+		t.Fatalf("mismatched request id response=%s request=%+v",
+			mismatched.Body.String(), calls.chat)
+	}
+
+	missingMessage := send(
+		h, "POST", chatPath, token, `{"encounter_no":"ENC_1"}`,
+	)
+	if missingMessage.Code != 400 || calls.chat != nil {
+		t.Fatalf("missing message response=%s request=%+v",
+			missingMessage.Body.String(), calls.chat)
+	}
+
+	patientToken, err := g.sign(rolePatient, "P_PATIENT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	patientDenied := send(h, "POST", chatPath, patientToken, body)
+	if patientDenied.Code != 401 || calls.chat != nil {
+		t.Fatalf("patient chat response=%s request=%+v",
+			patientDenied.Body.String(), calls.chat)
+	}
+
+	calls.chatFailureCode = errno.ErrCacheUnavailable.Code
+	calls.chatFailureMsg = "assistant chat model is disabled or not configured"
+	failed := send(h, "POST", chatPath, token, body)
+	if failed.Code != 503 ||
+		!strings.Contains(failed.Body.String(), calls.chatFailureMsg) ||
+		calls.chat == nil {
+		t.Fatalf("chat model failure response=%s request=%+v",
+			failed.Body.String(), calls.chat)
 	}
 }

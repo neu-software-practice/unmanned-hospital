@@ -34878,6 +34878,311 @@ var fieldIDToName_GetAssistantAiStatusResp = map[int16]string{
 	3: "quality_ai",
 }
 
+type DoctorAssistantChatMessage struct {
+	Role    string `thrift:"role,1" frugal:"1,default,string" json:"role"`
+	Content string `thrift:"content,2" frugal:"2,default,string" json:"content"`
+}
+
+func NewDoctorAssistantChatMessage() *DoctorAssistantChatMessage {
+	return &DoctorAssistantChatMessage{}
+}
+
+func (p *DoctorAssistantChatMessage) InitDefault() {
+}
+
+func (p *DoctorAssistantChatMessage) GetRole() (v string) {
+	return p.Role
+}
+
+func (p *DoctorAssistantChatMessage) GetContent() (v string) {
+	return p.Content
+}
+func (p *DoctorAssistantChatMessage) SetRole(val string) {
+	p.Role = val
+}
+func (p *DoctorAssistantChatMessage) SetContent(val string) {
+	p.Content = val
+}
+
+func (p *DoctorAssistantChatMessage) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("DoctorAssistantChatMessage(%+v)", *p)
+}
+
+var fieldIDToName_DoctorAssistantChatMessage = map[int16]string{
+	1: "role",
+	2: "content",
+}
+
+type DoctorAssistantChatReq struct {
+	EncounterNo string                        `thrift:"encounter_no,1" frugal:"1,default,string" json:"encounter_no"`
+	PatientId   *string                       `thrift:"patient_id,2,optional" frugal:"2,optional,string" json:"patient_id,omitempty"`
+	Message     string                        `thrift:"message,3" frugal:"3,default,string" json:"message"`
+	History     []*DoctorAssistantChatMessage `thrift:"history,4" frugal:"4,default,list<DoctorAssistantChatMessage>" json:"history"`
+	RequestId   string                        `thrift:"request_id,5" frugal:"5,default,string" json:"request_id"`
+	DoctorId    *string                       `thrift:"doctor_id,6,optional" frugal:"6,optional,string" json:"doctor_id,omitempty"`
+}
+
+func NewDoctorAssistantChatReq() *DoctorAssistantChatReq {
+	return &DoctorAssistantChatReq{}
+}
+
+func (p *DoctorAssistantChatReq) InitDefault() {
+}
+
+func (p *DoctorAssistantChatReq) GetEncounterNo() (v string) {
+	return p.EncounterNo
+}
+
+var DoctorAssistantChatReq_PatientId_DEFAULT string
+
+func (p *DoctorAssistantChatReq) GetPatientId() (v string) {
+	if !p.IsSetPatientId() {
+		return DoctorAssistantChatReq_PatientId_DEFAULT
+	}
+	return *p.PatientId
+}
+
+func (p *DoctorAssistantChatReq) GetMessage() (v string) {
+	return p.Message
+}
+
+func (p *DoctorAssistantChatReq) GetHistory() (v []*DoctorAssistantChatMessage) {
+	return p.History
+}
+
+func (p *DoctorAssistantChatReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+var DoctorAssistantChatReq_DoctorId_DEFAULT string
+
+func (p *DoctorAssistantChatReq) GetDoctorId() (v string) {
+	if !p.IsSetDoctorId() {
+		return DoctorAssistantChatReq_DoctorId_DEFAULT
+	}
+	return *p.DoctorId
+}
+func (p *DoctorAssistantChatReq) SetEncounterNo(val string) {
+	p.EncounterNo = val
+}
+func (p *DoctorAssistantChatReq) SetPatientId(val *string) {
+	p.PatientId = val
+}
+func (p *DoctorAssistantChatReq) SetMessage(val string) {
+	p.Message = val
+}
+func (p *DoctorAssistantChatReq) SetHistory(val []*DoctorAssistantChatMessage) {
+	p.History = val
+}
+func (p *DoctorAssistantChatReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *DoctorAssistantChatReq) SetDoctorId(val *string) {
+	p.DoctorId = val
+}
+
+func (p *DoctorAssistantChatReq) IsSetPatientId() bool {
+	return p.PatientId != nil
+}
+
+func (p *DoctorAssistantChatReq) IsSetDoctorId() bool {
+	return p.DoctorId != nil
+}
+
+func (p *DoctorAssistantChatReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("DoctorAssistantChatReq(%+v)", *p)
+}
+
+var fieldIDToName_DoctorAssistantChatReq = map[int16]string{
+	1: "encounter_no",
+	2: "patient_id",
+	3: "message",
+	4: "history",
+	5: "request_id",
+	6: "doctor_id",
+}
+
+type DoctorAssistantToolProposal struct {
+	ProposalId  string `thrift:"proposal_id,1" frugal:"1,default,string" json:"proposal_id"`
+	ActionKey   string `thrift:"action_key,2" frugal:"2,default,string" json:"action_key"`
+	TaskKind    string `thrift:"task_kind,3" frugal:"3,default,string" json:"task_kind"`
+	DisplayName string `thrift:"display_name,4" frugal:"4,default,string" json:"display_name"`
+	Summary     string `thrift:"summary,5" frugal:"5,default,string" json:"summary"`
+	Goal        string `thrift:"goal,6" frugal:"6,default,string" json:"goal"`
+	InputJson   string `thrift:"input_json,7" frugal:"7,default,string" json:"input_json"`
+	ParamsJson  string `thrift:"params_json,8" frugal:"8,default,string" json:"params_json"`
+}
+
+func NewDoctorAssistantToolProposal() *DoctorAssistantToolProposal {
+	return &DoctorAssistantToolProposal{}
+}
+
+func (p *DoctorAssistantToolProposal) InitDefault() {
+}
+
+func (p *DoctorAssistantToolProposal) GetProposalId() (v string) {
+	return p.ProposalId
+}
+
+func (p *DoctorAssistantToolProposal) GetActionKey() (v string) {
+	return p.ActionKey
+}
+
+func (p *DoctorAssistantToolProposal) GetTaskKind() (v string) {
+	return p.TaskKind
+}
+
+func (p *DoctorAssistantToolProposal) GetDisplayName() (v string) {
+	return p.DisplayName
+}
+
+func (p *DoctorAssistantToolProposal) GetSummary() (v string) {
+	return p.Summary
+}
+
+func (p *DoctorAssistantToolProposal) GetGoal() (v string) {
+	return p.Goal
+}
+
+func (p *DoctorAssistantToolProposal) GetInputJson() (v string) {
+	return p.InputJson
+}
+
+func (p *DoctorAssistantToolProposal) GetParamsJson() (v string) {
+	return p.ParamsJson
+}
+func (p *DoctorAssistantToolProposal) SetProposalId(val string) {
+	p.ProposalId = val
+}
+func (p *DoctorAssistantToolProposal) SetActionKey(val string) {
+	p.ActionKey = val
+}
+func (p *DoctorAssistantToolProposal) SetTaskKind(val string) {
+	p.TaskKind = val
+}
+func (p *DoctorAssistantToolProposal) SetDisplayName(val string) {
+	p.DisplayName = val
+}
+func (p *DoctorAssistantToolProposal) SetSummary(val string) {
+	p.Summary = val
+}
+func (p *DoctorAssistantToolProposal) SetGoal(val string) {
+	p.Goal = val
+}
+func (p *DoctorAssistantToolProposal) SetInputJson(val string) {
+	p.InputJson = val
+}
+func (p *DoctorAssistantToolProposal) SetParamsJson(val string) {
+	p.ParamsJson = val
+}
+
+func (p *DoctorAssistantToolProposal) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("DoctorAssistantToolProposal(%+v)", *p)
+}
+
+var fieldIDToName_DoctorAssistantToolProposal = map[int16]string{
+	1: "proposal_id",
+	2: "action_key",
+	3: "task_kind",
+	4: "display_name",
+	5: "summary",
+	6: "goal",
+	7: "input_json",
+	8: "params_json",
+}
+
+type DoctorAssistantChatResp struct {
+	Base           *base.BaseResp                 `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	Reply          string                         `thrift:"reply,2" frugal:"2,default,string" json:"reply"`
+	Proposals      []*DoctorAssistantToolProposal `thrift:"proposals,3" frugal:"3,default,list<DoctorAssistantToolProposal>" json:"proposals"`
+	ContextVersion int64                          `thrift:"context_version,4" frugal:"4,default,i64" json:"context_version"`
+	Model          string                         `thrift:"model,5" frugal:"5,default,string" json:"model"`
+	PromptVersion  string                         `thrift:"prompt_version,6" frugal:"6,default,string" json:"prompt_version"`
+}
+
+func NewDoctorAssistantChatResp() *DoctorAssistantChatResp {
+	return &DoctorAssistantChatResp{}
+}
+
+func (p *DoctorAssistantChatResp) InitDefault() {
+}
+
+var DoctorAssistantChatResp_Base_DEFAULT *base.BaseResp
+
+func (p *DoctorAssistantChatResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return DoctorAssistantChatResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *DoctorAssistantChatResp) GetReply() (v string) {
+	return p.Reply
+}
+
+func (p *DoctorAssistantChatResp) GetProposals() (v []*DoctorAssistantToolProposal) {
+	return p.Proposals
+}
+
+func (p *DoctorAssistantChatResp) GetContextVersion() (v int64) {
+	return p.ContextVersion
+}
+
+func (p *DoctorAssistantChatResp) GetModel() (v string) {
+	return p.Model
+}
+
+func (p *DoctorAssistantChatResp) GetPromptVersion() (v string) {
+	return p.PromptVersion
+}
+func (p *DoctorAssistantChatResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *DoctorAssistantChatResp) SetReply(val string) {
+	p.Reply = val
+}
+func (p *DoctorAssistantChatResp) SetProposals(val []*DoctorAssistantToolProposal) {
+	p.Proposals = val
+}
+func (p *DoctorAssistantChatResp) SetContextVersion(val int64) {
+	p.ContextVersion = val
+}
+func (p *DoctorAssistantChatResp) SetModel(val string) {
+	p.Model = val
+}
+func (p *DoctorAssistantChatResp) SetPromptVersion(val string) {
+	p.PromptVersion = val
+}
+
+func (p *DoctorAssistantChatResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *DoctorAssistantChatResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("DoctorAssistantChatResp(%+v)", *p)
+}
+
+var fieldIDToName_DoctorAssistantChatResp = map[int16]string{
+	1: "base",
+	2: "reply",
+	3: "proposals",
+	4: "context_version",
+	5: "model",
+	6: "prompt_version",
+}
+
 type MedicalRecordAssistantService interface {
 	CreateCase(ctx context.Context, req *CreateCaseReq) (r *CreateCaseResp, err error)
 
@@ -35260,6 +35565,8 @@ type MedicalRecordAssistantService interface {
 	ListInpatientAdapterStatuses(ctx context.Context, req *ListInpatientAdapterStatusesReq) (r *ListInpatientAdapterStatusesResp, err error)
 
 	GetAssistantAiStatus(ctx context.Context, req *GetAssistantAiStatusReq) (r *GetAssistantAiStatusResp, err error)
+
+	DoctorAssistantChat(ctx context.Context, req *DoctorAssistantChatReq) (r *DoctorAssistantChatResp, err error)
 }
 
 type MedicalRecordAssistantServiceCreateCaseArgs struct {
@@ -49775,5 +50082,81 @@ func (p *MedicalRecordAssistantServiceGetAssistantAiStatusResult) String() strin
 }
 
 var fieldIDToName_MedicalRecordAssistantServiceGetAssistantAiStatusResult = map[int16]string{
+	0: "success",
+}
+
+type MedicalRecordAssistantServiceDoctorAssistantChatArgs struct {
+	Req *DoctorAssistantChatReq `thrift:"req,1" frugal:"1,default,DoctorAssistantChatReq" json:"req"`
+}
+
+func NewMedicalRecordAssistantServiceDoctorAssistantChatArgs() *MedicalRecordAssistantServiceDoctorAssistantChatArgs {
+	return &MedicalRecordAssistantServiceDoctorAssistantChatArgs{}
+}
+
+func (p *MedicalRecordAssistantServiceDoctorAssistantChatArgs) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceDoctorAssistantChatArgs_Req_DEFAULT *DoctorAssistantChatReq
+
+func (p *MedicalRecordAssistantServiceDoctorAssistantChatArgs) GetReq() (v *DoctorAssistantChatReq) {
+	if !p.IsSetReq() {
+		return MedicalRecordAssistantServiceDoctorAssistantChatArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *MedicalRecordAssistantServiceDoctorAssistantChatArgs) SetReq(val *DoctorAssistantChatReq) {
+	p.Req = val
+}
+
+func (p *MedicalRecordAssistantServiceDoctorAssistantChatArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *MedicalRecordAssistantServiceDoctorAssistantChatArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceDoctorAssistantChatArgs(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceDoctorAssistantChatArgs = map[int16]string{
+	1: "req",
+}
+
+type MedicalRecordAssistantServiceDoctorAssistantChatResult struct {
+	Success *DoctorAssistantChatResp `thrift:"success,0,optional" frugal:"0,optional,DoctorAssistantChatResp" json:"success,omitempty"`
+}
+
+func NewMedicalRecordAssistantServiceDoctorAssistantChatResult() *MedicalRecordAssistantServiceDoctorAssistantChatResult {
+	return &MedicalRecordAssistantServiceDoctorAssistantChatResult{}
+}
+
+func (p *MedicalRecordAssistantServiceDoctorAssistantChatResult) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceDoctorAssistantChatResult_Success_DEFAULT *DoctorAssistantChatResp
+
+func (p *MedicalRecordAssistantServiceDoctorAssistantChatResult) GetSuccess() (v *DoctorAssistantChatResp) {
+	if !p.IsSetSuccess() {
+		return MedicalRecordAssistantServiceDoctorAssistantChatResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *MedicalRecordAssistantServiceDoctorAssistantChatResult) SetSuccess(x interface{}) {
+	p.Success = x.(*DoctorAssistantChatResp)
+}
+
+func (p *MedicalRecordAssistantServiceDoctorAssistantChatResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *MedicalRecordAssistantServiceDoctorAssistantChatResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceDoctorAssistantChatResult(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceDoctorAssistantChatResult = map[int16]string{
 	0: "success",
 }

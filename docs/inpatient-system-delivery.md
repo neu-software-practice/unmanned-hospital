@@ -295,6 +295,9 @@ POST /v1/inpatient/staff/consumable-batches/{batch_no}/recall
 | 创建、查询质控运行 | `POST /quality-runs`、`GET /quality-runs/{run_id}` |
 | 查询文书的质控运行记录 | `GET /documents/{document_id}/quality-runs`（最新在前，含 AI 失败原因） |
 | 查询缺陷、提交整改、医生裁决 | `GET /quality-defects`、`POST /quality-defects/{defect_id}/remediation`、`/adjudicate` |
+| 医生端住院 AI 助手对话（仅返回回复与待确认提案，不直接执行写操作） | `POST /assistant/chat` |
+
+`POST /assistant/chat` 最多返回两个工具调用提案（`action_key` 为 `summary`、`treatment`、`archive`、`generate`、`quality` 或 `revise`），提案只描述可执行参数，不会创建任务、修改文书或办理归档。前端必须展示提案并取得医生确认后再调用现有任务/文书接口执行；`params_json` 中的 `encounter_no`、`patient_id` 等标识由服务端根据已校验的住院周期填充，不能使用模型传入的同类字段。
 
 提交整改与医生裁决时，理由、修改说明、依据/证据均为选填，可为空字符串；确认修改并解决（`RESOLVE`）仍须先提交整改步骤，但不要求整改证据非空。
 
@@ -623,6 +626,7 @@ type Response<T> = {
 | POST | `/v1/medical-record-assistant/document-generation-tasks` | 创建 AI 文书草稿生成任务（`create_new_document=true` 始终新建独立文书） | `createMedicalRecordAssistantDocumentGenerationTask` |
 | GET | `/v1/medical-record-assistant/document-generation-tasks/{task_id}` | 查询 AI 文书生成任务 | `getMedicalRecordAssistantDocumentGenerationTask` |
 | GET | `/v1/medical-record-assistant/ai-status` | 查询 AI 文书生成与 AI 质控就绪状态 | `getMedicalRecordAssistantAiStatus` |
+| POST | `/v1/medical-record-assistant/assistant/chat` | 医生端住院 AI 助手对话（仅生成工具调用提案，不直接执行写操作） | `doctorAssistantChat` |
 | POST | `/v1/medical-record-assistant/quality-runs` | 创建质控运行 | `createMedicalRecordAssistantQualityRun` |
 | GET | `/v1/medical-record-assistant/quality-runs/{run_id}` | 查询质控运行 | `getMedicalRecordAssistantQualityRun` |
 | GET | `/v1/medical-record-assistant/quality-defects` | 查询授权住院的质控缺陷 | `listMedicalRecordAssistantQualityDefects` |

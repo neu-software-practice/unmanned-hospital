@@ -1350,6 +1350,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"DoctorAssistantChat": kitex.NewMethodInfo(
+		doctorAssistantChatHandler,
+		newMedicalRecordAssistantServiceDoctorAssistantChatArgs,
+		newMedicalRecordAssistantServiceDoctorAssistantChatResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 }
 
 var (
@@ -4854,6 +4861,24 @@ func newMedicalRecordAssistantServiceGetAssistantAiStatusResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetAssistantAiStatusResult()
 }
 
+func doctorAssistantChatHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceDoctorAssistantChatArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceDoctorAssistantChatResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).DoctorAssistantChat(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceDoctorAssistantChatArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceDoctorAssistantChatArgs()
+}
+
+func newMedicalRecordAssistantServiceDoctorAssistantChatResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceDoctorAssistantChatResult()
+}
+
 type kClient struct {
 	c client.Client
 }
@@ -6769,6 +6794,16 @@ func (p *kClient) GetAssistantAiStatus(ctx context.Context, req *medicalrecordas
 	_args.Req = req
 	var _result medicalrecordassistant.MedicalRecordAssistantServiceGetAssistantAiStatusResult
 	if err = p.c.Call(ctx, "GetAssistantAiStatus", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) DoctorAssistantChat(ctx context.Context, req *medicalrecordassistant.DoctorAssistantChatReq) (r *medicalrecordassistant.DoctorAssistantChatResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceDoctorAssistantChatArgs
+	_args.Req = req
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceDoctorAssistantChatResult
+	if err = p.c.Call(ctx, "DoctorAssistantChat", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

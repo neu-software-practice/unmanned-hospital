@@ -3887,6 +3887,40 @@ struct GetAssistantAiStatusResp {
     3: AssistantAiModelStatusDTO quality_ai
 }
 
+struct DoctorAssistantChatMessage {
+    1: string role
+    2: string content
+}
+
+struct DoctorAssistantChatReq {
+    1: string encounter_no
+    2: optional string patient_id
+    3: string message
+    4: list<DoctorAssistantChatMessage> history
+    5: string request_id
+    6: optional string doctor_id
+}
+
+struct DoctorAssistantToolProposal {
+    1: string proposal_id
+    2: string action_key
+    3: string task_kind
+    4: string display_name
+    5: string summary
+    6: string goal
+    7: string input_json
+    8: string params_json
+}
+
+struct DoctorAssistantChatResp {
+    1: base.BaseResp base
+    2: string reply
+    3: list<DoctorAssistantToolProposal> proposals
+    4: i64 context_version
+    5: string model
+    6: string prompt_version
+}
+
 service MedicalRecordAssistantService {
     CreateCaseResp CreateCase(1: CreateCaseReq req)
     GetCaseResp GetCase(1: GetCaseReq req)
@@ -4095,4 +4129,5 @@ service MedicalRecordAssistantService {
         1: ListInpatientAdapterStatusesReq req
     )
     GetAssistantAiStatusResp GetAssistantAiStatus(1: GetAssistantAiStatusReq req)
+    DoctorAssistantChatResp DoctorAssistantChat(1: DoctorAssistantChatReq req)
 }

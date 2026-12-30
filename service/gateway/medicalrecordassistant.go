@@ -225,6 +225,14 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		q.DoctorId = c.GetString("sub")
 		return errno.OK
 	}, clients.MedicalRecordAssistant.GetAssistantAiStatus))
+	assistant.POST("/assistant/chat", jsonLimit, limitModelCalls(g.slow), route(g, modelRequestTimeout, 0, func(c *app.RequestContext, q *mra.DoctorAssistantChatReq) errno.Errno {
+		if err := bindJSON(c, q, "encounter_no", "message"); err.Code != 0 {
+			return err
+		}
+		doctorID := c.GetString("sub")
+		q.DoctorId = &doctorID
+		return requireRequestIDHeader(c, &q.RequestId)
+	}, clients.MedicalRecordAssistant.DoctorAssistantChat))
 	assistant.POST("/cases", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CreateCaseReq) errno.Errno {
 		if err := bindJSON(c, q, "patient_id"); err.Code != 0 {
 			return err
