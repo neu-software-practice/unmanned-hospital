@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -66,10 +67,14 @@ func (g *Gateway) encounterCompletions(ctx context.Context, c *app.RequestContex
 		reply(c, errno.ErrRateLimited, nil)
 		return
 	}
-	client := &http.Client{Transport: t.http.Transport, CheckRedirect: t.http.CheckRedirect, Timeout: 25 * time.Second}
+	client := &http.Client{Transport: t.http.Transport, CheckRedirect: t.http.CheckRedirect, Timeout: 32 * time.Second}
 	res, err := client.Do(req)
 	if err != nil {
 		<-t.slow
+		if errors.Is(err, context.DeadlineExceeded) {
+			reply(c, errno.ErrUpstreamTimeout.WithMsg("病历补全超时，请稍后重试"), nil)
+			return
+		}
 		reply(c, errno.ErrCacheUnavailable, nil)
 		return
 	}

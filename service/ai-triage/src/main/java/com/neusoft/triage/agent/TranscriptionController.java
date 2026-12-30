@@ -1,6 +1,7 @@
 package com.neusoft.triage.agent;
 
 import com.neusoft.triage.ApiException;
+import com.neusoft.triage.ModelTimeouts;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -73,6 +74,7 @@ class TranscriptionController {
                 }
             }).contentType(MediaType.MULTIPART_FORM_DATA).body(body.build()).retrieve().body(Transcript.class);
         } catch (RestClientException error) {
+            if (ModelTimeouts.timedOut(error)) throw new ApiException(50401, "语音识别超时，请重试或继续打字");
             throw new ApiException(50301, "语音识别暂不可用，可以重试或继续打字");
         }
         if (result == null || result.text() == null || result.text().isBlank()) {

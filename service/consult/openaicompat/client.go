@@ -27,6 +27,7 @@ const (
 var (
 	ErrNotConfigured     = errors.New("LLM not configured")
 	ErrRateLimited       = errors.New("LLM rate limited")
+	ErrUnavailable       = errors.New("LLM service unavailable")
 	ErrInvalidToolOutput = errors.New("invalid LLM tool output")
 )
 
@@ -48,14 +49,14 @@ type Call struct {
 
 // AuditRecord captures a single LLM invocation (success or failure) for offline debugging.
 type AuditRecord struct {
-	SessionID  string    `json:"session_id"`
-	Time       time.Time `json:"time"`
-	Model      string    `json:"model"`
-	ToolName   string    `json:"tool_name,omitempty"`
-	Arguments  string    `json:"arguments,omitempty"`
-	Usage      Usage     `json:"usage"`
-	LatencyMS  int64     `json:"latency_ms"`
-	Error      string    `json:"error,omitempty"`
+	SessionID string    `json:"session_id"`
+	Time      time.Time `json:"time"`
+	Model     string    `json:"model"`
+	ToolName  string    `json:"tool_name,omitempty"`
+	Arguments string    `json:"arguments,omitempty"`
+	Usage     Usage     `json:"usage"`
+	LatencyMS int64     `json:"latency_ms"`
+	Error     string    `json:"error,omitempty"`
 }
 
 // AuditSink persists AuditRecords (fail-open: write failures are logged, never fail requests).
@@ -187,7 +188,12 @@ func (c Client) invokeOnce(ctx context.Context, system string, content, tools []
 		return Call{}, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusTooManyRequests {
+	switch resp.StatusCode {
+	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
+		return Call{}, context.DeadlineExceeded
+	case http.StatusNotFound, http.StatusServiceUnavailable:
+		return Call{}, ErrUnavailable
+	case http.StatusTooManyRequests:
 		return Call{}, ErrRateLimited
 	}
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -200,7 +206,7 @@ func (c Client) invokeOnce(ctx context.Context, system string, content, tools []
 	var result struct {
 		Choices []struct {
 			Message struct {
-				Content string               `json:"content"`
+				Content string                    `json:"content"`
 				Calls   []struct{ Function Call } `json:"tool_calls"`
 			}
 		}

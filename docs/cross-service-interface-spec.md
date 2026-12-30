@@ -127,7 +127,7 @@
 |---|---|---:|---|---|---|
 | `gateway -> record`（认证） | `RegisterPatient` / `AuthPatient` / `AuthDoctor` | `1s` | 0 次 | `username` | 校验通过后由网关签发 `PATIENT` 或 `DOCTOR` JWT |
 | `gateway -> record`（门诊档案） | `GetPatientMedicalRecord` | `500ms` | 0 次 | 只读 | 前置门诊就诊详情授权查询为 HTTP `2s`，不重试。只允许在诊医生访问 |
-| `gateway -> consult`（患者） | `TriageRecommend` | `10s` | **0 次** | 天然幂等 | 结合症状/图片 + 在线医生主攻领域（70%）+ Redis 实时空闲度（30%）返回推荐医生列表 |
+| `gateway -> consult`（患者） | `TriageRecommend` | `40s` | **0 次** | 天然幂等 | 结合症状/图片 + 在线医生主攻领域（70%）+ Redis 实时空闲度（30%）返回推荐医生列表 |
 | `gateway -> consult`（患者） | `StartSession` / `Chat` / `SubmitExamResult` | `40s` | **0 次** | `session_id` | `AI` 模式同步返回决策；`HUMAN` 模式入医生活跃池立即返 `S_WAIT_DOCTOR`（锁定模式不转 AI） |
 | `gateway -> consult`（患者） | `GetLiveSession` | `200ms` | 1 次 | 天然幂等 | 纯读 Redis `SessionStore`（供 `S_WAIT_DOCTOR` 轮询，0 MySQL QPS） |
 | `gateway -> consult`（医生） | `ListDoctorSessions` / `GetDoctorSessionView` | `500ms` | 1 次 | 天然幂等 | 纯读 Redis 活跃池与会话快照，支持 1 对 N 多病人并发切换 |

@@ -31,7 +31,7 @@ func dispatch[Q, T any, P interface {
 }](ctx context.Context, service *biz.Service, q Q, fn func(*biz.Service, context.Context, Q) (P, error)) (P, error) {
 	timeout := 14 * time.Second
 	switch any(q).(type) {
-	case *consult.StartSessionReq, *consult.ChatReq, *consult.SubmitExamResultReq:
+	case *consult.TriageRecommendReq, *consult.StartSessionReq, *consult.ChatReq, *consult.SubmitExamResultReq:
 		timeout = contract.ConsultTurnTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)

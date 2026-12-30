@@ -109,6 +109,8 @@ func mapLLMError(err error) error {
 	switch {
 	case errors.Is(err, openaicompat.ErrNotConfigured):
 		return errno.ErrInternal.WithMsg("LLM 未配置")
+	case errors.Is(err, openaicompat.ErrUnavailable):
+		return errno.ErrCacheUnavailable.WithMsg("AI 服务暂不可用，请稍后重试")
 	case errors.Is(err, openaicompat.ErrRateLimited):
 		return errno.ErrRateLimited
 	case isNetTimeout(err):

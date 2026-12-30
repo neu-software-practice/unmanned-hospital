@@ -31,7 +31,7 @@ class DoctorAssistService {
             draft 仅整理医生已记录的事实，保留否定与不确定性，缺失内容用空字符串。不得补造查体、
             检验、诊断、药物、剂量或治疗结论，不得将建议写进 draft。不要包含患者身份信息。
             四个数组依次为建议追问、待鉴别的可能性和依据、可考虑的检查及理由、待复核的用药风险。
-            每项最多三条短句。关注过敏风险、矛盾和信息缺口，不宣称用药安全，不推荐加药、换药或调剂量。
+            每个数组最多三条，每条必须是纯字符串，不能放对象或嵌套数组。关注过敏风险、矛盾和信息缺口，不宣称用药安全，不推荐加药、换药或调剂量。
             没有足够依据或没有药物时，对应数组留空。所有建议仅供医生核实。
             """;
 
@@ -143,7 +143,7 @@ class DoctorAssistService {
     }
 
     private static ApiException badResponse() {
-        return new ApiException(50301, "门诊助手未返回有效建议，请手动填写病历");
+        return new ApiException(50301, "AI 建议格式不完整，请重新生成或继续手动填写");
     }
 
     private ObjectNode suggestions(String output, ObjectNode input) {

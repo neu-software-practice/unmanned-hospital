@@ -21,6 +21,9 @@ import (
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 )
 
+// ai-triage shares 40s across model calls. Leave room for validation and the response.
+const modelRequestTimeout = 45 * time.Second
+
 type triageUpstream struct {
 	base  *url.URL
 	token string
@@ -120,13 +123,13 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz, examJourneyEnabled bool
 	patient.POST("/knowledge/:id/feedback", jsonLimit, write)
 	patient.GET("/medicines", read)
 	patient.GET("/medicines/:id", read)
-	patient.POST("/medicines/recognitions", maxBody(2*1024*1024+8192), limitTriage, g.triage.forward(20*time.Second))
-	patient.POST("/medicines/questions", jsonLimit, limitTriage, g.triage.forward(20*time.Second))
+	patient.POST("/medicines/recognitions", maxBody(2*1024*1024+8192), limitTriage, g.triage.forward(modelRequestTimeout))
+	patient.POST("/medicines/questions", jsonLimit, limitTriage, g.triage.forward(modelRequestTimeout))
 	patient.PUT("/recommendations/:id/feedback", jsonLimit, write)
 	patient.GET("/recommendations/feedback-candidates", read)
 	patient.POST("/transcriptions", maxBody(2*1024*1024+8192), limitTriage, g.triage.forward(30*time.Second))
-	patient.POST("/messages", jsonLimit, limitTriage, g.triage.forward(30*time.Second))
-	patient.POST("/confirm", jsonLimit, limitTriage, g.triage.forward(30*time.Second))
+	patient.POST("/messages", jsonLimit, limitTriage, g.triage.forward(modelRequestTimeout))
+	patient.POST("/confirm", jsonLimit, limitTriage, g.triage.forward(modelRequestTimeout))
 	patient.GET("/appointments", read)
 	patient.POST("/appointments", jsonLimit, requireBookingRequestID, write)
 	patient.GET("/appointments/:id", read)
@@ -136,7 +139,7 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz, examJourneyEnabled bool
 	patient.GET("/appointments/:id/queue/events", g.triage.queueEvents)
 	patient.GET("/appointments/:id/previsit", read)
 	patient.PUT("/appointments/:id/previsit", jsonLimit, write)
-	patient.POST("/appointments/:id/previsit/suggest", jsonLimit, limitTriage, g.triage.forward(20*time.Second))
+	patient.POST("/appointments/:id/previsit/suggest", jsonLimit, limitTriage, g.triage.forward(modelRequestTimeout))
 	doctor.GET("/encounters/:id/previsit", read)
 	doctor.GET("/appointments", read)
 	doctor.POST("/appointments/:id/start", jsonLimit, write)
@@ -154,7 +157,7 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz, examJourneyEnabled bool
 	doctor.POST("/encounters/:id/reissue", jsonLimit, g.reissuePrescription, write)
 	doctor.GET("/encounters/:id/order-status", g.doctorOrderStatus)
 	doctor.POST("/encounters/:id/completions", jsonLimit, g.encounterCompletions)
-	doctor.POST("/encounters/:id/assist", jsonLimit, limitTriage, g.triage.forward(30*time.Second))
+	doctor.POST("/encounters/:id/assist", jsonLimit, limitTriage, g.triage.forward(modelRequestTimeout))
 	doctor.GET("/exam-catalog", read)
 	doctor.GET("/encounters/:id/exams", read)
 	doctor.POST("/encounters/:id/exams", jsonLimit, requireBookingRequestID, write)
@@ -198,7 +201,7 @@ func (g *Gateway) registerPatientTriage(h *server.Hertz, examJourneyEnabled bool
 	patient.POST("/follow-ups/:id/submit", jsonLimit, write)
 
 	patient.GET("/health-chat", read)
-	patient.POST("/health-chat", jsonLimit, limitTriage, g.triage.forward(20*time.Second))
+	patient.POST("/health-chat", jsonLimit, limitTriage, g.triage.forward(modelRequestTimeout))
 	patient.POST("/health-chat/:id/feedback", jsonLimit, write)
 	patient.GET("/assistance", read)
 	patient.POST("/assistance", jsonLimit, write)

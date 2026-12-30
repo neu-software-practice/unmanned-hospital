@@ -86,7 +86,7 @@ func (g *Gateway) Public(addr string, extra ...hertzconfig.Option) *server.Hertz
 	}, clients.Record.GetSessionDetail))
 
 	// Patient consultations
-	h.POST("/v1/consult/triage", jsonLimit, patientRole, limitConsult, route(g, 10*sec, 0, func(c *app.RequestContext, q *consult.TriageRecommendReq) errno.Errno {
+	h.POST("/v1/consult/triage", jsonLimit, patientRole, limitConsult, route(g, contract.ConsultRPCDeadline, 0, func(c *app.RequestContext, q *consult.TriageRecommendReq) errno.Errno {
 		if err := bindJSON(c, q); err.Code != 0 {
 			return err
 		}

@@ -123,6 +123,7 @@ class GatewayIdentityFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
+        ModelTimeouts.start(request);
         String token = request.getHeader("X-Triage-Token");
         String path = request.getRequestURI();
         boolean adminRoute = PatientHttpApi.isAdminPath(path);

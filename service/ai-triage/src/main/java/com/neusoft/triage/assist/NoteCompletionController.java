@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.neusoft.triage.ApiException;
+import com.neusoft.triage.ModelTimeouts;
 import com.neusoft.triage.agent.TriageChatModel;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -99,7 +100,8 @@ class NoteCompletionController {
             } catch (RuntimeException failure) {
                 // Never expose exception text, which can contain provider inputs.
                 send(out, json.createObjectNode().put("error",
-                        failure instanceof ApiException a && a.code() == 40901 ? "stale" : "unavailable"));
+                        failure instanceof ApiException a && a.code() == 40901 ? "stale"
+                        : ModelTimeouts.timedOut(failure) ? "timeout" : "unavailable"));
             }
         });
     }
