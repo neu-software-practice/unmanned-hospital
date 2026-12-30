@@ -297,7 +297,7 @@ POST /v1/inpatient/staff/consumable-batches/{batch_no}/recall
 | 查询缺陷、提交整改、医生裁决 | `GET /quality-defects`、`POST /quality-defects/{defect_id}/remediation`、`/adjudicate` |
 | 医生端住院 AI 助手对话（仅返回回复与待确认提案，不直接执行写操作） | `POST /assistant/chat` |
 
-`POST /assistant/chat` 最多返回两个工具调用提案（`action_key` 为 `summary`、`treatment`、`archive`、`generate`、`quality` 或 `revise`），提案只描述可执行参数，不会创建任务、修改文书或办理归档。前端必须展示提案并取得医生确认后再调用现有任务/文书接口执行；`params_json` 中的 `encounter_no`、`patient_id` 等标识由服务端根据已校验的住院周期填充，不能使用模型传入的同类字段。
+`POST /assistant/chat` 最多返回两个工具调用提案（`action_key` 为 `summary`、`treatment`、`archive`、`generate`、`quality` 或 `revise`），提案只描述可执行参数，不会创建任务、修改文书或办理归档。前端必须展示提案并取得医生确认后再调用现有任务/文书接口执行；`params_json` 中的 `encounter_no`、`patient_id` 等标识由服务端根据已校验的住院周期填充，不能使用模型传入的同类字段。每次响应（普通回复或工具提案）都返回 `suggestions`（2–4 条中文短句）；前端在回复后展示“下一步可以试试”快捷按钮，点击即把该句作为下一条 `message` 发送。
 
 提交整改与医生裁决时，理由、修改说明、依据/证据均为选填，可为空字符串；确认修改并解决（`RESOLVE`）仍须先提交整改步骤，但不要求整改证据非空。
 

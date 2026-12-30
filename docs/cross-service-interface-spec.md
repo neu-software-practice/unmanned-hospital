@@ -4978,6 +4978,7 @@ struct DoctorAssistantChatResp {
     4: i64 context_version
     5: string model
     6: string prompt_version
+    7: list<string> suggestions
 }
 
 service MedicalRecordAssistantService {

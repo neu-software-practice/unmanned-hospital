@@ -6609,7 +6609,13 @@ components:
         context_version: {"type": "integer", "format": "int64", "description": "本次对话使用的住院周期版本"}
         model: {"type": "string"}
         prompt_version: {"type": "string"}
-      required: ["reply", "proposals", "context_version", "model", "prompt_version"]
+        suggestions:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items: {"type": "string", "maxLength": 100}
+          description: "下一步建议短句，可直接作为下一条消息发送"
+      required: ["reply", "proposals", "context_version", "model", "prompt_version", "suggestions"]
     QualityRunEnvelope: {"type": "object", "properties": {"run": {"$ref": "#/components/schemas/QualityRun"}}, "required": ["run"]}
     QualityRunListEnvelope: {"type": "object", "properties": {"runs": {"type": "array", "items": {"$ref": "#/components/schemas/QualityRun"}}}, "required": ["runs"]}
     QualityDefectEnvelope: {"type": "object", "properties": {"defect": {"$ref": "#/components/schemas/QualityDefect"}}, "required": ["defect"]}

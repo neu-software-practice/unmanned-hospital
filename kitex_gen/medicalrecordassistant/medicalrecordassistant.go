@@ -35107,6 +35107,7 @@ type DoctorAssistantChatResp struct {
 	ContextVersion int64                          `thrift:"context_version,4" frugal:"4,default,i64" json:"context_version"`
 	Model          string                         `thrift:"model,5" frugal:"5,default,string" json:"model"`
 	PromptVersion  string                         `thrift:"prompt_version,6" frugal:"6,default,string" json:"prompt_version"`
+	Suggestions    []string                       `thrift:"suggestions,7" frugal:"7,default,list<string>" json:"suggestions"`
 }
 
 func NewDoctorAssistantChatResp() *DoctorAssistantChatResp {
@@ -35144,6 +35145,10 @@ func (p *DoctorAssistantChatResp) GetModel() (v string) {
 func (p *DoctorAssistantChatResp) GetPromptVersion() (v string) {
 	return p.PromptVersion
 }
+
+func (p *DoctorAssistantChatResp) GetSuggestions() (v []string) {
+	return p.Suggestions
+}
 func (p *DoctorAssistantChatResp) SetBase(val *base.BaseResp) {
 	p.Base = val
 }
@@ -35161,6 +35166,9 @@ func (p *DoctorAssistantChatResp) SetModel(val string) {
 }
 func (p *DoctorAssistantChatResp) SetPromptVersion(val string) {
 	p.PromptVersion = val
+}
+func (p *DoctorAssistantChatResp) SetSuggestions(val []string) {
+	p.Suggestions = val
 }
 
 func (p *DoctorAssistantChatResp) IsSetBase() bool {
@@ -35181,6 +35189,7 @@ var fieldIDToName_DoctorAssistantChatResp = map[int16]string{
 	4: "context_version",
 	5: "model",
 	6: "prompt_version",
+	7: "suggestions",
 }
 
 type MedicalRecordAssistantService interface {

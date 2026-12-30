@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
@@ -579,6 +580,9 @@ func TestDoctorAssistantChatPlainReplyBuildsSanitizedPrompt(t *testing.T) {
 		resp.PromptVersion != engine.AssistantChatPromptVersion {
 		t.Fatalf("response = %+v", resp)
 	}
+	if len(resp.Suggestions) < 2 || len(resp.Suggestions) > 4 {
+		t.Fatalf("suggestions = %+v", resp.Suggestions)
+	}
 	if len(f.chat.requests) != 1 {
 		t.Fatalf("model calls = %d", len(f.chat.requests))
 	}
@@ -588,6 +592,8 @@ func TestDoctorAssistantChatPlainReplyBuildsSanitizedPrompt(t *testing.T) {
 		!strings.Contains(request.System, "禁止调用任何工具") ||
 		!strings.Contains(request.System, "doctor_message") ||
 		!strings.Contains(request.System, "需要你确认后才会执行") ||
+		!strings.Contains(request.System, "严格 JSON") ||
+		!strings.Contains(request.System, `"suggestions"`) ||
 		request.Temperature != 0.2 || request.MaxTokens != 1200 {
 		t.Fatalf("system prompt or model parameters = %+v", request)
 	}
@@ -1169,7 +1175,7 @@ func TestDoctorAssistantChatUnknownInvalidDuplicateAndLimitToolCalls(t *testing.
 			t.Fatal(err)
 		}
 		if len(resp.Proposals) != 0 ||
-			!strings.Contains(resp.Reply, "无法完成") {
+			!strings.Contains(resp.Reply, "换个说法") {
 			t.Fatalf("response = %+v", resp)
 		}
 	})
@@ -1343,6 +1349,281 @@ func TestDoctorAssistantChatMapsModelErrors(t *testing.T) {
 		if resp != nil || errno.CodeOf(err) != errno.ErrCacheUnavailable.Code ||
 			err.Error() != "assistant chat model is disabled or not configured" {
 			t.Fatalf("response=%+v err=%v", resp, err)
+		}
+	})
+}
+
+func TestDoctorAssistantChatParsesJSONContentAndSuggestions(t *testing.T) {
+	t.Run("plain reply JSON content", func(t *testing.T) {
+		f := newChatFixture()
+		f.reply(`{"reply":"患者目前病情平稳，继续观察。","suggestions":["帮我汇总这个患者的住院资料","帮我检查一下《日常病程记录（草稿）》"]}`)
+		resp, err := f.service.DoctorAssistantChat(t.Context(), newChatRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.Reply != "患者目前病情平稳，继续观察。" ||
+			len(resp.Proposals) != 0 ||
+			len(resp.Suggestions) != 2 ||
+			resp.Suggestions[0] != "帮我汇总这个患者的住院资料" ||
+			resp.Suggestions[1] != "帮我检查一下《日常病程记录（草稿）》" {
+			t.Fatalf("response = %+v suggestions=%+v", resp, resp.Suggestions)
+		}
+	})
+
+	t.Run("fenced JSON content", func(t *testing.T) {
+		f := newChatFixture()
+		f.reply("```json\n" +
+			`{"reply":"已根据现有资料整理。","suggestions":["建议一","建议二","建议三","建议四","建议五"]}` +
+			"\n```")
+		resp, err := f.service.DoctorAssistantChat(t.Context(), newChatRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.Reply != "已根据现有资料整理。" ||
+			len(resp.Suggestions) != assistantChatMaxSuggestions ||
+			resp.Suggestions[0] != "建议一" ||
+			resp.Suggestions[3] != "建议四" {
+			t.Fatalf("response = %+v suggestions=%+v", resp, resp.Suggestions)
+		}
+	})
+
+	t.Run("tool call with JSON content", func(t *testing.T) {
+		f := newChatFixture()
+		f.reply(`{"reply":"好的，整理诊疗记录需要你确认后才会执行。","suggestions":["帮我检查一下《日常病程记录》","帮我汇总这个患者的住院资料"]}`,
+			engine.ChatToolCall{
+				ID: "call_1", Name: assistantToolTreatment,
+				Arguments: `{"doc_type":"DAILY_PROGRESS_NOTE"}`,
+			})
+		resp, err := f.service.DoctorAssistantChat(t.Context(), newChatRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Proposals) != 1 ||
+			resp.Proposals[0].ActionKey != "treatment" ||
+			resp.Reply != "好的，整理诊疗记录需要你确认后才会执行。" ||
+			len(resp.Suggestions) != 2 ||
+			resp.Suggestions[0] != "帮我检查一下《日常病程记录》" ||
+			resp.Suggestions[1] != "帮我汇总这个患者的住院资料" {
+			t.Fatalf("response = %+v proposals=%+v suggestions=%+v",
+				resp, resp.Proposals, resp.Suggestions)
+		}
+	})
+
+	t.Run("empty content with proposals uses fallback reply and suggestions", func(t *testing.T) {
+		f := newChatFixture()
+		f.reply("", engine.ChatToolCall{
+			ID: "call_1", Name: assistantToolSummarize, Arguments: `{}`,
+		})
+		resp, err := f.service.DoctorAssistantChat(t.Context(), newChatRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Proposals) != 1 ||
+			!strings.Contains(resp.Reply, "请先确认") ||
+			len(resp.Suggestions) < 2 || len(resp.Suggestions) > 4 {
+			t.Fatalf("response = %+v suggestions=%+v", resp, resp.Suggestions)
+		}
+	})
+
+	t.Run("empty content without proposals uses default reply", func(t *testing.T) {
+		f := newChatFixture()
+		f.reply("")
+		resp, err := f.service.DoctorAssistantChat(t.Context(), newChatRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.Reply != assistantChatEmptyReply ||
+			len(resp.Proposals) != 0 ||
+			len(resp.Suggestions) < 2 || len(resp.Suggestions) > 4 {
+			t.Fatalf("response = %+v suggestions=%+v", resp, resp.Suggestions)
+		}
+	})
+}
+
+func TestDoctorAssistantChatSuggestionSanitization(t *testing.T) {
+	t.Run("trim dedupe filter truncate and cap", func(t *testing.T) {
+		f := newChatFixture()
+		content, err := json.Marshal(map[string]any{
+			"reply": "请查看以下建议。",
+			"suggestions": []string{
+				"  建议一：查看异常结果  ",
+				"建议一：查看异常结果",
+				"",
+				"   ",
+				"风险等级 L1 的建议",
+				"调用 summarize_inpatient_records",
+				"第一行\n第二行\n第三行\n第四行",
+				"请说明病情",
+				strings.Repeat("长", 150),
+				"建议二：写一份病程草稿",
+				"建议三：检查文书",
+				"建议四：汇总住院资料",
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.reply(string(content))
+		req := newChatRequest()
+		req.Message = "请说明病情"
+		resp, err := f.service.DoctorAssistantChat(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.Reply != "请查看以下建议。" {
+			t.Fatalf("reply = %q", resp.Reply)
+		}
+		if len(resp.Suggestions) != 4 {
+			t.Fatalf("suggestions = %+v", resp.Suggestions)
+		}
+		if resp.Suggestions[0] != "建议一：查看异常结果" ||
+			resp.Suggestions[1] != strings.Repeat("长", 100) ||
+			resp.Suggestions[2] != "建议二：写一份病程草稿" ||
+			resp.Suggestions[3] != "建议三：检查文书" {
+			t.Fatalf("suggestions = %+v", resp.Suggestions)
+		}
+		for _, item := range resp.Suggestions {
+			if item == "" || item == "请说明病情" ||
+				strings.Contains(item, "风险等级") ||
+				strings.Contains(item, "summarize_inpatient_records") ||
+				strings.Contains(item, "\n") ||
+				utf8.RuneCountInString(item) > assistantChatMaxSuggestionRunes {
+				t.Fatalf("invalid suggestion %q in %+v", item, resp.Suggestions)
+			}
+		}
+	})
+
+	t.Run("all invalid suggestions use fallback", func(t *testing.T) {
+		f := newChatFixture()
+		content, err := json.Marshal(map[string]any{
+			"reply":       "已回复。",
+			"suggestions": []string{"", "风险等级 L1", "帮我汇总这个患者的住院资料", "请说明病情"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.reply(string(content))
+		req := newChatRequest()
+		req.Message = "请说明病情"
+		resp, err := f.service.DoctorAssistantChat(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.Reply != "已回复。" ||
+			len(resp.Suggestions) < 2 || len(resp.Suggestions) > 4 {
+			t.Fatalf("response = %+v suggestions=%+v", resp, resp.Suggestions)
+		}
+		for _, item := range resp.Suggestions {
+			if item == "" || item == req.Message ||
+				strings.Contains(item, "风险等级") ||
+				strings.Contains(item, "doctor.") ||
+				strings.Contains(item, "能力编号") {
+				t.Fatalf("invalid fallback suggestion %q in %+v", item, resp.Suggestions)
+			}
+		}
+	})
+
+	t.Run("single valid suggestion is topped up", func(t *testing.T) {
+		f := newChatFixture()
+		f.reply(`{"reply":"已回复。","suggestions":["这个患者目前有什么异常检查结果？"]}`)
+		resp, err := f.service.DoctorAssistantChat(t.Context(), newChatRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Suggestions) < 2 || len(resp.Suggestions) > 4 ||
+			resp.Suggestions[0] != "这个患者目前有什么异常检查结果？" {
+			t.Fatalf("suggestions = %+v", resp.Suggestions)
+		}
+	})
+}
+
+func TestDoctorAssistantChatFallbackSuggestionsByContext(t *testing.T) {
+	t.Run("documents present suggests revise and check", func(t *testing.T) {
+		f := newChatFixture()
+		f.reply("患者目前病情平稳。")
+		resp, err := f.service.DoctorAssistantChat(t.Context(), newChatRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Suggestions) < 2 || len(resp.Suggestions) > 4 {
+			t.Fatalf("suggestions = %+v", resp.Suggestions)
+		}
+		joined := strings.Join(resp.Suggestions, "|")
+		for _, want := range []string{
+			"帮我修订《日常病程记录》",
+			"帮我检查一下《日常病程记录（草稿）》",
+			"帮我汇总这个患者的住院资料",
+		} {
+			if !strings.Contains(joined, want) {
+				t.Fatalf("suggestions %+v missing %q", resp.Suggestions, want)
+			}
+		}
+		if strings.Contains(joined, "病案首页") ||
+			strings.Contains(joined, "出院小结") {
+			t.Fatalf("suggestions include archived or homepage document: %+v", resp.Suggestions)
+		}
+	})
+
+	t.Run("no documents uses generic suggestions", func(t *testing.T) {
+		f := newChatFixture()
+		f.documents.documents = nil
+		f.reply("患者目前病情平稳。")
+		resp, err := f.service.DoctorAssistantChat(t.Context(), newChatRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Suggestions) < 2 || len(resp.Suggestions) > 4 {
+			t.Fatalf("suggestions = %+v", resp.Suggestions)
+		}
+		joined := strings.Join(resp.Suggestions, "|")
+		for _, want := range []string{
+			"帮我写一份日常病程记录初稿",
+			"这个患者目前有什么异常检查结果？",
+			"帮我汇总这个患者的住院资料",
+		} {
+			if !strings.Contains(joined, want) {
+				t.Fatalf("suggestions %+v missing %q", resp.Suggestions, want)
+			}
+		}
+	})
+
+	t.Run("current message suggestion is excluded", func(t *testing.T) {
+		f := newChatFixture()
+		f.documents.documents = nil
+		f.reply("患者目前病情平稳。")
+		req := newChatRequest()
+		req.Message = "帮我汇总这个患者的住院资料"
+		resp, err := f.service.DoctorAssistantChat(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Suggestions) < 2 {
+			t.Fatalf("suggestions = %+v", resp.Suggestions)
+		}
+		for _, item := range resp.Suggestions {
+			if item == req.Message {
+				t.Fatalf("suggestion repeats current message: %+v", resp.Suggestions)
+			}
+		}
+	})
+
+	t.Run("empty title falls back to document type label", func(t *testing.T) {
+		f := newChatFixture()
+		f.documents.documents = []*mra.DocumentDTO{{
+			DocumentId: "DOC_EMPTY_TITLE", EncounterNo: "ENC_1",
+			PatientId: "P1", DocType: "DISCHARGE_SUMMARY",
+			Title: "", Status: "SIGNED", CurrentVersion: 1,
+			UpdatedAtMs: 100,
+		}}
+		f.reply("患者目前病情平稳。")
+		resp, err := f.service.DoctorAssistantChat(t.Context(), newChatRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		joined := strings.Join(resp.Suggestions, "|")
+		if !strings.Contains(joined, "帮我修订《出院小结》") ||
+			!strings.Contains(joined, "帮我检查一下《出院小结》") {
+			t.Fatalf("suggestions = %+v", resp.Suggestions)
 		}
 	})
 }

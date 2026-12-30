@@ -261,6 +261,10 @@ func (c *medicalRecordAssistantCalls) DoctorAssistantChat(
 		ContextVersion: 7,
 		Model:          "doc-model",
 		PromptVersion:  "medicalrecordassistant.doctor_assistant.chat.zh-CN.v1",
+		Suggestions: []string{
+			"帮我汇总这个患者的住院资料",
+			"帮我写一份日常病程记录初稿",
+		},
 	}, nil
 }
 
@@ -742,10 +746,11 @@ func TestMedicalRecordAssistantDoctorChatRoute(t *testing.T) {
 	var decoded struct {
 		Code int `json:"code"`
 		Data struct {
-			Reply          string `json:"reply"`
-			ContextVersion int64  `json:"context_version"`
-			Model          string `json:"model"`
-			PromptVersion  string `json:"prompt_version"`
+			Reply          string   `json:"reply"`
+			ContextVersion int64    `json:"context_version"`
+			Model          string   `json:"model"`
+			PromptVersion  string   `json:"prompt_version"`
+			Suggestions    []string `json:"suggestions"`
 			Proposals      []struct {
 				ProposalId  string `json:"proposal_id"`
 				ActionKey   string `json:"action_key"`
@@ -764,6 +769,9 @@ func TestMedicalRecordAssistantDoctorChatRoute(t *testing.T) {
 		decoded.Data.ContextVersion != 7 ||
 		decoded.Data.Model != "doc-model" ||
 		decoded.Data.PromptVersion != "medicalrecordassistant.doctor_assistant.chat.zh-CN.v1" ||
+		len(decoded.Data.Suggestions) != 2 ||
+		decoded.Data.Suggestions[0] != "帮我汇总这个患者的住院资料" ||
+		decoded.Data.Suggestions[1] != "帮我写一份日常病程记录初稿" ||
 		len(decoded.Data.Proposals) != 1 ||
 		decoded.Data.Proposals[0].ProposalId != "PROP_1" ||
 		decoded.Data.Proposals[0].ActionKey != "summary" ||
