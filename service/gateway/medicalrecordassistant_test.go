@@ -43,6 +43,28 @@ type medicalRecordAssistantCalls struct {
 	chat            *mra.DoctorAssistantChatReq
 	chatFailureCode int32
 	chatFailureMsg  string
+	remediation     *mra.SubmitDefectRemediationReq
+	adjudication    *mra.AdjudicateQualityDefectReq
+}
+
+func (c *medicalRecordAssistantCalls) SubmitDefectRemediation(
+	_ context.Context, req *mra.SubmitDefectRemediationReq, _ ...callopt.Option,
+) (*mra.SubmitDefectRemediationResp, error) {
+	c.remediation = req
+	return &mra.SubmitDefectRemediationResp{
+		Base:   errno.OkBaseResp(),
+		Defect: &mra.QualityDefectDTO{DefectId: req.DefectId, Status: "REMEDIATION_SUBMITTED"},
+	}, nil
+}
+
+func (c *medicalRecordAssistantCalls) AdjudicateQualityDefect(
+	_ context.Context, req *mra.AdjudicateQualityDefectReq, _ ...callopt.Option,
+) (*mra.AdjudicateQualityDefectResp, error) {
+	c.adjudication = req
+	return &mra.AdjudicateQualityDefectResp{
+		Base:   errno.OkBaseResp(),
+		Defect: &mra.QualityDefectDTO{DefectId: req.DefectId, DoctorDecision: req.Decision},
+	}, nil
 }
 
 func contextDoctorID(ctx context.Context) string {
@@ -829,5 +851,65 @@ func TestMedicalRecordAssistantDoctorChatRoute(t *testing.T) {
 		calls.chat == nil {
 		t.Fatalf("chat model failure response=%s request=%+v",
 			failed.Body.String(), calls.chat)
+	}
+}
+
+func TestMedicalRecordAssistantQualityDefectOptionalDecisionFields(t *testing.T) {
+	calls := &medicalRecordAssistantCalls{}
+	cfg := config.GatewayConfig{
+		JWTSecret: "test-case-secret", AdminToken: "admin-secret", MediaDir: t.TempDir(),
+	}
+	consult := consultations{t: t}
+	billing := &bills{}
+	g := New(cfg, Clients{
+		Consult: consult, ConsultSlow: consult, Billing: billing, BillingPay: billing,
+		Record: records{}, Pharmacy: drugs{}, PharmacyAdmin: drugs{},
+		MedicalRecordAssistant: calls,
+	})
+	h := g.Public(":8080")
+	token, err := g.sign(roleDoctor, "DOC_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const remediationPath = "/v1/medical-record-assistant/quality-defects/DEF_1/remediation"
+	const adjudicatePath = "/v1/medical-record-assistant/quality-defects/DEF_1/adjudicate"
+
+	// Both evidence and reason are optional; an empty JSON object is a valid remediation step.
+	emptyRemediation := send(h, "POST", remediationPath, token, `{}`)
+	if emptyRemediation.Code != http.StatusOK || calls.remediation == nil ||
+		calls.remediation.DefectId != "DEF_1" ||
+		calls.remediation.DoctorId != "DOC_1" ||
+		calls.remediation.RequestId != "req1" ||
+		calls.remediation.Evidence != "" || calls.remediation.Reason != "" {
+		t.Fatalf("empty remediation response=%s request=%+v",
+			emptyRemediation.Body.String(), calls.remediation)
+	}
+
+	calls.remediation = nil
+	partialRemediation := send(h, "POST", remediationPath, token, `{"evidence":"已补充鉴别诊断"}`)
+	if partialRemediation.Code != http.StatusOK || calls.remediation == nil ||
+		calls.remediation.Evidence != "已补充鉴别诊断" || calls.remediation.Reason != "" {
+		t.Fatalf("partial remediation response=%s request=%+v",
+			partialRemediation.Body.String(), calls.remediation)
+	}
+
+	// Adjudication still requires decision, but reason may be omitted.
+	calls.adjudication = nil
+	ignoreWithoutReason := send(h, "POST", adjudicatePath, token, `{"decision":"DISMISS"}`)
+	if ignoreWithoutReason.Code != http.StatusOK || calls.adjudication == nil ||
+		calls.adjudication.Decision != "DISMISS" ||
+		calls.adjudication.DefectId != "DEF_1" ||
+		calls.adjudication.DoctorId != "DOC_1" ||
+		calls.adjudication.RequestId != "req1" ||
+		calls.adjudication.Reason != "" {
+		t.Fatalf("ignore without reason response=%s request=%+v",
+			ignoreWithoutReason.Body.String(), calls.adjudication)
+	}
+
+	calls.adjudication = nil
+	missingDecision := send(h, "POST", adjudicatePath, token, `{"reason":"补充理由"}`)
+	if missingDecision.Code != http.StatusBadRequest || calls.adjudication != nil {
+		t.Fatalf("missing decision response=%s request=%+v",
+			missingDecision.Body.String(), calls.adjudication)
 	}
 }

@@ -666,14 +666,16 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		return errno.OK
 	}, clients.MedicalRecordAssistant.ListQualityDefects))
 	assistant.POST("/quality-defects/:defect_id/remediation", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.SubmitDefectRemediationReq) errno.Errno {
-		if err := bindJSON(c, q, "evidence", "reason"); err.Code != 0 {
+		// evidence and reason are optional; the remediation step itself is recorded
+		// even when the doctor leaves both blank.
+		if err := bindJSON(c, q); err.Code != 0 {
 			return err
 		}
 		q.DefectId, q.DoctorId = c.Param("defect_id"), c.GetString("sub")
 		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.MedicalRecordAssistant.SubmitDefectRemediation))
 	assistant.POST("/quality-defects/:defect_id/adjudicate", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.AdjudicateQualityDefectReq) errno.Errno {
-		if err := bindJSON(c, q, "decision", "reason"); err.Code != 0 {
+		if err := bindJSON(c, q, "decision"); err.Code != 0 {
 			return err
 		}
 		q.DefectId, q.DoctorId = c.Param("defect_id"), c.GetString("sub")
