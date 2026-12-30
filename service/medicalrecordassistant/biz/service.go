@@ -211,6 +211,9 @@ type DocumentStore interface {
 	ReviseDocument(
 		context.Context, string, int64, string, string, string,
 	) (*mra.DocumentDTO, error)
+	DeleteDocumentDraft(
+		context.Context, string, int64, string, string, string,
+	) (int32, int64, error)
 	ListDocumentVersions(
 		context.Context, string, int32, int32,
 	) ([]*mra.DocumentVersionDTO, error)
@@ -368,6 +371,7 @@ type Dependencies struct {
 	AgentRuntime       AgentRuntimeStore
 	AgentGovernance    AgentGovernanceStore
 	ExternalAdapters   []inpatientadapter.Adapter
+	AssistantAI        AssistantAIConfig
 }
 
 type Service struct {
@@ -416,6 +420,7 @@ type Service struct {
 	agentRuntime       AgentRuntimeStore
 	agentGovernance    AgentGovernanceStore
 	externalAdapters   map[inpatientadapter.Domain]inpatientadapter.Adapter
+	assistantAI        AssistantAIConfig
 	now                func() time.Time
 	id                 func(string) string
 }
@@ -477,6 +482,7 @@ func NewService(deps Dependencies) *Service {
 		agentRuntime:       deps.AgentRuntime,
 		agentGovernance:    deps.AgentGovernance,
 		externalAdapters:   adapters,
+		assistantAI:        deps.AssistantAI,
 		now:                time.Now,
 		id:                 func(prefix string) string { return prefix + idgenNewText() },
 	}

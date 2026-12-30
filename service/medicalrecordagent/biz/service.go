@@ -162,10 +162,24 @@ func (s *Service) CreateTask(
 			return nil, ErrForbidden
 		}
 	}
-	task.Plan = singleCapabilityPlan(
+	if input.Kind == TaskKindDoctorDraftSave {
+		encounterNo, _ := planInput["encounter_no"].(string)
+		encounterNo = strings.TrimSpace(encounterNo)
+		taskEncounterNo := strings.TrimSpace(task.EncounterNo)
+		if encounterNo == "" ||
+			(taskEncounterNo != "" && taskEncounterNo != encounterNo) {
+			return nil, ErrForbidden
+		}
+		task.EncounterNo = encounterNo
+		planInput["encounter_no"] = encounterNo
+	}
+	task.Plan, err = singleCapabilityPlan(
 		task, capabilityID, definition.Version, definition.RiskLevel,
 		draft, planInput,
 	)
+	if err != nil {
+		return nil, err
+	}
 	hash, err := planHash(task.Plan)
 	if err != nil {
 		return nil, err
@@ -345,7 +359,7 @@ func taskCapability(kind, role string) (string, bool, error) {
 func singleCapabilityPlan(
 	task *Task, capabilityID string, capabilityVersion int32,
 	riskLevel string, _ bool, input map[string]any,
-) *Plan {
+) (*Plan, error) {
 	objectType, objectID := "patient", task.PatientID
 	expectedVersion := int64(0)
 	switch capabilityID {
@@ -358,7 +372,15 @@ func singleCapabilityPlan(
 		objectID, _ = input["record_id"].(string)
 		expectedVersion, _ = numberToInt64(input["expected_version"])
 	case CapabilityDoctorDraftSave:
-		objectType, objectID = "encounter", task.EncounterNo
+		objectType = "encounter"
+		objectID = strings.TrimSpace(task.EncounterNo)
+		encounterNo, _ := input["encounter_no"].(string)
+		parsedVersion, ok := numberToInt64(input["expected_version"])
+		if objectID == "" || strings.TrimSpace(encounterNo) != objectID ||
+			!ok || parsedVersion <= 0 {
+			return nil, ErrForbidden
+		}
+		expectedVersion = parsedVersion
 	case CapabilityPatientRequestSubmit:
 		objectType, objectID = "patient", task.PatientID
 	}
@@ -377,7 +399,7 @@ func singleCapabilityPlan(
 			ObjectID:        objectID,
 			ExpectedVersion: expectedVersion,
 		}},
-	}
+	}, nil
 }
 
 func defaultCapabilityInput(task *Task) map[string]any {

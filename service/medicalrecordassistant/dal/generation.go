@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/jmoiron/sqlx"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
@@ -117,7 +118,7 @@ func (s *Store) CreateGenerationTask(
  FROM inpatient_encounters WHERE encounter_no=?`, item.EncounterNo); err != nil {
 			return notFound(err)
 		}
-		if encounter.Status == "ARCHIVED" || encounter.Status == "DISCHARGED" {
+		if encounter.Status == "ARCHIVED" {
 			return errno.ErrInvalidParam.WithMsg("encounter is closed")
 		}
 		var templateID string
@@ -131,11 +132,27 @@ func (s *Store) CreateGenerationTask(
 				int64(document.CurrentVersion) != int64(item.BaseDocumentVersion) {
 				return errno.ErrInvalidParam.WithMsg("document generation target changed")
 			}
-			if document.Status != "DRAFT" && document.Status != "GENERATED" {
-				return errno.ErrInvalidParam.WithMsg("document is not editable")
+			switch document.Status {
+			case "DRAFT", "GENERATED", "QC_BLOCKED", "READY_TO_SUBMIT", "SIGNED":
+			default:
+				return errno.ErrInvalidParam.WithMsg("only draft, generated or signed documents can be edited by AI")
+			}
+			if encounter.Status == "DISCHARGED" && document.Status != "SIGNED" {
+				return errno.ErrInvalidParam.WithMsg("encounter is closed")
+			}
+			var inFlight int
+			if err := tx.GetContext(ctx, &inFlight, `SELECT COUNT(*) FROM document_generation_tasks
+ WHERE document_id=? AND status IN ('PENDING','PROCESSING')`, item.DocumentId); err != nil {
+				return err
+			}
+			if inFlight > 0 {
+				return errno.ErrSessionBusy.WithMsg("document already has an in-flight AI generation task")
 			}
 			templateID, templateVersion = document.TemplateId, document.TemplateVersion
 		} else {
+			if encounter.Status == "DISCHARGED" {
+				return errno.ErrInvalidParam.WithMsg("encounter is closed")
+			}
 			template, err := latestTemplate(ctx, tx, item.DocType, encounter.Department, false)
 			if err != nil {
 				return notFound(err)
@@ -310,6 +327,8 @@ func (s *Store) CompleteGenerationTask(
 		}
 		documentID := task.DocumentId
 		versionNo := int32(1)
+		revisionOfVersion := int32(0)
+		versionReason := "AI 文书生成任务 " + task.TaskId
 		if documentID == "" {
 			existing, getErr := getDocumentByArgs(
 				ctx, tx, "encounter_no=? AND doc_type=?", true, task.EncounterNo, task.DocType,
@@ -349,8 +368,35 @@ func (s *Store) CompleteGenerationTask(
 			}
 			if document.CurrentVersion != task.BaseDocumentVersion ||
 				document.EncounterNo != task.EncounterNo ||
-				document.DocType != task.DocType ||
-				(document.Status != "DRAFT" && document.Status != "GENERATED") {
+				document.DocType != task.DocType {
+				return s.failGenerationInTx(ctx, tx, task, "VERSION_CONFLICT", "document changed while generation was running", now, result)
+			}
+			currentVersion, versionErr := getVersionBy(
+				ctx, tx, "document_id=? AND version_no=?",
+				documentID, document.CurrentVersion,
+			)
+			if versionErr != nil {
+				if errors.Is(versionErr, sql.ErrNoRows) {
+					return s.failGenerationInTx(ctx, tx, task, "VERSION_CONFLICT", "document version changed while generation was running", now, result)
+				}
+				return versionErr
+			}
+			switch document.Status {
+			case "SIGNED":
+				if !currentVersion.Signed {
+					return s.failGenerationInTx(ctx, tx, task, "VERSION_CONFLICT", "signed document version changed while generation was running", now, result)
+				}
+				revisionOfVersion = document.CurrentVersion
+				versionReason = fmt.Sprintf(
+					"AI 修订生成任务 %s（基于已签署第 %d 版）",
+					task.TaskId, document.CurrentVersion,
+				)
+			case "DRAFT", "GENERATED", "QC_BLOCKED", "READY_TO_SUBMIT":
+				if currentVersion.Signed || currentVersion.SignatureId != "" ||
+					currentVersion.SignedAtMs > 0 {
+					return s.failGenerationInTx(ctx, tx, task, "VERSION_CONFLICT", "signed document state changed while generation was running", now, result)
+				}
+			default:
 				return s.failGenerationInTx(ctx, tx, task, "VERSION_CONFLICT", "document changed while generation was running", now, result)
 			}
 			versionNo = document.CurrentVersion + 1
@@ -358,7 +404,7 @@ func (s *Store) CompleteGenerationTask(
 		if err := s.insertDocumentVersion(
 			ctx, tx, documentID, versionNo, result.Draft.Sections, result.Draft.Narrative,
 			"AI", "AI_DOCUMENT_ASSISTANT", result.Provider, result.Model, result.PromptVersion,
-			task.TaskId, 0, "AI 文书生成任务 "+task.TaskId, result.Draft.Citations, now,
+			task.TaskId, revisionOfVersion, versionReason, result.Draft.Citations, now,
 		); err != nil {
 			return err
 		}
@@ -386,7 +432,7 @@ func (s *Store) CompleteGenerationTask(
 			ctx, tx, task.EncounterNo, "DOCUMENT_AI_GENERATED",
 			map[string]any{
 				"document_id": documentID, "version_id": versionID, "task_id": taskID,
-				"prompt_version": result.PromptVersion,
+				"prompt_version": result.PromptVersion, "revision_of_version": revisionOfVersion,
 			},
 			now, now, "AI_DOCUMENT_ASSISTANT", "GEN:"+taskID,
 		); err != nil {
@@ -394,7 +440,10 @@ func (s *Store) CompleteGenerationTask(
 		}
 		return s.audit(
 			ctx, tx, "AI_DOCUMENT_ASSISTANT", "DOCUMENT_AI_GENERATED", "document", documentID,
-			"GEN:"+taskID, map[string]any{"task_id": taskID, "version": versionNo, "model": result.Model}, now,
+			"GEN:"+taskID, map[string]any{
+				"task_id": taskID, "version": versionNo, "model": result.Model,
+				"revision_of_version": revisionOfVersion,
+			}, now,
 		)
 	})
 	if err != nil {

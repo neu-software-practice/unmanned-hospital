@@ -1028,6 +1028,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"DeleteDocumentDraft": kitex.NewMethodInfo(
+		deleteDocumentDraftHandler,
+		newMedicalRecordAssistantServiceDeleteDocumentDraftArgs,
+		newMedicalRecordAssistantServiceDeleteDocumentDraftResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 	"ListDocumentVersions": kitex.NewMethodInfo(
 		listDocumentVersionsHandler,
 		newMedicalRecordAssistantServiceListDocumentVersionsArgs,
@@ -1326,6 +1333,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		listInpatientAdapterStatusesHandler,
 		newMedicalRecordAssistantServiceListInpatientAdapterStatusesArgs,
 		newMedicalRecordAssistantServiceListInpatientAdapterStatusesResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"GetAssistantAiStatus": kitex.NewMethodInfo(
+		getAssistantAiStatusHandler,
+		newMedicalRecordAssistantServiceGetAssistantAiStatusArgs,
+		newMedicalRecordAssistantServiceGetAssistantAiStatusResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
@@ -4005,6 +4019,24 @@ func newMedicalRecordAssistantServiceReviseDocumentResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceReviseDocumentResult()
 }
 
+func deleteDocumentDraftHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceDeleteDocumentDraftArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceDeleteDocumentDraftResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).DeleteDocumentDraft(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceDeleteDocumentDraftArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceDeleteDocumentDraftArgs()
+}
+
+func newMedicalRecordAssistantServiceDeleteDocumentDraftResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceDeleteDocumentDraftResult()
+}
+
 func listDocumentVersionsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListDocumentVersionsArgs)
 	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListDocumentVersionsResult)
@@ -4777,6 +4809,24 @@ func newMedicalRecordAssistantServiceListInpatientAdapterStatusesArgs() interfac
 
 func newMedicalRecordAssistantServiceListInpatientAdapterStatusesResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceListInpatientAdapterStatusesResult()
+}
+
+func getAssistantAiStatusHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceGetAssistantAiStatusArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceGetAssistantAiStatusResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).GetAssistantAiStatus(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceGetAssistantAiStatusArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetAssistantAiStatusArgs()
+}
+
+func newMedicalRecordAssistantServiceGetAssistantAiStatusResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetAssistantAiStatusResult()
 }
 
 type kClient struct {
@@ -6239,6 +6289,16 @@ func (p *kClient) ReviseDocument(ctx context.Context, req *medicalrecordassistan
 	return _result.GetSuccess(), nil
 }
 
+func (p *kClient) DeleteDocumentDraft(ctx context.Context, req *medicalrecordassistant.DeleteDocumentDraftReq) (r *medicalrecordassistant.DeleteDocumentDraftResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceDeleteDocumentDraftArgs
+	_args.Req = req
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceDeleteDocumentDraftResult
+	if err = p.c.Call(ctx, "DeleteDocumentDraft", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
 func (p *kClient) ListDocumentVersions(ctx context.Context, req *medicalrecordassistant.ListDocumentVersionsReq) (r *medicalrecordassistant.ListDocumentVersionsResp, err error) {
 	var _args medicalrecordassistant.MedicalRecordAssistantServiceListDocumentVersionsArgs
 	_args.Req = req
@@ -6664,6 +6724,16 @@ func (p *kClient) ListInpatientAdapterStatuses(ctx context.Context, req *medical
 	_args.Req = req
 	var _result medicalrecordassistant.MedicalRecordAssistantServiceListInpatientAdapterStatusesResult
 	if err = p.c.Call(ctx, "ListInpatientAdapterStatuses", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) GetAssistantAiStatus(ctx context.Context, req *medicalrecordassistant.GetAssistantAiStatusReq) (r *medicalrecordassistant.GetAssistantAiStatusResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceGetAssistantAiStatusArgs
+	_args.Req = req
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceGetAssistantAiStatusResult
+	if err = p.c.Call(ctx, "GetAssistantAiStatus", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

@@ -627,6 +627,9 @@ func (h *Handler) SignDocument(ctx context.Context, req *mra.SignDocumentReq) (*
 func (h *Handler) ReviseDocument(ctx context.Context, req *mra.ReviseDocumentReq) (*mra.ReviseDocumentResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).ReviseDocument)
 }
+func (h *Handler) DeleteDocumentDraft(ctx context.Context, req *mra.DeleteDocumentDraftReq) (*mra.DeleteDocumentDraftResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).DeleteDocumentDraft)
+}
 func (h *Handler) ListDocumentVersions(ctx context.Context, req *mra.ListDocumentVersionsReq) (*mra.ListDocumentVersionsResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).ListDocumentVersions)
 }
@@ -710,6 +713,12 @@ func (h *Handler) ListInpatientStaff(ctx context.Context, req *mra.ListInpatient
 }
 func (h *Handler) SuggestTerminology(ctx context.Context, req *mra.SuggestTerminologyReq) (*mra.SuggestTerminologyResp, error) {
 	return dispatch(ctx, h.service, req, (*biz.Service).SuggestTerminology)
+}
+
+func (h *Handler) GetAssistantAiStatus(
+	ctx context.Context, req *mra.GetAssistantAiStatusReq,
+) (*mra.GetAssistantAiStatusResp, error) {
+	return dispatch(ctx, h.service, req, (*biz.Service).GetAssistantAiStatus)
 }
 
 func (h *Handler) ListPatientArchives(

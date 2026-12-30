@@ -221,6 +221,10 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		}, clients.MedicalRecordAssistant.ImportStandardPackage),
 	)
 
+	assistant.GET("/ai-status", route(g, read, 1, func(c *app.RequestContext, q *mra.GetAssistantAiStatusReq) errno.Errno {
+		q.DoctorId = c.GetString("sub")
+		return errno.OK
+	}, clients.MedicalRecordAssistant.GetAssistantAiStatus))
 	assistant.POST("/cases", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CreateCaseReq) errno.Errno {
 		if err := bindJSON(c, q, "patient_id"); err.Code != 0 {
 			return err
@@ -583,6 +587,13 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		q.DocumentId, q.DoctorId = c.Param("document_id"), c.GetString("sub")
 		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.MedicalRecordAssistant.ReviseDocument))
+	assistant.POST("/documents/:document_id/delete-draft", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.DeleteDocumentDraftReq) errno.Errno {
+		if err := bindJSON(c, q, "expected_version", "reason"); err.Code != 0 {
+			return err
+		}
+		q.DocumentId, q.DoctorId = c.Param("document_id"), c.GetString("sub")
+		return requireRequestIDHeader(c, &q.RequestId)
+	}, clients.MedicalRecordAssistant.DeleteDocumentDraft))
 	assistant.GET("/document-deadlines", route(g, read, 1, func(c *app.RequestContext, q *mra.ListDocumentDeadlinesReq) errno.Errno {
 		limit, err := parseQueryInt(c.Query("limit"))
 		if err != nil {

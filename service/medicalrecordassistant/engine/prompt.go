@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
@@ -321,13 +322,34 @@ func ValidateGeneratedDraft(
 	}, nil
 }
 
+const citationSentenceDelimiters = "。；;！？!?\n"
+
+func isCitationSentenceDelimiter(r rune) bool {
+	return strings.ContainsRune(citationSentenceDelimiters, r)
+}
+
 func citationQuote(section string, markerStart int) string {
-	before := section[:markerStart]
-	cut := strings.LastIndexAny(before, "。；;！？!?\n")
+	before := strings.TrimSpace(section[:markerStart])
+	if before != "" {
+		last, _ := utf8.DecodeLastRuneInString(before)
+		if isCitationSentenceDelimiter(last) {
+			// The model sometimes places the marker after sentence-ending
+			// punctuation. Strip trailing punctuation/whitespace and quote the
+			// sentence that precedes it instead of returning an empty quote.
+			before = strings.TrimRightFunc(before, func(r rune) bool {
+				return unicode.IsSpace(r) || isCitationSentenceDelimiter(r)
+			})
+		}
+	}
+	cut := strings.LastIndexAny(before, citationSentenceDelimiters)
 	if cut >= 0 {
-		before = before[cut+1:]
+		_, size := utf8.DecodeRuneInString(before[cut:])
+		before = before[cut+size:]
 	}
 	before = strings.TrimSpace(before)
+	if !utf8.ValidString(before) {
+		before = strings.TrimSpace(strings.ToValidUTF8(before, ""))
+	}
 	runes := []rune(before)
 	if len(runes) > 500 {
 		before = string(runes[:500])

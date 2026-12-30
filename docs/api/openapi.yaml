@@ -1283,7 +1283,7 @@ paths:
             schema:
               type: object
               properties:
-                task_kind: {"type": "string", "enum": ["PATIENT_INPATIENT_SUMMARY", "DOCTOR_INPATIENT_SUMMARY", "DOCTOR_DOCUMENT_DRAFT", "PATIENT_RECORD_RESPONSE", "PATIENT_SERVICE_REQUEST_SUBMIT", "DOCTOR_DOCUMENT_DRAFT_SAVE"]}
+                task_kind: {"type": "string", "enum": ["PATIENT_INPATIENT_SUMMARY", "DOCTOR_INPATIENT_SUMMARY", "DOCTOR_DOCUMENT_DRAFT", "PATIENT_RECORD_RESPONSE", "PATIENT_SERVICE_REQUEST_SUBMIT", "DOCTOR_DOCUMENT_DRAFT_SAVE", "DOCTOR_TREATMENT_RECORD_WORKFLOW"]}
                 patient_id: {"type": "string"}
                 encounter_no: {"type": "string"}
                 goal: {"type": "string", "minLength": 1, "maxLength": 2000}
@@ -1305,6 +1305,14 @@ paths:
       tags: ["medical-record-assistant-agent"]
       security: [{"Patient": []}, {"Doctor": []}]
       responses: {"200": {"$ref": "#/components/responses/AgentCapabilityListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/medical-record-assistant/ai-status:
+    get:
+      summary: "查询 AI 文书生成与 AI 质控的模型就绪状态"
+      description: "根据服务进程真实配置返回开关、可用性、原因、提供方和模型名；不返回模型地址或 API key。"
+      operationId: "getMedicalRecordAssistantAiStatus"
+      tags: ["medical-record-assistant"]
+      security: [{"Doctor": []}]
+      responses: {"200": {"$ref": "#/components/responses/AssistantAiStatusResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/medical-record-assistant/tasks/{task_id}:
     get:
       summary: "查看一次性病历助手任务"
@@ -1889,6 +1897,16 @@ paths:
       parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentVersionReason"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/medical-record-assistant/documents/{document_id}/delete-draft:
+    post:
+      summary: "删除未签署文书草稿及其关联的 AI 任务与质控记录"
+      description: "仅允许删除当前版本匹配且无已签署历史或执行中 AI 任务的草稿；审计与住院事件保留。相同 X-Request-ID 幂等返回成功。"
+      operationId: "deleteMedicalRecordAssistantDocumentDraft"
+      tags: ["medical-record-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentDeleteDraftReq"}}}}
+      responses: {"200": {"$ref": "#/components/responses/DocumentDeleteDraftResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/medical-record-assistant/document-deadlines:
     get:
       summary: "查询服务器权威文书时限"
@@ -1904,7 +1922,7 @@ paths:
   /v1/medical-record-assistant/document-generation-tasks:
     post:
       summary: "创建 AI 文书草稿生成任务"
-      description: "任务异步执行。模型不可用、输出 Schema 或引用校验失败时任务标记 FAILED，不创建文书版本。"
+      description: "任务异步执行。模型不可用、输出 Schema 或引用校验失败时任务标记 FAILED，不创建文书版本。显式指向 SIGNED 文书时作为 AI 修订，直接生成下一版本并记录 revision_of_version。"
       operationId: "createMedicalRecordAssistantDocumentGenerationTask"
       tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
@@ -4007,11 +4025,13 @@ components:
     DocumentTemplateResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentTemplateEnvelope"}}, "required": ["data"]}]}}}}
     DocumentTemplateListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentTemplateListEnvelope"}}, "required": ["data"]}]}}}}
     DocumentResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentEnvelope"}}, "required": ["data"]}]}}}}
+    DocumentDeleteDraftResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentDeleteDraftResult"}}, "required": ["data"]}]}}}}
     DocumentListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentListEnvelope"}}, "required": ["data"]}]}}}}
     DocumentVersionListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentVersionListEnvelope"}}, "required": ["data"]}]}}}}
     DocumentDeadlineListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentDeadlineListEnvelope"}}, "required": ["data"]}]}}}}
     DocumentGenerationTaskResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentGenerationTaskEnvelope"}}, "required": ["data"]}]}}}}
     QualityRunResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QualityRunEnvelope"}}, "required": ["data"]}]}}}}
+    AssistantAiStatusResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AssistantAiStatus"}}, "required": ["data"]}]}}}}
     QualityDefectResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QualityDefectEnvelope"}}, "required": ["data"]}]}}}}
     QualityDefectListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QualityDefectListEnvelope"}}, "required": ["data"]}]}}}}
     HomepageResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/HomepageEnvelope"}}, "required": ["data"]}]}}}}
@@ -6369,6 +6389,18 @@ components:
         expected_version: {"type": "integer", "format": "int64", "minimum": 1}
         statement: {"type": "string", "minLength": 1, "maxLength": 500}
       required: ["expected_version", "statement"]
+    DocumentDeleteDraftReq:
+      type: object
+      properties:
+        expected_version: {"type": "integer", "format": "int64", "minimum": 1}
+        reason: {"type": "string", "minLength": 1, "maxLength": 500}
+      required: ["expected_version", "reason"]
+    DocumentDeleteDraftResult:
+      type: object
+      properties:
+        document_id: {"type": "string"}
+        deleted_version: {"type": "integer"}
+      required: ["document_id", "deleted_version"]
     DocumentEnvelope:
       type: object
       properties:
@@ -6407,7 +6439,7 @@ components:
       type: object
       properties:
         encounter_no: {"type": "string"}
-        document_id: {"type": "string", "description": "省略时若同类文书已存在则基于其当前 DRAFT/GENERATED 版本生成下一版本，否则创建新文书；指定时只能指向该住院周期和文书类型"}
+        document_id: {"type": "string", "description": "省略时若同类文书已存在则基于其当前未签署版本生成下一版本，否则创建新文书（自动命中 SIGNED 会被拒绝）；显式指定时可指向该住院周期和文书类型的 DRAFT/GENERATED/QC_BLOCKED/READY_TO_SUBMIT 或 SIGNED 文书，SIGNED 作为 AI 修订直接生成下一版本并记录 revision_of_version"}
         doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE", "DAILY_PROGRESS_NOTE", "DISCHARGE_SUMMARY", "NURSING_RECORD", "HANDOVER_RECORD", "RESCUE_RECORD"]}
         clinician_notes: {"type": "string", "maxLength": 8000}
       required: ["encounter_no", "doc_type"]
@@ -6485,11 +6517,28 @@ components:
         deterministic_status: {"type": "string", "enum": ["PASS", "FAIL"]}
         ai_status: {"type": "string", "enum": ["NOT_REQUESTED", "PENDING", "PROCESSING", "READY", "FAILED"]}
         ai_task_id: {"type": "string"}
+        ai_error_code: {"type": "string"}
+        ai_error_message: {"type": "string"}
         blocker_count: {"type": "integer"}
         defect_count: {"type": "integer"}
         requested_by: {"type": "string"}
         created_at_ms: {"type": "integer", "format": "int64"}
         completed_at_ms: {"type": "integer", "format": "int64"}
+    AssistantAiModelStatus:
+      type: object
+      properties:
+        enabled: {"type": "boolean"}
+        ready: {"type": "boolean"}
+        reason: {"type": "string", "enum": ["READY", "MODEL_ENABLED_FALSE", "MODEL_CONFIG_INCOMPLETE"]}
+        provider: {"type": "string"}
+        model: {"type": "string"}
+      required: ["enabled", "ready", "reason", "provider", "model"]
+    AssistantAiStatus:
+      type: object
+      properties:
+        document_generation: {"$ref": "#/components/schemas/AssistantAiModelStatus"}
+        quality_ai: {"$ref": "#/components/schemas/AssistantAiModelStatus"}
+      required: ["document_generation", "quality_ai"]
     QualityRunEnvelope: {"type": "object", "properties": {"run": {"$ref": "#/components/schemas/QualityRun"}}, "required": ["run"]}
     QualityDefectEnvelope: {"type": "object", "properties": {"defect": {"$ref": "#/components/schemas/QualityDefect"}}, "required": ["defect"]}
     QualityDefectListEnvelope: {"type": "object", "properties": {"defects": {"type": "array", "items": {"$ref": "#/components/schemas/QualityDefect"}}}, "required": ["defects"]}
