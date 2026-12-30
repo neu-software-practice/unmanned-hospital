@@ -163,6 +163,7 @@ type Client interface {
 	GetDocumentGenerationTask(ctx context.Context, req *medicalrecordassistant.GetDocumentGenerationTaskReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetDocumentGenerationTaskResp, err error)
 	CreateQualityRun(ctx context.Context, req *medicalrecordassistant.CreateQualityRunReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateQualityRunResp, err error)
 	GetQualityRun(ctx context.Context, req *medicalrecordassistant.GetQualityRunReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetQualityRunResp, err error)
+	ListDocumentQualityRuns(ctx context.Context, req *medicalrecordassistant.ListDocumentQualityRunsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListDocumentQualityRunsResp, err error)
 	ListQualityDefects(ctx context.Context, req *medicalrecordassistant.ListQualityDefectsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListQualityDefectsResp, err error)
 	SubmitDefectRemediation(ctx context.Context, req *medicalrecordassistant.SubmitDefectRemediationReq, callOptions ...callopt.Option) (r *medicalrecordassistant.SubmitDefectRemediationResp, err error)
 	AdjudicateQualityDefect(ctx context.Context, req *medicalrecordassistant.AdjudicateQualityDefectReq, callOptions ...callopt.Option) (r *medicalrecordassistant.AdjudicateQualityDefectResp, err error)
@@ -201,6 +202,7 @@ type Client interface {
 	ResolveAgentGovernedCapability(ctx context.Context, req *medicalrecordassistant.ResolveAgentGovernedCapabilityReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ResolveAgentGovernedCapabilityResp, err error)
 	ListInpatientAdapterStatuses(ctx context.Context, req *medicalrecordassistant.ListInpatientAdapterStatusesReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListInpatientAdapterStatusesResp, err error)
 	GetAssistantAiStatus(ctx context.Context, req *medicalrecordassistant.GetAssistantAiStatusReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetAssistantAiStatusResp, err error)
+	DoctorAssistantChat(ctx context.Context, req *medicalrecordassistant.DoctorAssistantChatReq, callOptions ...callopt.Option) (r *medicalrecordassistant.DoctorAssistantChatResp, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -992,6 +994,11 @@ func (p *kMedicalRecordAssistantServiceClient) GetQualityRun(ctx context.Context
 	return p.kClient.GetQualityRun(ctx, req)
 }
 
+func (p *kMedicalRecordAssistantServiceClient) ListDocumentQualityRuns(ctx context.Context, req *medicalrecordassistant.ListDocumentQualityRunsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListDocumentQualityRunsResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListDocumentQualityRuns(ctx, req)
+}
+
 func (p *kMedicalRecordAssistantServiceClient) ListQualityDefects(ctx context.Context, req *medicalrecordassistant.ListQualityDefectsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListQualityDefectsResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.ListQualityDefects(ctx, req)
@@ -1180,4 +1187,9 @@ func (p *kMedicalRecordAssistantServiceClient) ListInpatientAdapterStatuses(ctx 
 func (p *kMedicalRecordAssistantServiceClient) GetAssistantAiStatus(ctx context.Context, req *medicalrecordassistant.GetAssistantAiStatusReq, callOptions ...callopt.Option) (r *medicalrecordassistant.GetAssistantAiStatusResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.GetAssistantAiStatus(ctx, req)
+}
+
+func (p *kMedicalRecordAssistantServiceClient) DoctorAssistantChat(ctx context.Context, req *medicalrecordassistant.DoctorAssistantChatReq, callOptions ...callopt.Option) (r *medicalrecordassistant.DoctorAssistantChatResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.DoctorAssistantChat(ctx, req)
 }

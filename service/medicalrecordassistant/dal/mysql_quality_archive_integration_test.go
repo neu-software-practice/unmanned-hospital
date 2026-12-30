@@ -237,6 +237,28 @@ func TestMySQLQualityHomepageArchiveSearchExportAndStatistics(t *testing.T) {
 		closedDefect.ClosureEvidence == "" {
 		t.Fatalf("deterministic defect was not resolved by re-check: %+v, %v", closedDefect, err)
 	}
+	aiDefectID := "QDF_AI_" + suffix
+	if _, err := db.ExecContext(ctx, `INSERT INTO quality_defects
+(defect_id,run_id,encounter_no,rule_code,rule_version,source,category,location,severity,status,
+ blocking,message,evidence_json,created_at_ms)
+VALUES(?,?,?,?,1,'AI','COMPLETENESS','ai_optional_reason','WARNING','OPEN',0,?,'[]',?)`,
+		aiDefectID, blockedRun.RunId, encounterNo, "AI_OPTIONAL_REASON", "AI defect", now); err != nil {
+		t.Fatal(err)
+	}
+	aiRemediated, err := store.SubmitDefectRemediation(
+		ctx, aiDefectID, "", "", "DOC_QA", "REQ_AI_REMEDIATION_EMPTY_"+suffix,
+	)
+	if err != nil || aiRemediated.Status != "REMEDIATION_SUBMITTED" ||
+		aiRemediated.ClosureEvidence != "" {
+		t.Fatalf("ai remediated defect with empty evidence = %+v, %v", aiRemediated, err)
+	}
+	aiResolved, err := store.AdjudicateQualityDefect(
+		ctx, aiDefectID, "RESOLVE", "", 0, "DOC_QA", "REQ_AI_RESOLVE_EMPTY_"+suffix,
+	)
+	if err != nil || aiResolved.Status != "RESOLVED" ||
+		aiResolved.ClosureEvidence != "" || aiResolved.DoctorReason != "" {
+		t.Fatalf("ai resolved defect with empty reason = %+v, %v", aiResolved, err)
+	}
 	signRequiredDocument("FIRST_PROGRESS_NOTE", "FIRST_PROGRESS_NOTE", nil, map[string]string{
 		"condition_summary": "一般情况稳定", "assessment": "高血压", "plan": "监测血压",
 	})

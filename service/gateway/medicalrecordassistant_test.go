@@ -24,6 +24,7 @@ type medicalRecordAssistantCalls struct {
 	bedUpdate       *mra.UpdateBedStatusReq
 	charge          *mra.CreateInpatientChargeReq
 	generation      *mra.CreateDocumentGenerationTaskReq
+	qualityRuns     *mra.ListDocumentQualityRunsReq
 	deleteDraft     *mra.DeleteDocumentDraftReq
 	deleteFailCode  int32
 	deleteFailMsg   string
@@ -39,6 +40,31 @@ type medicalRecordAssistantCalls struct {
 	nurseStation    *mra.CreateNurseStationReq
 	nurseBoard      *mra.GetNurseStationBoardReq
 	patientPortal   *mra.GetPatientInpatientPortalReq
+	chat            *mra.DoctorAssistantChatReq
+	chatFailureCode int32
+	chatFailureMsg  string
+	remediation     *mra.SubmitDefectRemediationReq
+	adjudication    *mra.AdjudicateQualityDefectReq
+}
+
+func (c *medicalRecordAssistantCalls) SubmitDefectRemediation(
+	_ context.Context, req *mra.SubmitDefectRemediationReq, _ ...callopt.Option,
+) (*mra.SubmitDefectRemediationResp, error) {
+	c.remediation = req
+	return &mra.SubmitDefectRemediationResp{
+		Base:   errno.OkBaseResp(),
+		Defect: &mra.QualityDefectDTO{DefectId: req.DefectId, Status: "REMEDIATION_SUBMITTED"},
+	}, nil
+}
+
+func (c *medicalRecordAssistantCalls) AdjudicateQualityDefect(
+	_ context.Context, req *mra.AdjudicateQualityDefectReq, _ ...callopt.Option,
+) (*mra.AdjudicateQualityDefectResp, error) {
+	c.adjudication = req
+	return &mra.AdjudicateQualityDefectResp{
+		Base:   errno.OkBaseResp(),
+		Defect: &mra.QualityDefectDTO{DefectId: req.DefectId, DoctorDecision: req.Decision},
+	}, nil
 }
 
 func contextDoctorID(ctx context.Context) string {
@@ -137,6 +163,21 @@ func (c *medicalRecordAssistantCalls) CreateDocumentGenerationTask(
 	}, nil
 }
 
+func (c *medicalRecordAssistantCalls) ListDocumentQualityRuns(
+	_ context.Context, req *mra.ListDocumentQualityRunsReq, _ ...callopt.Option,
+) (*mra.ListDocumentQualityRunsResp, error) {
+	c.qualityRuns = req
+	return &mra.ListDocumentQualityRunsResp{
+		Base: errno.OkBaseResp(),
+		Runs: []*mra.QualityRunDTO{{
+			RunId: "QRUN_1", DocumentId: req.DocumentId, DocumentVersionId: "VER_1",
+			DocumentVersion: 1, DeterministicStatus: "PASS", AiStatus: "FAILED",
+			BlockerCount: 1, DefectCount: 2, AiErrorCode: "MODEL_DISABLED",
+			AiErrorMessage: "quality model is disabled", CreatedAtMs: 1000,
+		}},
+	}, nil
+}
+
 func (c *medicalRecordAssistantCalls) DeleteDocumentDraft(
 	_ context.Context, req *mra.DeleteDocumentDraftReq, _ ...callopt.Option,
 ) (*mra.DeleteDocumentDraftResp, error) {
@@ -216,6 +257,37 @@ func (c *medicalRecordAssistantCalls) GetCase(
 	context.Context, *mra.GetCaseReq, ...callopt.Option,
 ) (*mra.GetCaseResp, error) {
 	return &mra.GetCaseResp{Base: errno.ToBaseResp(errno.ErrNotFound)}, nil
+}
+
+func (c *medicalRecordAssistantCalls) DoctorAssistantChat(
+	_ context.Context, req *mra.DoctorAssistantChatReq, _ ...callopt.Option,
+) (*mra.DoctorAssistantChatResp, error) {
+	c.chat = req
+	if c.chatFailureCode != 0 {
+		return &mra.DoctorAssistantChatResp{
+			Base: &base.BaseResp{Code: c.chatFailureCode, Msg: c.chatFailureMsg},
+		}, nil
+	}
+	return &mra.DoctorAssistantChatResp{
+		Base:  errno.OkBaseResp(),
+		Reply: "好的，我可以调用「汇总住院资料」帮你处理，请先确认下面的参数后再继续。",
+		Proposals: []*mra.DoctorAssistantToolProposal{{
+			ProposalId: "PROP_1", ActionKey: "summary",
+			TaskKind:    "DOCTOR_INPATIENT_SUMMARY",
+			DisplayName: "汇总住院资料",
+			Summary:     "只查看本次住院资料并生成摘要，不会修改病历",
+			Goal:        "汇总本次住院的临床资料，供医生快速了解病情",
+			InputJson:   `{"limit":20}`,
+			ParamsJson:  `{"encounter_no":"ENC_1","patient_id":"P1","goal":"汇总本次住院的临床资料，供医生快速了解病情","input_json":"{\"limit\":20}"}`,
+		}},
+		ContextVersion: 7,
+		Model:          "doc-model",
+		PromptVersion:  "medicalrecordassistant.doctor_assistant.chat.zh-CN.v1",
+		Suggestions: []string{
+			"帮我汇总这个患者的住院资料",
+			"帮我写一份日常病程记录初稿",
+		},
+	}, nil
 }
 
 func TestMedicalRecordAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
@@ -364,7 +436,8 @@ func TestMedicalRecordAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
 	)
 	if generation.Code != 200 || calls.generation == nil ||
 		calls.generation.DoctorId != "DOC_1" ||
-		calls.generation.RequestId != "req1" {
+		calls.generation.RequestId != "req1" ||
+		calls.generation.CreateNewDocument != nil {
 		t.Fatalf("generation response=%s request=%+v", generation.Body.String(), calls.generation)
 	}
 	deletePath := "/v1/medical-record-assistant/documents/DOC_1/delete-draft"
@@ -406,6 +479,97 @@ func TestMedicalRecordAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
 	if failed.Code != 400 || calls.deleteDraft == nil ||
 		!strings.Contains(failed.Body.String(), calls.deleteFailMsg) {
 		t.Fatalf("delete error response=%s", failed.Body.String())
+	}
+}
+
+func TestMedicalRecordAssistantCreateNewDocumentAndListQualityRuns(t *testing.T) {
+	calls := &medicalRecordAssistantCalls{}
+	cfg := config.GatewayConfig{
+		JWTSecret: "test-case-secret", AdminToken: "admin-secret", MediaDir: t.TempDir(),
+	}
+	consult := consultations{t: t}
+	billing := &bills{}
+	g := New(cfg, Clients{
+		Consult: consult, ConsultSlow: consult, Billing: billing, BillingPay: billing,
+		Record: records{}, Pharmacy: drugs{}, PharmacyAdmin: drugs{}, MedicalRecordAssistant: calls,
+	})
+	h := g.Public(":8080")
+	token, err := g.sign(roleDoctor, "DOC_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newGeneration := send(
+		h,
+		"POST",
+		"/v1/medical-record-assistant/document-generation-tasks",
+		token,
+		`{"encounter_no":"ENC_1","doc_type":"ADMISSION_RECORD","clinician_notes":"胸闷两天","create_new_document":true}`,
+	)
+	if newGeneration.Code != 200 || calls.generation == nil ||
+		calls.generation.DoctorId != "DOC_1" ||
+		calls.generation.RequestId != "req1" ||
+		calls.generation.DocumentId != "" ||
+		calls.generation.CreateNewDocument == nil ||
+		!calls.generation.GetCreateNewDocument() {
+		t.Fatalf("new generation response=%s request=%+v", newGeneration.Body.String(), calls.generation)
+	}
+	qualityRuns := send(
+		h,
+		"GET",
+		"/v1/medical-record-assistant/documents/DOC_1/quality-runs?limit=5&offset=2",
+		token,
+		"",
+	)
+	if qualityRuns.Code != 200 || calls.qualityRuns == nil ||
+		calls.qualityRuns.DocumentId != "DOC_1" ||
+		calls.qualityRuns.GetDoctorId() != "DOC_1" ||
+		calls.qualityRuns.GetLimit() != 5 ||
+		calls.qualityRuns.GetOffset() != 2 {
+		t.Fatalf("quality runs response=%s request=%+v",
+			qualityRuns.Body.String(), calls.qualityRuns)
+	}
+	var qualityDecoded struct {
+		Code int `json:"code"`
+		Data struct {
+			Runs []struct {
+				RunId               string `json:"run_id"`
+				DocumentId          string `json:"document_id"`
+				DocumentVersionId   string `json:"document_version_id"`
+				DocumentVersion     int32  `json:"document_version"`
+				DeterministicStatus string `json:"deterministic_status"`
+				AiStatus            string `json:"ai_status"`
+				BlockerCount        int32  `json:"blocker_count"`
+				DefectCount         int32  `json:"defect_count"`
+				AiErrorCode         string `json:"ai_error_code"`
+				AiErrorMessage      string `json:"ai_error_message"`
+			} `json:"runs"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(qualityRuns.Body.Bytes(), &qualityDecoded); err != nil ||
+		qualityDecoded.Code != 0 || len(qualityDecoded.Data.Runs) != 1 ||
+		qualityDecoded.Data.Runs[0].RunId != "QRUN_1" ||
+		qualityDecoded.Data.Runs[0].DocumentId != "DOC_1" ||
+		qualityDecoded.Data.Runs[0].DocumentVersionId != "VER_1" ||
+		qualityDecoded.Data.Runs[0].DocumentVersion != 1 ||
+		qualityDecoded.Data.Runs[0].DeterministicStatus != "PASS" ||
+		qualityDecoded.Data.Runs[0].AiStatus != "FAILED" ||
+		qualityDecoded.Data.Runs[0].BlockerCount != 1 ||
+		qualityDecoded.Data.Runs[0].DefectCount != 2 ||
+		qualityDecoded.Data.Runs[0].AiErrorCode != "MODEL_DISABLED" ||
+		qualityDecoded.Data.Runs[0].AiErrorMessage != "quality model is disabled" {
+		t.Fatalf("decode quality runs response: %v %s", err, qualityRuns.Body.String())
+	}
+	calls.qualityRuns = nil
+	invalidQualityRuns := send(
+		h,
+		"GET",
+		"/v1/medical-record-assistant/documents/DOC_1/quality-runs?limit=bad",
+		token,
+		"",
+	)
+	if invalidQualityRuns.Code != 400 || calls.qualityRuns != nil {
+		t.Fatalf("invalid quality runs response=%s request=%+v",
+			invalidQualityRuns.Body.String(), calls.qualityRuns)
 	}
 }
 
@@ -558,5 +722,194 @@ func TestOutpatientConversionRequiresAuthenticatedDoctorIdentity(t *testing.T) {
 		calls.patientGrant != nil || calls.create != nil {
 		t.Fatalf("staff outpatient conversion response=%s triage=%d grant=%+v case=%+v",
 			response.Body.String(), triageCalls, calls.patientGrant, calls.create)
+	}
+}
+
+func TestMedicalRecordAssistantDoctorChatRoute(t *testing.T) {
+	calls := &medicalRecordAssistantCalls{}
+	cfg := config.GatewayConfig{
+		JWTSecret: "test-case-secret", AdminToken: "admin-secret", MediaDir: t.TempDir(),
+	}
+	consult := consultations{t: t}
+	billing := &bills{}
+	g := New(cfg, Clients{
+		Consult: consult, ConsultSlow: consult, Billing: billing, BillingPay: billing,
+		Record: records{}, Pharmacy: drugs{}, PharmacyAdmin: drugs{},
+		MedicalRecordAssistant: calls,
+	})
+	h := g.Public(":8080")
+	token, err := g.sign(roleDoctor, "DOC_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const chatPath = "/v1/medical-record-assistant/assistant/chat"
+	body := `{
+		"encounter_no":"ENC_1","patient_id":"P1","message":"帮我汇总患者情况",
+		"doctor_id":"DOC_FORGED",
+		"history":[
+			{"role":"user","content":"患者今天怎么样"},
+			{"role":"assistant","content":"总体平稳"}
+		]
+	}`
+	resp := send(h, "POST", chatPath, token, body)
+	if resp.Code != 200 || calls.chat == nil {
+		t.Fatalf("chat response=%s request=%+v", resp.Body.String(), calls.chat)
+	}
+	if calls.chat.DoctorId == nil || *calls.chat.DoctorId != "DOC_1" ||
+		calls.chat.RequestId != "req1" ||
+		calls.chat.EncounterNo != "ENC_1" ||
+		calls.chat.Message != "帮我汇总患者情况" ||
+		calls.chat.PatientId == nil || *calls.chat.PatientId != "P1" ||
+		len(calls.chat.History) != 2 ||
+		calls.chat.History[0].Role != "user" ||
+		calls.chat.History[1].Role != "assistant" {
+		t.Fatalf("chat request = %+v", calls.chat)
+	}
+	var decoded struct {
+		Code int `json:"code"`
+		Data struct {
+			Reply          string   `json:"reply"`
+			ContextVersion int64    `json:"context_version"`
+			Model          string   `json:"model"`
+			PromptVersion  string   `json:"prompt_version"`
+			Suggestions    []string `json:"suggestions"`
+			Proposals      []struct {
+				ProposalId  string `json:"proposal_id"`
+				ActionKey   string `json:"action_key"`
+				TaskKind    string `json:"task_kind"`
+				DisplayName string `json:"display_name"`
+				Summary     string `json:"summary"`
+				Goal        string `json:"goal"`
+				InputJson   string `json:"input_json"`
+				ParamsJson  string `json:"params_json"`
+			} `json:"proposals"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &decoded); err != nil ||
+		decoded.Code != 0 ||
+		decoded.Data.Reply == "" ||
+		decoded.Data.ContextVersion != 7 ||
+		decoded.Data.Model != "doc-model" ||
+		decoded.Data.PromptVersion != "medicalrecordassistant.doctor_assistant.chat.zh-CN.v1" ||
+		len(decoded.Data.Suggestions) != 2 ||
+		decoded.Data.Suggestions[0] != "帮我汇总这个患者的住院资料" ||
+		decoded.Data.Suggestions[1] != "帮我写一份日常病程记录初稿" ||
+		len(decoded.Data.Proposals) != 1 ||
+		decoded.Data.Proposals[0].ProposalId != "PROP_1" ||
+		decoded.Data.Proposals[0].ActionKey != "summary" ||
+		decoded.Data.Proposals[0].TaskKind != "DOCTOR_INPATIENT_SUMMARY" ||
+		decoded.Data.Proposals[0].DisplayName != "汇总住院资料" ||
+		decoded.Data.Proposals[0].Goal == "" ||
+		decoded.Data.Proposals[0].InputJson != `{"limit":20}` ||
+		decoded.Data.Proposals[0].ParamsJson == "" {
+		t.Fatalf("decode chat response: %v %s", err, resp.Body.String())
+	}
+
+	calls.chat = nil
+	missingRequestID := ut.PerformRequest(
+		h.Engine, http.MethodPost, chatPath,
+		&ut.Body{Body: strings.NewReader(body), Len: len(body)},
+		ut.Header{Key: "Authorization", Value: "Bearer " + token},
+	)
+	if missingRequestID.Code != 400 || calls.chat != nil {
+		t.Fatalf("missing request id response=%s request=%+v",
+			missingRequestID.Body.String(), calls.chat)
+	}
+
+	mismatched := send(
+		h, "POST", chatPath, token,
+		`{"encounter_no":"ENC_1","message":"帮我汇总","request_id":"other"}`,
+	)
+	if mismatched.Code != 400 || calls.chat != nil {
+		t.Fatalf("mismatched request id response=%s request=%+v",
+			mismatched.Body.String(), calls.chat)
+	}
+
+	missingMessage := send(
+		h, "POST", chatPath, token, `{"encounter_no":"ENC_1"}`,
+	)
+	if missingMessage.Code != 400 || calls.chat != nil {
+		t.Fatalf("missing message response=%s request=%+v",
+			missingMessage.Body.String(), calls.chat)
+	}
+
+	patientToken, err := g.sign(rolePatient, "P_PATIENT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	patientDenied := send(h, "POST", chatPath, patientToken, body)
+	if patientDenied.Code != 401 || calls.chat != nil {
+		t.Fatalf("patient chat response=%s request=%+v",
+			patientDenied.Body.String(), calls.chat)
+	}
+
+	calls.chatFailureCode = errno.ErrCacheUnavailable.Code
+	calls.chatFailureMsg = "assistant chat model is disabled or not configured"
+	failed := send(h, "POST", chatPath, token, body)
+	if failed.Code != 503 ||
+		!strings.Contains(failed.Body.String(), calls.chatFailureMsg) ||
+		calls.chat == nil {
+		t.Fatalf("chat model failure response=%s request=%+v",
+			failed.Body.String(), calls.chat)
+	}
+}
+
+func TestMedicalRecordAssistantQualityDefectOptionalDecisionFields(t *testing.T) {
+	calls := &medicalRecordAssistantCalls{}
+	cfg := config.GatewayConfig{
+		JWTSecret: "test-case-secret", AdminToken: "admin-secret", MediaDir: t.TempDir(),
+	}
+	consult := consultations{t: t}
+	billing := &bills{}
+	g := New(cfg, Clients{
+		Consult: consult, ConsultSlow: consult, Billing: billing, BillingPay: billing,
+		Record: records{}, Pharmacy: drugs{}, PharmacyAdmin: drugs{},
+		MedicalRecordAssistant: calls,
+	})
+	h := g.Public(":8080")
+	token, err := g.sign(roleDoctor, "DOC_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const remediationPath = "/v1/medical-record-assistant/quality-defects/DEF_1/remediation"
+	const adjudicatePath = "/v1/medical-record-assistant/quality-defects/DEF_1/adjudicate"
+
+	// Both evidence and reason are optional; an empty JSON object is a valid remediation step.
+	emptyRemediation := send(h, "POST", remediationPath, token, `{}`)
+	if emptyRemediation.Code != http.StatusOK || calls.remediation == nil ||
+		calls.remediation.DefectId != "DEF_1" ||
+		calls.remediation.DoctorId != "DOC_1" ||
+		calls.remediation.RequestId != "req1" ||
+		calls.remediation.Evidence != "" || calls.remediation.Reason != "" {
+		t.Fatalf("empty remediation response=%s request=%+v",
+			emptyRemediation.Body.String(), calls.remediation)
+	}
+
+	calls.remediation = nil
+	partialRemediation := send(h, "POST", remediationPath, token, `{"evidence":"已补充鉴别诊断"}`)
+	if partialRemediation.Code != http.StatusOK || calls.remediation == nil ||
+		calls.remediation.Evidence != "已补充鉴别诊断" || calls.remediation.Reason != "" {
+		t.Fatalf("partial remediation response=%s request=%+v",
+			partialRemediation.Body.String(), calls.remediation)
+	}
+
+	// Adjudication still requires decision, but reason may be omitted.
+	calls.adjudication = nil
+	ignoreWithoutReason := send(h, "POST", adjudicatePath, token, `{"decision":"DISMISS"}`)
+	if ignoreWithoutReason.Code != http.StatusOK || calls.adjudication == nil ||
+		calls.adjudication.Decision != "DISMISS" ||
+		calls.adjudication.DefectId != "DEF_1" ||
+		calls.adjudication.DoctorId != "DOC_1" ||
+		calls.adjudication.RequestId != "req1" ||
+		calls.adjudication.Reason != "" {
+		t.Fatalf("ignore without reason response=%s request=%+v",
+			ignoreWithoutReason.Body.String(), calls.adjudication)
+	}
+
+	calls.adjudication = nil
+	missingDecision := send(h, "POST", adjudicatePath, token, `{"reason":"补充理由"}`)
+	if missingDecision.Code != http.StatusBadRequest || calls.adjudication != nil {
+		t.Fatalf("missing decision response=%s request=%+v",
+			missingDecision.Body.String(), calls.adjudication)
 	}
 }

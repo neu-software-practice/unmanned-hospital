@@ -168,7 +168,7 @@ func TestMySQLDocumentsSigningAndGenerationTask(t *testing.T) {
 		DocType: "FIRST_PROGRESS_NOTE", Status: "PENDING",
 		PromptVersion: engine.PromptVersionFirstProgress,
 		RequestedBy:   "DOC_1", CreatedAtMs: now,
-	}, "患者胸闷两天，完善心电图并观察。", "REQ_GEN_"+suffix)
+	}, "患者胸闷两天，完善心电图并观察。", "REQ_GEN_"+suffix, false)
 	if err != nil || generation.TaskId == "" || generation.TemplateId == "" {
 		t.Fatalf("generation task = %+v, %v", generation, err)
 	}
@@ -242,7 +242,7 @@ func TestMySQLDocumentsSigningAndGenerationTask(t *testing.T) {
 		DocType: "DAILY_PROGRESS_NOTE", Status: "PENDING",
 		PromptVersion: engine.PromptVersionDailyProgress,
 		RequestedBy:   "DOC_1", CreatedAtMs: now,
-	}, "重试测试", "REQ_GEN_RETRY_"+suffix)
+	}, "重试测试", "REQ_GEN_RETRY_"+suffix, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,6 +273,48 @@ func TestMySQLDocumentsSigningAndGenerationTask(t *testing.T) {
 		`SELECT COUNT(*) FROM work_dead_letters WHERE task_kind='DOCUMENT_GENERATION' AND task_id=?`,
 		retryTask.TaskId); err != nil || deadLetters != 1 {
 		t.Fatalf("dead letters=%d err=%v", deadLetters, err)
+	}
+
+	newDocumentTask, err := store.CreateGenerationTask(ctx, &mra.DocumentGenerationTaskDTO{
+		TaskId: "GEN_NEW_" + suffix, EncounterNo: "ENC_DOC_" + suffix,
+		DocType: "FIRST_PROGRESS_NOTE", Status: "PENDING",
+		PromptVersion: engine.PromptVersionFirstProgress,
+		RequestedBy:   "DOC_1", CreatedAtMs: now,
+	}, "另建独立首次病程", "REQ_GEN_NEW_"+suffix, true)
+	if err != nil || newDocumentTask.DocumentId != "" {
+		t.Fatalf("create_new_document task = %+v, %v", newDocumentTask, err)
+	}
+	newClaimed, newInput, err := store.ClaimGenerationTask(ctx)
+	if err != nil || newClaimed == nil || newClaimed.TaskId != newDocumentTask.TaskId ||
+		newInput == nil || newInput.Attempt != 1 {
+		t.Fatalf("new document claim=%+v input=%+v err=%v", newClaimed, newInput, err)
+	}
+	newCompleted, err := store.CompleteGenerationTask(ctx, newClaimed.TaskId, newInput.Attempt, engine.DraftResult{
+		PromptVersion: engine.PromptVersionFirstProgress,
+		Provider:      "test-provider",
+		Model:         "test-model",
+		Draft: engine.GeneratedDraft{
+			Sections: map[string]string{
+				"condition_summary": "胸闷两天[EV:ENC_CHIEF_COMPLAINT]。",
+				"assessment":        "胸闷待查[EV:ENC_ADMISSION_DIAGNOSIS]。",
+				"plan":              "完善心电图并观察[EV:NOTE_1]。",
+			},
+			Narrative: "独立首次病程草稿",
+		},
+	})
+	if err != nil || newCompleted.Status != "READY" ||
+		newCompleted.ResultDocumentId == "" ||
+		newCompleted.ResultDocumentId == generated.DocumentId {
+		t.Fatalf("completed create_new_document generation = %+v, %v", newCompleted, err)
+	}
+	newDocument, err := store.GetDocument(ctx, newCompleted.ResultDocumentId)
+	if err != nil || newDocument.SequenceNo != 2 || newDocument.DocType != "FIRST_PROGRESS_NOTE" ||
+		newDocument.Status != "GENERATED" {
+		t.Fatalf("new document = %+v, %v", newDocument, err)
+	}
+	originalDocument, err := store.GetDocument(ctx, generated.DocumentId)
+	if err != nil || originalDocument.SequenceNo != 1 || originalDocument.Status != "SUBMITTED" {
+		t.Fatalf("original document changed = %+v, %v", originalDocument, err)
 	}
 }
 

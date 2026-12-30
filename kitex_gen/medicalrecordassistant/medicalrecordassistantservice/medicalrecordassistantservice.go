@@ -1077,6 +1077,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"ListDocumentQualityRuns": kitex.NewMethodInfo(
+		listDocumentQualityRunsHandler,
+		newMedicalRecordAssistantServiceListDocumentQualityRunsArgs,
+		newMedicalRecordAssistantServiceListDocumentQualityRunsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 	"ListQualityDefects": kitex.NewMethodInfo(
 		listQualityDefectsHandler,
 		newMedicalRecordAssistantServiceListQualityDefectsArgs,
@@ -1340,6 +1347,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		getAssistantAiStatusHandler,
 		newMedicalRecordAssistantServiceGetAssistantAiStatusArgs,
 		newMedicalRecordAssistantServiceGetAssistantAiStatusResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
+	"DoctorAssistantChat": kitex.NewMethodInfo(
+		doctorAssistantChatHandler,
+		newMedicalRecordAssistantServiceDoctorAssistantChatArgs,
+		newMedicalRecordAssistantServiceDoctorAssistantChatResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
@@ -4145,6 +4159,24 @@ func newMedicalRecordAssistantServiceGetQualityRunResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetQualityRunResult()
 }
 
+func listDocumentQualityRunsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListDocumentQualityRunsArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListDocumentQualityRunsResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).ListDocumentQualityRuns(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceListDocumentQualityRunsArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListDocumentQualityRunsArgs()
+}
+
+func newMedicalRecordAssistantServiceListDocumentQualityRunsResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceListDocumentQualityRunsResult()
+}
+
 func listQualityDefectsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListQualityDefectsArgs)
 	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListQualityDefectsResult)
@@ -4827,6 +4859,24 @@ func newMedicalRecordAssistantServiceGetAssistantAiStatusArgs() interface{} {
 
 func newMedicalRecordAssistantServiceGetAssistantAiStatusResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceGetAssistantAiStatusResult()
+}
+
+func doctorAssistantChatHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceDoctorAssistantChatArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceDoctorAssistantChatResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).DoctorAssistantChat(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceDoctorAssistantChatArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceDoctorAssistantChatArgs()
+}
+
+func newMedicalRecordAssistantServiceDoctorAssistantChatResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceDoctorAssistantChatResult()
 }
 
 type kClient struct {
@@ -6359,6 +6409,16 @@ func (p *kClient) GetQualityRun(ctx context.Context, req *medicalrecordassistant
 	return _result.GetSuccess(), nil
 }
 
+func (p *kClient) ListDocumentQualityRuns(ctx context.Context, req *medicalrecordassistant.ListDocumentQualityRunsReq) (r *medicalrecordassistant.ListDocumentQualityRunsResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceListDocumentQualityRunsArgs
+	_args.Req = req
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceListDocumentQualityRunsResult
+	if err = p.c.Call(ctx, "ListDocumentQualityRuns", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
 func (p *kClient) ListQualityDefects(ctx context.Context, req *medicalrecordassistant.ListQualityDefectsReq) (r *medicalrecordassistant.ListQualityDefectsResp, err error) {
 	var _args medicalrecordassistant.MedicalRecordAssistantServiceListQualityDefectsArgs
 	_args.Req = req
@@ -6734,6 +6794,16 @@ func (p *kClient) GetAssistantAiStatus(ctx context.Context, req *medicalrecordas
 	_args.Req = req
 	var _result medicalrecordassistant.MedicalRecordAssistantServiceGetAssistantAiStatusResult
 	if err = p.c.Call(ctx, "GetAssistantAiStatus", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) DoctorAssistantChat(ctx context.Context, req *medicalrecordassistant.DoctorAssistantChatReq) (r *medicalrecordassistant.DoctorAssistantChatResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceDoctorAssistantChatArgs
+	_args.Req = req
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceDoctorAssistantChatResult
+	if err = p.c.Call(ctx, "DoctorAssistantChat", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

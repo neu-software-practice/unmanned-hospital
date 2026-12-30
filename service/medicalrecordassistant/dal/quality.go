@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/jmoiron/sqlx"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
@@ -83,6 +82,29 @@ func (s *Store) getQualityRunUnscoped(ctx context.Context, runID string) (*mra.Q
 		return nil, notFound(err)
 	}
 	return row.dto(), nil
+}
+
+func (s *Store) ListQualityRunsByDocument(
+	ctx context.Context, documentID string, limit, offset int32,
+) ([]*mra.QualityRunDTO, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var rows []qualityRunRow
+	if err := sqlx.SelectContext(ctx, s.db, &rows,
+		qualityRunSelect+` WHERE q.document_id=?
+ ORDER BY q.created_at_ms DESC, q.run_id DESC LIMIT ? OFFSET ?`,
+		documentID, limit, offset); err != nil {
+		return nil, err
+	}
+	out := make([]*mra.QualityRunDTO, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.dto())
+	}
+	return out, nil
 }
 
 func (s *Store) CreateQualityRun(
@@ -555,8 +577,8 @@ func (s *Store) AdjudicateQualityDefect(
 		switch decision {
 		case "CONFIRM":
 		case "RESOLVE":
-			if row.Status != "REMEDIATION_SUBMITTED" || !evidenceSatisfiesRule(row.ClosureEvidence) {
-				return errno.ErrInvalidParam.WithMsg("AI defect resolution requires submitted remediation evidence")
+			if row.Status != "REMEDIATION_SUBMITTED" {
+				return errno.ErrInvalidParam.WithMsg("AI defect resolution requires submitted remediation step")
 			}
 			status = "RESOLVED"
 			closedAt = now
@@ -891,10 +913,6 @@ func (s *Store) blockingDefectCount(
 	var count int
 	err := sqlx.GetContext(ctx, q, &count, query, args...)
 	return count, err
-}
-
-func evidenceSatisfiesRule(evidence string) bool {
-	return strings.TrimSpace(evidence) != ""
 }
 
 func validateDocumentQualityGate(

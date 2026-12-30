@@ -221,7 +221,7 @@ type DocumentStore interface {
 		context.Context, string, string, int32, int32,
 	) ([]*mra.DocumentDeadlineDTO, error)
 	CreateGenerationTask(
-		context.Context, *mra.DocumentGenerationTaskDTO, string, string,
+		context.Context, *mra.DocumentGenerationTaskDTO, string, string, bool,
 	) (*mra.DocumentGenerationTaskDTO, error)
 	GetGenerationTask(context.Context, string) (*mra.DocumentGenerationTaskDTO, error)
 	ClaimGenerationTask(context.Context) (
@@ -248,6 +248,9 @@ type QualityStore interface {
 		context.Context, string, string, string, string, string,
 	) (*mra.QualityRunDTO, error)
 	GetQualityRun(context.Context, string, string) (*mra.QualityRunDTO, error)
+	ListQualityRunsByDocument(
+		context.Context, string, int32, int32,
+	) ([]*mra.QualityRunDTO, error)
 	ListQualityDefects(
 		context.Context, string, string, string, string, int32, int32,
 	) ([]*mra.QualityDefectDTO, error)
@@ -372,6 +375,7 @@ type Dependencies struct {
 	AgentGovernance    AgentGovernanceStore
 	ExternalAdapters   []inpatientadapter.Adapter
 	AssistantAI        AssistantAIConfig
+	AssistantChat      AssistantChatClient
 }
 
 type Service struct {
@@ -421,6 +425,7 @@ type Service struct {
 	agentGovernance    AgentGovernanceStore
 	externalAdapters   map[inpatientadapter.Domain]inpatientadapter.Adapter
 	assistantAI        AssistantAIConfig
+	assistantChat      AssistantChatClient
 	now                func() time.Time
 	id                 func(string) string
 }
@@ -483,6 +488,7 @@ func NewService(deps Dependencies) *Service {
 		agentGovernance:    deps.AgentGovernance,
 		externalAdapters:   adapters,
 		assistantAI:        deps.AssistantAI,
+		assistantChat:      deps.AssistantChat,
 		now:                time.Now,
 		id:                 func(prefix string) string { return prefix + idgenNewText() },
 	}

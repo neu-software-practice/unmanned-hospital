@@ -1313,6 +1313,20 @@ paths:
       tags: ["medical-record-assistant"]
       security: [{"Doctor": []}]
       responses: {"200": {"$ref": "#/components/responses/AssistantAiStatusResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/medical-record-assistant/assistant/chat:
+    post:
+      summary: "医生端住院 AI 助手对话（工具调用只生成提案，不直接执行写操作）"
+      description: "基于当前医生有权访问的住院周期临床资料回答病情与资料问题；当医生要求执行 AI 功能时仅返回供医生确认的工具调用提案，由前端确认后调用现有任务/文书接口执行。"
+      operationId: "doctorAssistantChat"
+      tags: ["medical-record-assistant"]
+      security: [{"Doctor": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/DoctorAssistantChatRequest"}
+      responses: {"200": {"$ref": "#/components/responses/DoctorAssistantChatResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/medical-record-assistant/tasks/{task_id}:
     get:
       summary: "查看一次性病历助手任务"
@@ -1870,6 +1884,18 @@ paths:
       parameters: [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/RequestId"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentVersionUpdate"}}}}
       responses: {"200": {"$ref": "#/components/responses/DocumentResp"}, "default": {"$ref": "#/components/responses/Failure"}}
+  /v1/medical-record-assistant/documents/{document_id}/quality-runs:
+    get:
+      summary: "查询文书的质控运行记录"
+      description: "按创建时间倒序返回该文书的质控运行记录（最新在前），包含确定性结果、AI 状态、阻塞/缺陷计数及 AI 失败原因；仅授权住院医生可读取。"
+      operationId: "listMedicalRecordAssistantDocumentQualityRuns"
+      tags: ["medical-record-assistant"]
+      security: [{"Doctor": []}]
+      parameters:
+        - {"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}
+        - {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        - {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}
+      responses: {"200": {"$ref": "#/components/responses/QualityRunListResp"}, "default": {"$ref": "#/components/responses/Failure"}}
   /v1/medical-record-assistant/documents/{document_id}/submit:
     post:
       summary: "提交当前文书版本并完成对应时限"
@@ -4031,7 +4057,9 @@ components:
     DocumentDeadlineListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentDeadlineListEnvelope"}}, "required": ["data"]}]}}}}
     DocumentGenerationTaskResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DocumentGenerationTaskEnvelope"}}, "required": ["data"]}]}}}}
     QualityRunResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QualityRunEnvelope"}}, "required": ["data"]}]}}}}
+    QualityRunListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QualityRunListEnvelope"}}, "required": ["data"]}]}}}}
     AssistantAiStatusResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/AssistantAiStatus"}}, "required": ["data"]}]}}}}
+    DoctorAssistantChatResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/DoctorAssistantChatData"}}, "required": ["data"]}]}}}}
     QualityDefectResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QualityDefectEnvelope"}}, "required": ["data"]}]}}}}
     QualityDefectListResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/QualityDefectListEnvelope"}}, "required": ["data"]}]}}}}
     HomepageResp: {"description": "成功", "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/HomepageEnvelope"}}, "required": ["data"]}]}}}}
@@ -6439,9 +6467,10 @@ components:
       type: object
       properties:
         encounter_no: {"type": "string"}
-        document_id: {"type": "string", "description": "省略时若同类文书已存在则基于其当前未签署版本生成下一版本，否则创建新文书（自动命中 SIGNED 会被拒绝）；显式指定时可指向该住院周期和文书类型的 DRAFT/GENERATED/QC_BLOCKED/READY_TO_SUBMIT 或 SIGNED 文书，SIGNED 作为 AI 修订直接生成下一版本并记录 revision_of_version"}
+        document_id: {"type": "string", "description": "省略时若 create_new_document=true 则始终新建独立文书，否则若同类文书已存在则基于其当前未签署版本生成下一版本，否则创建新文书（自动命中 SIGNED 会被拒绝）；显式指定时可指向该住院周期和文书类型的 DRAFT/GENERATED/QC_BLOCKED/READY_TO_SUBMIT 或 SIGNED 文书，SIGNED 作为 AI 修订直接生成下一版本并记录 revision_of_version；不能与 create_new_document=true 同时使用"}
         doc_type: {"type": "string", "enum": ["ADMISSION_RECORD", "FIRST_PROGRESS_NOTE", "DAILY_PROGRESS_NOTE", "DISCHARGE_SUMMARY", "NURSING_RECORD", "HANDOVER_RECORD", "RESCUE_RECORD"]}
         clinician_notes: {"type": "string", "maxLength": 8000}
+        create_new_document: {"type": "boolean", "description": "true 时始终新建独立文书，不改动已有同类型文书（sequence_no 递增）；不能与 document_id 同时使用"}
       required: ["encounter_no", "doc_type"]
     DocumentGenerationTask:
       type: object
@@ -6539,22 +6568,70 @@ components:
         document_generation: {"$ref": "#/components/schemas/AssistantAiModelStatus"}
         quality_ai: {"$ref": "#/components/schemas/AssistantAiModelStatus"}
       required: ["document_generation", "quality_ai"]
+    DoctorAssistantChatRequest:
+      type: object
+      properties:
+        encounter_no: {"type": "string", "minLength": 1, "maxLength": 64}
+        patient_id: {"type": "string", "maxLength": 64, "description": "可选，仅用于确认与住院周期患者一致"}
+        message: {"type": "string", "minLength": 1, "maxLength": 2000}
+        history:
+          type: array
+          maxItems: 10
+          items: {"$ref": "#/components/schemas/DoctorAssistantChatMessage"}
+        request_id: {"type": "string", "maxLength": 128, "description": "可选；若提供必须与 X-Request-ID 一致"}
+      required: ["encounter_no", "message"]
+    DoctorAssistantChatMessage:
+      type: object
+      properties:
+        role: {"type": "string", "enum": ["user", "assistant"]}
+        content: {"type": "string", "minLength": 1, "maxLength": 2000}
+      required: ["role", "content"]
+    DoctorAssistantToolProposal:
+      type: object
+      properties:
+        proposal_id: {"type": "string"}
+        action_key: {"type": "string", "enum": ["summary", "treatment", "archive", "generate", "quality", "revise"]}
+        task_kind: {"type": "string", "description": "任务类提案填 DOCTOR_INPATIENT_SUMMARY 或 DOCTOR_TREATMENT_RECORD_WORKFLOW；非任务类为空字符串"}
+        display_name: {"type": "string", "description": "中文通俗能力名"}
+        summary: {"type": "string", "description": "一句话通俗说明会做什么、不会做什么"}
+        goal: {"type": "string", "description": "任务类提案的目标；非任务类为空字符串"}
+        input_json: {"type": "string", "description": "任务类提案的 input_json 字符串；非任务类为空字符串"}
+        params_json: {"type": "string", "description": "JSON 字符串，包含前端确认后执行/展示所需的全部服务端可信参数"}
+      required: ["proposal_id", "action_key", "task_kind", "display_name", "summary", "goal", "input_json", "params_json"]
+    DoctorAssistantChatData:
+      type: object
+      properties:
+        reply: {"type": "string", "description": "助手回复；有提案时提示医生确认，不声称已执行"}
+        proposals:
+          type: array
+          maxItems: 2
+          items: {"$ref": "#/components/schemas/DoctorAssistantToolProposal"}
+        context_version: {"type": "integer", "format": "int64", "description": "本次对话使用的住院周期版本"}
+        model: {"type": "string"}
+        prompt_version: {"type": "string"}
+        suggestions:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items: {"type": "string", "maxLength": 100}
+          description: "下一步建议短句，可直接作为下一条消息发送"
+      required: ["reply", "proposals", "context_version", "model", "prompt_version", "suggestions"]
     QualityRunEnvelope: {"type": "object", "properties": {"run": {"$ref": "#/components/schemas/QualityRun"}}, "required": ["run"]}
+    QualityRunListEnvelope: {"type": "object", "properties": {"runs": {"type": "array", "items": {"$ref": "#/components/schemas/QualityRun"}}}, "required": ["runs"]}
     QualityDefectEnvelope: {"type": "object", "properties": {"defect": {"$ref": "#/components/schemas/QualityDefect"}}, "required": ["defect"]}
     QualityDefectListEnvelope: {"type": "object", "properties": {"defects": {"type": "array", "items": {"$ref": "#/components/schemas/QualityDefect"}}}, "required": ["defects"]}
     QualityDefectRemediation:
       type: object
       properties:
-        evidence: {"type": "string", "minLength": 1, "maxLength": 2000}
-        reason: {"type": "string", "minLength": 1, "maxLength": 500}
-      required: ["evidence", "reason"]
+        evidence: {"type": "string", "maxLength": 2000}
+        reason: {"type": "string", "maxLength": 500}
     QualityDefectAdjudication:
       type: object
       properties:
         decision: {"type": "string", "enum": ["CONFIRM", "DISMISS", "WAIVE", "RESOLVE"]}
-        reason: {"type": "string", "minLength": 1, "maxLength": 1000}
+        reason: {"type": "string", "maxLength": 1000}
         waiver_expires_at_ms: {"type": "integer", "format": "int64"}
-      required: ["decision", "reason"]
+      required: ["decision"]
     ReasonRequest:
       type: object
       properties:

@@ -291,9 +291,15 @@ POST /v1/inpatient/staff/consumable-batches/{batch_no}/recall
 | 查询版本、保存新版本 | `GET/PUT /documents/{document_id}/versions` |
 | 提交、签署 | `POST /documents/{document_id}/submit`、`POST /documents/{document_id}/sign` |
 | 查询服务器权威时限 | `GET /document-deadlines` |
-| 创建、查询 AI 文书生成任务 | `POST /document-generation-tasks`、`GET /document-generation-tasks/{task_id}`；显式指向 SIGNED 文书时作为 AI 修订直接生成下一版本并记录 `revision_of_version` |
+| 创建、查询 AI 文书生成任务 | `POST /document-generation-tasks`、`GET /document-generation-tasks/{task_id}`；`create_new_document=true` 时始终新建独立文书，不改动已有同类型文书，且不能与 `document_id` 同时使用；显式指向 SIGNED 文书时作为 AI 修订直接生成下一版本并记录 `revision_of_version` |
 | 创建、查询质控运行 | `POST /quality-runs`、`GET /quality-runs/{run_id}` |
+| 查询文书的质控运行记录 | `GET /documents/{document_id}/quality-runs`（最新在前，含 AI 失败原因） |
 | 查询缺陷、提交整改、医生裁决 | `GET /quality-defects`、`POST /quality-defects/{defect_id}/remediation`、`/adjudicate` |
+| 医生端住院 AI 助手对话（仅返回回复与待确认提案，不直接执行写操作） | `POST /assistant/chat` |
+
+`POST /assistant/chat` 最多返回两个工具调用提案（`action_key` 为 `summary`、`treatment`、`archive`、`generate`、`quality` 或 `revise`），提案只描述可执行参数，不会创建任务、修改文书或办理归档。前端必须展示提案并取得医生确认后再调用现有任务/文书接口执行；`params_json` 中的 `encounter_no`、`patient_id` 等标识由服务端根据已校验的住院周期填充，不能使用模型传入的同类字段。每次响应（普通回复或工具提案）都返回 `suggestions`（2–4 条中文短句）；前端在回复后展示“下一步可以试试”快捷按钮，点击即把该句作为下一条 `message` 发送。
+
+提交整改与医生裁决时，理由、修改说明、依据/证据均为选填，可为空字符串；确认修改并解决（`RESOLVE`）仍须先提交整改步骤，但不要求整改证据非空。
 
 支持的 `doc_type`：
 
@@ -610,15 +616,17 @@ type Response<T> = {
 | POST | `/v1/medical-record-assistant/documents` | 创建人工文书草稿 | `createMedicalRecordAssistantDocumentDraft` |
 | GET | `/v1/medical-record-assistant/documents/{document_id}` | 读取文书当前版本 | `getMedicalRecordAssistantDocument` |
 | GET | `/v1/medical-record-assistant/documents/{document_id}/versions` | 查询不可变文书版本 | `listMedicalRecordAssistantDocumentVersions` |
+| GET | `/v1/medical-record-assistant/documents/{document_id}/quality-runs` | 查询文书的质控运行记录（最新在前） | `listMedicalRecordAssistantDocumentQualityRuns` |
 | PUT | `/v1/medical-record-assistant/documents/{document_id}/versions` | 保存新的草稿版本 | `updateMedicalRecordAssistantDocumentVersion` |
 | POST | `/v1/medical-record-assistant/documents/{document_id}/submit` | 提交当前文书版本 | `submitMedicalRecordAssistantDocument` |
 | POST | `/v1/medical-record-assistant/documents/{document_id}/sign` | 医生签署文书版本 | `signMedicalRecordAssistantDocument` |
 | POST | `/v1/medical-record-assistant/documents/{document_id}/revise` | 从已签署版本创建修订草稿 | `reviseMedicalRecordAssistantDocument` |
 | POST | `/v1/medical-record-assistant/documents/{document_id}/delete-draft` | 删除未签署文书草稿及关联 AI 任务/质控记录 | `deleteMedicalRecordAssistantDocumentDraft` |
 | GET | `/v1/medical-record-assistant/document-deadlines` | 查询服务器权威文书时限 | `listMedicalRecordAssistantDocumentDeadlines` |
-| POST | `/v1/medical-record-assistant/document-generation-tasks` | 创建 AI 文书草稿生成任务 | `createMedicalRecordAssistantDocumentGenerationTask` |
+| POST | `/v1/medical-record-assistant/document-generation-tasks` | 创建 AI 文书草稿生成任务（`create_new_document=true` 始终新建独立文书） | `createMedicalRecordAssistantDocumentGenerationTask` |
 | GET | `/v1/medical-record-assistant/document-generation-tasks/{task_id}` | 查询 AI 文书生成任务 | `getMedicalRecordAssistantDocumentGenerationTask` |
 | GET | `/v1/medical-record-assistant/ai-status` | 查询 AI 文书生成与 AI 质控就绪状态 | `getMedicalRecordAssistantAiStatus` |
+| POST | `/v1/medical-record-assistant/assistant/chat` | 医生端住院 AI 助手对话（仅生成工具调用提案，不直接执行写操作） | `doctorAssistantChat` |
 | POST | `/v1/medical-record-assistant/quality-runs` | 创建质控运行 | `createMedicalRecordAssistantQualityRun` |
 | GET | `/v1/medical-record-assistant/quality-runs/{run_id}` | 查询质控运行 | `getMedicalRecordAssistantQualityRun` |
 | GET | `/v1/medical-record-assistant/quality-defects` | 查询授权住院的质控缺陷 | `listMedicalRecordAssistantQualityDefects` |

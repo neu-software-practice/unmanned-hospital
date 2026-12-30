@@ -17,6 +17,7 @@ type generationTaskRow struct {
 	TaskId              string `db:"task_id"`
 	EncounterNo         string `db:"encounter_no"`
 	DocumentId          string `db:"document_id"`
+	CreateNewDocument   bool   `db:"create_new_document"`
 	BaseDocumentVersion int32  `db:"base_document_version"`
 	DocType             string `db:"doc_type"`
 	TemplateId          string `db:"template_id"`
@@ -63,10 +64,10 @@ func (r generationTaskRow) dto() *mra.DocumentGenerationTaskDTO {
 	}
 }
 
-const generationTaskSelect = `SELECT task_id,encounter_no,document_id,base_document_version,doc_type,
- template_id,template_version,prompt_version,status,requested_by,model_provider,model_name,error_code,
- error_message,result_document_id,result_version_id,created_at_ms,started_at_ms,completed_at_ms,updated_at_ms
- ,attempts,max_attempts,lease_expires_at_ms
+const generationTaskSelect = `SELECT task_id,encounter_no,document_id,create_new_document,
+ base_document_version,doc_type,template_id,template_version,prompt_version,status,requested_by,
+ model_provider,model_name,error_code,error_message,result_document_id,result_version_id,
+ created_at_ms,started_at_ms,completed_at_ms,updated_at_ms,attempts,max_attempts,lease_expires_at_ms
  FROM document_generation_tasks`
 
 func getGenerationTaskBy(
@@ -98,6 +99,7 @@ func (s *Store) CreateGenerationTask(
 	ctx context.Context,
 	item *mra.DocumentGenerationTaskDTO,
 	clinicianNotes, requestID string,
+	createNewDocument bool,
 ) (*mra.DocumentGenerationTaskDTO, error) {
 	if existing, err := s.generationTaskByRequest(ctx, requestID); err == nil {
 		if existing.EncounterNo != item.EncounterNo || existing.DocType != item.DocType {
@@ -153,18 +155,29 @@ func (s *Store) CreateGenerationTask(
 			if encounter.Status == "DISCHARGED" {
 				return errno.ErrInvalidParam.WithMsg("encounter is closed")
 			}
+			var inFlight int
+			if err := tx.GetContext(ctx, &inFlight, `SELECT COUNT(*) FROM document_generation_tasks
+ WHERE document_id='' AND encounter_no=? AND doc_type=? AND status IN ('PENDING','PROCESSING')`,
+				item.EncounterNo, item.DocType); err != nil {
+				return err
+			}
+			if inFlight > 0 {
+				return errno.ErrSessionBusy.WithMsg("document already has an in-flight AI generation task")
+			}
 			template, err := latestTemplate(ctx, tx, item.DocType, encounter.Department, false)
 			if err != nil {
 				return notFound(err)
 			}
 			templateID, templateVersion = template.TemplateId, template.Version
 		}
+		createNew := createNewDocument && item.DocumentId == ""
 		_, err := tx.ExecContext(ctx, `INSERT INTO document_generation_tasks
- (task_id,encounter_no,document_id,base_document_version,doc_type,template_id,template_version,
+ (task_id,encounter_no,document_id,create_new_document,base_document_version,doc_type,template_id,template_version,
  clinician_notes,prompt_version,status,requested_by,request_id,model_provider,model_name,error_code,
  error_message,result_document_id,result_version_id,attempts,created_at_ms,started_at_ms,completed_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,0,0,?)`,
-			item.TaskId, item.EncounterNo, item.DocumentId, item.BaseDocumentVersion, item.DocType,
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,0,0,?)`,
+			item.TaskId, item.EncounterNo, item.DocumentId, createNew,
+			item.BaseDocumentVersion, item.DocType,
 			templateID, templateVersion, clinicianNotes, item.PromptVersion, "PENDING", item.RequestedBy,
 			requestID, item.ModelProvider, item.ModelName, "", "", "", "", item.CreatedAtMs,
 			item.CreatedAtMs)
@@ -330,21 +343,30 @@ func (s *Store) CompleteGenerationTask(
 		revisionOfVersion := int32(0)
 		versionReason := "AI 文书生成任务 " + task.TaskId
 		if documentID == "" {
-			existing, getErr := getDocumentByArgs(
-				ctx, tx, "encounter_no=? AND doc_type=?", true, task.EncounterNo, task.DocType,
-			)
-			if getErr == nil && existing != nil {
-				return s.failGenerationInTx(ctx, tx, task, "VERSION_CONFLICT", "document was created while generation was running", now, result)
-			}
-			if getErr != nil && !errors.Is(getErr, sql.ErrNoRows) {
-				return getErr
+			sequenceNo := int32(1)
+			if task.CreateNewDocument {
+				if err := tx.GetContext(ctx, &sequenceNo, `SELECT COALESCE(MAX(sequence_no),0)+1
+ FROM inpatient_documents WHERE encounter_no=? AND doc_type=?`,
+					task.EncounterNo, task.DocType); err != nil {
+					return err
+				}
+			} else {
+				existing, getErr := getDocumentByArgs(
+					ctx, tx, "encounter_no=? AND doc_type=?", true, task.EncounterNo, task.DocType,
+				)
+				if getErr == nil && existing != nil {
+					return s.failGenerationInTx(ctx, tx, task, "VERSION_CONFLICT", "document was created while generation was running", now, result)
+				}
+				if getErr != nil && !errors.Is(getErr, sql.ErrNoRows) {
+					return getErr
+				}
 			}
 			documentID = newID("DOC_")
 			if _, err := tx.ExecContext(ctx, `INSERT INTO inpatient_documents
  (document_id,encounter_no,case_no,patient_id,doc_type,sequence_no,occurred_at_ms,title,template_id,template_version,
  current_version,status,created_by,request_id,created_at_ms,updated_at_ms)
- VALUES(?,?,?,?,?,1,?,?,?,?,1,'GENERATED',?,?,?,?)`,
-				documentID, task.EncounterNo, "", "", task.DocType, now,
+ VALUES(?,?,?,?,?,?,?,?,?,?,1,'GENERATED',?,?,?,?)`,
+				documentID, task.EncounterNo, "", "", task.DocType, sequenceNo, now,
 				generatedDocumentTitle(task.DocType),
 				task.TemplateId, task.TemplateVersion, task.RequestedBy, "GEN:"+task.TaskId, now, now); err != nil {
 				return err

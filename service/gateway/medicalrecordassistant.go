@@ -225,6 +225,14 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		q.DoctorId = c.GetString("sub")
 		return errno.OK
 	}, clients.MedicalRecordAssistant.GetAssistantAiStatus))
+	assistant.POST("/assistant/chat", jsonLimit, limitModelCalls(g.slow), route(g, modelRequestTimeout, 0, func(c *app.RequestContext, q *mra.DoctorAssistantChatReq) errno.Errno {
+		if err := bindJSON(c, q, "encounter_no", "message"); err.Code != 0 {
+			return err
+		}
+		doctorID := c.GetString("sub")
+		q.DoctorId = &doctorID
+		return requireRequestIDHeader(c, &q.RequestId)
+	}, clients.MedicalRecordAssistant.DoctorAssistantChat))
 	assistant.POST("/cases", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.CreateCaseReq) errno.Errno {
 		if err := bindJSON(c, q, "patient_id"); err.Code != 0 {
 			return err
@@ -559,6 +567,20 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		q.DocumentId, q.DoctorId, q.Limit, q.Offset = c.Param("document_id"), c.GetString("sub"), limit, offset
 		return errno.OK
 	}, clients.MedicalRecordAssistant.ListDocumentVersions))
+	assistant.GET("/documents/:document_id/quality-runs", route(g, read, 1, func(c *app.RequestContext, q *mra.ListDocumentQualityRunsReq) errno.Errno {
+		limit, err := parseQueryInt(c.Query("limit"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		offset, err := parseQueryInt(c.Query("offset"))
+		if err != nil {
+			return errno.ErrInvalidParam
+		}
+		doctorID := c.GetString("sub")
+		q.DocumentId = c.Param("document_id")
+		q.DoctorId, q.Limit, q.Offset = &doctorID, &limit, &offset
+		return errno.OK
+	}, clients.MedicalRecordAssistant.ListDocumentQualityRuns))
 	assistant.PUT("/documents/:document_id/versions", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.UpdateDocumentVersionReq) errno.Errno {
 		if err := bindJSON(c, q, "expected_version", "sections", "reason"); err.Code != 0 {
 			return err
@@ -644,14 +666,16 @@ func (g *Gateway) registerMedicalRecordAssistantRoutes(
 		return errno.OK
 	}, clients.MedicalRecordAssistant.ListQualityDefects))
 	assistant.POST("/quality-defects/:defect_id/remediation", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.SubmitDefectRemediationReq) errno.Errno {
-		if err := bindJSON(c, q, "evidence", "reason"); err.Code != 0 {
+		// evidence and reason are optional; the remediation step itself is recorded
+		// even when the doctor leaves both blank.
+		if err := bindJSON(c, q); err.Code != 0 {
 			return err
 		}
 		q.DefectId, q.DoctorId = c.Param("defect_id"), c.GetString("sub")
 		return requireRequestIDHeader(c, &q.RequestId)
 	}, clients.MedicalRecordAssistant.SubmitDefectRemediation))
 	assistant.POST("/quality-defects/:defect_id/adjudicate", jsonLimit, route(g, write, 0, func(c *app.RequestContext, q *mra.AdjudicateQualityDefectReq) errno.Errno {
-		if err := bindJSON(c, q, "decision", "reason"); err.Code != 0 {
+		if err := bindJSON(c, q, "decision"); err.Code != 0 {
 			return err
 		}
 		q.DefectId, q.DoctorId = c.Param("defect_id"), c.GetString("sub")

@@ -211,6 +211,7 @@ func main() {
 				Model:   cfg.QCModel,
 			},
 		},
+		AssistantChat: generator,
 	})
 	h := handler.New(service).WithAgentCredentialSecret(cfg.AgentCredentialSecret)
 	go func() {

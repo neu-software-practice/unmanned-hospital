@@ -58,9 +58,11 @@ type signDocumentStore struct {
 
 type generationCreateStore struct {
 	DocumentStore
-	existing *mra.DocumentDTO
-	document *mra.DocumentDTO
-	created  *mra.DocumentGenerationTaskDTO
+	existing          *mra.DocumentDTO
+	document          *mra.DocumentDTO
+	created           *mra.DocumentGenerationTaskDTO
+	createNewDocument bool
+	listCalls         int
 }
 
 func (s *generationCreateStore) GetDocument(
@@ -72,6 +74,7 @@ func (s *generationCreateStore) GetDocument(
 func (s *generationCreateStore) ListDocuments(
 	context.Context, string, string, string, int32, int32,
 ) ([]*mra.DocumentDTO, error) {
+	s.listCalls++
 	if s.existing == nil {
 		return []*mra.DocumentDTO{}, nil
 	}
@@ -79,9 +82,10 @@ func (s *generationCreateStore) ListDocuments(
 }
 
 func (s *generationCreateStore) CreateGenerationTask(
-	_ context.Context, task *mra.DocumentGenerationTaskDTO, _, _ string,
+	_ context.Context, task *mra.DocumentGenerationTaskDTO, _, _ string, createNewDocument bool,
 ) (*mra.DocumentGenerationTaskDTO, error) {
 	s.created = task
+	s.createNewDocument = createNewDocument
 	return task, nil
 }
 
@@ -108,8 +112,102 @@ func TestCreateGenerationTaskTargetsExistingDraftVersion(t *testing.T) {
 	}
 	if store.created.DocumentId != "DOC_1" ||
 		store.created.BaseDocumentVersion != 4 ||
+		store.createNewDocument ||
+		store.listCalls != 1 ||
 		resp.Task.TaskId == "" {
 		t.Fatalf("created=%+v response=%+v", store.created, resp)
+	}
+}
+
+func TestCreateGenerationTaskCreateNewDocumentSkipsExistingDraft(t *testing.T) {
+	store := &generationCreateStore{existing: &mra.DocumentDTO{
+		DocumentId:     "DOC_1",
+		EncounterNo:    "ENC_1",
+		DocType:        "FIRST_PROGRESS_NOTE",
+		CurrentVersion: 4,
+		Status:         documentDraft,
+	}}
+	service := NewService(Dependencies{Documents: store})
+	createNew := true
+	resp, err := service.CreateDocumentGenerationTask(
+		t.Context(),
+		&mra.CreateDocumentGenerationTaskReq{
+			EncounterNo:       "ENC_1",
+			DocType:           "FIRST_PROGRESS_NOTE",
+			RequestId:         "REQ_GEN_NEW",
+			DoctorId:          "DOC_1",
+			CreateNewDocument: &createNew,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.created == nil || store.created.DocumentId != "" ||
+		store.created.BaseDocumentVersion != 0 ||
+		!store.createNewDocument || store.listCalls != 0 ||
+		resp.Task.TaskId == "" {
+		t.Fatalf("created=%+v response=%+v listCalls=%d", store.created, resp, store.listCalls)
+	}
+}
+
+func TestCreateGenerationTaskRejectsCreateNewDocumentWithDocumentID(t *testing.T) {
+	store := &generationCreateStore{document: &mra.DocumentDTO{
+		DocumentId:     "DOC_1",
+		EncounterNo:    "ENC_1",
+		DocType:        "FIRST_PROGRESS_NOTE",
+		CurrentVersion: 4,
+		Status:         documentDraft,
+	}}
+	service := NewService(Dependencies{Documents: store})
+	createNew := true
+	_, err := service.CreateDocumentGenerationTask(
+		t.Context(),
+		&mra.CreateDocumentGenerationTaskReq{
+			EncounterNo:       "ENC_1",
+			DocumentId:        "DOC_1",
+			DocType:           "FIRST_PROGRESS_NOTE",
+			RequestId:         "REQ_GEN_CONFLICT",
+			DoctorId:          "DOC_1",
+			CreateNewDocument: &createNew,
+		},
+	)
+	if err == nil || errno.CodeOf(err) != errno.ErrInvalidParam.Code ||
+		!strings.Contains(err.Error(), "create_new_document cannot be combined with document_id") {
+		t.Fatalf("error = %v", err)
+	}
+	if store.created != nil {
+		t.Fatalf("task was created: %+v", store.created)
+	}
+}
+
+func TestCreateGenerationTaskExplicitFalsePreservesExistingDraftTarget(t *testing.T) {
+	store := &generationCreateStore{existing: &mra.DocumentDTO{
+		DocumentId:     "DOC_1",
+		EncounterNo:    "ENC_1",
+		DocType:        "FIRST_PROGRESS_NOTE",
+		CurrentVersion: 4,
+		Status:         documentDraft,
+	}}
+	service := NewService(Dependencies{Documents: store})
+	createNew := false
+	resp, err := service.CreateDocumentGenerationTask(
+		t.Context(),
+		&mra.CreateDocumentGenerationTaskReq{
+			EncounterNo:       "ENC_1",
+			DocType:           "FIRST_PROGRESS_NOTE",
+			RequestId:         "REQ_GEN_EXPLICIT_FALSE",
+			DoctorId:          "DOC_1",
+			CreateNewDocument: &createNew,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.created == nil || store.created.DocumentId != "DOC_1" ||
+		store.created.BaseDocumentVersion != 4 ||
+		store.createNewDocument || store.listCalls != 1 ||
+		resp.Task.TaskId == "" {
+		t.Fatalf("created=%+v response=%+v listCalls=%d", store.created, resp, store.listCalls)
 	}
 }
 
