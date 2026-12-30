@@ -138,8 +138,8 @@ func (s *Service) SubmitDefectRemediation(
 ) (*mra.SubmitDefectRemediationResp, error) {
 	if req == nil ||
 		!validText(req.DefectId, 64) ||
-		!validText(req.Evidence, 2000) ||
-		!validText(req.Reason, 500) ||
+		utf8.RuneCountInString(req.Evidence) > 2000 ||
+		utf8.RuneCountInString(req.Reason) > 500 ||
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {
 		return nil, errno.ErrInvalidParam.WithMsg("invalid remediation")
@@ -162,7 +162,6 @@ func (s *Service) AdjudicateQualityDefect(
 	if req == nil ||
 		!validText(req.DefectId, 64) ||
 		!slices.Contains([]string{"CONFIRM", "DISMISS", "WAIVE", "RESOLVE"}, req.Decision) ||
-		!validText(req.Reason, 1000) ||
 		utf8.RuneCountInString(req.Reason) > 1000 ||
 		!validText(req.RequestId, 128) ||
 		!validText(req.DoctorId, 64) {

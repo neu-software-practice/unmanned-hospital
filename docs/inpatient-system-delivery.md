@@ -296,6 +296,8 @@ POST /v1/inpatient/staff/consumable-batches/{batch_no}/recall
 | 查询文书的质控运行记录 | `GET /documents/{document_id}/quality-runs`（最新在前，含 AI 失败原因） |
 | 查询缺陷、提交整改、医生裁决 | `GET /quality-defects`、`POST /quality-defects/{defect_id}/remediation`、`/adjudicate` |
 
+提交整改与医生裁决时，理由、修改说明、依据/证据均为选填，可为空字符串；确认修改并解决（`RESOLVE`）仍须先提交整改步骤，但不要求整改证据非空。
+
 支持的 `doc_type`：
 
 ```text

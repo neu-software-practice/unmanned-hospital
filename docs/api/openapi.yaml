@@ -6560,16 +6560,15 @@ components:
     QualityDefectRemediation:
       type: object
       properties:
-        evidence: {"type": "string", "minLength": 1, "maxLength": 2000}
-        reason: {"type": "string", "minLength": 1, "maxLength": 500}
-      required: ["evidence", "reason"]
+        evidence: {"type": "string", "maxLength": 2000}
+        reason: {"type": "string", "maxLength": 500}
     QualityDefectAdjudication:
       type: object
       properties:
         decision: {"type": "string", "enum": ["CONFIRM", "DISMISS", "WAIVE", "RESOLVE"]}
-        reason: {"type": "string", "minLength": 1, "maxLength": 1000}
+        reason: {"type": "string", "maxLength": 1000}
         waiver_expires_at_ms: {"type": "integer", "format": "int64"}
-      required: ["decision", "reason"]
+      required: ["decision"]
     ReasonRequest:
       type: object
       properties:

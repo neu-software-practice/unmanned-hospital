@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/jmoiron/sqlx"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
@@ -578,8 +577,8 @@ func (s *Store) AdjudicateQualityDefect(
 		switch decision {
 		case "CONFIRM":
 		case "RESOLVE":
-			if row.Status != "REMEDIATION_SUBMITTED" || !evidenceSatisfiesRule(row.ClosureEvidence) {
-				return errno.ErrInvalidParam.WithMsg("AI defect resolution requires submitted remediation evidence")
+			if row.Status != "REMEDIATION_SUBMITTED" {
+				return errno.ErrInvalidParam.WithMsg("AI defect resolution requires submitted remediation step")
 			}
 			status = "RESOLVED"
 			closedAt = now
@@ -914,10 +913,6 @@ func (s *Store) blockingDefectCount(
 	var count int
 	err := sqlx.GetContext(ctx, q, &count, query, args...)
 	return count, err
-}
-
-func evidenceSatisfiesRule(evidence string) bool {
-	return strings.TrimSpace(evidence) != ""
 }
 
 func validateDocumentQualityGate(

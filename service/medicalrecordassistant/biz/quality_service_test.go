@@ -3,7 +3,9 @@ package biz
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
@@ -277,6 +279,241 @@ func TestListDocumentQualityRunsMapsRunsAndLimits(t *testing.T) {
 				resp.Runs[1].AiStatus != "FAILED" ||
 				resp.Runs[1].CreatedAtMs != 2000 || resp.Runs[1].CompletedAtMs != 2100 {
 				t.Fatalf("access=%+v store=%+v resp=%+v", access, store, resp)
+			}
+		})
+	}
+}
+
+type qualityDefectStore struct {
+	qualityWorkerStore
+	remediationCalls    int
+	remediationDefectID string
+	remediationEvidence string
+	remediationReason   string
+	remediationDoctorID string
+	remediationRequest  string
+	adjudicateCalls     int
+	adjudicateDefectID  string
+	adjudicateDecision  string
+	adjudicateReason    string
+	adjudicateExpiresAt int64
+	adjudicateDoctorID  string
+	adjudicateRequest   string
+}
+
+func (s *qualityDefectStore) SubmitDefectRemediation(
+	_ context.Context, defectID, evidence, reason, actorID, requestID string,
+) (*mra.QualityDefectDTO, error) {
+	s.remediationCalls++
+	s.remediationDefectID = defectID
+	s.remediationEvidence = evidence
+	s.remediationReason = reason
+	s.remediationDoctorID = actorID
+	s.remediationRequest = requestID
+	return &mra.QualityDefectDTO{
+		DefectId: defectID, Status: "REMEDIATION_SUBMITTED",
+		ClosureEvidence: evidence, DoctorReason: reason,
+	}, nil
+}
+
+func (s *qualityDefectStore) AdjudicateQualityDefect(
+	_ context.Context, defectID, decision, reason string, waiverExpiresAtMS int64,
+	actorID, requestID string,
+) (*mra.QualityDefectDTO, error) {
+	s.adjudicateCalls++
+	s.adjudicateDefectID = defectID
+	s.adjudicateDecision = decision
+	s.adjudicateReason = reason
+	s.adjudicateExpiresAt = waiverExpiresAtMS
+	s.adjudicateDoctorID = actorID
+	s.adjudicateRequest = requestID
+	status := "OPEN"
+	switch decision {
+	case "DISMISS":
+		status = "DISMISSED"
+	case "RESOLVE":
+		status = "RESOLVED"
+	case "WAIVE":
+		status = "WAIVED"
+	}
+	return &mra.QualityDefectDTO{
+		DefectId: defectID, Status: status,
+		DoctorDecision: decision, DoctorReason: reason,
+	}, nil
+}
+
+func TestSubmitDefectRemediationAllowsEmptyEvidenceAndReason(t *testing.T) {
+	tests := []struct {
+		name     string
+		evidence string
+		reason   string
+	}{
+		{name: "empty strings", evidence: "", reason: ""},
+		{name: "whitespace only", evidence: "  \t ", reason: "  "},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			store := &qualityDefectStore{}
+			service := NewService(Dependencies{Quality: store})
+			resp, err := service.SubmitDefectRemediation(
+				t.Context(),
+				&mra.SubmitDefectRemediationReq{
+					DefectId:  "QDF_1",
+					Evidence:  test.evidence,
+					Reason:    test.reason,
+					RequestId: "REQ_REMEDIATE_1",
+					DoctorId:  "DOC_1",
+				},
+			)
+			if err != nil || resp == nil || resp.Base == nil || resp.Base.Code != 0 ||
+				resp.Defect == nil {
+				t.Fatalf("response=%+v err=%v", resp, err)
+			}
+			if store.remediationCalls != 1 ||
+				store.remediationDefectID != "QDF_1" ||
+				store.remediationEvidence != "" || store.remediationReason != "" ||
+				store.remediationDoctorID != "DOC_1" ||
+				store.remediationRequest != "REQ_REMEDIATE_1" {
+				t.Fatalf("store=%+v", store)
+			}
+		})
+	}
+}
+
+func TestSubmitDefectRemediationRejectsInvalidRequest(t *testing.T) {
+	tests := []struct {
+		name string
+		req  *mra.SubmitDefectRemediationReq
+	}{
+		{name: "nil request", req: nil},
+		{name: "missing defect", req: &mra.SubmitDefectRemediationReq{
+			RequestId: "REQ_1", DoctorId: "DOC_1",
+		}},
+		{name: "missing request", req: &mra.SubmitDefectRemediationReq{
+			DefectId: "QDF_1", DoctorId: "DOC_1",
+		}},
+		{name: "missing doctor", req: &mra.SubmitDefectRemediationReq{
+			DefectId: "QDF_1", RequestId: "REQ_1",
+		}},
+		{name: "evidence too long", req: &mra.SubmitDefectRemediationReq{
+			DefectId: "QDF_1", Evidence: strings.Repeat("证", 2001),
+			RequestId: "REQ_1", DoctorId: "DOC_1",
+		}},
+		{name: "reason too long", req: &mra.SubmitDefectRemediationReq{
+			DefectId: "QDF_1", Reason: strings.Repeat("因", 501),
+			RequestId: "REQ_1", DoctorId: "DOC_1",
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			store := &qualityDefectStore{}
+			service := NewService(Dependencies{Quality: store})
+			_, err := service.SubmitDefectRemediation(t.Context(), test.req)
+			if err == nil || errno.CodeOf(err) != errno.ErrInvalidParam.Code {
+				t.Fatalf("error = %v, want invalid param", err)
+			}
+			if store.remediationCalls != 0 {
+				t.Fatalf("invalid request reached store %d times", store.remediationCalls)
+			}
+		})
+	}
+}
+
+func TestAdjudicateQualityDefectAllowsEmptyReason(t *testing.T) {
+	waiverExpiresAt := time.Now().Add(time.Hour).UnixMilli()
+	tests := []struct {
+		name            string
+		decision        string
+		reason          string
+		waiverExpiresAt int64
+		wantStatus      string
+	}{
+		{
+			name: "dismiss with empty reason", decision: "DISMISS", reason: "",
+			wantStatus: "DISMISSED",
+		},
+		{
+			name: "resolve with empty reason", decision: "RESOLVE", reason: "",
+			wantStatus: "RESOLVED",
+		},
+		{
+			name: "dismiss with whitespace reason", decision: "DISMISS", reason: "  \t ",
+			wantStatus: "DISMISSED",
+		},
+		{
+			name: "waive with empty reason", decision: "WAIVE", reason: "",
+			waiverExpiresAt: waiverExpiresAt, wantStatus: "WAIVED",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			store := &qualityDefectStore{}
+			service := NewService(Dependencies{Quality: store})
+			resp, err := service.AdjudicateQualityDefect(
+				t.Context(),
+				&mra.AdjudicateQualityDefectReq{
+					DefectId:          "QDF_1",
+					Decision:          test.decision,
+					Reason:            test.reason,
+					WaiverExpiresAtMs: test.waiverExpiresAt,
+					RequestId:         "REQ_ADJUDICATE_1",
+					DoctorId:          "DOC_1",
+				},
+			)
+			if err != nil || resp == nil || resp.Base == nil || resp.Base.Code != 0 ||
+				resp.Defect == nil || resp.Defect.Status != test.wantStatus {
+				t.Fatalf("response=%+v err=%v", resp, err)
+			}
+			if store.adjudicateCalls != 1 ||
+				store.adjudicateDefectID != "QDF_1" ||
+				store.adjudicateDecision != test.decision ||
+				store.adjudicateReason != "" ||
+				store.adjudicateExpiresAt != test.waiverExpiresAt ||
+				store.adjudicateDoctorID != "DOC_1" ||
+				store.adjudicateRequest != "REQ_ADJUDICATE_1" {
+				t.Fatalf("store=%+v", store)
+			}
+		})
+	}
+}
+
+func TestAdjudicateQualityDefectRejectsInvalidRequest(t *testing.T) {
+	tests := []struct {
+		name string
+		req  *mra.AdjudicateQualityDefectReq
+	}{
+		{name: "nil request", req: nil},
+		{name: "missing defect", req: &mra.AdjudicateQualityDefectReq{
+			Decision: "DISMISS", RequestId: "REQ_1", DoctorId: "DOC_1",
+		}},
+		{name: "invalid decision", req: &mra.AdjudicateQualityDefectReq{
+			DefectId: "QDF_1", Decision: "IGNORE", RequestId: "REQ_1", DoctorId: "DOC_1",
+		}},
+		{name: "missing request", req: &mra.AdjudicateQualityDefectReq{
+			DefectId: "QDF_1", Decision: "DISMISS", DoctorId: "DOC_1",
+		}},
+		{name: "missing doctor", req: &mra.AdjudicateQualityDefectReq{
+			DefectId: "QDF_1", Decision: "DISMISS", RequestId: "REQ_1",
+		}},
+		{name: "reason too long", req: &mra.AdjudicateQualityDefectReq{
+			DefectId: "QDF_1", Decision: "DISMISS", Reason: strings.Repeat("因", 1001),
+			RequestId: "REQ_1", DoctorId: "DOC_1",
+		}},
+		{name: "waive without future expiry", req: &mra.AdjudicateQualityDefectReq{
+			DefectId: "QDF_1", Decision: "WAIVE",
+			RequestId: "REQ_1", DoctorId: "DOC_1",
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			store := &qualityDefectStore{}
+			service := NewService(Dependencies{Quality: store})
+			_, err := service.AdjudicateQualityDefect(t.Context(), test.req)
+			if err == nil || errno.CodeOf(err) != errno.ErrInvalidParam.Code {
+				t.Fatalf("error = %v, want invalid param", err)
+			}
+			if store.adjudicateCalls != 0 {
+				t.Fatalf("invalid request reached store %d times", store.adjudicateCalls)
 			}
 		})
 	}
