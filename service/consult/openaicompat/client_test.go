@@ -1,6 +1,7 @@
 package openaicompat
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -41,6 +42,18 @@ func TestInvokeValidationUsageSnippetAndAudit(t *testing.T) {
 	c := New(srv.URL+"/v1/", "sk-test", "gpt-test")
 	c.HTTP = srv.Client()
 	c.Audit = NewFileAuditSink(auditDir)
+
+	for code, want := range map[int]error{
+		http.StatusGatewayTimeout:     context.DeadlineExceeded,
+		http.StatusRequestTimeout:     context.DeadlineExceeded,
+		http.StatusNotFound:           ErrUnavailable,
+		http.StatusServiceUnavailable: ErrUnavailable,
+	} {
+		status, body = code, "private upstream details"
+		if _, err := c.Invoke(ctx, "sys", nil, nil); !errors.Is(err, want) || strings.Contains(err.Error(), body) {
+			t.Fatalf("unexpected error on %d: %v", code, err)
+		}
+	}
 
 	// 429 maps to ErrRateLimited.
 	status, body = http.StatusTooManyRequests, `{"error":"rate limited"}`

@@ -89,7 +89,7 @@ func (g *Gateway) onlineAssist(ctx context.Context, c *app.RequestContext) {
 		reply(c, errno.ErrInternal, nil)
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, modelRequestTimeout)
 	defer cancel()
 	target := g.triage.base.ResolveReference(&url.URL{Path: "/internal/online/assist"})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(data))

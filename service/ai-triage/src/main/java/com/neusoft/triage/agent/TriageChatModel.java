@@ -1,8 +1,12 @@
 package com.neusoft.triage.agent;
 
 import com.neusoft.triage.ApiException;
+import com.neusoft.triage.ModelTimeouts;
 import java.net.http.HttpClient;
-import java.time.Duration;
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.util.concurrent.TimeoutException;
+import reactor.core.publisher.Mono;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -18,6 +22,7 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.http.client.reactive.JdkClientHttpConnector;
 import org.springframework.retry.support.RetryTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.DefaultResponseErrorHandler;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.reactive.function.client.WebClient;
 
@@ -34,15 +39,23 @@ public class TriageChatModel {
             this.model = null;
             return;
         }
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(1500);
-        factory.setReadTimeout(10000);
+        var factory = new SimpleClientHttpRequestFactory() {
+            @Override
+            protected void prepareConnection(HttpURLConnection connection, String method) throws IOException {
+                super.prepareConnection(connection, method);
+                // Never mutate the shared factory while another request is in flight.
+                connection.setReadTimeout(ModelTimeouts.readMillis());
+            }
+        };
+        factory.setConnectTimeout(ModelTimeouts.CONNECT);
         // The OpenAI-compatible relay serves SSE over HTTP/1.1 and rejects h2c upgrades.
         var streamClient = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(Duration.ofMillis(1500)).build();
+                .connectTimeout(ModelTimeouts.CONNECT).build();
         String origin = baseUrl.replaceAll("/+$", "").replaceFirst("/v1$", "");
         this.model = OpenAiChatModel.builder()
                 .openAiApi(OpenAiApi.builder().baseUrl(origin)
+                        // Keep HTTP 408/504 distinguishable from generic provider failures.
+                        .responseErrorHandler(new DefaultResponseErrorHandler())
                         .webClientBuilder(WebClient.builder().clientConnector(new JdkClientHttpConnector(streamClient)))
                         .apiKey(apiKey).restClientBuilder(RestClient.builder().requestFactory(factory)).build())
                 .retryTemplate(RetryTemplate.builder().maxAttempts(1).build())
@@ -63,13 +76,15 @@ public class TriageChatModel {
                 .filter(r -> r.getResult() != null && r.getResult().getOutput() != null)
                 .mapNotNull(r -> r.getResult().getOutput().getText())
                 .filter(s -> !s.isEmpty())
-                .timeout(Duration.ofSeconds(20))
+                .timeout(ModelTimeouts.STREAM_IDLE)
+                .takeUntilOther(Mono.delay(ModelTimeouts.STREAM_TOTAL)
+                        .flatMap(ignored -> Mono.error(new TimeoutException("Note completion deadline exceeded"))))
                 .toStream(8);
     }
 
     public String assistDoctor(List<Message> messages) {
-        return chat(messages, null, false, 1600,
-                "门诊助手尚未配置，请手动填写病历", "门诊助手暂不可用，请手动填写病历").getText();
+        return chat(messages, null, false, 1600, true,
+                "AI 助手尚未配置，请继续手动填写", "AI 助手暂不可用，请稍后重试或继续手动填写").getText();
     }
 
     String extractScheduleRules(List<Message> messages) {
@@ -94,11 +109,18 @@ public class TriageChatModel {
 
     private AssistantMessage chat(List<Message> messages, ToolCallback callback, boolean requireTool,
                                   int maxTokens, String unconfigured, String unavailable) {
+        return chat(messages, callback, requireTool, maxTokens, false, unconfigured, unavailable);
+    }
+
+    private AssistantMessage chat(List<Message> messages, ToolCallback callback, boolean requireTool,
+                                  int maxTokens, boolean structuredNote, String unconfigured, String unavailable) {
         if (model == null) {
             throw new ApiException(50301, unconfigured);
         }
         var settings = OpenAiChatOptions.builder().model(modelName).temperature(0.2).maxTokens(maxTokens)
                 .internalToolExecutionEnabled(false);
+        // Keep the structured answer within its output budget, as for streaming note completion.
+        if (structuredNote && modelName.contains("deepseek-v4")) settings.reasoningEffort("none");
         if (callback != null) {
             settings.toolCallbacks(callback);
             if (requireTool) {
@@ -112,6 +134,9 @@ public class TriageChatModel {
                 return answer.getOutput();
             }
         } catch (RuntimeException error) {
+            if (ModelTimeouts.timedOut(error)) {
+                throw new ApiException(50401, "AI 生成超时，请稍后重试");
+            }
             // Provider errors can contain request text. Only expose a generic availability error.
             throw new ApiException(50301, unavailable);
         }

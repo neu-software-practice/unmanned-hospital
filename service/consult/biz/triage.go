@@ -9,6 +9,7 @@ import (
 
 	c "github.com/neu-software-practice/unmanned-hospital/kitex_gen/consult"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/record"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/contract"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/engine"
 	"github.com/neu-software-practice/unmanned-hospital/service/consult/openaicompat"
@@ -34,7 +35,7 @@ func (s *Service) TriageRecommend(ctx context.Context, q *c.TriageRecommendReq) 
 	if q == nil || !validComplaint(q.PatientId, q.ChiefComplaint, q.MediaIds) {
 		return nil, errno.ErrInvalidParam
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, contract.ConsultTurnTimeout-5*time.Second)
 	defer cancel()
 	docs, err := s.online(ctx)
 	if err != nil {

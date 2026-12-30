@@ -3,6 +3,7 @@ package com.neusoft.triage.knowledge;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.neusoft.triage.ApiException;
+import com.neusoft.triage.ModelTimeouts;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
@@ -77,7 +78,7 @@ class MedicineImageRecognitionService {
         this.model = model;
         var factory = new JdkClientHttpRequestFactory(java.net.http.HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3)).build());
-        factory.setReadTimeout(Duration.ofSeconds(12));
+        factory.setReadTimeout(ModelTimeouts.READ);
         this.client = RestClient.builder().requestFactory(factory).build();
     }
 
@@ -117,6 +118,7 @@ class MedicineImageRecognitionService {
                     .headers(headers -> { if (!apiKey.isBlank()) headers.setBearerAuth(apiKey); })
                     .body(payload).retrieve().body(JsonNode.class);
         } catch (RestClientException error) {
+            if (ModelTimeouts.timedOut(error)) throw new ApiException(50401, "药盒识别超时，请重试或直接输入药品名称");
             throw new ApiException(50301, "药盒照片暂时无法识别，请重试或直接输入药品名称。");
         }
         List<String> ids = parseIds(response);
@@ -135,6 +137,7 @@ class MedicineImageRecognitionService {
         } catch (org.springframework.web.client.HttpClientErrorException.BadRequest error) {
             throw new ApiException(40001, "药盒照片无法读取，请换一张 JPG、PNG 或 WebP 图片。");
         } catch (RestClientException error) {
+            if (ModelTimeouts.timedOut(error)) throw new ApiException(50401, "药盒识别超时，请重试或直接输入药品名称");
             throw new ApiException(50301, "药盒照片暂时无法识别，请重试或直接输入药品名称。");
         }
         if (response == null || !response.path("lines").isArray()) {
