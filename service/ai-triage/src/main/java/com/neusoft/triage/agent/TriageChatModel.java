@@ -6,6 +6,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -19,10 +21,12 @@ import org.springframework.http.client.reactive.JdkClientHttpConnector;
 import org.springframework.retry.support.RetryTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.reactive.function.client.WebClient;
 
 @Component
 public class TriageChatModel {
+    private static final Logger log = LoggerFactory.getLogger(TriageChatModel.class);
     private final OpenAiChatModel model;
     private final String modelName;
 
@@ -36,7 +40,7 @@ public class TriageChatModel {
         }
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(1500);
-        factory.setReadTimeout(10000);
+        factory.setReadTimeout(15000);
         // The OpenAI-compatible relay serves SSE over HTTP/1.1 and rejects h2c upgrades.
         var streamClient = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofMillis(1500)).build();
@@ -50,7 +54,7 @@ public class TriageChatModel {
     }
 
     AssistantMessage chat(List<Message> messages, ToolCallback callback, boolean requireTool) {
-        return chat(messages, callback, requireTool, 480,
+        return chat("triage_chat", messages, callback, requireTool, 480,
                 "AI 导诊尚未配置模型，请使用手动挂号", "AI 导诊暂未返回结果，请重试或使用手动挂号");
     }
 
@@ -68,31 +72,32 @@ public class TriageChatModel {
     }
 
     public String assistDoctor(List<Message> messages) {
-        return chat(messages, null, false, 1600,
+        return chat("doctor_assist", messages, null, false, 1600,
                 "门诊助手尚未配置，请手动填写病历", "门诊助手暂不可用，请手动填写病历").getText();
     }
 
     String extractScheduleRules(List<Message> messages) {
-        return chat(messages, null, false, 3500,
+        return chat("schedule_rule_interpretation", messages, null, false, 3500,
                 "智能排班尚未配置模型", "智能排班模型暂未返回结果，请稍后重试").getText();
     }
 
     String extractCombinedScheduleRules(List<Message> messages) {
-        return chat(messages, null, false, 6500,
+        return chat("combined_schedule_rule_interpretation", messages, null, false, 6500,
                 "智能排班尚未配置模型", "联合排班模型暂未返回结果，请稍后重试").getText();
     }
 
     public String medicationChat(List<Message> messages) {
-        return chat(messages, null, false, 650,
+        return chat("medication_chat", messages, null, false, 650,
                 "用药问答尚未配置模型", "用药问答服务暂时不可用，请稍后重试").getText();
     }
 
     AssistantMessage scheduleChat(List<Message> messages, ToolCallback callback, boolean requireTool) {
-        return chat(messages, callback, requireTool, 480,
+        return chat(callback == null ? "schedule_agent_summary" : "schedule_agent_tool_call",
+                messages, callback, requireTool, 480,
                 "智能排班尚未配置模型", "智能排班模型暂未返回结果，请稍后重试");
     }
 
-    private AssistantMessage chat(List<Message> messages, ToolCallback callback, boolean requireTool,
+    private AssistantMessage chat(String operation, List<Message> messages, ToolCallback callback, boolean requireTool,
                                   int maxTokens, String unconfigured, String unavailable) {
         if (model == null) {
             throw new ApiException(50301, unconfigured);
@@ -106,15 +111,44 @@ public class TriageChatModel {
                         "function", Map.of("name", callback.getToolDefinition().name())));
             }
         }
+        long started = System.nanoTime();
         try {
             var answer = model.call(new Prompt(messages, settings.build())).getResult();
             if (answer != null && answer.getOutput() != null) {
                 return answer.getOutput();
             }
+            log.warn("Model request returned no output: operation={}, model={}, duration_ms={}",
+                    operation, modelName, elapsedMillis(started));
         } catch (RuntimeException error) {
+            Throwable root = rootCause(error);
+            Integer status = providerStatus(error);
+            log.warn("Model request failed: operation={}, model={}, duration_ms={}, error_type={}, root_type={}, provider_status={}",
+                    operation, modelName, elapsedMillis(started), error.getClass().getSimpleName(),
+                    root.getClass().getSimpleName(), status);
             // Provider errors can contain request text. Only expose a generic availability error.
             throw new ApiException(50301, unavailable);
         }
         throw new ApiException(50301, unavailable);
+    }
+
+    private static long elapsedMillis(long started) {
+        return Duration.ofNanos(System.nanoTime() - started).toMillis();
+    }
+
+    private static Throwable rootCause(Throwable error) {
+        Throwable root = error;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        return root;
+    }
+
+    private static Integer providerStatus(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof RestClientResponseException response) {
+                return response.getStatusCode().value();
+            }
+        }
+        return null;
     }
 }

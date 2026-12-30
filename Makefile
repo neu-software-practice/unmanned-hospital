@@ -92,7 +92,7 @@ up: deploy/.env.local deploy/.env.local.triage
 	$(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic inpatient.events.dlq --partitions 3 --replication-factor 1
 	+$(MAKE) migrate
 	+$(MAKE) seed
-	$(COMPOSE) up -d --build --force-recreate --wait --remove-orphans gateway consult pharmacy billing record medicalrecordassistant medicalrecordagent pay-mock ai-triage exam-scheduling
+	$(COMPOSE) --profile medicine-ocr up -d --build --force-recreate --wait --remove-orphans gateway consult pharmacy billing record medicalrecordassistant medicalrecordagent pay-mock medicine-ocr ai-triage exam-scheduling
 	+$(MAKE) warmup
 
 endif

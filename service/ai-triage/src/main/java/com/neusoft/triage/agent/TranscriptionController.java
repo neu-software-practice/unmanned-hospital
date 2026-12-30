@@ -4,6 +4,8 @@ import com.neusoft.triage.ApiException;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.util.Base64;
+import java.util.Map;
 import java.time.Duration;
 import java.util.Arrays;
 import org.springframework.beans.factory.annotation.Value;
@@ -21,6 +23,8 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 class TranscriptionController {
     private static final int MAX_BYTES = 2 * 1024 * 1024;
+    private static final String CLOUDFLARE_WHISPER = "@cf/openai/whisper";
+    private static final String CLOUDFLARE_WHISPER_TURBO = "@cf/openai/whisper-large-v3-turbo";
     private static final RecordingFormat MP3 = new RecordingFormat("triage.mp3", MediaType.parseMediaType("audio/mpeg"));
     private static final RecordingFormat WEBM = new RecordingFormat("triage.webm", MediaType.parseMediaType("audio/webm"));
     private static final byte[] EBML_HEADER_ID = {0x1a, 0x45, (byte) 0xdf, (byte) 0xa3};
@@ -32,6 +36,7 @@ class TranscriptionController {
     private final String model;
 
     record Transcript(String text) {}
+    private record CloudflareResponse(boolean success, Transcript result) {}
     private record RecordingFormat(String filename, MediaType mediaType) {}
 
     TranscriptionController(@Value("${TRIAGE_STT_URL:}") String url,
@@ -67,11 +72,27 @@ class TranscriptionController {
         body.part("language", "zh");
         Transcript result;
         try {
-            result = client.post().uri(endpoint).headers(headers -> {
+            var request = client.post().uri(endpoint).headers(headers -> {
                 if (!apiKey.isBlank()) {
                     headers.setBearerAuth(apiKey);
                 }
-            }).contentType(MediaType.MULTIPART_FORM_DATA).body(body.build()).retrieve().body(Transcript.class);
+            });
+            if (CLOUDFLARE_WHISPER_TURBO.equals(model)) {
+                CloudflareResponse response = request.contentType(MediaType.APPLICATION_JSON)
+                        .body(Map.of("audio", Base64.getEncoder().encodeToString(audio),
+                                "language", "zh", "task", "transcribe",
+                                "initial_prompt", "简体中文普通话。患者描述身体不舒服的部位、症状和持续时间。",
+                                "condition_on_previous_text", false))
+                        .retrieve().body(CloudflareResponse.class);
+                result = response != null && response.success() ? response.result() : null;
+            } else if (CLOUDFLARE_WHISPER.equals(model)) {
+                CloudflareResponse response = request.contentType(MediaType.APPLICATION_OCTET_STREAM)
+                        .body(audio).retrieve().body(CloudflareResponse.class);
+                result = response != null && response.success() ? response.result() : null;
+            } else {
+                result = request.contentType(MediaType.MULTIPART_FORM_DATA)
+                        .body(body.build()).retrieve().body(Transcript.class);
+            }
         } catch (RestClientException error) {
             throw new ApiException(50301, "语音识别暂不可用，可以重试或继续打字");
         }

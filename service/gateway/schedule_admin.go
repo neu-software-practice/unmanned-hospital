@@ -75,7 +75,7 @@ func (g *Gateway) registerScheduleAdmin(h *server.Hertz) {
 	admin.POST("/medicine-knowledge/import", maxBody(2*1024*1024+8192), g.triage.forward(20*time.Second))
 	admin.GET("/schedules/combined", g.triage.forward(2*time.Second))
 	admin.POST("/schedules/draft", jsonLimit, limitModelCalls(g.scheduleAdmin.modelCalls), g.prepareScheduleDraft, g.triage.forward(30*time.Second))
-	admin.POST("/schedules/combined/draft", maxBody(maxCombinedScheduleBody), limitModelCalls(g.scheduleAdmin.modelCalls), g.prepareCombinedScheduleDraft, g.triage.forward(50*time.Second))
+	admin.POST("/schedules/combined/draft", maxBody(maxCombinedScheduleBody), limitModelCalls(g.scheduleAdmin.modelCalls), g.prepareCombinedScheduleDraft, g.triage.forward(60*time.Second))
 	admin.POST("/schedules/combined/split", jsonLimit, g.triage.forward(5*time.Second))
 	admin.POST("/schedules/combined/publish", jsonLimit, g.validateCombinedSchedulePublish, g.triage.forward(5*time.Second))
 	admin.PUT("/schedules/draft", jsonLimit, g.validateScheduleEdit, g.triage.forward(5*time.Second))

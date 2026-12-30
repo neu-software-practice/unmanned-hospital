@@ -250,6 +250,8 @@ func TestScheduleAdminModelLimitOnlyAppliesToDraftGeneration(t *testing.T) {
 		{"POST", "/v1/admin/schedules/restore", `{"week_start":"2026-12-21","department":"全科","source_revision":2,"revision":3}`},
 		{"POST", "/v1/admin/schedules/publish", `{"revision":3}`},
 	} {
+		// These probes exercise the model-call quota, independently of request-rate limits.
+		g.limits.Delete(roleScheduleAdmin + ":scheduler")
 		if r := send(h, request.method, request.path, token, request.body); r.Code != 200 {
 			t.Fatal(r.Code, r.Body.String())
 		}

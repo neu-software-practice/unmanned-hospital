@@ -1,8 +1,8 @@
 -- Fictional outpatient history for the schedule demand forecast.
 --
--- The dates cover every demo schedule week in schedule-demo-data.sql with a
--- full twelve-week lookback. Dedicated HIST identifiers keep these rows away
--- from patient-facing demo accounts. Re-running this script is idempotent.
+-- The dates cover every demo schedule week in schedule-demo-data.sql and the
+-- next two-week forecast window. Dedicated HIST identifiers keep these rows
+-- away from patient-facing demo accounts. Re-running this script is idempotent.
 
 DROP TEMPORARY TABLE IF EXISTS ai_triage_demo_history_weeks;
 CREATE TEMPORARY TABLE ai_triage_demo_history_weeks (
@@ -13,7 +13,8 @@ INSERT INTO ai_triage_demo_history_weeks (week_start) VALUES
     ('2026-10-05'), ('2026-10-12'), ('2026-10-19'), ('2026-10-26'),
     ('2026-11-02'), ('2026-11-09'), ('2026-11-16'), ('2026-11-23'),
     ('2026-11-30'), ('2026-12-07'), ('2026-12-14'), ('2026-12-21'),
-    ('2026-12-28'), ('2027-01-04'), ('2027-01-11'), ('2027-01-18');
+    ('2026-12-28'), ('2027-01-04'), ('2027-01-11'), ('2027-01-18'),
+    ('2027-01-25'), ('2027-02-01'), ('2027-02-08'), ('2027-02-15');
 
 DROP TEMPORARY TABLE IF EXISTS ai_triage_demo_history_profiles;
 CREATE TEMPORARY TABLE ai_triage_demo_history_profiles (

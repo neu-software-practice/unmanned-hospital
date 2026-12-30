@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
@@ -81,6 +82,41 @@ class TranscriptionHttpTest {
                         .header("X-Request-ID", "transcription-webm").header("X-Triage-Token", "audio-fixture"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.text").value("咳嗽三天。"));
         assertThat(PROVIDER_BODY.get()).contains("name=\"file\"", "filename=\"triage.webm\"", "audio/webm");
+    }
+
+    @Test
+    void sendsCloudflareWhisperTurboJsonUsingOnlyTriageSpeechSettings() throws Exception {
+        var cloudflare = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var contentType = new AtomicReference<String>();
+        var requestBody = new AtomicReference<String>();
+        cloudflare.createContext("/run/@cf/openai/whisper-large-v3-turbo", exchange -> {
+            try (exchange) {
+                contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
+                requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                byte[] response = "{\"success\":true,\"result\":{\"text\":\"咳嗽三天。\"}}"
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+            }
+        });
+        cloudflare.start();
+        try {
+            String url = "http://127.0.0.1:" + cloudflare.getAddress().getPort()
+                    + "/run/@cf/openai/whisper-large-v3-turbo";
+            var controller = new TranscriptionController(url, "triage-fixture-key",
+                    "@cf/openai/whisper-large-v3-turbo");
+
+            assertThat(controller.transcribe(recording(MP3)).text()).isEqualTo("咳嗽三天。");
+            assertThat(contentType.get()).startsWith("application/json");
+            var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(requestBody.get());
+            assertThat(json.path("audio").asText()).isEqualTo(Base64.getEncoder().encodeToString(MP3));
+            assertThat(json.path("language").asText()).isEqualTo("zh");
+            assertThat(json.path("task").asText()).isEqualTo("transcribe");
+            assertThat(json.path("condition_on_previous_text").asBoolean()).isFalse();
+        } finally {
+            cloudflare.stop(0);
+        }
     }
 
     @Test
