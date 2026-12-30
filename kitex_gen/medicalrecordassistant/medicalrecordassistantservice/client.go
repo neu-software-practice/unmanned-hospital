@@ -156,6 +156,7 @@ type Client interface {
 	SubmitDocument(ctx context.Context, req *medicalrecordassistant.SubmitDocumentReq, callOptions ...callopt.Option) (r *medicalrecordassistant.SubmitDocumentResp, err error)
 	SignDocument(ctx context.Context, req *medicalrecordassistant.SignDocumentReq, callOptions ...callopt.Option) (r *medicalrecordassistant.SignDocumentResp, err error)
 	ReviseDocument(ctx context.Context, req *medicalrecordassistant.ReviseDocumentReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ReviseDocumentResp, err error)
+	DeleteDocumentDraft(ctx context.Context, req *medicalrecordassistant.DeleteDocumentDraftReq, callOptions ...callopt.Option) (r *medicalrecordassistant.DeleteDocumentDraftResp, err error)
 	ListDocumentVersions(ctx context.Context, req *medicalrecordassistant.ListDocumentVersionsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListDocumentVersionsResp, err error)
 	ListDocumentDeadlines(ctx context.Context, req *medicalrecordassistant.ListDocumentDeadlinesReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListDocumentDeadlinesResp, err error)
 	CreateDocumentGenerationTask(ctx context.Context, req *medicalrecordassistant.CreateDocumentGenerationTaskReq, callOptions ...callopt.Option) (r *medicalrecordassistant.CreateDocumentGenerationTaskResp, err error)
@@ -954,6 +955,11 @@ func (p *kMedicalRecordAssistantServiceClient) SignDocument(ctx context.Context,
 func (p *kMedicalRecordAssistantServiceClient) ReviseDocument(ctx context.Context, req *medicalrecordassistant.ReviseDocumentReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ReviseDocumentResp, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.ReviseDocument(ctx, req)
+}
+
+func (p *kMedicalRecordAssistantServiceClient) DeleteDocumentDraft(ctx context.Context, req *medicalrecordassistant.DeleteDocumentDraftReq, callOptions ...callopt.Option) (r *medicalrecordassistant.DeleteDocumentDraftResp, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.DeleteDocumentDraft(ctx, req)
 }
 
 func (p *kMedicalRecordAssistantServiceClient) ListDocumentVersions(ctx context.Context, req *medicalrecordassistant.ListDocumentVersionsReq, callOptions ...callopt.Option) (r *medicalrecordassistant.ListDocumentVersionsResp, err error) {

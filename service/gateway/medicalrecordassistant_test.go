@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/bytedance/gopkg/cloud/metainfo"
+	"github.com/cloudwego/hertz/pkg/common/ut"
 	"github.com/cloudwego/kitex/client/callopt"
+	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/base"
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
 	"github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant/medicalrecordassistantservice"
 	"github.com/neu-software-practice/unmanned-hospital/pkg/config"
@@ -21,6 +24,9 @@ type medicalRecordAssistantCalls struct {
 	bedUpdate       *mra.UpdateBedStatusReq
 	charge          *mra.CreateInpatientChargeReq
 	generation      *mra.CreateDocumentGenerationTaskReq
+	deleteDraft     *mra.DeleteDocumentDraftReq
+	deleteFailCode  int32
+	deleteFailMsg   string
 	packageImport   *mra.ImportStandardPackageReq
 	wardAssignment  *mra.UpsertDoctorWardAssignmentReq
 	patientGrant    *mra.UpsertDoctorPatientGrantReq
@@ -128,6 +134,21 @@ func (c *medicalRecordAssistantCalls) CreateDocumentGenerationTask(
 	return &mra.CreateDocumentGenerationTaskResp{
 		Base: errno.OkBaseResp(),
 		Task: &mra.DocumentGenerationTaskDTO{TaskId: "GEN_1", Status: "PENDING"},
+	}, nil
+}
+
+func (c *medicalRecordAssistantCalls) DeleteDocumentDraft(
+	_ context.Context, req *mra.DeleteDocumentDraftReq, _ ...callopt.Option,
+) (*mra.DeleteDocumentDraftResp, error) {
+	c.deleteDraft = req
+	if c.deleteFailCode != 0 {
+		return &mra.DeleteDocumentDraftResp{
+			Base: &base.BaseResp{Code: c.deleteFailCode, Msg: c.deleteFailMsg},
+		}, nil
+	}
+	return &mra.DeleteDocumentDraftResp{
+		Base:       errno.OkBaseResp(),
+		DocumentId: req.DocumentId, DeletedVersion: int32(req.ExpectedVersion),
 	}, nil
 }
 
@@ -345,6 +366,46 @@ func TestMedicalRecordAssistantRoutesInjectDoctorAndMapErrors(t *testing.T) {
 		calls.generation.DoctorId != "DOC_1" ||
 		calls.generation.RequestId != "req1" {
 		t.Fatalf("generation response=%s request=%+v", generation.Body.String(), calls.generation)
+	}
+	deletePath := "/v1/medical-record-assistant/documents/DOC_1/delete-draft"
+	deleteBody := `{"expected_version":2,"reason":"删除误建草稿","doctor_id":"DOC_FORGED"}`
+	deleted := send(h, "POST", deletePath, token, deleteBody)
+	if deleted.Code != 200 || calls.deleteDraft == nil ||
+		calls.deleteDraft.DocumentId != "DOC_1" ||
+		calls.deleteDraft.DoctorId != "DOC_1" ||
+		calls.deleteDraft.RequestId != "req1" ||
+		calls.deleteDraft.ExpectedVersion != 2 ||
+		calls.deleteDraft.Reason != "删除误建草稿" {
+		t.Fatalf("delete draft response=%s request=%+v", deleted.Body.String(), calls.deleteDraft)
+	}
+	var deleteDecoded struct {
+		Code int `json:"code"`
+		Data struct {
+			DocumentId     string `json:"document_id"`
+			DeletedVersion int32  `json:"deleted_version"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(deleted.Body.Bytes(), &deleteDecoded); err != nil ||
+		deleteDecoded.Code != 0 || deleteDecoded.Data.DocumentId != "DOC_1" ||
+		deleteDecoded.Data.DeletedVersion != 2 {
+		t.Fatalf("decode delete response: %v %s", err, deleted.Body.String())
+	}
+	calls.deleteDraft = nil
+	missingRequestID := ut.PerformRequest(
+		h.Engine, http.MethodPost, deletePath,
+		&ut.Body{Body: strings.NewReader(deleteBody), Len: len(deleteBody)},
+		ut.Header{Key: "Authorization", Value: "Bearer " + token},
+	)
+	if missingRequestID.Code != 400 || calls.deleteDraft != nil {
+		t.Fatalf("missing request id response=%s request=%+v",
+			missingRequestID.Body.String(), calls.deleteDraft)
+	}
+	calls.deleteFailCode = errno.ErrInvalidParam.Code
+	calls.deleteFailMsg = "signed or archived document cannot be deleted; revise instead"
+	failed := send(h, "POST", deletePath, token, deleteBody)
+	if failed.Code != 400 || calls.deleteDraft == nil ||
+		!strings.Contains(failed.Body.String(), calls.deleteFailMsg) {
+		t.Fatalf("delete error response=%s", failed.Body.String())
 	}
 }
 

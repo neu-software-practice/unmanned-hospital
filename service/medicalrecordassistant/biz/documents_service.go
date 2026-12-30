@@ -434,6 +434,40 @@ func (s *Service) ReviseDocument(
 	return &mra.ReviseDocumentResp{Base: errno.OkBaseResp(), Document: item}, nil
 }
 
+func (s *Service) DeleteDocumentDraft(
+	ctx context.Context, req *mra.DeleteDocumentDraftReq,
+) (*mra.DeleteDocumentDraftResp, error) {
+	if req == nil ||
+		!validText(req.DocumentId, 64) ||
+		req.ExpectedVersion <= 0 ||
+		!validText(req.Reason, 500) ||
+		!validText(req.RequestId, 128) ||
+		!validText(req.DoctorId, 64) {
+		return nil, errno.ErrInvalidParam.WithMsg("invalid document draft deletion request")
+	}
+	if strings.HasPrefix(req.DocumentId, "HOME_") {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"homepage is read through the document adapter and written through homepage commands",
+		)
+	}
+	if err := s.requireDocumentAccess(ctx, req.DoctorId, req.DocumentId); err != nil &&
+		!errors.Is(err, errno.ErrNotFound) {
+		return nil, err
+	}
+	deletedVersion, _, err := s.documents.DeleteDocumentDraft(
+		ctx, req.DocumentId, req.ExpectedVersion, strings.TrimSpace(req.Reason),
+		req.DoctorId, strings.TrimSpace(req.RequestId),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &mra.DeleteDocumentDraftResp{
+		Base:           errno.OkBaseResp(),
+		DocumentId:     req.DocumentId,
+		DeletedVersion: deletedVersion,
+	}, nil
+}
+
 func (s *Service) ListDocumentVersions(
 	ctx context.Context, req *mra.ListDocumentVersionsReq,
 ) (*mra.ListDocumentVersionsResp, error) {
@@ -512,14 +546,20 @@ func (s *Service) CreateDocumentGenerationTask(
 	if err := s.requireEncounterAccess(ctx, req.DoctorId, req.EncounterNo); err != nil {
 		return nil, err
 	}
+	if req.DocType == "HOMEPAGE" {
+		return nil, errno.ErrInvalidParam.WithMsg(
+			"homepage is read through the document adapter and written through homepage commands",
+		)
+	}
 	promptVersion, err := engine.PromptVersionFor(req.DocType)
 	if err != nil {
 		return nil, errno.ErrInvalidParam.WithMsg(err.Error())
 	}
 	documentID := strings.TrimSpace(req.DocumentId)
+	explicitDocument := documentID != ""
 	var baseVersion int32
 	var document *mra.DocumentDTO
-	if documentID != "" {
+	if explicitDocument {
 		document, err = s.documents.GetDocument(ctx, documentID)
 		if err != nil {
 			return nil, err
@@ -540,9 +580,23 @@ func (s *Service) CreateDocumentGenerationTask(
 		if document.EncounterNo != req.EncounterNo || document.DocType != req.DocType {
 			return nil, errno.ErrInvalidParam.WithMsg("document does not match encounter or type")
 		}
-		if document.Status != documentDraft && document.Status != documentGenerated &&
-			document.Status != documentQcBlocked && document.Status != documentReady {
-			return nil, errno.ErrInvalidParam.WithMsg("only a draft or generated document can be edited by AI")
+		if !explicitDocument && document.Status == documentSigned {
+			return nil, errno.ErrInvalidParam.WithMsg(
+				"signed documents require explicit document_id to revise with AI",
+			)
+		}
+		switch document.Status {
+		case documentDraft, documentGenerated, documentQcBlocked, documentReady:
+		case documentSigned:
+			if !explicitDocument {
+				return nil, errno.ErrInvalidParam.WithMsg(
+					"signed documents require explicit document_id to revise with AI",
+				)
+			}
+		default:
+			return nil, errno.ErrInvalidParam.WithMsg(
+				"only draft, generated or signed documents can be edited by AI",
+			)
 		}
 		baseVersion = document.CurrentVersion
 	}

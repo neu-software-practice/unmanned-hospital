@@ -4,10 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	mra "github.com/neu-software-practice/unmanned-hospital/kitex_gen/medicalrecordassistant"
+	"github.com/neu-software-practice/unmanned-hospital/pkg/errno"
 	"github.com/neu-software-practice/unmanned-hospital/service/medicalrecordassistant/engine"
 )
 
@@ -57,12 +59,22 @@ type signDocumentStore struct {
 type generationCreateStore struct {
 	DocumentStore
 	existing *mra.DocumentDTO
+	document *mra.DocumentDTO
 	created  *mra.DocumentGenerationTaskDTO
+}
+
+func (s *generationCreateStore) GetDocument(
+	context.Context, string,
+) (*mra.DocumentDTO, error) {
+	return s.document, nil
 }
 
 func (s *generationCreateStore) ListDocuments(
 	context.Context, string, string, string, int32, int32,
 ) ([]*mra.DocumentDTO, error) {
+	if s.existing == nil {
+		return []*mra.DocumentDTO{}, nil
+	}
 	return []*mra.DocumentDTO{s.existing}, nil
 }
 
@@ -99,6 +111,150 @@ func TestCreateGenerationTaskTargetsExistingDraftVersion(t *testing.T) {
 		resp.Task.TaskId == "" {
 		t.Fatalf("created=%+v response=%+v", store.created, resp)
 	}
+}
+
+func TestCreateGenerationTaskTargetsExplicitSignedDocument(t *testing.T) {
+	store := &generationCreateStore{document: &mra.DocumentDTO{
+		DocumentId:     "DOC_SIGNED",
+		EncounterNo:    "ENC_1",
+		DocType:        "FIRST_PROGRESS_NOTE",
+		CurrentVersion: 3,
+		Status:         documentSigned,
+	}}
+	service := NewService(Dependencies{Documents: store})
+	resp, err := service.CreateDocumentGenerationTask(
+		t.Context(),
+		&mra.CreateDocumentGenerationTaskReq{
+			EncounterNo: "ENC_1",
+			DocumentId:  "DOC_SIGNED",
+			DocType:     "FIRST_PROGRESS_NOTE",
+			RequestId:   "REQ_GEN_SIGNED",
+			DoctorId:    "DOC_1",
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.created == nil || store.created.DocumentId != "DOC_SIGNED" ||
+		store.created.BaseDocumentVersion != 3 || resp.Task.TaskId == "" {
+		t.Fatalf("created=%+v response=%+v", store.created, resp)
+	}
+}
+
+func TestCreateGenerationTaskRejectsImplicitSignedDocument(t *testing.T) {
+	store := &generationCreateStore{existing: &mra.DocumentDTO{
+		DocumentId:     "DOC_SIGNED",
+		EncounterNo:    "ENC_1",
+		DocType:        "FIRST_PROGRESS_NOTE",
+		CurrentVersion: 2,
+		Status:         documentSigned,
+	}}
+	service := NewService(Dependencies{Documents: store})
+	_, err := service.CreateDocumentGenerationTask(
+		t.Context(),
+		&mra.CreateDocumentGenerationTaskReq{
+			EncounterNo: "ENC_1",
+			DocType:     "FIRST_PROGRESS_NOTE",
+			RequestId:   "REQ_GEN_IMPLICIT_SIGNED",
+			DoctorId:    "DOC_1",
+		},
+	)
+	if err == nil || errno.CodeOf(err) != errno.ErrInvalidParam.Code ||
+		!strings.Contains(err.Error(), "signed documents require explicit document_id") {
+		t.Fatalf("error = %v", err)
+	}
+	if store.created != nil {
+		t.Fatalf("task was created: %+v", store.created)
+	}
+}
+
+func TestCreateGenerationTaskAllowsEditableExplicitTargetStates(t *testing.T) {
+	for _, status := range []string{
+		documentDraft, documentGenerated, documentQcBlocked, documentReady,
+	} {
+		t.Run(status, func(t *testing.T) {
+			store := &generationCreateStore{document: &mra.DocumentDTO{
+				DocumentId:     "DOC_EDIT",
+				EncounterNo:    "ENC_1",
+				DocType:        "FIRST_PROGRESS_NOTE",
+				CurrentVersion: 5,
+				Status:         status,
+			}}
+			service := NewService(Dependencies{Documents: store})
+			resp, err := service.CreateDocumentGenerationTask(
+				t.Context(),
+				&mra.CreateDocumentGenerationTaskReq{
+					EncounterNo: "ENC_1",
+					DocumentId:  "DOC_EDIT",
+					DocType:     "FIRST_PROGRESS_NOTE",
+					RequestId:   "REQ_GEN_" + status,
+					DoctorId:    "DOC_1",
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if store.created == nil || store.created.DocumentId != "DOC_EDIT" ||
+				store.created.BaseDocumentVersion != 5 || resp.Task.TaskId == "" {
+				t.Fatalf("created=%+v response=%+v", store.created, resp)
+			}
+		})
+	}
+}
+
+func TestCreateGenerationTaskRejectsLockedOrHomepageTargets(t *testing.T) {
+	for _, status := range []string{documentSubmitted, documentArchived, documentRevised} {
+		t.Run(status, func(t *testing.T) {
+			store := &generationCreateStore{document: &mra.DocumentDTO{
+				DocumentId:     "DOC_LOCKED",
+				EncounterNo:    "ENC_1",
+				DocType:        "FIRST_PROGRESS_NOTE",
+				CurrentVersion: 2,
+				Status:         status,
+			}}
+			service := NewService(Dependencies{Documents: store})
+			_, err := service.CreateDocumentGenerationTask(
+				t.Context(),
+				&mra.CreateDocumentGenerationTaskReq{
+					EncounterNo: "ENC_1",
+					DocumentId:  "DOC_LOCKED",
+					DocType:     "FIRST_PROGRESS_NOTE",
+					RequestId:   "REQ_GEN_LOCKED_" + status,
+					DoctorId:    "DOC_1",
+				},
+			)
+			if err == nil || errno.CodeOf(err) != errno.ErrInvalidParam.Code ||
+				!strings.Contains(err.Error(), "only draft, generated or signed documents can be edited by AI") {
+				t.Fatalf("error = %v", err)
+			}
+			if store.created != nil {
+				t.Fatalf("task was created: %+v", store.created)
+			}
+		})
+	}
+	t.Run("homepage", func(t *testing.T) {
+		store := &generationCreateStore{document: &mra.DocumentDTO{
+			DocumentId: "HOME_ENC_1", EncounterNo: "ENC_1",
+			DocType: "HOMEPAGE", CurrentVersion: 1, Status: documentDraft,
+		}}
+		service := NewService(Dependencies{Documents: store})
+		_, err := service.CreateDocumentGenerationTask(
+			t.Context(),
+			&mra.CreateDocumentGenerationTaskReq{
+				EncounterNo: "ENC_1",
+				DocumentId:  "HOME_ENC_1",
+				DocType:     "HOMEPAGE",
+				RequestId:   "REQ_GEN_HOMEPAGE",
+				DoctorId:    "DOC_1",
+			},
+		)
+		if err == nil || errno.CodeOf(err) != errno.ErrInvalidParam.Code {
+			t.Fatalf("error = %v", err)
+		}
+		if store.created != nil {
+			t.Fatalf("task was created: %+v", store.created)
+		}
+	})
 }
 
 func (s *signDocumentStore) GetDocument(context.Context, string) (*mra.DocumentDTO, error) {

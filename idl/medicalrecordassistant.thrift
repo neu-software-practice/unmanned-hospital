@@ -710,6 +710,20 @@ struct ReviseDocumentResp {
     2: DocumentDTO document
 }
 
+struct DeleteDocumentDraftReq {
+    1: string document_id
+    2: i64 expected_version
+    3: string reason
+    4: string request_id
+    5: string doctor_id
+}
+
+struct DeleteDocumentDraftResp {
+    1: base.BaseResp base
+    2: string document_id
+    3: i32 deleted_version
+}
+
 struct ListDocumentVersionsReq {
     1: string document_id
     2: string doctor_id
@@ -4008,6 +4022,7 @@ service MedicalRecordAssistantService {
     SubmitDocumentResp SubmitDocument(1: SubmitDocumentReq req)
     SignDocumentResp SignDocument(1: SignDocumentReq req)
     ReviseDocumentResp ReviseDocument(1: ReviseDocumentReq req)
+    DeleteDocumentDraftResp DeleteDocumentDraft(1: DeleteDocumentDraftReq req)
     ListDocumentVersionsResp ListDocumentVersions(1: ListDocumentVersionsReq req)
     ListDocumentDeadlinesResp ListDocumentDeadlines(1: ListDocumentDeadlinesReq req)
 

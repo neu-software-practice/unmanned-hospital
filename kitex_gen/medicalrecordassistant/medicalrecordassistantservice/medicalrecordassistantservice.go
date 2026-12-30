@@ -1028,6 +1028,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingNone),
 	),
+	"DeleteDocumentDraft": kitex.NewMethodInfo(
+		deleteDocumentDraftHandler,
+		newMedicalRecordAssistantServiceDeleteDocumentDraftArgs,
+		newMedicalRecordAssistantServiceDeleteDocumentDraftResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingNone),
+	),
 	"ListDocumentVersions": kitex.NewMethodInfo(
 		listDocumentVersionsHandler,
 		newMedicalRecordAssistantServiceListDocumentVersionsArgs,
@@ -4012,6 +4019,24 @@ func newMedicalRecordAssistantServiceReviseDocumentResult() interface{} {
 	return medicalrecordassistant.NewMedicalRecordAssistantServiceReviseDocumentResult()
 }
 
+func deleteDocumentDraftHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceDeleteDocumentDraftArgs)
+	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceDeleteDocumentDraftResult)
+	success, err := handler.(medicalrecordassistant.MedicalRecordAssistantService).DeleteDocumentDraft(ctx, realArg.Req)
+	if err != nil {
+		return err
+	}
+	realResult.Success = success
+	return nil
+}
+func newMedicalRecordAssistantServiceDeleteDocumentDraftArgs() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceDeleteDocumentDraftArgs()
+}
+
+func newMedicalRecordAssistantServiceDeleteDocumentDraftResult() interface{} {
+	return medicalrecordassistant.NewMedicalRecordAssistantServiceDeleteDocumentDraftResult()
+}
+
 func listDocumentVersionsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	realArg := arg.(*medicalrecordassistant.MedicalRecordAssistantServiceListDocumentVersionsArgs)
 	realResult := result.(*medicalrecordassistant.MedicalRecordAssistantServiceListDocumentVersionsResult)
@@ -6259,6 +6284,16 @@ func (p *kClient) ReviseDocument(ctx context.Context, req *medicalrecordassistan
 	_args.Req = req
 	var _result medicalrecordassistant.MedicalRecordAssistantServiceReviseDocumentResult
 	if err = p.c.Call(ctx, "ReviseDocument", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) DeleteDocumentDraft(ctx context.Context, req *medicalrecordassistant.DeleteDocumentDraftReq) (r *medicalrecordassistant.DeleteDocumentDraftResp, err error) {
+	var _args medicalrecordassistant.MedicalRecordAssistantServiceDeleteDocumentDraftArgs
+	_args.Req = req
+	var _result medicalrecordassistant.MedicalRecordAssistantServiceDeleteDocumentDraftResult
+	if err = p.c.Call(ctx, "DeleteDocumentDraft", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

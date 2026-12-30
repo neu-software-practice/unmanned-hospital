@@ -211,6 +211,9 @@ type DocumentStore interface {
 	ReviseDocument(
 		context.Context, string, int64, string, string, string,
 	) (*mra.DocumentDTO, error)
+	DeleteDocumentDraft(
+		context.Context, string, int64, string, string, string,
+	) (int32, int64, error)
 	ListDocumentVersions(
 		context.Context, string, int32, int32,
 	) ([]*mra.DocumentVersionDTO, error)

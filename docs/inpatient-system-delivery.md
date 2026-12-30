@@ -287,10 +287,11 @@ POST /v1/inpatient/staff/consumable-batches/{batch_no}/recall
 | 查询已发布文书模板 | `GET /document-templates` |
 | 创建、查询文书草稿 | `POST/GET /documents` |
 | 读取文书和执行修订 | `GET /documents/{document_id}`、`POST /documents/{document_id}/revise` |
+| 删除未签署草稿 | `POST /documents/{document_id}/delete-draft` |
 | 查询版本、保存新版本 | `GET/PUT /documents/{document_id}/versions` |
 | 提交、签署 | `POST /documents/{document_id}/submit`、`POST /documents/{document_id}/sign` |
 | 查询服务器权威时限 | `GET /document-deadlines` |
-| 创建、查询 AI 文书生成任务 | `POST /document-generation-tasks`、`GET /document-generation-tasks/{task_id}` |
+| 创建、查询 AI 文书生成任务 | `POST /document-generation-tasks`、`GET /document-generation-tasks/{task_id}`；显式指向 SIGNED 文书时作为 AI 修订直接生成下一版本并记录 `revision_of_version` |
 | 创建、查询质控运行 | `POST /quality-runs`、`GET /quality-runs/{run_id}` |
 | 查询缺陷、提交整改、医生裁决 | `GET /quality-defects`、`POST /quality-defects/{defect_id}/remediation`、`/adjudicate` |
 
@@ -613,6 +614,7 @@ type Response<T> = {
 | POST | `/v1/medical-record-assistant/documents/{document_id}/submit` | 提交当前文书版本 | `submitMedicalRecordAssistantDocument` |
 | POST | `/v1/medical-record-assistant/documents/{document_id}/sign` | 医生签署文书版本 | `signMedicalRecordAssistantDocument` |
 | POST | `/v1/medical-record-assistant/documents/{document_id}/revise` | 从已签署版本创建修订草稿 | `reviseMedicalRecordAssistantDocument` |
+| POST | `/v1/medical-record-assistant/documents/{document_id}/delete-draft` | 删除未签署文书草稿及关联 AI 任务/质控记录 | `deleteMedicalRecordAssistantDocumentDraft` |
 | GET | `/v1/medical-record-assistant/document-deadlines` | 查询服务器权威文书时限 | `listMedicalRecordAssistantDocumentDeadlines` |
 | POST | `/v1/medical-record-assistant/document-generation-tasks` | 创建 AI 文书草稿生成任务 | `createMedicalRecordAssistantDocumentGenerationTask` |
 | GET | `/v1/medical-record-assistant/document-generation-tasks/{task_id}` | 查询 AI 文书生成任务 | `getMedicalRecordAssistantDocumentGenerationTask` |

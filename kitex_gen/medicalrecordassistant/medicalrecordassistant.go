@@ -6371,6 +6371,127 @@ var fieldIDToName_ReviseDocumentResp = map[int16]string{
 	2: "document",
 }
 
+type DeleteDocumentDraftReq struct {
+	DocumentId      string `thrift:"document_id,1" frugal:"1,default,string" json:"document_id"`
+	ExpectedVersion int64  `thrift:"expected_version,2" frugal:"2,default,i64" json:"expected_version"`
+	Reason          string `thrift:"reason,3" frugal:"3,default,string" json:"reason"`
+	RequestId       string `thrift:"request_id,4" frugal:"4,default,string" json:"request_id"`
+	DoctorId        string `thrift:"doctor_id,5" frugal:"5,default,string" json:"doctor_id"`
+}
+
+func NewDeleteDocumentDraftReq() *DeleteDocumentDraftReq {
+	return &DeleteDocumentDraftReq{}
+}
+
+func (p *DeleteDocumentDraftReq) InitDefault() {
+}
+
+func (p *DeleteDocumentDraftReq) GetDocumentId() (v string) {
+	return p.DocumentId
+}
+
+func (p *DeleteDocumentDraftReq) GetExpectedVersion() (v int64) {
+	return p.ExpectedVersion
+}
+
+func (p *DeleteDocumentDraftReq) GetReason() (v string) {
+	return p.Reason
+}
+
+func (p *DeleteDocumentDraftReq) GetRequestId() (v string) {
+	return p.RequestId
+}
+
+func (p *DeleteDocumentDraftReq) GetDoctorId() (v string) {
+	return p.DoctorId
+}
+func (p *DeleteDocumentDraftReq) SetDocumentId(val string) {
+	p.DocumentId = val
+}
+func (p *DeleteDocumentDraftReq) SetExpectedVersion(val int64) {
+	p.ExpectedVersion = val
+}
+func (p *DeleteDocumentDraftReq) SetReason(val string) {
+	p.Reason = val
+}
+func (p *DeleteDocumentDraftReq) SetRequestId(val string) {
+	p.RequestId = val
+}
+func (p *DeleteDocumentDraftReq) SetDoctorId(val string) {
+	p.DoctorId = val
+}
+
+func (p *DeleteDocumentDraftReq) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("DeleteDocumentDraftReq(%+v)", *p)
+}
+
+var fieldIDToName_DeleteDocumentDraftReq = map[int16]string{
+	1: "document_id",
+	2: "expected_version",
+	3: "reason",
+	4: "request_id",
+	5: "doctor_id",
+}
+
+type DeleteDocumentDraftResp struct {
+	Base           *base.BaseResp `thrift:"base,1" frugal:"1,default,base.BaseResp" json:"base"`
+	DocumentId     string         `thrift:"document_id,2" frugal:"2,default,string" json:"document_id"`
+	DeletedVersion int32          `thrift:"deleted_version,3" frugal:"3,default,i32" json:"deleted_version"`
+}
+
+func NewDeleteDocumentDraftResp() *DeleteDocumentDraftResp {
+	return &DeleteDocumentDraftResp{}
+}
+
+func (p *DeleteDocumentDraftResp) InitDefault() {
+}
+
+var DeleteDocumentDraftResp_Base_DEFAULT *base.BaseResp
+
+func (p *DeleteDocumentDraftResp) GetBase() (v *base.BaseResp) {
+	if !p.IsSetBase() {
+		return DeleteDocumentDraftResp_Base_DEFAULT
+	}
+	return p.Base
+}
+
+func (p *DeleteDocumentDraftResp) GetDocumentId() (v string) {
+	return p.DocumentId
+}
+
+func (p *DeleteDocumentDraftResp) GetDeletedVersion() (v int32) {
+	return p.DeletedVersion
+}
+func (p *DeleteDocumentDraftResp) SetBase(val *base.BaseResp) {
+	p.Base = val
+}
+func (p *DeleteDocumentDraftResp) SetDocumentId(val string) {
+	p.DocumentId = val
+}
+func (p *DeleteDocumentDraftResp) SetDeletedVersion(val int32) {
+	p.DeletedVersion = val
+}
+
+func (p *DeleteDocumentDraftResp) IsSetBase() bool {
+	return p.Base != nil
+}
+
+func (p *DeleteDocumentDraftResp) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("DeleteDocumentDraftResp(%+v)", *p)
+}
+
+var fieldIDToName_DeleteDocumentDraftResp = map[int16]string{
+	1: "base",
+	2: "document_id",
+	3: "deleted_version",
+}
+
 type ListDocumentVersionsReq struct {
 	DocumentId string `thrift:"document_id,1" frugal:"1,default,string" json:"document_id"`
 	DoctorId   string `thrift:"doctor_id,2" frugal:"2,default,string" json:"doctor_id"`
@@ -34900,6 +35021,8 @@ type MedicalRecordAssistantService interface {
 
 	ReviseDocument(ctx context.Context, req *ReviseDocumentReq) (r *ReviseDocumentResp, err error)
 
+	DeleteDocumentDraft(ctx context.Context, req *DeleteDocumentDraftReq) (r *DeleteDocumentDraftResp, err error)
+
 	ListDocumentVersions(ctx context.Context, req *ListDocumentVersionsReq) (r *ListDocumentVersionsResp, err error)
 
 	ListDocumentDeadlines(ctx context.Context, req *ListDocumentDeadlinesReq) (r *ListDocumentDeadlinesResp, err error)
@@ -46006,6 +46129,82 @@ func (p *MedicalRecordAssistantServiceReviseDocumentResult) String() string {
 }
 
 var fieldIDToName_MedicalRecordAssistantServiceReviseDocumentResult = map[int16]string{
+	0: "success",
+}
+
+type MedicalRecordAssistantServiceDeleteDocumentDraftArgs struct {
+	Req *DeleteDocumentDraftReq `thrift:"req,1" frugal:"1,default,DeleteDocumentDraftReq" json:"req"`
+}
+
+func NewMedicalRecordAssistantServiceDeleteDocumentDraftArgs() *MedicalRecordAssistantServiceDeleteDocumentDraftArgs {
+	return &MedicalRecordAssistantServiceDeleteDocumentDraftArgs{}
+}
+
+func (p *MedicalRecordAssistantServiceDeleteDocumentDraftArgs) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceDeleteDocumentDraftArgs_Req_DEFAULT *DeleteDocumentDraftReq
+
+func (p *MedicalRecordAssistantServiceDeleteDocumentDraftArgs) GetReq() (v *DeleteDocumentDraftReq) {
+	if !p.IsSetReq() {
+		return MedicalRecordAssistantServiceDeleteDocumentDraftArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+func (p *MedicalRecordAssistantServiceDeleteDocumentDraftArgs) SetReq(val *DeleteDocumentDraftReq) {
+	p.Req = val
+}
+
+func (p *MedicalRecordAssistantServiceDeleteDocumentDraftArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *MedicalRecordAssistantServiceDeleteDocumentDraftArgs) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceDeleteDocumentDraftArgs(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceDeleteDocumentDraftArgs = map[int16]string{
+	1: "req",
+}
+
+type MedicalRecordAssistantServiceDeleteDocumentDraftResult struct {
+	Success *DeleteDocumentDraftResp `thrift:"success,0,optional" frugal:"0,optional,DeleteDocumentDraftResp" json:"success,omitempty"`
+}
+
+func NewMedicalRecordAssistantServiceDeleteDocumentDraftResult() *MedicalRecordAssistantServiceDeleteDocumentDraftResult {
+	return &MedicalRecordAssistantServiceDeleteDocumentDraftResult{}
+}
+
+func (p *MedicalRecordAssistantServiceDeleteDocumentDraftResult) InitDefault() {
+}
+
+var MedicalRecordAssistantServiceDeleteDocumentDraftResult_Success_DEFAULT *DeleteDocumentDraftResp
+
+func (p *MedicalRecordAssistantServiceDeleteDocumentDraftResult) GetSuccess() (v *DeleteDocumentDraftResp) {
+	if !p.IsSetSuccess() {
+		return MedicalRecordAssistantServiceDeleteDocumentDraftResult_Success_DEFAULT
+	}
+	return p.Success
+}
+func (p *MedicalRecordAssistantServiceDeleteDocumentDraftResult) SetSuccess(x interface{}) {
+	p.Success = x.(*DeleteDocumentDraftResp)
+}
+
+func (p *MedicalRecordAssistantServiceDeleteDocumentDraftResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *MedicalRecordAssistantServiceDeleteDocumentDraftResult) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("MedicalRecordAssistantServiceDeleteDocumentDraftResult(%+v)", *p)
+}
+
+var fieldIDToName_MedicalRecordAssistantServiceDeleteDocumentDraftResult = map[int16]string{
 	0: "success",
 }
 
